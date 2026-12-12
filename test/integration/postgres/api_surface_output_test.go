@@ -130,14 +130,16 @@ func (s *surfaces) destructiveConfirmation(t *testing.T) {
 }
 
 func (s *surfaces) logLimits(t *testing.T) {
+	// Keep this window separate from the live logs written by ReadOutputSafety.
+	until := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	var agent work.ID
 	require(t, s.admin.QueryRow(s.ctx, "SELECT id::text FROM codename.agents WHERE org_id=$1 ORDER BY id LIMIT 1",
 		s.orgID()).Scan((*stringID)(&agent)))
 	_, err := s.admin.Exec(s.ctx, `INSERT INTO codename.logs (org_id,agent_id,spool_epoch,spool_offset,stream_type,application_id,
 service_id,project_id,environment_id,observed_at,safe_text)
-SELECT org_id,$1,$2,n,'runtime',application_id,id,project_id,environment_id,statement_timestamp(),lpad(n::text,4,'0')||repeat('x',1020)
+SELECT org_id,$1,$2,n,'runtime',application_id,id,project_id,environment_id,$5::timestamptz-interval '1 minute',lpad(n::text,4,'0')||repeat('x',1020)
 FROM (SELECT * FROM codename.services WHERE org_id=$3 AND application_id=$4 ORDER BY id LIMIT 1) service
-CROSS JOIN generate_series(1,1000) AS n ORDER BY n`, agent, newFixtureID(t), s.orgID(), s.app)
+CROSS JOIN generate_series(1,1000) AS n ORDER BY n`, agent, newFixtureID(t), s.orgID(), s.app, until)
 	require(t, err)
 
 	management := *s.management
@@ -151,7 +153,9 @@ CROSS JOIN generate_series(1,1000) AS n ORDER BY n`, agent, newFixtureID(t), s.o
 
 	for _, limit := range []int{16 << 10, 64 << 10} {
 		session := extended.mcp(t, s.reader, []string{"read"}, limit)
-		result := session.call("app_logs", s.toolArguments(t, s.ops["getAppLogs"], ""))
+		args := s.toolArguments(t, s.ops["getAppLogs"], "")
+		args["until"] = until.Format(time.RFC3339)
+		result := session.call("app_logs", args)
 		payload, ok := result.Body.(map[string]any)
 		if !ok || result.code() != "ok" || payload["truncated"] != true {
 			t.Fatalf("MCP 로그 예산 %d: %s", limit, result)
@@ -164,12 +168,12 @@ CROSS JOIN generate_series(1,1000) AS n ORDER BY n`, agent, newFixtureID(t), s.o
 			t.Fatalf("MCP 로그 텍스트 %d바이트, 예산 %d", length, limit)
 		}
 		if limit == 64<<10 {
-			s.checkLogPages(t, session)
+			checkLogPages(t, session, args)
 		}
 	}
 	var out, diagnostics bytes.Buffer
 	args := []string{"app", "logs", "--org-id", s.orgID().String(), "--project-id", s.ref.ProjectID.String(),
-		"--environment-id", s.ref.EnvironmentID.String(), s.app.String(), "--follow", "--limit", "1000", "--until", time.Now().UTC().Format(time.RFC3339Nano)}
+		"--environment-id", s.ref.EnvironmentID.String(), s.app.String(), "--follow", "--limit", "1000", "--until", until.Format(time.RFC3339)}
 	options := extended.cliOptions(s.token, strings.NewReader(""), &out, &diagnostics)
 	if exit := cli.Run(s.ctx, args, options); exit != 0 {
 		t.Fatalf("로그 스트림 종료 %d: %s", exit, diagnostics.String())
@@ -189,9 +193,8 @@ CROSS JOIN generate_series(1,1000) AS n ORDER BY n`, agent, newFixtureID(t), s.o
 	}
 }
 
-func (s *surfaces) checkLogPages(t *testing.T, session *mcpSession) {
+func checkLogPages(t *testing.T, session *mcpSession, args map[string]any) {
 	t.Helper()
-	args := s.toolArguments(t, s.ops["getAppLogs"], "")
 	args["limit"] = 55
 	for page := range 2 {
 		result := session.call("app_logs", args)
