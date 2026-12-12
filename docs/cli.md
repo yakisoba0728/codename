@@ -37,6 +37,8 @@ $ export LANG=ko_KR.UTF-8
 `codename context list`, `codename context show`, `codename context use <이름>`으로 확인하고 전환한다.
 `codename context credential set`은 `credentialRef`가 있는 선택 컨텍스트에 대해, 그 `server`·`organization`과 같은 `CODENAME_SERVER`·`CODENAME_ORG`에서 `CODENAME_TOKEN`을 OS 키링에 저장한다. 그 뒤 이 컨텍스트는 환경 변수 없이 키링 자격을 쓴다.
 
+관리 API에 연결하기 전에 설정을 확인하려면 [로컬 진단과 지원 번들](local-diagnostics.md)의 `codename doctor`와 `codename support-bundle`을 사용한다.
+
 ## 관리 접속 확인
 
 `codename status`는 `GET /api/v1/access`로 관리 접속 프로필, 공개 여부, 수신 주소·포트, 관리 TLS 종단, 관리자 MFA와 로그인 속도 제한 상태를 조회한다.

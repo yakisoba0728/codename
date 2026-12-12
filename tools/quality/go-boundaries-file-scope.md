@@ -21,6 +21,7 @@ B.13.3 반영판은 `db/migrations/sync-blueprint sync "$BLUEPRINT_DIR" go-bound
 
 | 범주 | 경로와 기호 | 유지할 동작 | 설계 근거 |
 |---|---|---|---|
+| 파일 | `internal/client/bootstrap/disk_linux.go` | 운영자가 명시한 상태 디렉터리의 가용 공간만 `Statfs`로 읽는다. | F-PLT-004 · 로컬 설치 진단 |
 | 파일 | `internal/cp/bootstrap/secret_keys_unix.go`, 시험 `internal/cp/bootstrap/secret_keys_test.go` | 키 파일을 `O_NONBLOCK`·`O_NOFOLLOW`로 열고, 키 폴더에 `Flock(LOCK_EX \| LOCK_NB)`를 걸어 회전·설정·백업의 키 파일 작업을 직렬화한다. 시험은 `Stat_t`와 `Mkfifo`로 소유·링크·FIFO 거부를 확인한다. | 12 청사진 §8.1의 경로·소유·심볼릭 링크 검증과 `O_NONBLOCK` 규칙, §8.2의 CP 비밀 키 파일. |
 | 파일 | `internal/platform/update/store.go` | 업그레이드 상태 폴더에 `Flock(LOCK_EX \| LOCK_NB)`를 걸어 한 번에 한 업그레이드만 진행한다. | 02 아키텍처 §10.2 호스트 업그레이드, 12 청사진 §8.3 로컬 업그레이드. |
 | 파일 | `internal/adapters/buildkit/disk_linux.go` | `Statfs`로 빌더 호스트의 여유 공간을 읽어, 빌드 하나의 최대 사용량보다 적으면 시작 전에 거부한다. | D-019 해석(2026-12-03, 빌더의 제품 연결) 「디스크」 항, 02 아키텍처 §8.1의 빌더 디스크 한도 분리. |

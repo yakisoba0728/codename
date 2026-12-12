@@ -31,6 +31,7 @@ FILE_SCOPE = frozenset({
     "internal/agent/secretfiles/volume.go",
     "internal/agent/spool/snapshot.go",
     "internal/client/bootstrap/ownership_unix.go",
+    "internal/client/bootstrap/disk_linux.go",
     "internal/cp/bootstrap/signer.go",
     # §8.1: CP signing and storage credential files share the owner, link and
     # nonblocking-open checks, and rotation serializes on the key directory
