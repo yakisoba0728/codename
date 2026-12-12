@@ -195,7 +195,18 @@ func (q *Queries) ReadEventHistory(ctx context.Context, arg ReadEventHistoryPara
 
 const readOperationHistory = `-- name: ReadOperationHistory :many
 SELECT o.id, o.project_id, o.environment_id, o.plan_id, o.subject_id, o.subject_kind, o.action,
-    o.release_id, o.phase, o.reason, o.created_at, o.finished_at, o.failure_class
+    o.release_id, o.phase, o.reason, o.created_at, o.finished_at, o.failure_class,
+       coalesce(CASE WHEN o.reason = 'risk-escalated' THEN (
+           SELECT a.safe_fields->>'detail' FROM audit_events a
+           WHERE a.org_id = o.org_id AND a.operation_id = o.id AND a.action = 'operation.risk-escalated'
+           ORDER BY a.id DESC LIMIT 1
+       ) END, '')::text AS reason_detail,
+       coalesce((
+           SELECT e.payload #>> '{data,reason}' FROM domain_events e
+           WHERE e.org_id=o.org_id AND e.source='/api/v1/operations/' || o.id::text
+             AND e.event_type='example.codename.operation.failed' AND o.phase='Failed'
+           ORDER BY e.occurred_at DESC,e.id DESC LIMIT 1
+       ), '')::text AS failure_code
 FROM operations o
 WHERE o.org_id = $1
 AND ($2::uuid IS NULL OR o.project_id = $2)
@@ -250,6 +261,8 @@ type ReadOperationHistoryRow struct {
 	CreatedAt     pgtype.Timestamptz
 	FinishedAt    pgtype.Timestamptz
 	FailureClass  pgtype.Text
+	ReasonDetail  string
+	FailureCode   string
 }
 
 func (q *Queries) ReadOperationHistory(ctx context.Context, arg ReadOperationHistoryParams) ([]ReadOperationHistoryRow, error) {
@@ -289,6 +302,8 @@ func (q *Queries) ReadOperationHistory(ctx context.Context, arg ReadOperationHis
 			&i.CreatedAt,
 			&i.FinishedAt,
 			&i.FailureClass,
+			&i.ReasonDetail,
+			&i.FailureCode,
 		); err != nil {
 			return nil, err
 		}

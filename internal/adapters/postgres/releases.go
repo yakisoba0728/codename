@@ -162,10 +162,10 @@ func operationView(actor ports.Principal, operation ports.OperationID, install, 
 		return ports.ReleaseOperation{}, errcode.RES001
 	}
 	result := ports.ReleaseOperation{
-		Scope: scope, Subject: presentedSupplySubject(model.Action(row.Action), row.SubjectID.Bytes, org), SubjectKind: row.SubjectKind, Release: row.ReleaseID.Bytes, CreatedAt: row.CreatedAt.Time,
+		Scope: scope, Subject: presentedSupplySubject(model.Action(row.Action), row.SubjectID.Bytes, org), SubjectKind: row.SubjectKind, Release: row.ReleaseID.Bytes, CreatedAt: row.CreatedAt.Time, FailureCode: row.FailureCode,
 		Operation: model.Operation{
 			ID: operation, PlanID: row.PlanID.Bytes, Scope: ref, Action: model.Action(row.Action), Generation: 1,
-			Status: model.PhaseChange{Phase: model.OperationPhase(row.OPhase), Reason: model.OperationReason(row.Reason.String)},
+			Status: model.PhaseChange{Phase: model.OperationPhase(row.OPhase), Reason: model.OperationReason(row.Reason.String), Detail: row.ReasonDetail},
 		},
 	}
 	if row.FinishedAt.Valid {

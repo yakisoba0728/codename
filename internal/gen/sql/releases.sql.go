@@ -81,7 +81,18 @@ func (q *Queries) ReadProductRolloutApplication(ctx context.Context, arg ReadPro
 
 const readReleaseOperation = `-- name: ReadReleaseOperation :one
 SELECT o.project_id, o.environment_id, o.plan_id, o.subject_id, o.subject_kind, o.action,
-    o.release_id, o.phase::text, o.reason, o.created_at, o.finished_at, o.failure_class
+    o.release_id, o.phase::text, o.reason, o.created_at, o.finished_at, o.failure_class,
+       coalesce(CASE WHEN o.reason = 'risk-escalated' THEN (
+           SELECT a.safe_fields->>'detail' FROM audit_events a
+           WHERE a.org_id = o.org_id AND a.operation_id = o.id AND a.action = 'operation.risk-escalated'
+           ORDER BY a.id DESC LIMIT 1
+       ) END, '')::text AS reason_detail,
+       coalesce((
+           SELECT e.payload #>> '{data,reason}' FROM domain_events e
+           WHERE e.org_id=o.org_id AND e.source='/api/v1/operations/' || o.id::text
+             AND e.event_type='example.codename.operation.failed' AND o.phase='Failed'
+           ORDER BY e.occurred_at DESC,e.id DESC LIMIT 1
+       ), '')::text AS failure_code
 FROM operations o JOIN organizations tenant ON tenant.id = o.org_id
 WHERE o.org_id = $1 AND o.id = $2 AND tenant.installation_id = $3
     AND (o.release_id IS NOT NULL OR o.action IN ('planResolveHeldOperation', 'planAdoptOperationTransition', 'planAppRestart', 'planAppDeploy', 'planProjectCreate',
@@ -115,6 +126,8 @@ type ReadReleaseOperationRow struct {
 	CreatedAt     pgtype.Timestamptz
 	FinishedAt    pgtype.Timestamptz
 	FailureClass  pgtype.Text
+	ReasonDetail  string
+	FailureCode   string
 }
 
 func (q *Queries) ReadReleaseOperation(ctx context.Context, arg ReadReleaseOperationParams) (ReadReleaseOperationRow, error) {
@@ -138,6 +151,8 @@ func (q *Queries) ReadReleaseOperation(ctx context.Context, arg ReadReleaseOpera
 		&i.CreatedAt,
 		&i.FinishedAt,
 		&i.FailureClass,
+		&i.ReasonDetail,
+		&i.FailureCode,
 	)
 	return i, err
 }

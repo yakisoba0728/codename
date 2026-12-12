@@ -8,6 +8,7 @@
 ## 실행
 
 - AI 클라이언트에 stdio 서버 명령 `codename mcp serve`를 등록한다. `--toolsets`에 쉼표로 구분한 도구 묶음을 지정할 수 있다.
+- `--response-budget`은 응답 한 건의 비신뢰 텍스트 예산을 바이트 단위로 정한다. 기본값은 16,384이며 1~65,536을 허용한다.
 - 관리 출처는 `CODENAME_SERVER` 또는 저장 컨텍스트의 `server`다. 둘 다 있으면 같아야 한다.
 - 자격은 `CODENAME_TOKEN` 또는 컨텍스트의 키링 자격이며, 사람이 발급한 AI 토큰(`cdn_ai_`로 시작)만 받는다. 다른 자격이면 시작하지 않고 종료 3으로 끝난다.
 - 사설 CA는 CLI와 같이 `CODENAME_CA_FILE`(절대 경로) 또는 컨텍스트의 `caFile`로 지정한다.
@@ -168,9 +169,10 @@ D-063의 알파 읽기 전용 프로필은 `codename mcp serve --toolsets=read`�
 `app_logs`는 상한이 있는 JSON 조회만 한다.
 
 - `limit`을 생략하면 100개를 요청하고, `from`·`cursor`를 모두 생략하면 `until`(없으면 현재)까지의 최근 15분을 요청한다. `limit`은 1~200이며 범위를 벗어나면 `E-MCP-001`이다.
+- 다음 페이지는 원래 필터에 반환된 `cursor`만 추가해 요청한다. 처음에 `from`을 생략했다면 다음 페이지도 생략한다. 서버가 첫 조회 시각을 기준으로 같은 범위를 유지한다.
 - 받은 레코드가 `limit`보다 많으면 `limit`개만 돌려주고, `cursor`를 마지막으로 돌려준 레코드의 커서로 바꾸고 `truncated: true`로 표시한다.
 - 로그 본문은 `{untrusted: true, source, text, truncated}` 블록이다. ANSI·제어 문자를 지우고 자격·카나리 문자열을 `[REDACTED]`로 가린다. `source`는 REST가 보낸 값 대신 레코드의 `stream`(`runtime`, `build`)으로 다시 정한다.
-- 한 응답의 비신뢰 텍스트는 합해서 16 KiB까지다. 넘치면 UTF-8 경계에서 자르고 그 블록과 페이지에 `truncated: true`를 표시한다.
+- 한 응답의 비신뢰 텍스트는 합해서 기본 16 KiB까지이며 `--response-budget`으로 조절한다. 넘치면 UTF-8 경계에서 자르고 그 블록과 페이지에 `truncated: true`를 표시한다.
 
 아래 응답은 관리 서버가 `\u001b[32mlistening\u001b[0m on :8080`과 `token=synthetic-canary ready`를 보낸 경우다.
 

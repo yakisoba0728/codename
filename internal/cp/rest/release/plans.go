@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/codename-dev/codename/internal/cp/rest/internal/representation"
 	"github.com/codename-dev/codename/internal/domain/plans"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/model"
@@ -108,7 +109,7 @@ func (s PlanOperations) Apply(ctx context.Context, actor ports.Principal, sessio
 	if err != nil {
 		return nil, errcode.New(errcode.PLATFORM002, err)
 	}
-	body, err := operationView(record)
+	body, err := representation.ReleaseOperation(record, ports.RequestIDFromContext(ctx))
 	if err != nil {
 		return nil, err
 	}

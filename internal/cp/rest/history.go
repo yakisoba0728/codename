@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/codename-dev/codename/internal/cp/rest/internal/representation"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -172,17 +173,10 @@ func (s *strictServer) listOperations(ctx context.Context, req server.ListOperat
 	}
 	items := make([]server.Operation, 0, len(rows))
 	for _, row := range rows {
-		record := row.Operation
-		updated := record.CreatedAt
-		if record.FinishedAt != nil {
-			updated = *record.FinishedAt
-		}
-		item, err := operationResponse(OperationView{Operation: record.Operation, Subject: record.Subject,
-			SubjectKind: record.SubjectKind, Release: record.Release, CreatedAt: record.CreatedAt, UpdatedAt: updated}, ports.RequestIDFromContext(ctx))
+		item, err := representation.ReleaseOperation(row.Operation, ports.RequestIDFromContext(ctx))
 		if err != nil {
 			return nil, err
 		}
-		item.Status.FailureClass = record.Failure
 		items = append(items, item)
 	}
 	return server.ListOperations200JSONResponse{Items: items, NextPageToken: next}, nil

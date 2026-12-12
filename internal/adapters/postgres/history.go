@@ -72,9 +72,9 @@ func readOperationHistory(ctx context.Context, q *sqlgen.Queries, input ports.Hi
 		ref := input.Scope
 		ref.ProjectID, ref.EnvironmentID = row.ProjectID.Bytes, row.EnvironmentID.Bytes
 		op := ports.ReleaseOperation{
-			Subject: row.SubjectID.Bytes, SubjectKind: row.SubjectKind, Release: row.ReleaseID.Bytes, CreatedAt: row.CreatedAt.Time,
+			Subject: presentedSupplySubject(model.Action(row.Action), row.SubjectID.Bytes, ref.OrganizationID), SubjectKind: row.SubjectKind, Release: row.ReleaseID.Bytes, CreatedAt: row.CreatedAt.Time, FailureCode: row.FailureCode,
 			Operation: model.Operation{ID: row.ID.Bytes, PlanID: row.PlanID.Bytes, Scope: ref, Action: model.Action(row.Action),
-				Generation: 1, Status: model.PhaseChange{Phase: model.OperationPhase(row.Phase), Reason: model.OperationReason(row.Reason.String)}},
+				Generation: 1, Status: model.PhaseChange{Phase: model.OperationPhase(row.Phase), Reason: model.OperationReason(row.Reason.String), Detail: row.ReasonDetail}},
 		}
 		if row.FinishedAt.Valid {
 			op.FinishedAt = new(row.FinishedAt.Time)

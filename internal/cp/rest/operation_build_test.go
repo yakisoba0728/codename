@@ -3,6 +3,7 @@ package rest
 import (
 	"testing"
 
+	"github.com/codename-dev/codename/internal/cp/rest/internal/representation"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -56,5 +57,31 @@ func TestOperationUserHealthFailureHasNoProblem(t *testing.T) {
 	if body.Status == nil || body.Status.Phase != "Failed" || body.Status.FailureClass == nil ||
 		*body.Status.FailureClass != "user_health" || body.Status.Problem != nil {
 		t.Fatalf("user health failure = %+v", body.Status)
+	}
+}
+
+func TestOperationVersionTracksStateAndIgnoresRequestID(t *testing.T) {
+	id := work.ID{6: 0x40, 8: 0x80, 15: 1}
+	view := OperationView{Operation: ports.Operation{ID: model.OperationID(id), Generation: 1,
+		Status: model.PhaseChange{Phase: model.OperationFailed}}, Subject: id, SubjectKind: "Operation", FailureCode: errcode.BUILD001, FailureClass: "user_build"}
+	first, err := operationResponse(view, model.RequestID(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id[15]++
+	second, err := representation.ReleaseOperation(ports.ReleaseOperation{Operation: view.Operation, Subject: view.Subject, SubjectKind: view.SubjectKind,
+		Failure: &view.FailureClass, FailureCode: string(view.FailureCode)}, model.RequestID(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Metadata.ResourceVersion == "" || first.Metadata.ResourceVersion != second.Metadata.ResourceVersion ||
+		first.Status.Problem == nil || second.Status.Problem == nil || first.Status.Problem.Code != second.Status.Problem.Code ||
+		first.Status.Problem.RequestId == second.Status.Problem.RequestId {
+		t.Fatalf("operation response mismatch: %+v %+v", first, second)
+	}
+	view.FailureCode = errcode.BUILD002
+	changed, err := operationResponse(view, model.RequestID(id))
+	if err != nil || changed.Metadata.ResourceVersion == first.Metadata.ResourceVersion {
+		t.Fatalf("operation version did not change: %v", err)
 	}
 }

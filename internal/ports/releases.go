@@ -65,4 +65,5 @@ type ReleaseOperation struct {
 	CreatedAt   time.Time
 	FinishedAt  *time.Time
 	Failure     *string
+	FailureCode string
 }
