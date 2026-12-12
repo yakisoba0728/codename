@@ -15,8 +15,10 @@ import (
 	"net/url"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 )
 
@@ -218,5 +220,45 @@ func TestRegistryDownloadUsesApprovedDNS(t *testing.T) {
 	err := client.WriteRegistryArchive(t.Context(), &archive, "registry.example/team/image@sha256:"+strings.Repeat("0", 64), material)
 	if err == nil || lookups != 1 || connections != 0 || archive.Len() != 0 {
 		t.Fatalf("download did not apply the approved DNS policy: lookups=%d connections=%d", lookups, connections)
+	}
+}
+
+func TestRegistryRetriesTemporaryResponseBeforeReadingBody(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		status, calls int
+		retryAfter    string
+		want          error
+	}{
+		{"recovers", 503, 2, "", nil},
+		{"unavailable", 502, 2, "", errcode.PROVIDER002},
+		{"rate limited", 429, 1, "60", errcode.PROVIDER002},
+		{"denied", 403, 1, "", errRegistryImage},
+		{"not found", 404, 1, "", errRegistryImage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if calls.Add(1) == 2 && tc.want == nil {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				w.Header().Set("Retry-After", tc.retryAfter)
+				w.WriteHeader(tc.status)
+			}))
+			defer server.Close()
+			origin, err := url.Parse(server.URL + "/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			archive := registryArchive{client: server.Client(), origin: *origin}
+			reply, err := archive.get(t.Context(), "blobs", "digest")
+			if reply != nil {
+				_ = reply.Body.Close()
+			}
+			if !errors.Is(err, tc.want) || int(calls.Load()) != tc.calls {
+				t.Fatalf("calls=%d err=%v", calls.Load(), err)
+			}
+		})
 	}
 }

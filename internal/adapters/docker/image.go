@@ -88,6 +88,10 @@ func (e *Executor) loadRegistryImage(ctx context.Context, ref string, credential
 		return errcode.RUN002
 	}
 	if err := e.registryArchive(ctx, archive, ref, credential); err != nil {
+		if ctx.Err() != nil || errors.Is(err, errcode.PROVIDER002) ||
+			errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return unknown(ctx)
+		}
 		return errcode.RUN002
 	}
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
@@ -96,9 +100,12 @@ func (e *Executor) loadRegistryImage(ctx context.Context, ref string, credential
 	loaded, err := e.engine.ImageLoad(ctx, archive, client.ImageLoadWithQuiet(true),
 		client.ImageLoadWithPlatforms(ocispec.Platform{OS: "linux", Architecture: goruntime.GOARCH}))
 	if err != nil {
-		return errcode.RUN002
+		return unknown(ctx)
 	}
 	if err := errors.Join(readImageLoadProgress(loaded), loaded.Close()); err != nil {
+		if ctx.Err() != nil || !errors.Is(err, errcode.RUN002) {
+			return unknown(ctx)
+		}
 		return errcode.RUN002
 	}
 	return nil
