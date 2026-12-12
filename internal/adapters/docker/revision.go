@@ -18,6 +18,13 @@ import (
 
 func (e *Executor) ensureRevision(ctx context.Context, input runtime.ResolvedPlacement, applied runtime.AppliedResource,
 	credential secretvalue.Value, values []runtime.DockerSecretValue) error {
+	if input.RestartOrdinal != 0 && applied.RevisionID != input.RevisionID {
+		return conflict()
+	}
+	if applied.RevisionID == input.RevisionID && input.RestartOrdinal < applied.RestartOrdinal {
+		return errcode.AGENT003
+	}
+	replacing := input.RestartOrdinal > applied.RestartOrdinal
 	current, err := e.targetContainer(ctx, input)
 	if err != nil {
 		return err
@@ -26,17 +33,12 @@ func (e *Executor) ensureRevision(ctx context.Context, input runtime.ResolvedPla
 	if err != nil {
 		return err
 	}
-	writers, err := e.volumeWriters(ctx, input, current.ID)
+	writer, err := e.volumeWriters(ctx, input, current.ID)
 	if err != nil {
 		return err
 	}
-	replacing := input.RestartOrdinal != 0 && applied.RevisionID == input.RevisionID &&
-		applied.RestartOrdinal != input.RestartOrdinal
-	if input.RestartOrdinal != 0 && applied.RevisionID != input.RevisionID {
-		return conflict()
-	}
 	if replacing && input.Docker.StopBeforeStart() {
-		writers, err = e.restartWriters(ctx, input, applied.RestartOrdinal, writers)
+		writer, err = e.restartWriter(ctx, input, applied.RestartOrdinal, writer)
 		if err != nil {
 			return err
 		}
@@ -57,19 +59,26 @@ func (e *Executor) ensureRevision(ctx context.Context, input runtime.ResolvedPla
 			return err
 		}
 	}
-	return e.cutover(ctx, input, current, netID, imageID, writers, replacing, values)
+	return e.cutover(ctx, input, current, netID, imageID, writer, replacing, values)
 }
 
-func (e *Executor) restartWriters(ctx context.Context, input runtime.ResolvedPlacement, ordinal uint64, writers []string) ([]string, error) {
+type revisionWriter struct {
+	id      string
+	stopped bool
+}
+
+func (e *Executor) restartWriter(ctx context.Context, input runtime.ResolvedPlacement, ordinal uint64, writer revisionWriter) (revisionWriter, error) {
 	input.RestartOrdinal = ordinal
 	prior, err := e.targetContainer(ctx, input)
 	if err != nil {
-		return nil, err
+		return revisionWriter{}, err
 	}
-	if prior.ID == "" || (len(writers) > 0 && writers[0] != prior.ID) {
-		return nil, conflict()
+	if prior.ID == "" || (writer.id != "" && writer.id != prior.ID) {
+		return revisionWriter{}, conflict()
 	}
-	return []string{prior.ID}, nil
+	// A replay after Stop still needs the old ID if the candidate fails.
+	stopped := prior.State.Status == container.StateExited && !prior.State.Running && !prior.State.Restarting
+	return revisionWriter{id: prior.ID, stopped: stopped}, nil
 }
 
 func (e *Executor) targetContainer(ctx context.Context, input runtime.ResolvedPlacement) (container.InspectResponse, error) {
@@ -94,7 +103,7 @@ func (e *Executor) inspectOwnedContainer(ctx context.Context, input runtime.Reso
 		return item, err
 	}
 	ordinal, validOrdinal := instanceOrdinal(item.Config.Labels)
-	if !validOrdinal || ordinal != input.RestartOrdinal || !labelsMatch(item.Config.Labels, resourceLabels(input)) ||
+	if item.ID != id || !validOrdinal || ordinal != input.RestartOrdinal || !labelsMatch(item.Config.Labels, resourceLabels(input)) ||
 		item.Config.Labels[revisionLabel] != input.RevisionID.String() ||
 		item.Name != "/"+containerName(input) {
 		return container.InspectResponse{}, conflict()
@@ -103,7 +112,7 @@ func (e *Executor) inspectOwnedContainer(ctx context.Context, input runtime.Reso
 }
 
 func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement, current container.InspectResponse,
-	netID, imageID string, writers []string, replacing bool, values []runtime.DockerSecretValue) error {
+	netID, imageID string, writer revisionWriter, replacing bool, values []runtime.DockerSecretValue) error {
 	if current.ID == "" {
 		var err error
 		current, err = e.create(ctx, input, netID, imageID)
@@ -111,23 +120,26 @@ func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement,
 			return err
 		}
 	}
-	for _, id := range writers {
-		if err := e.stop(ctx, id); err != nil {
-			return err
+	if writer.id != "" && !writer.stopped {
+		if err := e.stopWithTimeout(ctx, writer.id, 0); err != nil {
+			// Stop may have taken effect even if its response was lost.
+			if cleanup := e.restoreRevision(ctx, input, current.ID, writer.id); cleanup != nil {
+				return cleanup
+			}
+			return unknown(ctx)
 		}
 	}
 	err := e.startRevision(ctx, input, current, netID, imageID, values)
 	if err == nil {
 		return nil
 	}
-	if replacing {
-		if cleanup := e.restoreRevision(ctx, input, current.ID, writers, true); cleanup != nil {
+	if replacing || writer.id != "" {
+		if cleanup := e.restoreRevision(ctx, input, current.ID, writer.id); cleanup != nil {
 			return cleanup
 		}
-		return errcode.RUN002
 	}
-	if len(writers) == 1 {
-		_ = e.restoreRevision(ctx, input, current.ID, writers, false)
+	if replacing {
+		return errcode.RUN002
 	}
 	return err
 }
@@ -139,11 +151,11 @@ func (e *Executor) startRevision(ctx context.Context, input runtime.ResolvedPlac
 			return err
 		}
 	}
-	observed, err := e.inspectContainer(ctx, current.ID)
+	observed, err := e.inspectOwnedContainer(ctx, input, current.ID)
 	if err != nil {
 		return err
 	}
-	if observed.State.Status != container.StateRunning || !matchesContainer(observed, input, netID, imageID) {
+	if !runningWorkload(observed.State) || !matchesContainer(observed, input, netID, imageID) {
 		return unknown(ctx)
 	}
 	if e.uplink != nil {
@@ -167,11 +179,14 @@ func (e *Executor) waitReady(ctx context.Context, input runtime.ResolvedPlacemen
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
+		if ctx.Err() != nil {
+			return errcode.RUN002
+		}
 		item, err := e.inspectOwnedContainer(ctx, input, id)
 		if err != nil {
 			return err
 		}
-		if !item.State.Running || !matchesContainer(item, input, netID, imageID) {
+		if !runningWorkload(item.State) || !matchesContainer(item, input, netID, imageID) {
 			return errcode.RUN002
 		}
 		replica, err := observedReplica(input.Resource.ID, item)
@@ -190,8 +205,11 @@ func (e *Executor) waitReady(ctx context.Context, input runtime.ResolvedPlacemen
 }
 
 func (e *Executor) probeRevision(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica, health runtime.BackendHealth) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	if e.readiness != nil {
-		return e.ready(ctx, replica)
+		return e.ready(ctx, replica, health)
 	}
 	if e.uplink == nil {
 		return item.State.Health != nil && item.State.Health.Status == container.Healthy
@@ -199,34 +217,37 @@ func (e *Executor) probeRevision(ctx context.Context, item container.InspectResp
 	return e.probeThroughUplink(ctx, item, replica, health)
 }
 
-func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPlacement, candidate string, writers []string, verify bool) error {
+func runningWorkload(state *container.State) bool {
+	return state.Status == container.StateRunning && state.Running && !state.Paused && !state.Restarting && !state.Dead
+}
+
+func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPlacement, candidate, prior string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 	defer cancel()
+	var uplinkErr error
 	if e.uplink != nil {
-		_ = e.retireUplink(ctx, input, 0)
-	}
-	if err := e.stop(ctx, candidate); err != nil {
-		return err
+		uplinkErr = e.retireUplink(ctx, input, 0)
 	}
 	// Removing the candidate also fences a delayed Start by its old container ID.
-	if _, err := e.engine.ContainerRemove(ctx, candidate, client.ContainerRemoveOptions{}); err != nil {
-		return unknown(ctx)
+	if err := e.stopAndRemove(ctx, candidate, 0, false); err != nil {
+		return err
 	}
 	if len(input.Docker.Secrets) != 0 {
 		if err := e.removeSecretWrapper(ctx, input); err != nil {
 			return err
 		}
 	}
-	for _, prior := range writers {
+	if prior != "" {
 		if _, err := e.engine.ContainerStart(ctx, prior, client.ContainerStartOptions{}); err != nil {
 			return unknown(ctx)
 		}
-		if verify {
-			item, err := e.inspectContainer(ctx, prior)
-			if err != nil || !item.State.Running {
-				return unknown(ctx)
-			}
+		item, err := e.inspectContainer(ctx, prior)
+		if err != nil || item.ID != prior || !labelsMatch(item.Config.Labels, resourceLabels(input)) || !runningWorkload(item.State) {
+			return unknown(ctx)
 		}
+	}
+	if uplinkErr != nil {
+		return unknown(ctx)
 	}
 	return nil
 }
@@ -267,7 +288,7 @@ func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, 
 	if err != nil || result.ID == "" {
 		return container.InspectResponse{}, unknown(ctx)
 	}
-	return e.inspectContainer(ctx, result.ID)
+	return e.inspectOwnedContainer(ctx, input, result.ID)
 }
 
 func matchesContainer(item container.InspectResponse, input runtime.ResolvedPlacement, netID, imageID string) bool {
@@ -281,30 +302,30 @@ func matchesContainer(item container.InspectResponse, input runtime.ResolvedPlac
 	return false
 }
 
-func (e *Executor) volumeWriters(ctx context.Context, input runtime.ResolvedPlacement, currentID string) ([]string, error) {
-	var writers []string
+func (e *Executor) volumeWriters(ctx context.Context, input runtime.ResolvedPlacement, currentID string) (revisionWriter, error) {
+	var writer revisionWriter
 	for _, spec := range input.Docker.Volumes {
 		name := volumeName(spec.ClaimID)
 		exists, err := e.inspectVolume(ctx, input, name, spec)
 		if err != nil {
-			return nil, err
+			return revisionWriter{}, err
 		}
 		if !exists {
 			continue
 		}
 		id, err := e.volumeWriter(ctx, input, name, currentID)
 		if err != nil {
-			return nil, err
+			return revisionWriter{}, err
 		}
 		if id == "" {
 			continue
 		}
-		if len(writers) != 0 && writers[0] != id {
-			return nil, conflict()
+		if writer.id != "" && writer.id != id {
+			return revisionWriter{}, conflict()
 		}
-		writers = []string{id}
+		writer.id = id
 	}
-	return writers, nil
+	return writer, nil
 }
 
 func (e *Executor) volumeWriter(ctx context.Context, input runtime.ResolvedPlacement, name, currentID string) (string, error) {
@@ -323,7 +344,7 @@ func (e *Executor) volumeWriter(ctx context.Context, input runtime.ResolvedPlace
 		if err != nil {
 			return "", err
 		}
-		if !labelsMatch(attached.Config.Labels, resourceLabels(input)) {
+		if attached.ID != item.ID || !labelsMatch(attached.Config.Labels, resourceLabels(input)) {
 			return "", conflict()
 		}
 		if !attached.State.Running && !attached.State.Restarting {
@@ -353,11 +374,7 @@ func (e *Executor) retire(ctx context.Context, input runtime.ResolvedPlacement) 
 		grace = 0
 	}
 	if item.ID != "" {
-		if err := e.stopWithTimeout(ctx, item.ID, grace); err != nil {
-			return err
-		}
-		_, err = e.engine.ContainerRemove(ctx, item.ID, client.ContainerRemoveOptions{})
-		if err := removal(ctx, err); err != nil {
+		if err := e.stopAndRemove(ctx, item.ID, grace, false); err != nil {
 			return err
 		}
 	}
@@ -367,8 +384,12 @@ func (e *Executor) retire(ctx context.Context, input runtime.ResolvedPlacement) 
 	return e.removeNetwork(ctx, input)
 }
 
-func (e *Executor) stop(ctx context.Context, id string) error {
-	return e.stopWithTimeout(ctx, id, 0)
+func (e *Executor) stopAndRemove(ctx context.Context, id string, timeout time.Duration, removeVolumes bool) error {
+	err := e.stopWithTimeout(ctx, id, timeout)
+	if err == nil {
+		_, err = e.engine.ContainerRemove(ctx, id, client.ContainerRemoveOptions{RemoveVolumes: removeVolumes})
+	}
+	return removal(ctx, err)
 }
 
 func (e *Executor) stopWithTimeout(ctx context.Context, id string, timeout time.Duration) error {
@@ -377,14 +398,15 @@ func (e *Executor) stopWithTimeout(ctx context.Context, id string, timeout time.
 		seconds = int(timeout / time.Second)
 	}
 	_, err := e.engine.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: &seconds})
-	if err := removal(ctx, err); err != nil {
-		return err
-	}
-	item, err := e.inspectContainer(ctx, id)
 	if err != nil {
 		return err
 	}
-	if item.ID != "" && (item.State.Running || item.State.Restarting) {
+	result, err := e.engine.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if err != nil {
+		return err
+	}
+	item := result.Container
+	if item.ID != id || item.Config == nil || item.State == nil || item.State.Running || item.State.Restarting {
 		return unknown(ctx)
 	}
 	return nil

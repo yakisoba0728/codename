@@ -188,11 +188,7 @@ func (e *Executor) retireUplink(ctx context.Context, input runtime.ResolvedPlace
 	if err != nil || relay.ID == "" {
 		return err
 	}
-	if err := e.stopWithTimeout(ctx, relay.ID, grace); err != nil {
-		return err
-	}
-	_, err = e.engine.ContainerRemove(ctx, relay.ID, client.ContainerRemoveOptions{RemoveVolumes: true})
-	return removal(ctx, err)
+	return e.stopAndRemove(ctx, relay.ID, grace, true)
 }
 
 func (e *Executor) findUplink(ctx context.Context, name string, labels map[string]string) (container.InspectResponse, error) {
@@ -210,7 +206,7 @@ func (e *Executor) findUplink(ctx context.Context, name string, labels map[strin
 		if err != nil {
 			return container.InspectResponse{}, err
 		}
-		if item.Name != "/"+name || !labelsMatch(item.Config.Labels, labels) {
+		if item.ID != summary.ID || item.Name != "/"+name || !labelsMatch(item.Config.Labels, labels) {
 			return container.InspectResponse{}, conflict()
 		}
 		return item, nil
@@ -314,18 +310,23 @@ func (e *Executor) probeThroughUplink(ctx context.Context, item container.Inspec
 		return false
 	}
 	result, err := e.engine.ExecInspect(ctx, exec.ID, client.ExecInspectOptions{})
-	return err == nil && !result.Running && result.ExitCode == 0
+	return err == nil && ctx.Err() == nil && !result.Running && result.ExitCode == 0
+}
+
+func readinessStatusRange(health runtime.BackendHealth) (uint16, uint16) {
+	if health.SuccessMin == 0 {
+		return 200, 499
+	}
+	return health.SuccessMin, health.SuccessMax
 }
 
 func uplinkProbeCommand(endpoint netip.AddrPort, health runtime.BackendHealth) []string {
-	path, minimum, maximum := health.Path, health.SuccessMin, health.SuccessMax
+	path := health.Path
+	minimum, maximum := readinessStatusRange(health)
 	if health.Kind == runtime.ProbeTCP {
 		path = ""
 	} else if path == "" {
 		path = "/"
-	}
-	if minimum == 0 {
-		minimum, maximum = 200, 499
 	}
 	return []string{uplinkBinary, "runtime-probe", endpoint.String(), path, strconv.Itoa(int(minimum)), strconv.Itoa(int(maximum))}
 }

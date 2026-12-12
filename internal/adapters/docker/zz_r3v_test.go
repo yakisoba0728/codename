@@ -106,12 +106,13 @@ func TestInterruptedWriterStartRestoresPriorWriter(t *testing.T) {
 		mutate("POST", "/containers/prior/stop", ""), inspectFixture(prior, "prior", "exited", containerLabels(prior)),
 		exchange{method: "POST", path: "/containers/current/start", status: 500},
 		mutate("POST", "/containers/current/stop", ""), inspectFixture(in, "current", "exited", containerLabels(in)),
-		mutate("DELETE", "/containers/current", ""), mutate("POST", "/containers/prior/start", ""))
+		mutate("DELETE", "/containers/current", ""), mutate("POST", "/containers/prior/start", ""),
+		inspectFixture(prior, "prior", "running", containerLabels(prior)))
 	var current container.InspectResponse
 	if err := json.Unmarshal([]byte(inspectFixture(in, "current", "created", containerLabels(in)).body), &current); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.cutover(t.Context(), in, current, "network-id", "image-id", []string{"prior"}, false, nil); errcode.Of(err) != errcode.WORK002 {
+	if err := e.cutover(t.Context(), in, current, "network-id", "image-id", revisionWriter{id: "prior"}, false, nil); errcode.Of(err) != errcode.WORK002 {
 		t.Fatalf("writer 시작 실패 분류: %v", err)
 	}
 }
@@ -125,15 +126,15 @@ func TestObservationRequiresEvidenceForCurrentRevision(t *testing.T) {
 		TLSValid:     true, StatusCode: 404, Revision: in.RevisionID,
 	}
 	e.readiness = func(context.Context, runtime.DockerReplica) (runtime.PublicProbe, error) { return evidence, nil }
-	if !e.ready(t.Context(), replica) {
+	if !e.ready(t.Context(), replica, runtime.BackendHealth{}) {
 		t.Fatal("현재 리비전의 검증된 404 응답을 준비로 보지 않음")
 	}
 	evidence.Revision = work.ID{99}
-	if e.ready(t.Context(), replica) {
+	if e.ready(t.Context(), replica, runtime.BackendHealth{}) {
 		t.Fatal("다른 리비전의 응답을 준비로 봄")
 	}
 	evidence.Revision, evidence.StatusCode = in.RevisionID, 500
-	if e.ready(t.Context(), replica) {
+	if e.ready(t.Context(), replica, runtime.BackendHealth{}) {
 		t.Fatal("500 응답을 준비로 봄")
 	}
 }
