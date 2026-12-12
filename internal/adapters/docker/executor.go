@@ -36,6 +36,8 @@ type AppliedReader interface {
 type ReadinessProbe func(context.Context, runtime.DockerReplica) (runtime.PublicProbe, error)
 
 // RegistryArchive writes a verified image archive for the exact approved reference.
+// A permanent rejection must be marked REQ006 or RUN002. An unclassified
+// transport error cannot establish that the image is invalid.
 type RegistryArchive func(context.Context, io.Writer, string, secretvalue.Value) error
 
 type Options struct {

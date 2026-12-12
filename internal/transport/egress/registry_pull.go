@@ -32,7 +32,7 @@ const (
 	registryArchiveLimit  = 2 << 30
 )
 
-var errRegistryImage = errors.New("registry image failed to verify")
+var errRegistryImage = errcode.New(errcode.REQ006, errors.New("registry image failed to verify"))
 
 type registryDescriptor struct {
 	MediaType   string            `json:"mediaType"`

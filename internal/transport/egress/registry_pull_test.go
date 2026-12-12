@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
@@ -260,5 +261,37 @@ func TestRegistryRetriesTemporaryResponseBeforeReadingBody(t *testing.T) {
 				t.Fatalf("calls=%d err=%v", calls.Load(), err)
 			}
 		})
+	}
+}
+
+func TestRegistryStalledBlobStopsAtWorkDeadline(t *testing.T) {
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "4")
+		_, _ = w.Write([]byte("a"))
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+			return
+		}
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	origin, err := url.Parse(server.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := registryArchive{client: server.Client(), origin: *origin, archive: tar.NewWriter(io.Discard),
+		written: make(map[string]int64), remaining: 4}
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	err = archive.blob(ctx, registryDescriptor{Digest: registryDigest(sha256.Sum256([]byte("abcd"))), Size: 4})
+	select {
+	case <-started:
+	default:
+		t.Fatal("blob transfer never started")
+	}
+	if !errors.Is(err, errcode.PROVIDER002) || !errors.Is(ctx.Err(), context.DeadlineExceeded) || len(archive.written) != 0 {
+		t.Fatalf("partial transfer err=%v ctx=%v recorded=%v", err, ctx.Err(), archive.written)
 	}
 }

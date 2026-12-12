@@ -88,11 +88,10 @@ func (e *Executor) loadRegistryImage(ctx context.Context, ref string, credential
 		return errcode.RUN002
 	}
 	if err := e.registryArchive(ctx, archive, ref, credential); err != nil {
-		if ctx.Err() != nil || errors.Is(err, errcode.PROVIDER002) ||
-			errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-			return unknown(ctx)
+		if ctx.Err() == nil && (errors.Is(err, errcode.REQ006) || errors.Is(err, errcode.RUN002)) {
+			return errcode.RUN002
 		}
-		return errcode.RUN002
+		return unknown(ctx)
 	}
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		return errcode.RUN002

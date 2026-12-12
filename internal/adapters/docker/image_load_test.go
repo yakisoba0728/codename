@@ -59,7 +59,8 @@ func TestPrivatePullSeparatesInterruptedAndRejectedArchives(t *testing.T) {
 	}{
 		{"deadline", context.DeadlineExceeded, errcode.WORK002},
 		{"unavailable", errcode.PROVIDER002, errcode.WORK002},
-		{"invalid archive", errors.New("failed digest verification"), errcode.RUN002},
+		{"transport", errors.New("temporary archive failure"), errcode.WORK002},
+		{"invalid archive", errcode.New(errcode.REQ006, errors.New("failed digest verification")), errcode.RUN002},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := testPlacement()
