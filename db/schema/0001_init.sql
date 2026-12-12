@@ -4053,6 +4053,9 @@ ALTER TABLE approved_docker_placement_members
 ALTER TABLE agent_progress_checkpoints ADD COLUMN kubernetes_replicas_capable boolean NOT NULL DEFAULT false;
 GRANT SELECT (kubernetes_replicas_capable) ON agent_progress_checkpoints TO codename_api;
 
+-- 0160 · 조직별 작업 목록의 시간순 페이지
+CREATE INDEX operations_org_history ON operations (org_id, created_at DESC, id DESC);
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;

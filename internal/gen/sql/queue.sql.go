@@ -249,7 +249,7 @@ func (q *Queries) MarkReceiptProcessed(ctx context.Context, arg MarkReceiptProce
 const pendingStepNotices = `-- name: PendingStepNotices :many
 SELECT id FROM outbox
 WHERE org_id = $1 AND event_kind = 'operation.step'
-    AND published_at IS NULL AND visible_at <= clock_timestamp()
+    AND published_at IS NULL AND visible_at <= statement_timestamp()
 ORDER BY visible_at, id LIMIT 64
 `
 
@@ -314,7 +314,7 @@ func (q *Queries) ShareTrustLock(ctx context.Context, installationID pgtype.UUID
 const takeDispatchOrg = `-- name: TakeDispatchOrg :one
 WITH due AS (
     SELECT org_id FROM dispatch_organizations
-    WHERE next_check_at <= clock_timestamp()
+    WHERE next_check_at <= statement_timestamp()
     ORDER BY next_check_at, org_id LIMIT 1 FOR UPDATE SKIP LOCKED
 )
 UPDATE dispatch_organizations AS d

@@ -27,41 +27,56 @@ AND (sqlc.narg(before_at)::timestamptz IS NULL
 ORDER BY expires_at DESC, id DESC, kind DESC LIMIT sqlc.arg(page_limit);
 
 -- name: ReadOperationHistory :many
-SELECT o.id, o.project_id, o.environment_id, o.plan_id, o.subject_id, o.subject_kind, o.action,
-    o.release_id, o.phase, o.reason, o.created_at, o.finished_at, o.failure_class,
-       coalesce(CASE WHEN o.reason = 'risk-escalated' THEN (
-           SELECT a.safe_fields->>'detail' FROM audit_events a
-           WHERE a.org_id = o.org_id AND a.operation_id = o.id AND a.action = 'operation.risk-escalated'
-           ORDER BY a.id DESC LIMIT 1
-       ) END, '')::text AS reason_detail,
-       coalesce((
-           SELECT e.payload #>> '{data,reason}' FROM domain_events e
-           WHERE e.org_id=o.org_id AND e.source='/api/v1/operations/' || o.id::text
-             AND e.event_type='example.codename.operation.failed' AND o.phase='Failed'
-           ORDER BY e.occurred_at DESC,e.id DESC LIMIT 1
-       ), '')::text AS failure_code
-FROM operations o
-WHERE o.org_id = sqlc.arg(org_id)
-AND (sqlc.narg(project_id)::uuid IS NULL OR o.project_id = sqlc.narg(project_id))
-AND (sqlc.narg(environment_id)::uuid IS NULL OR o.environment_id = sqlc.narg(environment_id))
-AND (sqlc.narg(application_id)::uuid IS NULL OR (o.subject_kind = 'Application' AND o.subject_id = sqlc.narg(application_id)))
-AND (sqlc.arg(scope_filter)::text = '' OR o.scope_kind = sqlc.arg(scope_filter))
-AND (cardinality(sqlc.arg(phases)::text[]) = 0 OR o.phase::text = ANY(sqlc.arg(phases)::text[]))
-AND (sqlc.narg(target_id)::uuid IS NULL OR EXISTS (
-    SELECT FROM release_target_states r
-    JOIN targets t ON t.org_id = r.org_id AND t.id = r.target_id
-    WHERE r.org_id = o.org_id AND r.release_id = o.release_id
-    AND sqlc.narg(target_id) IN (r.target_id, t.server_id, t.cluster_id)
-) OR EXISTS (
-    SELECT FROM operation_steps s JOIN targets t ON t.org_id = s.org_id AND t.id = s.target_id
-    WHERE s.org_id = o.org_id AND s.operation_id = o.id
-    AND sqlc.narg(target_id) IN (s.target_id, t.server_id, t.cluster_id)
-))
-AND (sqlc.narg(from_at)::timestamptz IS NULL OR o.created_at >= sqlc.narg(from_at))
-AND (sqlc.narg(until_at)::timestamptz IS NULL OR o.created_at < sqlc.narg(until_at))
-AND (sqlc.narg(before_at)::timestamptz IS NULL
-     OR (o.created_at, o.id, o.org_id) < (sqlc.narg(before_at), sqlc.narg(before_id)::uuid, sqlc.narg(before_org)::uuid))
-ORDER BY o.created_at DESC, o.id DESC LIMIT sqlc.arg(page_limit);
+-- Keep both parts of the cursor indexable under RLS even with a generic plan.
+WITH history AS NOT MATERIALIZED (
+    SELECT o.id, o.project_id, o.environment_id, o.plan_id, o.subject_id, o.subject_kind, o.action,
+        o.release_id, o.phase, o.reason, o.created_at, o.finished_at, o.failure_class,
+        coalesce(CASE WHEN o.reason = 'risk-escalated' THEN (
+            SELECT a.safe_fields->>'detail' FROM audit_events a
+            WHERE a.org_id = o.org_id AND a.operation_id = o.id AND a.action = 'operation.risk-escalated'
+            ORDER BY a.id DESC LIMIT 1
+        ) END, '')::text AS reason_detail,
+        coalesce(CASE WHEN o.phase = 'Failed' THEN (
+            SELECT e.payload #>> '{data,reason}' FROM domain_events e
+            WHERE e.org_id=o.org_id AND e.source='/api/v1/operations/' || o.id::text
+              AND e.event_type='example.codename.operation.failed'
+            ORDER BY e.occurred_at DESC,e.id DESC LIMIT 1
+        ) END, '')::text AS failure_code
+    FROM operations o
+    WHERE o.org_id = sqlc.arg(org_id)
+    AND (sqlc.narg(project_id)::uuid IS NULL OR o.project_id = sqlc.narg(project_id))
+    AND (sqlc.narg(environment_id)::uuid IS NULL OR o.environment_id = sqlc.narg(environment_id))
+    AND (sqlc.narg(application_id)::uuid IS NULL OR (o.subject_kind = 'Application' AND o.subject_id = sqlc.narg(application_id)))
+    AND (sqlc.arg(scope_filter)::text = '' OR o.scope_kind = sqlc.arg(scope_filter))
+    AND (cardinality(sqlc.arg(phases)::text[]) = 0 OR o.phase::text = ANY(sqlc.arg(phases)::text[]))
+    AND (sqlc.narg(target_id)::uuid IS NULL OR EXISTS (
+        SELECT FROM release_target_states r
+        JOIN targets t ON t.org_id = r.org_id AND t.id = r.target_id
+        WHERE r.org_id = o.org_id AND r.release_id = o.release_id
+        AND sqlc.narg(target_id) IN (r.target_id, t.server_id, t.cluster_id)
+    ) OR EXISTS (
+        SELECT FROM operation_steps s JOIN targets t ON t.org_id = s.org_id AND t.id = s.target_id
+        WHERE s.org_id = o.org_id AND s.operation_id = o.id
+        AND sqlc.narg(target_id) IN (s.target_id, t.server_id, t.cluster_id)
+    ))
+    AND o.created_at >= greatest(sqlc.narg(from_at)::timestamptz, '-infinity'::timestamptz)
+    AND (sqlc.narg(until_at)::timestamptz IS NULL OR o.created_at < sqlc.narg(until_at))
+)
+(
+    SELECT * FROM history
+    WHERE created_at = sqlc.narg(before_at)::timestamptz AND id <= sqlc.narg(before_id)::uuid
+      AND (id < sqlc.narg(before_id)::uuid OR sqlc.arg(org_id)::uuid < sqlc.narg(before_org)::uuid)
+    ORDER BY created_at DESC, id DESC LIMIT sqlc.arg(page_limit)
+)
+UNION ALL
+(
+    SELECT * FROM history
+    WHERE created_at <= least('infinity'::timestamptz,
+        sqlc.narg(before_at)::timestamptz - interval '1 microsecond',
+        sqlc.narg(until_at)::timestamptz - interval '1 microsecond')
+    ORDER BY created_at DESC, id DESC LIMIT sqlc.arg(page_limit)
+)
+ORDER BY created_at DESC, id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: ReadEventHistory :many
 WITH events AS (

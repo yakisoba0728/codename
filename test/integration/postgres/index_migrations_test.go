@@ -87,6 +87,16 @@ type indexHarness struct {
 	goose    func(timeout string, args ...string) error
 }
 
+func newIndexHarness(t *testing.T, ctx context.Context, admin *pgx.Conn, adminDSN, root, migratorDSN string) *indexHarness {
+	t.Helper()
+	envfile := migrationEnv(t, migratorDSN, "codename_migrator")
+	return &indexHarness{ctx: ctx, admin: admin, adminDSN: adminDSN, root: root, goose: func(timeout string, args ...string) error {
+		return runCommand(t, ctx, os.Getenv("CN_TEST_GOOSE"), append([]string{"-env", envfile,
+			"-dir", filepath.Join(root, "db/migrations"), "-table", "codename_migrations.goose_db_version",
+			"-timeout", timeout}, args...)...)
+	}}
+}
+
 // checkOnlineIndexMigrations starts from an empty schema just before the
 // online index migrations. Each step runs Up while writers load its table and
 // an open snapshot or reader holds the concurrent DDL, then Down and Up again
@@ -98,12 +108,7 @@ type indexHarness struct {
 // distribution. The schema is left fully migrated and empty.
 func checkOnlineIndexMigrations(t *testing.T, ctx context.Context, admin *pgx.Conn, adminDSN, root string, dsns map[string]string) {
 	t.Helper()
-	envfile := migrationEnv(t, dsns["migrator"], "codename_migrator")
-	h := &indexHarness{ctx: ctx, admin: admin, adminDSN: adminDSN, root: root, goose: func(timeout string, args ...string) error {
-		return runCommand(t, ctx, os.Getenv("CN_TEST_GOOSE"), append([]string{"-env", envfile,
-			"-dir", filepath.Join(root, "db/migrations"), "-table", "codename_migrations.goose_db_version",
-			"-timeout", timeout}, args...)...)
-	}}
+	h := newIndexHarness(t, ctx, admin, adminDSN, root, dsns["migrator"])
 	steps := indexSteps()
 	for i := range steps {
 		steps[i].version = migrationVersion(t, root, steps[i].suffix)

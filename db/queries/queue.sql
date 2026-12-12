@@ -46,7 +46,7 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(outbox_id) AND published_at IS
 -- name: TakeDispatchOrg :one
 WITH due AS (
     SELECT org_id FROM dispatch_organizations
-    WHERE next_check_at <= clock_timestamp()
+    WHERE next_check_at <= statement_timestamp()
     ORDER BY next_check_at, org_id LIMIT 1 FOR UPDATE SKIP LOCKED
 )
 UPDATE dispatch_organizations AS d
@@ -57,7 +57,7 @@ RETURNING d.org_id;
 -- name: PendingStepNotices :many
 SELECT id FROM outbox
 WHERE org_id = sqlc.arg(org_id) AND event_kind = 'operation.step'
-    AND published_at IS NULL AND visible_at <= clock_timestamp()
+    AND published_at IS NULL AND visible_at <= statement_timestamp()
 ORDER BY visible_at, id LIMIT 64;
 
 -- name: InsertReceiptFrame :exec
