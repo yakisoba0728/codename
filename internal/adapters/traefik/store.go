@@ -30,6 +30,9 @@ type routeConfig struct {
 	Installation runtime.ID                 `json:",omitzero"`
 	Organization runtime.ID                 `json:",omitzero"`
 	Target       runtime.ID                 `json:",omitzero"`
+
+	// Keep the original precondition for retries after the predecessor has been replaced.
+	ExpectedTransition runtime.Digest `json:",omitzero"`
 }
 
 type confirmedRoute struct {

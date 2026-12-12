@@ -116,6 +116,70 @@ func TestBoundRouteSurvivesRestartAndRejectsMismatchedTransition(t *testing.T) {
 	}
 }
 
+func TestConfirmedTransitionReplayAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	f := &fixture{directory: t.TempDir()}
+	if err := os.Chmod(f.directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prior := fixtureIntent(1, "10.2.0.1")
+	prior.Group = work.ID{6}
+	prior.Backends[0].Binding = work.RouteBackendBinding{ID: work.ID{7}, Revision: work.ID{8}, Placement: work.ID{9}, Target: work.ID{10}}
+	initial := verifiedAction(t, work.EdgeRouteAction{Intent: prior, Profile: "edge"}, 1)
+	loaded := backendURL(prior.Backends[0])
+	opts := Options{
+		Target: initial.Target(), Installation: initial.Key().InstallationID, EntryPoint: "web",
+		BackendProbe: func(context.Context, runtime.ApprovedEndpoint, string) (int, error) { return 200, nil },
+		LoadedBackends: func(context.Context, runtime.ResourceRef, runtime.ApprovedHostname, string) ([]string, error) {
+			return []string{loaded}, nil
+		},
+	}
+	r, err := New(ctx, f.directory, f.probe, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { closeTransitionRenderer(t, r) }()
+	if _, err := r.ApplySigned(ctx, initial); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := workcodec.RouteTransitionDigest(workcodec.RouteTransition(prior))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := fixtureIntent(2, "10.2.0.2")
+	next.Group, next.Backends[0].Binding = prior.Group, prior.Backends[0].Binding
+	current, err := workcodec.RouteTransitionDigest(workcodec.RouteTransition(next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	action := work.EdgeRouteAction{Intent: next, Profile: "edge", ExpectedTransition: expected}
+	envelope := verifiedAction(t, action, 1)
+	receipt, err := r.ApplySigned(ctx, envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeTransitionRenderer(t, r)
+	r, err = New(ctx, f.directory, f.probe, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTransitionPreserved(t, r, next.Resource, func() {
+		if _, err := r.ApplySigned(ctx, envelope); !errors.Is(err, ErrRoute) {
+			t.Fatalf("replay ignored stale provider backends: %v", err)
+		}
+		loaded = backendURL(next.Backends[0])
+		for _, digest := range []work.Digest{current, {}} {
+			action.ExpectedTransition = digest
+			if _, err := r.ApplySigned(ctx, verifiedAction(t, action, 1)); !errors.Is(err, ErrRoute) {
+				t.Fatalf("replay accepted changed precondition: %v", err)
+			}
+		}
+		if got, err := r.ApplySigned(ctx, envelope); err != nil || got != receipt {
+			t.Fatalf("replayed receipt = %+v, err = %v, want %+v", got, err, receipt)
+		}
+	})
+}
+
 func assertTransitionPreserved(t *testing.T, r *Renderer, ref runtime.ResourceRef, attempt func()) {
 	t.Helper()
 	before, err := r.readRegular(activePath(ref))
@@ -125,7 +189,7 @@ func assertTransitionPreserved(t *testing.T, r *Renderer, ref runtime.ResourceRe
 	attempt()
 	after, err := r.readRegular(activePath(ref))
 	if err != nil || !bytes.Equal(after, before) {
-		t.Fatalf("a failed transition changed the watched configuration: %v", err)
+		t.Fatalf("transition attempt changed the watched configuration: %v", err)
 	}
 }
 
