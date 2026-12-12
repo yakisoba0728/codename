@@ -49,6 +49,13 @@ var operationEvents = map[model.OperationPhase]EventType{
 	model.OperationCancelled: OperationCancelled,
 }
 
+var notificationFamilies = map[model.Action]string{
+	"planAppDeploy":       "deployment",
+	"planReleaseRollback": "deployment",
+	"planBackupCreate":    "backup",
+	"planBackupVerify":    "backup",
+}
+
 // ForAction accepts only lifecycle types produced by the operation's action.
 // A channel subscribed to both receives the more specific type.
 func (e OperationEvent) ForAction(action model.Action, requested EventType) (OperationEvent, bool) {
@@ -58,13 +65,8 @@ func (e OperationEvent) ForAction(action model.Action, requested EventType) (Ope
 	if requested == e.kind {
 		return e, true
 	}
-	var family string
-	switch action {
-	case "planAppDeploy", "planReleaseRollback":
-		family = "deployment"
-	case "planBackupCreate", "planBackupVerify":
-		family = "backup"
-	default:
+	family, ok := notificationFamilies[action]
+	if !ok {
 		return OperationEvent{}, false
 	}
 	specific := EventType(strings.Replace(string(e.kind), ".operation.", "."+family+".", 1))
