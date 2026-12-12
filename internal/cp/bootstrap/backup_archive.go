@@ -44,7 +44,7 @@ func (r archiveCreation) execute(ctx context.Context, input ports.BackupArchiveR
 	if err != nil {
 		var diagnostic *backup.PostgresCommandError
 		if errors.As(err, &diagnostic) {
-			return ports.BackupArchiveResult{}, errcode.New(errcode.BACKUP001, diagnostic)
+			return ports.BackupArchiveResult{}, errcode.New(errcode.BACKUP001, err)
 		}
 		return ports.BackupArchiveResult{}, errcode.BACKUP001
 	}
