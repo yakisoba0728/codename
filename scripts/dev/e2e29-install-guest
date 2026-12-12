@@ -39,7 +39,7 @@ record "role uids: api=${uid[api]} gateway=${uid[gateway]} worker=${uid[worker]}
 
 record "units: deploy/roles/codename-server@.service and its drop-ins, unchanged"
 install -m 0644 "$work/src/deploy/roles/codename-server@.service" /etc/systemd/system/codename-server@.service
-for role in api signer worker; do
+for role in api gateway signer worker; do
     install -D -m 0644 "$work/src/deploy/roles/codename-server@$role.service.d/sockets.conf" \
         "/etc/systemd/system/codename-server@$role.service.d/sockets.conf"
 done
@@ -118,6 +118,7 @@ record "role files: server.json, api/environment, peers.env (deploy/roles/README
 cat > /etc/codename/peers.env <<ENV
 CODENAME_API_UID=${uid[api]}
 CODENAME_WORKER_UID=${uid[worker]}
+CODENAME_GATEWAY_UID=${uid[gateway]}
 ENV
 chmod 0644 /etc/codename/peers.env
 dsn() { printf '/etc/codename/db/initial/%s.dsn' "$1"; }

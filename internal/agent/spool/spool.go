@@ -110,6 +110,12 @@ func (s *Spool) Checkpoint() (Cursor, error) {
 
 // Append commits a batch of sanitized logs under contiguous offsets.
 func (s *Spool) Append(inputs []Input) (Cursor, error) {
+	return s.AppendWithPositions(inputs)
+}
+
+// AppendWithPositions atomically replaces the supplied source positions
+// in the same bounded snapshot as the newly appended entries.
+func (s *Spool) AppendWithPositions(inputs []Input, positions ...Position) (Cursor, error) {
 	if len(inputs) < 1 || len(inputs) > MaxBatch {
 		return Cursor{}, ErrEntry
 	}
@@ -133,7 +139,11 @@ func (s *Spool) Append(inputs []Input) (Cursor, error) {
 		next.header.Next++
 	}
 	next.lines = append(next.lines[:len(next.lines):len(next.lines)], batch...)
-	for next.bytes > s.capacity {
+	if err := next.updatePositions(positions); err != nil {
+		return Cursor{}, err
+	}
+	capacity := s.capacity - next.positionBytes()
+	for next.bytes > capacity {
 		next.trimOne()
 	}
 	if err := s.commit(next); err != nil {

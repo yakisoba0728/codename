@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -405,6 +406,13 @@ VALUES ($1,$2,$3,4)`, h.orgID(), agent, epoch)
 	_, err = h.admin.Exec(h.ctx, `INSERT INTO codename.log_gaps (org_id,agent_id,spool_epoch,start_offset,end_offset,reason,observed_at)
 VALUES ($1,$2,$3,2,3,'spool-limit',clock_timestamp())`, h.orgID(), agent, epoch)
 	require(t, err)
+	// E2E-15 reads the history from a start time in pages of the largest size.
+	var since server.LogPage
+	from := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	h.call(t, false, "GET", logs+"?from="+url.QueryEscape(from)+"&limit=1000", h.token, nil, 200, &since)
+	if len(since.Items) != 2 {
+		t.Fatalf("log page from a start time has %d records", len(since.Items))
+	}
 	var page server.LogPage
 	h.call(t, false, "GET", logs, h.token, nil, 200, &page)
 	if page.Gaps == nil || len(*page.Gaps) != 1 || (*page.Gaps)[0].Reason != "spool-limit" {

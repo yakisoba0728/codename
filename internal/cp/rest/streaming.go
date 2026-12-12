@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/codename-dev/codename/internal/cp/rest/middleware"
 	"github.com/codename-dev/codename/internal/domain/observability"
@@ -22,6 +24,14 @@ type StreamSource interface {
 }
 
 type streamRequestKey struct{}
+
+// streamFailure leaves a fixed stage label and error code in the API log when
+// a stream access check fails for a reason other than a denial. The error text
+// stays out of the log and the response.
+func streamFailure(ctx context.Context, stage string, err error) {
+	slog.WarnContext(ctx, "observation stream unavailable", "stage", stage, "code", string(errcode.Of(err)),
+		"canceled", errors.Is(err, context.Canceled), "deadline", errors.Is(err, context.DeadlineExceeded))
+}
 
 func isStreamOperation(id string) bool {
 	return id == "getAppLogs" || id == "streamOperation"
@@ -41,6 +51,9 @@ func (p streamPolicy) Authorize(ctx context.Context, scope model.TenantScope, ac
 	defer token.Destroy()
 	ctx, credential, err := p.server.deps.Identity.authenticateCredential(ctx, Authorization{Bearer: token})
 	if err != nil {
+		if !errors.Is(err, errcode.AUTH001) && !errors.Is(err, errcode.AUTH002) {
+			streamFailure(ctx, "credential", err)
+		}
 		return err
 	}
 	if credential.Principal != scope.Subject() || access != work.ID(credential.Principal.ID()) {
@@ -56,6 +69,9 @@ func (p streamPolicy) Authorize(ctx context.Context, scope model.TenantScope, ac
 		if errors.Is(err, errcode.RES001) {
 			return errcode.AUTH002
 		}
+		if !errors.Is(err, errcode.AUTH001) && !errors.Is(err, errcode.AUTH002) {
+			streamFailure(ctx, "authorize", err)
+		}
 		return err
 	}
 	if permission == observability.ReadLogs {
@@ -63,13 +79,55 @@ func (p streamPolicy) Authorize(ctx context.Context, scope model.TenantScope, ac
 			if errors.Is(err, errcode.RES001) {
 				return errcode.AUTH002
 			}
+			streamFailure(ctx, "selection", err)
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *strictServer) openStream(ctx context.Context, target observability.Target, request observability.Request) (*observability.Stream, error) {
+// A JSON page is released in one response. Check each distinct selection
+// before buffering it and again before releasing any of the page. Repeating
+// the same database checks for every line can exhaust the request deadline.
+// NDJSON sends lines immediately and always uses streamPolicy directly.
+type logPageAccess struct {
+	policy  observability.Authorizer
+	tenant  model.TenantScope
+	access  work.ID
+	checked map[observability.Target]bool
+}
+
+func (p *logPageAccess) Authorize(ctx context.Context, scope model.TenantScope, access work.ID,
+	permission observability.Permission, target observability.Target) error {
+	if permission != observability.ReadLogs {
+		return errcode.AUTH002
+	}
+	if p.checked == nil {
+		p.tenant, p.access, p.checked = scope, access, make(map[observability.Target]bool)
+	}
+	if scope != p.tenant || access != p.access {
+		return errcode.AUTH002
+	}
+	if !p.checked[target] {
+		if err := p.policy.Authorize(ctx, scope, access, permission, target); err != nil {
+			return err
+		}
+		p.checked[target] = true
+	}
+	return nil
+}
+
+func (p *logPageAccess) recheck(ctx context.Context) error {
+	for target := range p.checked {
+		if err := p.policy.Authorize(ctx, p.tenant, p.access, observability.ReadLogs, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *strictServer) openStream(ctx context.Context, target observability.Target, request observability.Request,
+	page *logPageAccess) (*observability.Stream, error) {
 	if s.deps.StreamSource == nil {
 		return nil, errcode.PLATFORM001
 	}
@@ -81,9 +139,13 @@ func (s *strictServer) openStream(ctx context.Context, target observability.Targ
 	if r == nil {
 		return nil, errcode.PLATFORM001
 	}
-	access := streamPolicy{server: s, header: r.Header}
+	var access observability.Authorizer = streamPolicy{server: s, header: r.Header}
+	if page != nil {
+		page.policy = access
+		access = page
+	}
 	key := sha256.Sum256(append([]byte("codename/observation-stream/v1/"), s.deps.HierarchyCursorKey[:]...))
-	service, err := observability.NewService(observability.Source(s.deps.StreamSource), observability.Authorizer(access), clock.Real{}, key, nil)
+	service, err := observability.NewService(observability.Source(s.deps.StreamSource), access, clock.Real{}, key, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -116,16 +178,27 @@ func (s *strictServer) getAppLogs(ctx context.Context, req server.GetAppLogsRequ
 	}
 	target := observability.Target{Scope: s.hierarchyRef(req.OrgId, req.ProjectId, req.EnvironmentId),
 		Application: work.ID(req.AppId), Release: uidValue(p.ReleaseRef), Service: deref(p.Service)}
+	var page *logPageAccess
+	if contentType != observability.NDJSONContentType {
+		page = new(logPageAccess)
+	}
 	stream, err := s.openStream(ctx, target, observability.Request{
 		From: deref(p.From), Until: deref(p.Until), Limit: deref(p.Limit), Cursor: deref(p.Cursor), Follow: follow,
-	})
+	}, page)
 	if err != nil {
 		return nil, err
 	}
 	if contentType == observability.NDJSONContentType {
 		return streamResponse{ctx: ctx, stream: stream}, nil
 	}
-	return readLogPage(ctx, stream)
+	result, err := readLogPage(ctx, stream)
+	if err != nil {
+		return nil, err
+	}
+	if err := page.recheck(ctx); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (s *strictServer) streamOperation(ctx context.Context, req server.StreamOperationRequestObject) (server.StreamOperationResponseObject, error) {
@@ -148,7 +221,7 @@ func (s *strictServer) streamOperation(ctx context.Context, req server.StreamOpe
 	}
 	stream, err := s.openStream(ctx, target, observability.Request{
 		IncludeLogs: deref(p.IncludeLogs), Follow: true, From: deref(p.From), Until: deref(p.Until), Limit: deref(p.Limit), Cursor: deref(p.Cursor),
-	})
+	}, nil)
 	return streamResponse{ctx: ctx, stream: stream}, err
 }
 
@@ -189,6 +262,8 @@ func (s streamResponse) write(w http.ResponseWriter) error {
 func readLogPage(ctx context.Context, stream *observability.Stream) (server.GetAppLogsResponseObject, error) {
 	page := server.GetAppLogs200JSONResponse{Items: []server.LogRecord{}}
 	var gaps []server.GapRecord
+	pageFull := errors.New("log page full")
+	deadline, bounded := ctx.Deadline()
 	err := stream.WriteNDJSON(ctx, func(_ context.Context, line []byte) error {
 		var header struct{ Kind, Cursor, Reason string }
 		if err := json.Unmarshal(line, &header); err != nil {
@@ -209,9 +284,7 @@ func readLogPage(ctx context.Context, stream *observability.Stream) (server.GetA
 			if err := json.Unmarshal(line, &row); err != nil {
 				return err
 			}
-			if len(gaps) < 64 {
-				gaps = append(gaps, row)
-			}
+			gaps = append(gaps, row)
 		case "end":
 			switch header.Reason {
 			case "revoked":
@@ -221,9 +294,18 @@ func readLogPage(ctx context.Context, stream *observability.Stream) (server.GetA
 			case "limit":
 				page.Truncated = true
 			}
+			return nil
+		}
+		// Reserve time for the final authorization and JSON response. Return
+		// a resumable prefix instead of dropping gaps or losing the whole page.
+		if len(gaps) == 64 || bounded && time.Until(deadline) < 3*time.Second {
+			return pageFull
 		}
 		return nil
 	})
+	if errors.Is(err, pageFull) {
+		page.Truncated, err = true, nil
+	}
 	if len(gaps) != 0 {
 		page.Gaps = &gaps
 	}

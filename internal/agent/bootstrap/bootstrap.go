@@ -96,7 +96,7 @@ func runAgent(ctx context.Context, args []string, output io.Writer) int {
 		return 0
 	}
 	if path := os.Getenv(sessionConfigEnv); path != "" {
-		if err := runConfiguredSession(ctx, gateway, path, runtime.Executor); err != nil {
+		if err := runConfiguredSession(ctx, gateway, path, runtime.Executor, runtime.workloadLogs); err != nil {
 			_, _ = fmt.Fprintln(output, err)
 			return 2
 		}

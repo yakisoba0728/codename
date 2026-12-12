@@ -372,10 +372,22 @@ root로 `codename-server install rotate-db-logins --db-logins-file <file>`을 �
 0개이거나 64개를 넘으면 응답 없이 닫고 그 요청은 스풀에 남기지 않습니다. 줄 끝 뒤에 늦게 도착한 바이트는 읽지
 않으므로 수집기는 요청 한 줄 뒤에 아무것도 보내지 않습니다. 수집기는 `ok`를 받지 못한 요청을 기록되지 않은 것으로 보고 다시 보냅니다.
 
-worker의 `CODENAME_LOG_SOURCES_FILE`에는 같은 소스의 `organization`, `agent`, `epoch`, `application`,
-`service`, `operation`, `kind`를 등록합니다. `CODENAME_LOG_INTAKE_SOCKET`과 `CODENAME_LOG_GATEWAY_UID`가
-게이트웨이에서 오는 연결을 제한합니다. 게이트웨이 조립의 `GatewayConfig.LogSocket`은 이 소켓과 worker UID를
-사용합니다. 스풀을 새로 만들 때는 양쪽 설정에 새로운 `epoch`를 배정합니다.
+Docker 워크로드 노드는 `workloadLogBytes`(세션 파일에서는 `WorkloadLogBytes`)를 64 KiB~64 MiB로 설정하면
+자기가 만든 컨테이너의 stdout·stderr를 자동으로 수집합니다. 기본값 0은 수집을 끕니다.
+에이전트는 `EnsureRevision`과 `RetireRevision`이 완료될 때 저널의 `docker_log_scope` 테이블을 갱신합니다.
+스풀은 저널 옆 `workload-logs/`에 앱·서비스마다 하나씩 둡니다.
+[Docker 앱 로그 사용법과 한계](../../docs/workload-logs.md)를 참고하세요.
+
+worker와 gateway에 같은 `CODENAME_LOG_INTAKE_SOCKET`을 지정합니다. 기본 서비스 설정은
+`/run/codename/log-intake/worker.sock`을 사용합니다. worker에 `CODENAME_LOG_GATEWAY_UID`,
+gateway에 `CODENAME_LOG_WORKER_UID`를 지정하며 각각 `CODENAME_GATEWAY_UID`, `CODENAME_WORKER_UID`로
+대체할 수 있습니다. 대체 UID만 지정하면 소켓을 열지 않습니다. 로그 전용 UID만 지정하면 기본 경로를 사용합니다.
+소켓을 활성화했다면 역할을 시작하기 전에 소켓 디렉터리를 준비해야 합니다.
+worker는 활성 세션과 현재 배치된 앱·서비스를 확인하고 해당 범위의 로그 묶음만 받습니다.
+
+worker의 `CODENAME_LOG_SOURCES_FILE`은 보조 입력입니다. 같은 소스의 `organization`, `agent`, `epoch`,
+`application`, `service`, `operation`, `kind`를 등록합니다. 스풀을 새로 만들 때는 양쪽 설정에 새로운 `epoch`를
+배정합니다.
 
 ### 중복 신원 격리 해제
 

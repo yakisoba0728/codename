@@ -106,7 +106,7 @@ func TestDockerRetirementPreservesServingInstanceAcrossReopen(t *testing.T) {
 						Revision: inst.id, RestartOrdinal: inst.ordinal, DrainTimeout: time.Second})
 				} else {
 					_, raw, err = workcodec.PrepareDockerRevision(workcodec.DockerRevisionInput{
-						Revision: inst.id, RestartOrdinal: inst.ordinal})
+						Revision: inst.id, RestartOrdinal: inst.ordinal, Application: work.ID{7}, Service: work.ID{8}})
 				}
 				check(t, err)
 				env.Input, err = workcodec.DecodeEnvelopeInput(raw)
@@ -115,6 +115,13 @@ func TestDockerRetirementPreservesServingInstanceAcrossReopen(t *testing.T) {
 				check(t, err)
 				rec.ReceiptPhase = workcodec.Completed
 				check(t, j.Finish(ctx, env, rec, "key"))
+				if i == 1 {
+					scopes, err := j.WorkloadScopes(ctx)
+					check(t, err)
+					if len(scopes) != 2 {
+						t.Fatalf("log sources during replacement = %+v", scopes)
+					}
+				}
 				check(t, j.Close())
 			}
 			j, err := Open(ctx, path, agentID)
@@ -130,6 +137,15 @@ func TestDockerRetirementPreservesServingInstanceAcrossReopen(t *testing.T) {
 			check(t, err)
 			if len(refs) != 1 || refs[0] != (work.ResourceRef{ID: resource, Generation: 2, Fence: 3}) {
 				t.Fatalf("retirement watermark=%+v", refs)
+			}
+			scopes, err := j.WorkloadScopes(ctx)
+			check(t, err)
+			if tc.want.id == (work.ID{}) {
+				if len(scopes) != 0 {
+					t.Fatalf("retired log sources = %+v", scopes)
+				}
+			} else if len(scopes) != 1 || scopes[0].Revision != tc.want.id || scopes[0].RestartOrdinal != tc.want.ordinal {
+				t.Fatalf("log sources after retirement = %+v, want %+v", scopes, tc.want)
 			}
 		})
 	}

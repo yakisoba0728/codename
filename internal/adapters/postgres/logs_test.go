@@ -32,6 +32,9 @@ func TestLogPageLive(t *testing.T) {
 		t.Fatalf("out-of-order page was accepted: %v", err)
 	}
 	gap.Start = 1
+	gap.End = 3
+	requireOK(t, worker.CommitLogPage(ctx, gap))
+	gap.Start, gap.End = 3, 4
 	requireOK(t, worker.CommitLogPage(ctx, gap))
 	requireOK(t, worker.CommitLogPage(ctx, gap))
 	page.Start, page.End = 4, 5

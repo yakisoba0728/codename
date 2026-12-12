@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,6 +33,9 @@ func TestServeWorkload(t *testing.T) {
 		// Keep the candidate running without a listener so the default port probe also fails.
 		<-ctx.Done()
 		return
+	}
+	if strings.HasPrefix(variant, "marker") {
+		go writeMarkers(ctx, variant)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) {
@@ -54,6 +58,23 @@ func TestServeWorkload(t *testing.T) {
 		defer cancel()
 		if err := server.Shutdown(shutdown); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// writeMarkers is the marker fixture's own output: numbered lines on stdout and
+// stderr, so a log reader can tell order, duplicates and dropped ranges apart.
+func writeMarkers(ctx context.Context, variant string) {
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	host := os.Getenv("HOSTNAME")
+	for seq := 1; ; seq++ {
+		_, _ = fmt.Fprintf(os.Stdout, "codename-marker %s %s %d stdout\n", variant, host, seq)
+		_, _ = fmt.Fprintf(os.Stderr, "codename-marker %s %s %d stderr\n", variant, host, seq)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
 	}
 }

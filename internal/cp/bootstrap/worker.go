@@ -310,17 +310,18 @@ func runWithLogIntake(ctx context.Context, config WorkerConfig, deps WorkerDepen
 	}
 	var commit cpipc.LogHandler
 	var pull cpipc.LogGrantPull
-	if len(config.LogSources) > 0 {
+	if deps.LogGrants != nil {
+		if len(config.LogSources) > 0 {
+			return cpipc.ErrConfig
+		}
+		commit = workerLogHandler(config.Installation, deps.LogGrants, store)
+	} else {
+		// The intake grants the Docker workload sources placed on each agent; fixed sources are optional.
 		transfer, err := configureLogTransfer(config, deps, store)
 		if err != nil {
 			return err
 		}
-		commit, pull, err = WorkerLogHandlers(store, config.Installation, config.LogSources, transfer.sessions, transfer.sign)
-		if err != nil {
-			return err
-		}
-	} else if deps.LogGrants != nil {
-		commit = workerLogHandler(config.Installation, deps.LogGrants, store)
+		commit, pull = workerLogHandler(config.Installation, transfer.grant, store), transfer.pull
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

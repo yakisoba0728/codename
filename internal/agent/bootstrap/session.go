@@ -46,9 +46,11 @@ type sessionConfig struct {
 	EnrollmentAddress    string
 	ReturnDirectory      string
 	LogSpool             *logSpoolConfig
+	// WorkloadLogBytes bounds each Docker workload log spool; zero leaves Docker workload log collection off.
+	WorkloadLogBytes int
 }
 
-func runConfiguredSession(ctx context.Context, gateway, path string, runtime runtime.RuntimeExecutor) error {
+func runConfiguredSession(ctx context.Context, gateway, path string, runtime runtime.RuntimeExecutor, workloads *workloadLogSources) error {
 	raw, err := config.ReadPrivate(path)
 	if err != nil {
 		return errcode.AGENT001
@@ -69,8 +71,15 @@ func runConfiguredSession(ctx context.Context, gateway, path string, runtime run
 		return errcode.AGENT002
 	}
 	defer func() { _ = j.Close() }()
+	if workloads != nil && cfg.WorkloadLogBytes != 0 {
+		bounded := *workloads
+		bounded.maxBytes = cfg.WorkloadLogBytes
+		workloads = &bounded
+	}
+	logs, stop := workloads.start(ctx, j, cfg.Journal)
+	defer stop()
 	for ctx.Err() == nil {
-		err := cfg.connect(ctx, gateway, j, runtime, source)
+		err := cfg.connect(ctx, gateway, j, runtime, source, logs)
 		if errors.Is(err, session.ErrDiverged) || errors.Is(err, errcode.AGENT001) {
 			return err
 		}
@@ -88,7 +97,8 @@ func runConfiguredSession(ctx context.Context, gateway, path string, runtime run
 	return nil
 }
 
-func (c sessionConfig) connect(ctx context.Context, gateway string, j *journal.Journal, rt runtime.RuntimeExecutor, logSource *spool.Spool) error {
+func (c sessionConfig) connect(ctx context.Context, gateway string, j *journal.Journal, rt runtime.RuntimeExecutor, logSource *spool.Spool,
+	workloadLogs *workloadLogManager) error {
 	node, err := c.credentials(ctx)
 	if err != nil {
 		return err
@@ -123,9 +133,7 @@ func (c sessionConfig) connect(ctx context.Context, gateway string, j *journal.J
 		stream.RequireWorkLease = replacement
 		stream.Reports = (runtimeReportSource{journal: j, executor: rt,
 			target: work.TargetRef{Kind: work.RuntimeDocker, TargetID: c.TargetID, AgentID: c.AgentID}}).start(ctx)
-		if logSource != nil {
-			stream.ReplayLogs = (LogReplay{Client: client, Source: logSource}).ReplayGrant
-		}
+		stream.ReplayLogs = workloadReplay(client, workloadLogs, logSource)
 		return stream.Run(ctx)
 	})
 }

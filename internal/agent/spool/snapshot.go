@@ -39,9 +39,10 @@ func (h header) accepts(c Cursor) bool {
 }
 
 type snapshot struct {
-	header header
-	lines  [][]byte
-	bytes  int
+	header    header
+	positions []Position
+	lines     [][]byte
+	bytes     int
 }
 
 func (s *snapshot) trimOne() {
@@ -171,8 +172,18 @@ func (s *Spool) load() (snapshot, error) {
 func readSnapshot(reader io.Reader, capacity int) (snapshot, error) {
 	var saved snapshot
 	h := &saved.header
-	if err := binary.Read(reader, binary.BigEndian, h); err != nil || string(h.Format[:]) != format ||
+	if err := binary.Read(reader, binary.BigEndian, h); err != nil ||
 		h.Epoch == (work.ID{}) || h.Ack > h.Floor || h.Floor > h.Next || h.Next > math.MaxInt64 {
+		return snapshot{}, ErrStorage
+	}
+	switch string(h.Format[:]) {
+	case format:
+	case positionedFormat:
+		if err := saved.readPositions(reader); err != nil {
+			return snapshot{}, err
+		}
+		capacity -= saved.positionBytes()
+	default:
 		return snapshot{}, ErrStorage
 	}
 	lines := bufio.NewReaderSize(reader, maxLine)
@@ -233,6 +244,14 @@ func writeSnapshot(file *os.File, next snapshot) error {
 	writer := bufio.NewWriterSize(file, maxLine)
 	if err := binary.Write(writer, binary.BigEndian, next.header); err != nil {
 		return err
+	}
+	if len(next.positions) != 0 {
+		if err := writer.WriteByte(byte(len(next.positions))); err != nil {
+			return err
+		}
+		if err := binary.Write(writer, binary.BigEndian, next.positions); err != nil {
+			return err
+		}
 	}
 	for _, line := range next.lines {
 		if _, err := writer.Write(line); err != nil {

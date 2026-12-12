@@ -70,6 +70,7 @@ const (
 	// call at the executor base path.
 	inspectionSocket = "/run/codename/registry-inspection/worker.sock"
 	probeSocket      = "/run/codename/backup-probe/worker.sock"
+	logIntakeSocket  = "/run/codename/log-intake/worker.sock"
 	executorSocket   = "/run/codename/backup/executor"
 
 	readyTimeout = 90 * time.Second
@@ -90,6 +91,8 @@ type fullStack struct {
 	// installation's database preparation created (db/, root's).
 	dir          string
 	installation work.ID
+	// workloadLogBytes, when set, is the runtime log spool bound the nodes registered afterwards configure.
+	workloadLogBytes int
 	// address carries every listener of this installation.
 	address   net.IP
 	vmGateway net.IP
@@ -252,7 +255,7 @@ func (s *fullStack) directory() string {
 	// As the shipped tmpfiles do, each socket directory hands its group to the sockets created in it. The roles share
 	// the test's group as the shipped units share theirs.
 	for _, sub := range []string{"run/sign", "run/session", "run/enrollment-lookup", "run/registry-inspection", "run/backup-probe",
-		"run/backup"} {
+		"run/backup", "run/log-intake"} {
 		path := filepath.Join(dir, sub)
 		require(s.t, os.Mkdir(path, 0o750))
 		require(s.t, os.Chmod(path, os.ModeSetgid|0o750))
@@ -552,10 +555,11 @@ func (s *fullStack) startWorker() {
 // its container options: a scenario that enabled a worker feature after the stack started restarts the worker with it.
 func (s *fullStack) startWorkerWith(config map[string]any, mounts []string) {
 	s.t.Helper()
-	s.own(workerUID, "run/registry-inspection", "run/backup-probe")
+	s.own(workerUID, "run/registry-inspection", "run/backup-probe", "run/log-intake")
 	api := strconv.Itoa(os.Geteuid())
 	options := []string{"-v", s.dir + "/run/sign:/run/codename/sign:ro",
 		"-v", s.dir + "/run/registry-inspection:/run/codename/registry-inspection",
+		"-v", s.dir + "/run/log-intake:/run/codename/log-intake",
 		"-v", s.dir + "/run/backup-probe:/run/codename/backup-probe", "-v", s.dir + "/run/backup:/run/codename/backup:ro",
 		"-v", s.dir + "/etc/checkpoint-credential.d:" + keysDirectory + "/checkpoint-credential.d:ro"}
 	options = append(append(append(options, s.keyFile("secret-master.age")...), s.keyFile("secret-keys.json")...), s.lab.trust()...)
@@ -563,6 +567,8 @@ func (s *fullStack) startWorkerWith(config map[string]any, mounts []string) {
 		"CODENAME_SECRET_MASTER_KEY_FILE": keysDirectory + "/secret-master.age", "CODENAME_SECRET_KEYS_FILE": keysDirectory + "/secret-keys.json",
 		"CODENAME_REGISTRY_INSPECTION_SOCKET": inspectionSocket, "CODENAME_REGISTRY_INSPECTION_API_UID": api,
 		"CODENAME_BACKUP_PROBE_SOCKET": probeSocket, "CODENAME_BACKUP_API_UID": api, "CODENAME_BACKUP_EXECUTOR_SOCKET": executorSocket,
+		// As in the shipped drop-in, the socket path turns the log intake on and the installer's role UID names the peer.
+		"CODENAME_LOG_INTAKE_SOCKET": logIntakeSocket, "CODENAME_GATEWAY_UID": strconv.Itoa(gatewayUID),
 	} {
 		options = append(options, "-e", name+"="+value)
 	}
@@ -576,7 +582,8 @@ func (s *fullStack) startWorkerWith(config map[string]any, mounts []string) {
 	s.wait("the worker's database sessions and the sockets it serves", "worker", func() bool {
 		_, inspection := os.Stat(filepath.Join(s.dir, "run/registry-inspection/worker.sock"))
 		_, probe := os.Stat(filepath.Join(s.dir, "run/backup-probe/worker.sock"))
-		return inspection == nil && probe == nil && s.sessions("worker") > 0
+		_, logs := os.Stat(filepath.Join(s.dir, "run/log-intake/worker.sock"))
+		return inspection == nil && probe == nil && logs == nil && s.sessions("worker") > 0
 	})
 }
 
@@ -591,7 +598,9 @@ func (s *fullStack) startGateway() {
 	if s.gatewayEdge != nil {
 		config["EdgeRelay"] = s.gatewayEdge
 	}
-	s.startConfigured("gateway", gatewayUID, config, "-v", s.dir+"/run/session:/run/codename/session:ro")
+	s.startConfigured("gateway", gatewayUID, config, "-v", s.dir+"/run/session:/run/codename/session:ro",
+		"-v", s.dir+"/run/log-intake:/run/codename/log-intake:ro", "-e", "CODENAME_LOG_INTAKE_SOCKET="+logIntakeSocket,
+		"-e", "CODENAME_WORKER_UID="+strconv.Itoa(workerUID))
 	s.wait("the gateway's session and enrollment listeners", "gateway", func() bool {
 		return s.reaches("gateway") && s.reaches("enrollment")
 	})

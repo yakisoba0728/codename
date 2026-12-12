@@ -163,8 +163,12 @@ func TestInvalidInputsAndFailedCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := Input{At: testTime, Text: "retry"}
-	if _, err := queue.Append([]Input{input}); !errors.Is(err, ErrStorage) {
+	pos := Position{Source: [32]byte{1}, UnixNano: testTime.UnixNano(), Seen: 1}
+	if _, err := queue.AppendWithPositions([]Input{input}, pos); !errors.Is(err, ErrStorage) {
 		t.Fatalf("failed stage = %v", err)
+	}
+	if got, err := queue.Position(pos.Source); err != nil || got.Seen != 0 {
+		t.Fatalf("failed stage advanced the resume position = %+v, err = %v", got, err)
 	}
 	if err := os.Remove(blocker); err != nil {
 		t.Fatal(err)
@@ -203,5 +207,45 @@ func TestIncompleteStageAndCorruptSnapshot(t *testing.T) {
 	}
 	if changed, err := Open(path, testScope, MinBytes, redact.Redactor{}); !errors.Is(err, ErrStorage) {
 		t.Fatalf("corrupted open = %v, %v", changed, err)
+	}
+}
+
+func TestPositionedSpoolSharesBudgetAndPersistsAfterAck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spool")
+	queue := openTest(t, path)
+	// Begin with the original snapshot format, as used by manual sources.
+	first := appendLogs(t, queue, Input{At: testTime, Text: "first"})
+	if err := queue.Ack(first); err != nil {
+		t.Fatal(err)
+	}
+	p := Position{Source: [32]byte{1}, UnixNano: testTime.UnixNano(), Seen: 3}
+	large := Input{At: testTime, Text: strings.Repeat("<", maxTextBytes)}
+	end, err := queue.AppendWithPositions([]Input{large, large, large}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.AppendWithPositions([]Input{large}, Position{}); !errors.Is(err, ErrEntry) {
+		t.Fatalf("invalid position: %v", err)
+	}
+	info, err := os.Stat(filepath.Join(path, snapshotFile))
+	if err != nil || info.Size() > MinBytes/2 {
+		t.Fatalf("snapshot exceeded shared budget or unavailable: %v", err)
+	}
+	checkClose(t, queue)
+	queue = openTest(t, path)
+	gap, err := queue.Read(first, MaxBatch)
+	if err != nil || gap.Gap == nil || *gap.Gap != (Gap{Start: 1, End: 3, Reason: Capacity}) {
+		t.Fatalf("gap after rotation = %+v, err = %v", gap, err)
+	}
+	if err := queue.Ack(end); err != nil {
+		t.Fatal(err)
+	}
+	checkClose(t, queue)
+	queue = openTest(t, path)
+	if got, err := queue.Position(p.Source); err != nil || got != p {
+		t.Fatalf("resume boundary after ACK = %+v, err = %v", got, err)
+	}
+	if page, err := queue.Read(end, MaxBatch); err != nil || len(page.Entries) != 0 || page.Next != end {
+		t.Fatalf("invalid batch changed the snapshot: %+v, err = %v", page, err)
 	}
 }

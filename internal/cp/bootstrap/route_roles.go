@@ -25,6 +25,35 @@ const (
 	routeCompletionSocketEnv = "CODENAME_ROUTE_COMPLETION_SOCKET"
 )
 
+// DefaultLogIntakeSocket is the worker's log intake socket that the gateway
+// relays agent log pages to. The installed roles set it in their drop-ins.
+const DefaultLogIntakeSocket = "/run/codename/log-intake/worker.sock"
+
+// logIntakeEndpoint is the log intake socket and its peer role's UID. Only
+// CODENAME_LOG_INTAKE_SOCKET or the log-specific peer UID variable turns it on;
+// the installer's role UID variable then only supplies the peer UID.
+func logIntakeEndpoint(peerEnv, installerEnv string) (*cpipc.Endpoint, error) {
+	path, peer := os.Getenv("CODENAME_LOG_INTAKE_SOCKET"), os.Getenv(peerEnv)
+	if path == "" && peer == "" {
+		return nil, nil
+	}
+	if path == "" {
+		path = DefaultLogIntakeSocket
+	}
+	if peer == "" {
+		peer = os.Getenv(installerEnv)
+	}
+	uid, err := strconv.ParseUint(peer, 10, 32)
+	if err != nil {
+		return nil, cpipc.ErrConfig
+	}
+	endpoint := &cpipc.Endpoint{Path: path, PeerUID: uint32(uid)}
+	if err := endpoint.Validate(); err != nil {
+		return nil, err
+	}
+	return endpoint, nil
+}
+
 func routeRoleEndpoint(pathEnv, uidEnv string) (*cpipc.Endpoint, error) {
 	path, peer := os.Getenv(pathEnv), os.Getenv(uidEnv)
 	if path == "" && peer == "" {
@@ -216,10 +245,10 @@ func openAPIRouteCompletion(ctx context.Context, store *postgres.Store, installa
 }
 
 func readConfiguredLogSources(file string, intake *cpipc.Endpoint) ([]ports.LogSource, error) {
-	if file == "" && intake == nil {
+	if file == "" {
 		return nil, nil
 	}
-	if file == "" || intake == nil {
+	if intake == nil {
 		return nil, cpipc.ErrConfig
 	}
 	body, err := readAPISecret(file, 128*1024)

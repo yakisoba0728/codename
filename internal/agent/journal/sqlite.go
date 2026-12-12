@@ -60,6 +60,10 @@ CREATE TABLE IF NOT EXISTS envelope_evidence (
  trust INTEGER NOT NULL, enrollment INTEGER NOT NULL, resource TEXT NOT NULL,
  generation INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY (trust, enrollment, resource)
 );
+CREATE TABLE IF NOT EXISTS docker_log_scope (
+ id TEXT NOT NULL, revision TEXT NOT NULL, ordinal TEXT NOT NULL,
+ application TEXT NOT NULL, service TEXT NOT NULL, PRIMARY KEY (id, revision, ordinal)
+);
 CREATE TABLE IF NOT EXISTS docker_predecessor (
  id TEXT PRIMARY KEY, operation TEXT NOT NULL, revision TEXT NOT NULL, ordinal TEXT NOT NULL
 );`
@@ -613,6 +617,9 @@ func storeApplied(ctx context.Context, tx *sql.Tx, envelope *workcodec.SignedEnv
 			if err := rememberDockerPredecessor(ctx, tx, envelope, revision, ordinal); err != nil {
 				return err
 			}
+			if err := storeLogScope(ctx, tx, envelope, revision, ordinal); err != nil {
+				return err
+			}
 		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO applied_resource (id, revision, generation, operation, step, digest, ordinal) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -631,6 +638,33 @@ ON CONFLICT(id) DO UPDATE SET generation=excluded.generation, operation=excluded
 	default:
 		return nil
 	}
+}
+
+// Record the scope in the receipt transaction. A discard can restore a
+// predecessor, so a candidate must never overwrite its log identity.
+func storeLogScope(ctx context.Context, tx *sql.Tx, envelope *workcodec.SignedEnvelope, revision, ordinal string) error {
+	if err := pruneLogScopes(ctx, tx, envelope.ResourceId); err != nil {
+		return err
+	}
+	ensure := envelope.Input.GetEnsureRevision()
+	app, service := ensure.GetApplicationId(), ensure.GetServiceId()
+	if _, err := work.ParseID(app); err != nil {
+		return nil
+	}
+	if _, err := work.ParseID(service); err != nil {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO docker_log_scope VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(id, revision, ordinal) DO UPDATE SET application=excluded.application, service=excluded.service`,
+		envelope.ResourceId, revision, ordinal, app, service)
+	return err
+}
+
+func pruneLogScopes(ctx context.Context, tx *sql.Tx, resource string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM docker_log_scope WHERE id=? AND (id,revision,ordinal) NOT IN (
+		SELECT id,revision,ordinal FROM applied_resource WHERE id=?
+		UNION SELECT id,revision,ordinal FROM docker_predecessor WHERE id=?)`, resource, resource, resource)
+	return err
 }
 
 // Docker publishes an ensured instance before verification. Keep the previous
@@ -670,8 +704,10 @@ ON CONFLICT(id) DO UPDATE SET revision=CASE WHEN revision = ? AND ordinal = ? TH
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "DELETE FROM docker_predecessor WHERE id=?", envelope.ResourceId)
-	return err
+	if _, err = tx.ExecContext(ctx, "DELETE FROM docker_predecessor WHERE id=?", envelope.ResourceId); err != nil {
+		return err
+	}
+	return pruneLogScopes(ctx, tx, envelope.ResourceId)
 }
 
 // LastApplied reports only effects committed as successful with their journal receipt.

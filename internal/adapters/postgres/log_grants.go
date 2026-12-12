@@ -3,13 +3,16 @@ package postgres
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/hex"
 	"errors"
 	"time"
 
 	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
 	"github.com/codename-dev/codename/internal/platform/errcode"
+	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const logSourceAuthorizedSQL = `SELECT EXISTS (
@@ -112,4 +115,109 @@ func (store *Store) SignLogGrant(ctx context.Context, grant ports.LogGrantSignin
 		return err
 	})
 	return body, err
+}
+
+// placedLogSourcesSQL lists the applications and services that have a live
+// assignment on the agent's target whose EnsureRevision completed.
+const placedLogSourcesSQL = `SELECT DISTINCT a.application_id, p.service_id FROM assignments a
+	JOIN placements p ON p.org_id=a.org_id AND p.id=a.placement_id AND p.application_id=a.application_id
+	JOIN targets t ON t.org_id=a.org_id AND t.id=a.target_id AND t.runtime='docker'
+	JOIN agents ag ON ag.org_id=a.org_id AND ag.target_id=a.target_id AND ag.approved_roles=ARRAY['workload']::agent_role[]
+	JOIN applications app ON app.org_id=a.org_id AND app.id=a.application_id AND app.archived_at IS NULL
+	WHERE a.org_id=$1 AND ag.id=$2 AND a.retired_at IS NULL AND ag.revoked_at IS NULL AND EXISTS (
+		SELECT FROM release_target_states s WHERE s.org_id=a.org_id AND s.application_id=a.application_id
+		AND s.placement_id=a.placement_id AND s.target_id=a.target_id AND s.serving_revision_id IS NOT NULL)
+	ORDER BY 1, 2 LIMIT 256`
+
+// PlacedLogSources is the Docker workload log source of every application and
+// service placed on the session's agent. The node and the CP derive the same
+// spool epoch, so no table maps epochs to scopes (D-022 해석 2026-12-08).
+func (store *Store) PlacedLogSources(ctx context.Context, session ports.LogSession) ([]ports.LogSource, error) {
+	if store.role != Worker || session.Installation != store.installation || session.Organization == (ports.ID{}) ||
+		session.Session.AgentID == (ports.ID{}) {
+		return nil, errcode.AGENT003
+	}
+	var sources []ports.LogSource
+	err := store.inTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		q := sqlgen.New(tx)
+		if err := q.BindInstallation(ctx, postgresID(session.Installation)); err != nil {
+			return err
+		}
+		if err := q.BindIdentityOrganization(ctx, postgresID(session.Organization)); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, placedLogSourcesSQL, postgresID(session.Organization), postgresID(session.Session.AgentID))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var application, service pgtype.UUID
+			if err := rows.Scan(&application, &service); err != nil {
+				return err
+			}
+			agent := session.Session.AgentID
+			sources = append(sources, ports.LogSource{Organization: session.Organization, Agent: agent,
+				Epoch: work.WorkloadLogEpoch(agent, application.Bytes, service.Bytes), Application: application.Bytes,
+				Service: service.Bytes, Kind: "runtime"})
+		}
+		return rows.Err()
+	})
+	return sources, err
+}
+
+// logSessionAuthoritySQL reads the node key of the agent's active operations
+// session the way receipt verification does: the session must be the one the
+// last checkpoint recorded, under the current trust and enrollment generation.
+const logSessionAuthoritySQL = `SELECT c.certificate_chain_der, a.public_key_fingerprint::bytea, a.target_id
+FROM agents AS a
+JOIN agent_progress_checkpoints AS p ON (p.org_id, p.agent_id) = (a.org_id, a.id)
+JOIN organizations AS o ON o.id = a.org_id
+JOIN installations AS installation ON installation.id = o.installation_id
+JOIN agent_certificates AS c ON (c.org_id, c.agent_id) = (a.org_id, a.id) AND c.activated_at IS NOT NULL
+WHERE a.org_id = $1 AND a.id = $2 AND p.active_session_id = $3
+  AND p.trust_generation = $4 AND p.enrollment_generation = $5
+  AND a.approved_at IS NOT NULL AND a.revoked_at IS NULL
+  AND a.trust_generation = $4 AND a.enrollment_generation = $5
+  AND c.trust_generation = $4 AND c.enrollment_generation = $5
+  AND c.revoked_at IS NULL AND c.issued_at <= statement_timestamp() AND c.expires_at > statement_timestamp()
+  AND installation.id = $6 AND installation.trust_generation = $4
+  AND NOT (installation.restore_locked OR installation.upgrade_failed_locked OR installation.issuance_locked)
+ORDER BY c.issued_at DESC, c.serial DESC LIMIT 1`
+
+// LogSessionAuthority is the node key and challenge that sign the log frames of
+// the agent's active session. The worker reads it from the database, so the log
+// path needs no gateway session lookup.
+func (store *Store) LogSessionAuthority(ctx context.Context, session ports.LogSession) (ports.RouteReportSession, error) {
+	ref := session.Session
+	if store.role != Worker || session.Installation != store.installation || session.Organization == (ports.ID{}) ||
+		ref.AgentID == (ports.ID{}) || ref.SessionID == (ports.ID{}) || ref.TrustGeneration == 0 || ref.EnrollmentGeneration == 0 {
+		return ports.RouteReportSession{}, errcode.AGENT003
+	}
+	var der, fingerprint []byte
+	var target pgtype.UUID
+	err := store.inTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		q := sqlgen.New(tx)
+		if err := q.BindInstallation(ctx, postgresID(session.Installation)); err != nil {
+			return err
+		}
+		if err := q.BindIdentityOrganization(ctx, postgresID(session.Organization)); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, logSessionAuthoritySQL, postgresID(session.Organization), postgresID(ref.AgentID),
+			postgresID(ref.SessionID), ref.TrustGeneration, ref.EnrollmentGeneration, postgresID(session.Installation)).
+			Scan(&der, &fingerprint, &target)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.RouteReportSession{}, errcode.AGENT003
+	}
+	if err != nil {
+		return ports.RouteReportSession{}, err
+	}
+	public, digest, err := certifiedIdentityKey(der, fingerprint)
+	if err != nil {
+		return ports.RouteReportSession{}, err
+	}
+	return ports.RouteReportSession{Ref: ref, Target: target.Bytes, KeyID: hex.EncodeToString(digest[:]),
+		Challenge: work.SessionChallenge(ref.SessionID), PublicKey: public[:]}, nil
 }

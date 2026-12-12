@@ -141,9 +141,13 @@ func (c productConfig) runGateway(ctx context.Context, dsn string) error {
 	actions[work.ActionApplyRoute] = agentwire.EdgeRouteRequirement()
 	actions[work.ActionRunBuild] = agentwire.ActionRequirement{Version: "0.1.0"}
 	actions[work.ActionDeliverSecret] = agentwire.ActionRequirement{Version: "0.1.0"}
+	logs, err := logIntakeEndpoint("CODENAME_LOG_WORKER_UID", "CODENAME_WORKER_UID")
+	if err != nil {
+		return err
+	}
 	service, err := StartGateway(ctx, GatewayConfig{
 		DatabaseDSN: dsn, Installation: c.Installation, ListenAddress: c.Listen, TLS: tlsCertificate, ClientCA: pool, EdgeSocket: c.EdgeRelay,
-		Compatibility: compatibility, Actions: actions, ClusterActions: agentwire.KubernetesActions(),
+		Compatibility: compatibility, Actions: actions, ClusterActions: agentwire.KubernetesActions(), LogSocket: logs,
 	}, GatewayDependencies{Authority: sessions, Relay: sessions, Renewal: sessions, Rotation: sessions, Quarantine: client})
 	if err != nil {
 		return err
@@ -200,7 +204,7 @@ func (c productConfig) runSigner(ctx context.Context, dsn string) error {
 	edge := EdgeSigner{Store: store, Installation: c.Installation, Key: key}
 	workIPC, err := StartSigner(ctx, SignerConfig{Socket: c.WorkerSocket, key: key,
 		connectors: cpipc.ConnectorSigning{Sign: edge.SignTunnelConnector, Reconnect: edge.SignConnectorReconnect},
-		quarantine: store.HeldIdentityQuarantined(c.Installation)}, evidence)
+		quarantine: store.HeldIdentityQuarantined(c.Installation), logs: edge.SignLogGrant}, evidence)
 	if err != nil {
 		return err
 	}

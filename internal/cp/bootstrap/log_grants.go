@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/codename-dev/codename/internal/adapters/postgres"
@@ -22,13 +23,20 @@ const maxLogSources = 256
 type logTransfer struct {
 	store        *postgres.Store
 	installation work.ID
-	sources      []ports.LogSource
-	sessions     EdgeReportSessions
-	sign         cpipc.LogGrantSigner
+	// sources are the optional fixed sources of CODENAME_LOG_SOURCES_FILE.
+	sources  []ports.LogSource
+	sessions EdgeReportSessions
+	sign     cpipc.LogGrantSigner
+	// placed lists the Docker workload log sources of the applications placed on an agent.
+	placed func(context.Context, ports.LogSession) ([]ports.LogSource, error)
 }
 
 func validLogSources(sources []ports.LogSource) bool {
-	if len(sources) == 0 || len(sources) > maxLogSources {
+	return len(sources) != 0 && validOptionalLogSources(sources)
+}
+
+func validOptionalLogSources(sources []ports.LogSource) bool {
+	if len(sources) > maxLogSources {
 		return false
 	}
 	seen := make(map[work.ID]bool, len(sources))
@@ -48,11 +56,9 @@ func (t logTransfer) pull(ctx context.Context, live ports.LogSession) ([][]byte,
 	if session, err := t.sessions(ctx, live.Organization, live.Session); err != nil || session.Ref != live.Session {
 		return nil, cpipc.ErrDenied
 	}
-	var permitted []ports.LogSource
-	for _, source := range t.sources {
-		if source.Organization == live.Organization && source.Agent == live.Session.AgentID {
-			permitted = append(permitted, source)
-		}
+	permitted, err := t.permitted(ctx, live)
+	if err != nil {
+		return nil, errors.Join(cpipc.ErrDenied, err)
 	}
 	if len(permitted) == 0 {
 		return nil, nil
@@ -75,19 +81,49 @@ func (t logTransfer) pull(ctx context.Context, live ports.LogSession) ([][]byte,
 	return [][]byte{body}, nil
 }
 
+// permitted is the agent's fixed sources and the Docker workload sources of what is placed on it now.
+func (t logTransfer) permitted(ctx context.Context, live ports.LogSession) ([]ports.LogSource, error) {
+	var permitted []ports.LogSource
+	for _, source := range t.sources {
+		if source.Organization == live.Organization && source.Agent == live.Session.AgentID {
+			permitted = append(permitted, source)
+		}
+	}
+	if t.placed == nil {
+		return permitted, nil
+	}
+	placed, err := t.placed(ctx, live)
+	if err != nil {
+		return nil, err
+	}
+	for _, source := range placed {
+		if source.Valid() && source.Organization == live.Organization && source.Agent == live.Session.AgentID &&
+			!slices.ContainsFunc(permitted, func(fixed ports.LogSource) bool { return fixed.Epoch == source.Epoch }) {
+			permitted = append(permitted, source)
+		}
+	}
+	return permitted, nil
+}
+
 func (t logTransfer) grant(ctx context.Context, request cpipc.LogRequest) (LogScope, error) {
 	grant := new(agentwire.DataStreamGrant)
 	if len(request.Grant) > 4096 || agentwire.Decode(request.Grant, grant) != nil || grant.Cursor == nil ||
 		grant.IssuedAt.CheckValid() != nil || grant.ExpiresAt.CheckValid() != nil {
 		return LogScope{}, cpipc.ErrDenied
 	}
+	live := ports.LogSession{Installation: request.Installation, Organization: request.Organization, Session: request.Session}
+	sources, err := t.permitted(ctx, live)
+	if err != nil {
+		return LogScope{}, errors.Join(cpipc.ErrDenied, err)
+	}
 	var permitted ports.LogSource
-	for _, source := range t.sources {
-		if source.Epoch == request.Epoch && source.Organization == request.Organization && source.Agent == request.Session.AgentID {
+	for _, source := range sources {
+		if source.Epoch == request.Epoch {
 			permitted = source
 			break
 		}
 	}
+	// A source the agent no longer has placed, or never had, is refused with the whole page.
 	if !permitted.Valid() {
 		return LogScope{}, cpipc.ErrDenied
 	}
@@ -95,7 +131,6 @@ func (t logTransfer) grant(ctx context.Context, request cpipc.LogRequest) (LogSc
 	if err != nil || session.Ref != request.Session {
 		return LogScope{}, cpipc.ErrDenied
 	}
-	live := ports.LogSession{Installation: request.Installation, Organization: request.Organization, Session: request.Session}
 	key, err := t.store.LogGrantKey(ctx, live, grant.KeyId, grant.IssuedAt.AsTime(), grant.ExpiresAt.AsTime())
 	if err != nil || agentwire.VerifyLogGrantSignature(grant, key) != nil {
 		return LogScope{}, errors.Join(cpipc.ErrDenied, err)
@@ -187,16 +222,20 @@ func logSessionScope(scope gateway.Scope) (ports.LogSession, error) {
 }
 
 func configureLogTransfer(config WorkerConfig, deps WorkerDependencies, store *postgres.Store) (logTransfer, error) {
-	if deps.LogGrants != nil || !validLogSources(config.LogSources) {
+	if deps.LogGrants != nil || !validOptionalLogSources(config.LogSources) {
 		return logTransfer{}, cpipc.ErrConfig
 	}
 	link := logTransfer{store: store, installation: config.Installation, sources: config.LogSources,
-		sessions: deps.LogSessions, sign: deps.LogSigner}
+		sessions: deps.LogSessions, sign: deps.LogSigner, placed: store.PlacedLogSources}
 	var err error
-	if link.sessions == nil {
-		if config.EdgeRelay == nil {
-			return logTransfer{}, cpipc.ErrConfig
+	if link.sessions == nil && (config.EdgeRelay == nil || deps.productWorker != nil) {
+		// The product gateway relays work but does not serve session lookups.
+		// As for receipts, check its active session in the database.
+		link.sessions = func(ctx context.Context, org work.ID, ref ports.AgentSessionRef) (ports.RouteReportSession, error) {
+			return store.LogSessionAuthority(ctx, ports.LogSession{Installation: config.Installation, Organization: org, Session: ref})
 		}
+	}
+	if link.sessions == nil {
 		resolve, err := cpipc.NewRouteReportSessionClient(*config.EdgeRelay)
 		if err != nil {
 			return logTransfer{}, err
