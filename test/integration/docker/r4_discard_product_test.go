@@ -150,6 +150,21 @@ WHERE event_type='example.codename.release.checkpoint' ORDER BY occurred_at DESC
 	if operation.Status == nil || operation.Status.Phase != "Failed" {
 		t.Fatalf("the discarded rollout must end Failed: %+v", operation.Status)
 	}
+	if mode == r4DiscardPlain {
+		// Restart must use the original serving instance from the persisted
+		// journal, even though the failed candidate was the last one ensured.
+		f.restartWorkload()
+		api.call(http.MethodGet, appPath, nil, "", http.StatusOK, &app)
+		restart := api.apply(api.plan(appPath+"/restart/plan", r2Config{
+			"baseGeneration": app.Metadata.Generation, "placementRef": placement,
+		}))
+		f.waitR4Rollout(work.ID(restart.Metadata.Uid).String())
+		restarted := r4WorkloadContainers(t, engine)
+		if len(restarted) != 1 || restarted[0].Labels["codename.example/revision"] != servedRev.String() ||
+			restarted[0].Labels["codename.example/instance"] != "1" || restarted[0].State != container.StateRunning {
+			t.Fatalf("serving revision did not restart after failed candidate: %+v", restarted)
+		}
+	}
 }
 
 // recordR4OperationPhases keeps every phase an operation passes through, so a

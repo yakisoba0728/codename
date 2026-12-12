@@ -150,11 +150,24 @@ func startR4DockerImages(t *testing.T, configuredEdge, directRoute bool, extra .
 	f.removeSeedR4Slot()
 	f.startRolesWithWorker(r2Config{"ReleaseRollouts": true}, nil)
 	edge := f.startR4Edge(labs[0], configuredEdge)
-	f.startR2Agent(r2Config{
+	workload := r2Config{
 		"role": "workload", "runtime": "docker", "installationId": r2Installation, "targetId": r2Target, "agentId": r2Agent,
 		"dockerSocket": strings.TrimPrefix(nodes[0].engine.DaemonHost(), "unix://"),
 		"dockerUplink": r2Config{"address": edge.workload, "peers": []string{edge.peer}, "image": fixtureRepo + "@sha256:" + first.String()},
-	}, false)
+	}
+	stop := f.startR2Agent(workload, false)
+	f.restartWorkload = func() {
+		var before string
+		f.query("SELECT active_session_id::text FROM agent_progress_checkpoints WHERE agent_id=$1", &before, r2Agent)
+		stop()
+		stop = f.startR2Agent(workload, false)
+		f.wait("workload agent reopened its journal and renewed its Docker session", func() bool {
+			var connected bool
+			f.query(`SELECT EXISTS (SELECT FROM agent_progress_checkpoints WHERE agent_id=$1
+AND active_session_id::text<>$2 AND docker_workload_lease_until>statement_timestamp())`, &connected, r2Agent, before)
+			return connected
+		})
+	}
 	engine := nodes[0].engine
 	f.wait("the rollout target has a Docker workload lease", func() bool {
 		var leased bool

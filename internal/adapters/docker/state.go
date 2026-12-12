@@ -22,6 +22,7 @@ import (
 
 type resourceFence struct {
 	Applied          runtime.AppliedResource
+	Predecessor      *revisionInstance `json:",omitempty"`
 	Resource         work.ResourceRef
 	Owner            map[string]string
 	Retired          []work.ID
@@ -136,7 +137,7 @@ func (e *Executor) recordFence(root *os.Root, input runtime.ResolvedPlacement) e
 		return errcode.AGENT003
 	}
 	if stamp.Resource != next {
-		stamp = resourceFence{Resource: next, Owner: expected, Applied: stamp.Applied}
+		stamp = resourceFence{Resource: next, Owner: expected, Applied: stamp.Applied, Predecessor: stamp.Predecessor}
 	} else if slices.Contains(stamp.RetiredInstances, instance) ||
 		(instance.Ordinal == 0 && slices.Contains(stamp.Retired, instance.Revision)) {
 		if input.Docker.Operation == runtime.DockerEnsure {
@@ -180,15 +181,10 @@ func (e *Executor) recordApplied(root *os.Root, input runtime.ResolvedPlacement,
 	if err != nil {
 		return err
 	}
-	revision, ordinal := record.Applied.RevisionID, record.Applied.RestartOrdinal
-	if input.Docker.Operation == runtime.DockerEnsure {
-		revision, ordinal = input.RevisionID, input.RestartOrdinal
-	} else if revision == input.RevisionID && ordinal == input.RestartOrdinal {
-		revision, ordinal = work.ID{}, 0
-	}
 	key := envelope.Key()
+	instance := record.applyInstance(input, key.OperationID)
 	applied := runtime.AppliedResource{
-		Generation: input.Resource.Generation, RevisionID: revision, RestartOrdinal: ordinal,
+		Generation: input.Resource.Generation, RevisionID: instance.Revision, RestartOrdinal: instance.Ordinal,
 		OperationID: key.OperationID, Step: key.Step, WorkDigest: envelope.Digest(),
 	}
 	if record.Applied == applied {
@@ -199,6 +195,30 @@ func (e *Executor) recordApplied(root *os.Root, input runtime.ResolvedPlacement,
 		return errcode.WORK002
 	}
 	return nil
+}
+
+// The standalone Docker executor keeps applied state in the fence file.
+// Match the journal's discard semantics when no journal reader was supplied.
+func (r *resourceFence) applyInstance(input runtime.ResolvedPlacement, operation work.ID) revisionInstance {
+	current := revisionInstance{r.Applied.RevisionID, r.Applied.RestartOrdinal}
+	next := revisionInstance{input.RevisionID, input.RestartOrdinal}
+	if input.Docker.Operation == runtime.DockerEnsure {
+		if current != next && current.Revision != (work.ID{}) {
+			r.Predecessor = &current
+		} else if r.Applied.OperationID != operation {
+			r.Predecessor = nil
+		}
+		return next
+	}
+	previous := r.Predecessor
+	r.Predecessor = nil
+	if current != next {
+		return current
+	}
+	if previous != nil && r.Applied.OperationID == operation {
+		return *previous
+	}
+	return revisionInstance{}
 }
 
 const linuxTmpfsMagic = 0x01021994
