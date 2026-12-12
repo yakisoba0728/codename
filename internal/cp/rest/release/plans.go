@@ -249,9 +249,11 @@ func (s PlanOperations) PlanTransitionAdoption(ctx context.Context, actor ports.
 	return server.PlanAdoptOperationTransition201JSONResponse{PlanCreatedJSONResponse: response}, nil
 }
 
+// planApprovalRequirements lists what the plan still needs before it can be applied. An awaiting plan always needs
+// another person's approval, including a person's own held skip or rollback, which the domain sends for approval.
 func planApprovalRequirements(plan model.ChangePlan, human bool) []server.ApprovalRequirement {
 	approvals := []server.ApprovalRequirement{}
-	if !human && plan.Phase == model.PlanAwaitingApproval {
+	if plan.Phase == model.PlanAwaitingApproval {
 		approvals = append(approvals, server.ApprovalRequirement{Count: 1, Kind: "person"})
 	}
 	if human && plan.Action == model.PlanTransitionAdoption && plan.Phase == model.PlanReady {

@@ -119,6 +119,7 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 - `operation wait -o ndjson`은 진행 기록을 한 줄씩 출력한다. `-o json`과 `-o yaml`은 성공 시 최종 작업 한 건을 출력한다. 보류 이벤트가 오면 작업을 다시 조회해 현재 상태를 확인한다.
 - `Failed`에 등록된 오류 코드가 있으면 그 코드의 종료 값을 사용한다. 예를 들어 `E-BUILD-001`·`E-RUN-002`는 종료 1이다. 코드가 없거나 알 수 없으면 종료 8이며 JSON·YAML은 받은 작업을 그대로 출력한다.
 - `PartiallyApplied`·`Held`는 `E-WORK-002`, `Cancelled`는 `E-WORK-003`으로 종료한다(종료 8).
+- 다른 사람의 승인이 필요한 계획은 `status.phase`가 `AwaitingApproval`이고 `requiredApprovals`에 `person`이 있다. 사람이 만든 보류 해소의 `skip`·`rollback`도 여기에 해당한다. 이 계획에는 MFA를 묻지 않고 적용 요청도 보내지 않는다. 계획을 만드는 명령은 계획을 출력하고 `plan apply`는 `E-APPROVAL-001`을 출력한다. 두 경우 모두 종료 7이며, stderr에 계획 ID·필요한 승인 인원·재개 명령을 남긴다. 승인 뒤에는 같은 계획을 `codename plan apply <계획 ID> --if-match '"<digest>"'`로 적용한다.
 
 ### 실행 중인 앱의 복제 수 변경
 
