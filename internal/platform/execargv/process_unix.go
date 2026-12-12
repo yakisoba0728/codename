@@ -79,11 +79,16 @@ type Role struct {
 
 // RunAs executes an approved native program as a non-root role from an installer.
 func (executable ApprovedExecutable) RunAs(ctx context.Context, role Role, args ...string) (Result, error) {
+	return executable.RunAsWithInput(ctx, role, nil, args...)
+}
+
+// RunAsWithInput passes private input over the approved program's stdin.
+func (executable ApprovedExecutable) RunAsWithInput(ctx context.Context, role Role, stdin []byte, args ...string) (Result, error) {
 	if os.Geteuid() != 0 || role.UID == 0 || role.GID == 0 || slices.Contains(role.Groups, 0) {
 		return Result{}, ErrPolicy
 	}
 	credential := &syscall.Credential{Uid: role.UID, Gid: role.GID, Groups: role.Groups}
-	return executable.run(ctx, nil, func(cmd *exec.Cmd) { cmd.SysProcAttr.Credential = credential }, args...)
+	return executable.run(ctx, stdin, func(cmd *exec.Cmd) { cmd.SysProcAttr.Credential = credential }, args...)
 }
 
 // ExitedByKill reports whether an approved subprocess terminated with SIGKILL.
