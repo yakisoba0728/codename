@@ -73,7 +73,7 @@ func verifySystemFile(path string, data []byte) error {
 
 func checkUnits(etc string) error {
 	for target, source := range systemFiles() {
-		data, err := roles.Files.ReadFile(source)
+		data, err := roles.ReadFile(source)
 		if err != nil {
 			return err
 		}
@@ -103,7 +103,7 @@ func checkUnits(etc string) error {
 // publishSystemFile only installs absent files. The installer never truncates a
 // live unit and cannot replace a file created between the check and publication.
 func publishSystemFile(etc, target, source string) error {
-	data, err := roles.Files.ReadFile(source)
+	data, err := roles.ReadFile(source)
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func checkAccountNames() error {
 	if !missing("/etc/" + userFile) {
 		return nil
 	}
-	data, err := roles.Files.ReadFile("codename.conf")
+	data, err := roles.ReadFile("codename.conf")
 	if err != nil {
 		return err
 	}

@@ -68,62 +68,32 @@ func TestKubernetesCandidateBecomesAppliedOnlyAfterShift(t *testing.T) {
 	}
 }
 
+type retirementInstance struct {
+	id      work.ID
+	ordinal uint64
+}
+
 func TestDockerRetirementPreservesServingInstanceAcrossReopen(t *testing.T) {
 	const candidateOp = "00000000-0000-4000-8000-000000000009"
-	type instance struct {
-		id      work.ID
-		ordinal uint64
-	}
-	a, b := instance{work.ID{1}, 4}, instance{work.ID{2}, 0}
-	restarted := instance{a.id, 5}
+	a, b := retirementInstance{work.ID{1}, 4}, retirementInstance{work.ID{2}, 0}
+	restarted := retirementInstance{a.id, 5}
 	for _, tc := range []struct {
 		name                 string
-		ensure, retire, want instance
+		ensure, retire, want retirementInstance
 		operation            string
 	}{
 		{"discard", b, b, a, candidateOp},
 		{"discard restart", restarted, restarted, a, candidateOp},
 		{"drain", b, a, b, candidateOp},
 		{"drain old instance", restarted, a, restarted, candidateOp},
-		{"later operation", b, b, instance{}, targetID},
+		{"later operation", b, b, retirementInstance{}, targetID},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			path := filepath.Join(t.TempDir(), "journal.sqlite")
 			resource, err := work.ParseID(resourceID)
 			check(t, err)
-			for i, inst := range []instance{a, tc.ensure, tc.retire} {
-				j, err := Open(ctx, path, agentID)
-				check(t, err)
-				env := envelope()
-				env.Sequence, env.ResourceFence, env.Step = uint64(i+1), uint64(i+1), uint32(i+1)
-				env.WorkDigest[0] = byte(i + 1)
-				env.OperationId = []string{operationID, candidateOp, tc.operation}[i]
-				env.ResourceGeneration = []uint64{1, 2, 2}[i]
-				var raw []byte
-				if i == 2 {
-					_, raw, err = workcodec.PrepareDockerRetirement(workcodec.DockerRetirementInput{
-						Revision: inst.id, RestartOrdinal: inst.ordinal, DrainTimeout: time.Second})
-				} else {
-					_, raw, err = workcodec.PrepareDockerRevision(workcodec.DockerRevisionInput{
-						Revision: inst.id, RestartOrdinal: inst.ordinal, Application: work.ID{7}, Service: work.ID{8}})
-				}
-				check(t, err)
-				env.Input, err = workcodec.DecodeEnvelopeInput(raw)
-				check(t, err)
-				rec, _, err := j.Accept(ctx, env, "key")
-				check(t, err)
-				rec.ReceiptPhase = workcodec.Completed
-				check(t, j.Finish(ctx, env, rec, "key"))
-				if i == 1 {
-					scopes, err := j.WorkloadScopes(ctx)
-					check(t, err)
-					if len(scopes) != 2 {
-						t.Fatalf("log sources during replacement = %+v", scopes)
-					}
-				}
-				check(t, j.Close())
-			}
+			writeRetirementSteps(t, path, [3]retirementInstance{a, tc.ensure, tc.retire}, candidateOp, tc.operation)
 			j, err := Open(ctx, path, agentID)
 			check(t, err)
 			t.Cleanup(func() { check(t, j.Close()) })
@@ -148,5 +118,42 @@ func TestDockerRetirementPreservesServingInstanceAcrossReopen(t *testing.T) {
 				t.Fatalf("log sources after retirement = %+v, want %+v", scopes, tc.want)
 			}
 		})
+	}
+}
+
+func writeRetirementSteps(t *testing.T, path string, instances [3]retirementInstance, candidateOp, retireOp string) {
+	t.Helper()
+	ctx := t.Context()
+	for i, inst := range instances {
+		j, err := Open(ctx, path, agentID)
+		check(t, err)
+		env := envelope()
+		env.Sequence, env.ResourceFence, env.Step = uint64(i+1), uint64(i+1), uint32(i+1)
+		env.WorkDigest[0] = byte(i + 1)
+		env.OperationId = []string{operationID, candidateOp, retireOp}[i]
+		env.ResourceGeneration = []uint64{1, 2, 2}[i]
+		var raw []byte
+		if i == 2 {
+			_, raw, err = workcodec.PrepareDockerRetirement(workcodec.DockerRetirementInput{
+				Revision: inst.id, RestartOrdinal: inst.ordinal, DrainTimeout: time.Second})
+		} else {
+			_, raw, err = workcodec.PrepareDockerRevision(workcodec.DockerRevisionInput{
+				Revision: inst.id, RestartOrdinal: inst.ordinal, Application: work.ID{7}, Service: work.ID{8}})
+		}
+		check(t, err)
+		env.Input, err = workcodec.DecodeEnvelopeInput(raw)
+		check(t, err)
+		rec, _, err := j.Accept(ctx, env, "key")
+		check(t, err)
+		rec.ReceiptPhase = workcodec.Completed
+		check(t, j.Finish(ctx, env, rec, "key"))
+		if i == 1 {
+			scopes, err := j.WorkloadScopes(ctx)
+			check(t, err)
+			if len(scopes) != 2 {
+				t.Fatalf("log sources during replacement = %+v", scopes)
+			}
+		}
+		check(t, j.Close())
 	}
 }

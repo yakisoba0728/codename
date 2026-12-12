@@ -126,7 +126,7 @@ func checkPublishedFiles(t *testing.T, root *os.Root, files map[string]string) {
 			t.Fatalf("metadata for %s: %v", target, err)
 		}
 		got, err := root.ReadFile(target)
-		want, sourceErr := roles.Files.ReadFile(source)
+		want, sourceErr := roles.ReadFile(source)
 		if err != nil || sourceErr != nil || !bytes.Equal(got, want) {
 			t.Fatalf("wrong packaged file for %s", target)
 		}
