@@ -25,7 +25,6 @@ func TestRestoredCancellationsDoNotReissueWork(t *testing.T) {
 		requireOK(t, err)
 		if n.OperationID == signed.OperationID {
 			signFixtureStep(t, ctx, worker, lease, time.Now().Add(-2*time.Minute))
-
 		}
 		requireOK(t, api.InTenantTx(ctx, scopeA, ports.ReadWrite, func(ctx context.Context, tx ports.TenantTx) error {
 			return tx.(*tenantTx).requestCancellation(ctx, work.ID(n.OperationID))
@@ -73,7 +72,16 @@ func TestRestoredCancellationsDoNotReissueWork(t *testing.T) {
 		wantError(t, err, errcode.REQ006)
 		hold := deploymentHold{Parent: signed.OperationID, RestoredFrom: 1, Reason: model.ReasonResultUnknown}
 		key := fixtureStepKey(signed)
+		_, err = db.lockHeldStop(ctx, key, hold)
+		wantError(t, err, errcode.PLAN003)
+		key.TrustGeneration = 3
+		_, err = db.lockHeldStop(ctx, key, hold)
+		wantError(t, err, errcode.PLAN003)
 		key.TrustGeneration = 2
+		other := key
+		other.OperationID = old.OperationID
+		_, err = db.lockHeldStop(ctx, other, hold)
+		wantError(t, err, errcode.PLAN003)
 		state, err := db.lockHeldStop(ctx, key, hold)
 		if err == nil && (!state.CancelRequestedAt.Valid || state.Reason.String != "result-unknown") {
 			t.Fatal("unexpected restored parent")
