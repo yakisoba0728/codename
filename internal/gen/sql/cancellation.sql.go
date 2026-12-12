@@ -100,12 +100,14 @@ func (q *Queries) CancellationEvidence(ctx context.Context, arg CancellationEvid
 }
 
 const findDueCancellations = `-- name: FindDueCancellations :many
-SELECT o.id, o.trust_generation::bigint AS trust_generation
+SELECT o.id, o.trust_generation::bigint AS trust_generation,
+       (o.trust_generation < i.trust_generation)::boolean AS restored
 FROM operations o
 JOIN organizations org ON org.id = o.org_id
 JOIN installations i ON i.id = org.installation_id
-WHERE o.org_id = $1 AND o.phase = 'Cancelling' AND o.finished_at IS NULL
-  AND i.id = $2 AND i.trust_generation = o.trust_generation
+WHERE o.org_id = $1 AND o.phase = 'Cancelling' AND o.finished_at IS NULL AND o.cancel_requested_at IS NOT NULL
+  AND i.id = $2 AND i.trust_generation >= o.trust_generation
+  AND NOT EXISTS (SELECT FROM recovery_states rs WHERE rs.installation_id=i.id AND rs.stage <> 'unlocked')
   AND NOT i.restore_locked AND NOT i.upgrade_failed_locked AND i.issuance_lock_reason IS DISTINCT FROM 'cp-history-regressed'
   AND ($3::uuid IS NULL OR o.id = $3)
   AND NOT EXISTS (
@@ -122,7 +124,7 @@ WHERE o.org_id = $1 AND o.phase = 'Cancelling' AND o.finished_at IS NULL
             AND r.step_no = e.step_no AND r.sequence_no = e.sequence_no AND r.phase IN ('Completed', 'Rejected')
       )
   )
-ORDER BY o.cancel_requested_at, o.id LIMIT 16
+ORDER BY (o.trust_generation = i.trust_generation) DESC, o.cancel_requested_at, o.id LIMIT 16
 `
 
 type FindDueCancellationsParams struct {
@@ -134,6 +136,7 @@ type FindDueCancellationsParams struct {
 type FindDueCancellationsRow struct {
 	ID              pgtype.UUID
 	TrustGeneration int64
+	Restored        bool
 }
 
 func (q *Queries) FindDueCancellations(ctx context.Context, arg FindDueCancellationsParams) ([]FindDueCancellationsRow, error) {
@@ -145,7 +148,7 @@ func (q *Queries) FindDueCancellations(ctx context.Context, arg FindDueCancellat
 	var items []FindDueCancellationsRow
 	for rows.Next() {
 		var i FindDueCancellationsRow
-		if err := rows.Scan(&i.ID, &i.TrustGeneration); err != nil {
+		if err := rows.Scan(&i.ID, &i.TrustGeneration, &i.Restored); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -161,9 +164,10 @@ SELECT o.id
 FROM operations o JOIN organizations org ON org.id = o.org_id
 JOIN installations i ON i.id = org.installation_id
 WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $3::bigint
-    AND i.id = $4 AND i.trust_generation = o.trust_generation
+    AND i.id = $4 AND i.trust_generation >= o.trust_generation
+    AND NOT EXISTS (SELECT FROM recovery_states rs WHERE rs.installation_id=i.id AND rs.stage <> 'unlocked')
     AND NOT i.restore_locked AND NOT i.upgrade_failed_locked AND i.issuance_lock_reason IS DISTINCT FROM 'cp-history-regressed'
-    AND o.phase = 'Cancelling' AND o.finished_at IS NULL
+    AND o.phase = 'Cancelling' AND o.finished_at IS NULL AND o.cancel_requested_at IS NOT NULL
 FOR UPDATE OF o SKIP LOCKED
 `
 

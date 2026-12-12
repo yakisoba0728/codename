@@ -33,6 +33,7 @@ type deploymentHold struct {
 	Current      deploy.RatedStep
 	Rollback     *heldRollback    `json:",omitempty"`
 	Retry        heldRetryBinding `json:",omitzero"`
+	RestoredFrom work.Generation  `json:",omitempty"`
 	ChangedShift work.ID          `json:",omitzero"`
 }
 
@@ -513,7 +514,7 @@ func (db *tenantTx) loadReviewedHold(ctx context.Context, row sqlgen.LoadScopedH
 	// The applied plan owns this incident. A recorded terminal receipt can
 	// strengthen the evidence for an already applied stop before dispatch.
 	if (input.Resolution == deploy.Skip || input.Resolution == deploy.Rollback) &&
-		hold.reason() == model.ReasonResultUnknown && latest.reason() == hold.reason() {
+		hold.RestoredFrom == 0 && hold.reason() == model.ReasonResultUnknown && latest.reason() == hold.reason() {
 		reviewedEvidence.Evidence = latest.Evidence
 	}
 	if latest != reviewedEvidence {
