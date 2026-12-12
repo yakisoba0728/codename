@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -34,6 +35,40 @@ type Postgres struct {
 	dir, connection string
 	timeout         time.Duration
 	snapshot        backupSnapshot
+}
+
+// PostgresCommandError retains a local diagnostic, never process arguments,
+// output, database names, file names or the original subprocess error.
+type PostgresCommandError struct {
+	tool, status, reason, advice string
+}
+
+func (e *PostgresCommandError) Error() string {
+	return fmt.Sprintf("%s exit=%s reason=%s %s", e.tool, e.status, e.reason, e.advice)
+}
+
+func (*PostgresCommandError) Unwrap() error { return ErrPostgres }
+
+func commandFailure(err error, dump, inspect bool) *PostgresCommandError {
+	d := &PostgresCommandError{tool: "pg_restore", status: execargv.ExitStatus(err), reason: "execution",
+		advice: "격리 DB의 상태와 복원 로그를 확인한 뒤 복원 절차를 다시 진행하세요."}
+	switch {
+	case dump:
+		d.tool = "pg_dump"
+		d.advice = "원본 DB 연결과 임시 저장 공간을 확인하고 백업을 다시 생성하세요."
+	case inspect:
+		d.tool = "pg_restore (preflight)"
+		d.advice = "덤프 형식과 pg_restore 버전을 확인하고 이관 이력 검사를 다시 진행하세요."
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		d.reason = "deadline"
+	case errors.Is(err, context.Canceled):
+		d.reason = "cancelled"
+	case errors.Is(err, execargv.ErrOutput):
+		d.reason = "output-limit"
+	}
+	return d
 }
 
 // NewPostgres takes local configuration. Passwords live in the provisioned libpq passfile.
@@ -251,7 +286,7 @@ func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, history 
 			return executableConfigurationError(err)
 		}
 		if err != nil {
-			return ErrPostgres
+			return commandFailure(err, dump, history != nil)
 		}
 		if history != nil {
 			*history = result.Stdout

@@ -42,6 +42,10 @@ func (r archiveCreation) execute(ctx context.Context, input ports.BackupArchiveR
 	}
 	manifest, err := r.create(ctx, input)
 	if err != nil {
+		var diagnostic *backup.PostgresCommandError
+		if errors.As(err, &diagnostic) {
+			return ports.BackupArchiveResult{}, errcode.New(errcode.BACKUP001, diagnostic)
+		}
 		return ports.BackupArchiveResult{}, errcode.BACKUP001
 	}
 	return ports.BackupArchiveResult{Artifact: manifest.Digest, Manifest: manifest.EncryptedDigest}, nil

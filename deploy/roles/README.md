@@ -256,6 +256,14 @@ worker는 체크포인트 위치 행의 세대에 해당하는 `/etc/codename/ch
 설치 감사에 기록합니다. 백업이 완료되기 전에 CP 호스트를 잃으면 이전 백업으로 새 위치를 찾지
 못할 수 있습니다.
 
+#### 백업·복원 도구가 실패했을 때
+
+로컬 실행기는 기존 오류 코드 다음 줄에 실패한 도구, 종료 코드와 다음 조치를 표시합니다.
+`pg_dump`는 백업 생성, `pg_restore (preflight)`는 대상 DB에 쓰기 전 덤프의 이관 이력 확인,
+`pg_restore`는 격리 DB 복원 단계입니다. 시간 초과는 `deadline`, 취소는 `cancelled`,
+출력 상한 초과는 `output-limit`입니다. 도구의 종료 코드가 없으면 `exit=unknown`으로 표시합니다.
+도구 출력 원문과 인자는 기록하지 않습니다. 워커에는 기존의 실패 또는 미검증 분류만 반환합니다.
+
 ### CP 복원 대상 확인
 
 로컬 root에서 `codename-server restore --from <아카이브 SHA-256> --recovery-kit <파일>

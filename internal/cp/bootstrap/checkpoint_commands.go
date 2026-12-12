@@ -123,6 +123,10 @@ func reportCheckpointError(output io.Writer, err error) int {
 		if advice := postgres.RestorePreflightAdvice(err); advice != "" {
 			_, _ = fmt.Fprintln(output, advice)
 		}
+		var diagnostic *backup.PostgresCommandError
+		if errors.As(err, &diagnostic) {
+			_, _ = fmt.Fprintln(output, diagnostic)
+		}
 		entry, _ := errcode.Lookup(code)
 		return entry.CLIExit
 	}

@@ -56,6 +56,22 @@ func TestBackupRehearsalVerifiesCheckpointArchiveLive(t *testing.T) {
 	checkpointFixtureSQL(t, ctx, source, "GRANT CONNECT ON DATABASE codename_test TO rehearsal_backup;")
 	passwordless, passfile := checkpointFixtureConnection(t, backupLogin)
 	dump := checkpointBackupTool(t, passwordless, passfile)
+	t.Run("postgres-tool-diagnostics", func(t *testing.T) {
+		missing := *backupLogin
+		missing.Path = "/missing_fixture_database"
+		dsn, pass := checkpointFixtureConnection(t, &missing)
+		_, private, err := ed25519.GenerateKey(rand.Reader)
+		requireKeyTest(t, err)
+		defer clear(private)
+		creation := archiveCreation{archive: archive, dump: checkpointBackupTool(t, dsn, pass), recipient: recipient, private: private}
+		_, err = creation.execute(ctx, ports.BackupArchiveRequest{Installation: installation, Organization: org})
+		assertBackupCLIError(t, err, errcode.BACKUP001, 1,
+			"pg_dump exit=1 reason=execution 원본 DB 연결과 임시 저장 공간을 확인하고 백업을 다시 생성하세요.")
+		_, err = dump.ArchivedMigrations(ctx, strings.NewReader("invalid fixture"))
+		entry, _ := errcode.Lookup(errcode.WORK002)
+		assertBackupCLIError(t, verificationFailure(err), errcode.WORK002, entry.CLIExit,
+			"pg_restore (preflight) exit=1 reason=execution 덤프 형식과 pg_restore 버전을 확인하고 이관 이력 검사를 다시 진행하세요.")
+	})
 
 	createWithoutKeyFiles := func(tool *backup.Postgres) backup.Manifest {
 		t.Helper()

@@ -20,6 +20,7 @@ func TestMain(m *testing.M) {
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == "--no-password" {
 		if err := fakePostgres(args); err != nil {
+			_, _ = io.WriteString(os.Stderr, "fixture-private-output\n")
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -70,7 +71,11 @@ func TestPostgresFixedArchivePipes(t *testing.T) {
 		t.Fatal("dump did not drain the child pipe")
 	}
 	must(t, p.Restore(t.Context(), &dump))
-	requireError(t, p.Restore(t.Context(), strings.NewReader("incomplete")), ErrPostgres)
+	err = p.Restore(t.Context(), strings.NewReader("incomplete"))
+	requireError(t, err, ErrPostgres)
+	checkCommandFailure(t, err, "pg_restore exit=1 reason=execution")
+	_, err = p.ArchivedMigrations(t.Context(), strings.NewReader("incomplete"))
+	checkCommandFailure(t, err, "pg_restore (preflight) exit=1 reason=execution")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := p.Restore(ctx, strings.NewReader(fixtureArchive)); err == nil {
@@ -78,6 +83,16 @@ func TestPostgresFixedArchivePipes(t *testing.T) {
 	}
 	p.restore = "relative-restore"
 	requireError(t, p.Restore(t.Context(), strings.NewReader(fixtureArchive)), ErrPostgresConfiguration)
+	checkCommandFailure(t, p.Dump(ctx, io.Discard), "pg_dump exit=unknown reason=cancelled")
+}
+
+func checkCommandFailure(t *testing.T, err error, want string) {
+	t.Helper()
+	var diagnostic *PostgresCommandError
+	if !errors.Is(err, ErrPostgres) || !errors.As(err, &diagnostic) || !strings.HasPrefix(diagnostic.Error(), want+" ") ||
+		strings.Contains(err.Error(), "fixture-private-output") || strings.Contains(err.Error(), "localhost") {
+		t.Fatalf("expected %q, got %v", want, err)
+	}
 }
 
 func postgresFixtureExecutable(t *testing.T, dir string) string {
