@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -134,9 +135,9 @@ func (s *surfaces) logLimits(t *testing.T) {
 		s.orgID()).Scan((*stringID)(&agent)))
 	_, err := s.admin.Exec(s.ctx, `INSERT INTO codename.logs (org_id,agent_id,spool_epoch,spool_offset,stream_type,application_id,
 service_id,project_id,environment_id,observed_at,safe_text)
-SELECT org_id,$1,$2,n,'runtime',application_id,id,project_id,environment_id,statement_timestamp(),repeat('x',1024)
+SELECT org_id,$1,$2,n,'runtime',application_id,id,project_id,environment_id,statement_timestamp(),lpad(n::text,4,'0')||repeat('x',1020)
 FROM (SELECT * FROM codename.services WHERE org_id=$3 AND application_id=$4 ORDER BY id LIMIT 1) service
-CROSS JOIN generate_series(1,1000) AS n`, agent, newFixtureID(t), s.orgID(), s.app)
+CROSS JOIN generate_series(1,1000) AS n ORDER BY n`, agent, newFixtureID(t), s.orgID(), s.app)
 	require(t, err)
 
 	management := *s.management
@@ -162,10 +163,13 @@ CROSS JOIN generate_series(1,1000) AS n`, agent, newFixtureID(t), s.orgID(), s.a
 		if length != limit {
 			t.Fatalf("MCP 로그 텍스트 %d바이트, 예산 %d", length, limit)
 		}
+		if limit == 64<<10 {
+			s.checkLogPages(t, session)
+		}
 	}
 	var out, diagnostics bytes.Buffer
 	args := []string{"app", "logs", "--org-id", s.orgID().String(), "--project-id", s.ref.ProjectID.String(),
-		"--environment-id", s.ref.EnvironmentID.String(), s.app.String(), "--follow", "--limit", "1000"}
+		"--environment-id", s.ref.EnvironmentID.String(), s.app.String(), "--follow", "--limit", "1000", "--until", time.Now().UTC().Format(time.RFC3339Nano)}
 	options := extended.cliOptions(s.token, strings.NewReader(""), &out, &diagnostics)
 	if exit := cli.Run(s.ctx, args, options); exit != 0 {
 		t.Fatalf("로그 스트림 종료 %d: %s", exit, diagnostics.String())
@@ -173,8 +177,39 @@ CROSS JOIN generate_series(1,1000) AS n`, agent, newFixtureID(t), s.orgID(), s.a
 	lines := bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n"))
 	var end client.StreamEnd
 	require(t, json.Unmarshal(lines[len(lines)-1], &end))
-	if len(lines) != 1000 || end.Reason != client.StreamEndReasonLimit || end.Cursor == nil {
+	if len(lines) != 1001 || end.Reason != client.StreamEndReasonComplete || end.Cursor == nil {
 		t.Fatalf("로그 스트림 %d개, 종료 사유 %s", len(lines), end.Reason)
+	}
+	for i, line := range lines[:1000] {
+		var record struct{ Entry struct{ Text string } }
+		require(t, json.Unmarshal(line, &record))
+		if !strings.HasPrefix(record.Entry.Text, fmt.Sprintf("%04d", i+1)) {
+			t.Fatalf("CLI 로그 %d번째 레코드 순서가 다름", i+1)
+		}
+	}
+}
+
+func (s *surfaces) checkLogPages(t *testing.T, session *mcpSession) {
+	t.Helper()
+	args := s.toolArguments(t, s.ops["getAppLogs"], "")
+	args["limit"] = 55
+	for page := range 2 {
+		result := session.call("app_logs", args)
+		payload, ok := result.Body.(map[string]any)
+		if !ok || result.code() != "ok" || payload["truncated"] != true {
+			t.Fatalf("MCP 로그 %d번째 페이지 조회 실패: %s", page+1, result.code())
+		}
+		items := payload["items"].([]any)
+		if len(items) != 55 {
+			t.Fatalf("MCP 로그 %d번째 페이지 레코드 수 %d", page+1, len(items))
+		}
+		for i, item := range items {
+			text := item.(map[string]any)["entry"].(map[string]any)["text"].(string)
+			if !strings.HasPrefix(text, fmt.Sprintf("%04d", page*55+i+1)) {
+				t.Fatalf("MCP 로그 %d번째 페이지 %d번째 레코드 순서가 다름", page+1, i+1)
+			}
+		}
+		args["cursor"] = payload["cursor"]
 	}
 }
 
