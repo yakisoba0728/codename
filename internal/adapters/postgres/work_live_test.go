@@ -231,7 +231,7 @@ func signFixtureStepAction(t *testing.T, ctx context.Context, worker *Store, fen
 	signFixtureStepWithTTL(t, ctx, worker, fence, signedAt, 30*time.Second, role, action)
 }
 
-func signFixtureStepWithTTL(t *testing.T, ctx context.Context, worker *Store, fence ports.LeaseFence,
+func insertFixtureSigningIntent(t *testing.T, ctx context.Context, worker *Store, fence ports.LeaseFence,
 	signedAt time.Time, ttl time.Duration, role, action string) {
 	t.Helper()
 	agent, target, resource := mustID("00000000-0000-4000-8000-0000000000a6"), mustID("00000000-0000-4000-8000-0000000000a5"), mustID("00000000-0000-4000-8000-0000000000a8")
@@ -246,6 +246,13 @@ func signFixtureStepWithTTL(t *testing.T, ctx context.Context, worker *Store, fe
 			int64(fence.Key.TrustGeneration))
 		return err
 	}))
+}
+
+func signFixtureStepWithTTL(t *testing.T, ctx context.Context, worker *Store, fence ports.LeaseFence,
+	signedAt time.Time, ttl time.Duration, role, action string) {
+	t.Helper()
+	insertFixtureSigningIntent(t, ctx, worker, fence, signedAt, ttl, role, action)
+	org, op := postgresID(fence.Key.OrganizationID), postgresID(ports.ID(fence.Key.OperationID))
 	_, signer := openFixture(t, Signer)
 	requireOK(t, signer.inTx(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		if err := sqlgen.New(tx).SetTenantScope(ctx, sqlgen.SetTenantScopeParams{OrgID: org}); err != nil {

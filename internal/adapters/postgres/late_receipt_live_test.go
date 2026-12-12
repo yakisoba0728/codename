@@ -112,17 +112,40 @@ func TestStoredUnsettledReportReachesItsHold(t *testing.T) {
 // of operations from a previous trust generation never settle, so they do not
 // take the batch of due attempts from operations of the current generation.
 func TestExpiredAcknowledgementsSkipOtherGenerations(t *testing.T) {
+	checkExpiredGenerationBatch(t, 70, false)
+}
+
+func TestExpiredEdgeStepsSkipOtherGenerations(t *testing.T) {
+	checkExpiredGenerationBatch(t, 90, true)
+}
+
+func checkExpiredGenerationBatch(t *testing.T, first byte, edge bool) {
+	t.Helper()
 	ctx, worker := openWorkFixture(t)
 	_, api := openFixture(t, API)
 	admin := connectFixtureAdmin(t, ctx)
-	var previous []ports.DispatchNotice
-	for id := range byte(16) {
-		n := createOperationFixture(t, ctx, api, 70+id, false, false)
+	prepare := func(id byte, generation work.Generation) ports.DispatchNotice {
+		t.Helper()
+		n := createOperationFixtureAt(t, ctx, api, id, generation, false, false)
 		insertFixtureStep(t, ctx, worker, n, true)
 		fence, err := worker.Acquire(ctx, fixtureStepKey(n))
 		requireOK(t, err)
-		signFixtureStep(t, ctx, worker, fence, time.Now().Add(-2*time.Minute))
-		previous = append(previous, n)
+		if edge {
+			// An unsigned intent isolates the edge expiry query. The generic
+			// acknowledgement scan only sees issued envelopes.
+			_, err = admin.Exec(ctx, "UPDATE codename.operations SET action='planRouteSet' WHERE org_id=$1 AND id=$2",
+				n.OrganizationID, work.ID(n.OperationID))
+			requireOK(t, err)
+			insertFixtureSigningIntent(t, ctx, worker, fence, time.Now().Add(-2*time.Minute), 30*time.Second, "edge", "ApplyRoute")
+			expireFixtureLease(t, ctx, worker, fence.Key)
+		} else {
+			signFixtureStep(t, ctx, worker, fence, time.Now().Add(-2*time.Minute))
+		}
+		return n
+	}
+	var previous []ports.DispatchNotice
+	for id := range byte(16) {
+		previous = append(previous, prepare(first+id, 1))
 	}
 	installation := scopeA.Ref().InstallationID
 	t.Cleanup(func() {
@@ -138,12 +161,7 @@ func TestExpiredAcknowledgementsSkipOtherGenerations(t *testing.T) {
 	})
 	_, err := admin.Exec(ctx, "UPDATE codename.installations SET trust_generation=2 WHERE id=$1", installation)
 	requireOK(t, err)
-	current := createOperationFixtureAt(t, ctx, api, 86, 2, false, false)
-	insertFixtureStep(t, ctx, worker, current, true)
-	fence, err := worker.Acquire(ctx, fixtureStepKey(current))
-	requireOK(t, err)
-	signFixtureStep(t, ctx, worker, fence, time.Now().Add(-2*time.Minute))
-
+	current := prepare(first+16, 2)
 	requireOK(t, worker.HoldUnacknowledged(ctx, current.OrganizationID))
 	assertHeldReconciliation(t, ctx, admin, current.OperationID, "Held", 0, 1)
 	for _, n := range previous {
