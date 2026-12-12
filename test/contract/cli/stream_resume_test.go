@@ -41,23 +41,7 @@ func TestWaitConfirmsHeldBeforeStreamCloses(t *testing.T) {
 	for _, phase := range []string{"Held", "Succeeded"} {
 		t.Run(phase, func(t *testing.T) {
 			var gets atomic.Int32
-			opts := optionsFor(t, func(w http.ResponseWriter, r *http.Request) {
-				switch r.URL.Path {
-				case operationPath + "/stream":
-					w.Header().Set("Content-Type", "application/x-ndjson")
-					_, _ = fmt.Fprintln(w, `{"kind":"progress","cursor":"c1","at":"2026-12-03T00:00:00Z","phase":"Held","operationRef":"`+appID+`"}`)
-					if err := http.NewResponseController(w).Flush(); err != nil {
-						t.Error(err)
-						return
-					}
-					<-r.Context().Done()
-				case operationPath:
-					gets.Add(1)
-					respond(w, 200, operationJSON(phase))
-				default:
-					t.Errorf("unexpected %s", r.URL)
-				}
-			}, map[string]string{})
+			opts := optionsFor(t, heldStreamHandler(t, phase, &gets), map[string]string{})
 			got := invoke(t, opts, "operation", "wait", appID, "--timeout", "2s", "-o", "json")
 			if gets.Load() != 1 || strings.Contains(got.out, "progress") {
 				t.Fatalf("get count=%d result=%+v", gets.Load(), got)
@@ -74,5 +58,26 @@ func TestWaitConfirmsHeldBeforeStreamCloses(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func heldStreamHandler(t *testing.T, phase string, gets *atomic.Int32) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case operationPath + "/stream":
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			_, _ = fmt.Fprintln(w, `{"kind":"progress","cursor":"c1","at":"2026-12-03T00:00:00Z","phase":"Held","operationRef":"`+appID+`"}`)
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Error(err)
+				return
+			}
+			<-r.Context().Done()
+		case operationPath:
+			gets.Add(1)
+			respond(w, 200, operationJSON(phase))
+		default:
+			t.Errorf("unexpected %s", r.URL)
+		}
 	}
 }

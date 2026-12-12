@@ -98,12 +98,10 @@ func TestDockerRetirementPreservesServingInstanceAcrossReopen(t *testing.T) {
 				env := envelope()
 				env.Sequence, env.ResourceFence, env.Step = uint64(i+1), uint64(i+1), uint32(i+1)
 				env.WorkDigest[0] = byte(i + 1)
-				if i > 0 {
-					env.OperationId, env.ResourceGeneration = candidateOp, 2
-				}
+				env.OperationId = []string{operationID, candidateOp, tc.operation}[i]
+				env.ResourceGeneration = []uint64{1, 2, 2}[i]
 				var raw []byte
 				if i == 2 {
-					env.OperationId = tc.operation
 					_, raw, err = workcodec.PrepareDockerRetirement(workcodec.DockerRetirementInput{
 						Revision: inst.id, RestartOrdinal: inst.ordinal, DrainTimeout: time.Second})
 				} else {

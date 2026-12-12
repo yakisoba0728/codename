@@ -69,8 +69,8 @@ func TestPrivatePullSeparatesInterruptedAndRejectedArchives(t *testing.T) {
 			value := secretvalue.New([]byte("fixture-token"))
 			defer value.Destroy()
 			got, err := e.ApplyWithRegistryCredential(t.Context(), envelope(t, in), value)
-			if !errors.Is(err, tc.want) || (got.Outcome == runtime.OutcomeUnknown) != (tc.want == errcode.WORK002) ||
-				(got.Outcome == runtime.OutcomeRejected) != (tc.want == errcode.RUN002) {
+			if !errors.Is(err, tc.want) || (got.Outcome == runtime.OutcomeUnknown) != (errors.Is(tc.want, errcode.WORK002)) ||
+				(got.Outcome == runtime.OutcomeRejected) != (errors.Is(tc.want, errcode.RUN002)) {
 				t.Fatalf("receipt=%+v err=%v", got, err)
 			}
 		})
