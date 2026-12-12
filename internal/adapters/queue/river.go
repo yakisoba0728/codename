@@ -36,6 +36,7 @@ type RiverConfig struct {
 	PollInterval          time.Duration
 	Concurrency           int
 	Logger                *slog.Logger
+	ClassifyFailure       func(error) string
 	RecordExecutorWait    func(context.Context, ports.DispatchNotice) (time.Duration, error)
 	RetainWebhooks        func(context.Context) error
 	ProcessWebhooks       func(context.Context) error
@@ -157,7 +158,10 @@ func (r *River) Consume(ctx context.Context, handler ports.DispatchHandler) erro
 
 func (r *River) consumerConfig(handler ports.DispatchHandler) *river.Config {
 	workers := river.NewWorkers()
-	river.AddWorker(workers, stepWorker{handle: handler, backup: r.config.BackupHandler, recordExecutorWait: r.config.RecordExecutorWait, logger: r.config.Logger})
+	river.AddWorker(workers, stepWorker{
+		handle: handler, backup: r.config.BackupHandler, recordExecutorWait: r.config.RecordExecutorWait,
+		logger: r.config.Logger, classify: r.config.ClassifyFailure,
+	})
 	var periodic []*river.PeriodicJob
 	if r.config.RetainWebhooks != nil {
 		river.AddWorker(workers, periodicWorker[webhookRetention]{run: r.config.RetainWebhooks})
@@ -215,6 +219,7 @@ type stepWorker struct {
 	backup             ports.DispatchHandler
 	recordExecutorWait func(context.Context, ports.DispatchNotice) (time.Duration, error)
 	logger             *slog.Logger
+	classify           func(error) string
 }
 
 func (w stepWorker) Work(ctx context.Context, job *river.Job[stepDelivery]) error {
@@ -230,33 +235,70 @@ func (w stepWorker) Work(ctx context.Context, job *river.Job[stepDelivery]) erro
 	case err == nil, errors.Is(err, errcode.WORK002), errors.As(err, &done) && done.DeliveryComplete():
 		return nil
 	case errors.As(err, &unavailable) && unavailable.ExecutorUnavailable():
-		return w.deferExecutor(ctx, job.Args)
+		return w.deferExecutor(ctx, job)
 	case errors.As(err, &delay):
 		return river.JobSnooze(delay.RetryAfter())
 	case errors.Is(err, errcode.WORK003), errors.Is(err, errcode.AGENT003), errors.Is(err, errcode.RES001):
 		return river.JobCancel(errcode.Of(err))
 	default:
-		// River stores handler errors in job records. Keep private causes in the caller.
-		return errcode.Of(err)
+		return w.failure(ctx, job, err)
 	}
 }
 
-func (w stepWorker) deferExecutor(ctx context.Context, args stepDelivery) error {
+// River persists the returned error. Keep private causes out of both the job
+// record and the warning, even if a classifier returns an unexpected string.
+func (w stepWorker) failure(ctx context.Context, job *river.Job[stepDelivery], err error) error {
+	code := errcode.Of(err)
+	if code == errcode.PLATFORM001 {
+		attempt := 0
+		if job.JobRow != nil {
+			attempt = job.Attempt
+		}
+		w.log().WarnContext(ctx, "dispatch step failed without a classification",
+			"operation", job.Args.OperationID.String(), "step", job.Args.Step,
+			"attempt", attempt, "dispatch_failure", w.failureLabel(err))
+	}
+	return code
+}
+
+func (w stepWorker) failureLabel(err error) string {
+	if w.classify != nil {
+		switch label := w.classify(err); label {
+		case "store", "deadline", "canceled", "signer-unavailable", "signer-denied", "codec", "other":
+			return label
+		default:
+			return "other"
+		}
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	default:
+		return "other"
+	}
+}
+
+func (w stepWorker) log() *slog.Logger {
+	if w.logger != nil {
+		return w.logger
+	}
+	return slog.Default()
+}
+
+func (w stepWorker) deferExecutor(ctx context.Context, job *river.Job[stepDelivery]) error {
 	if w.recordExecutorWait == nil {
 		return errcode.WORK001
 	}
-	delay, err := w.recordExecutorWait(ctx, args.notice())
+	delay, err := w.recordExecutorWait(ctx, job.Args.notice())
 	if err != nil {
-		return errcode.Of(err)
+		return w.failure(ctx, job, err)
 	}
 	if delay != 0 {
 		return river.JobSnooze(delay)
 	}
-	logger := w.logger
-	if logger == nil {
-		logger = slog.Default()
-	}
-	logger.WarnContext(ctx, "edge executor wait completed", "operation", args.OperationID.String())
+	w.log().WarnContext(ctx, "edge executor wait completed", "operation", job.Args.OperationID.String())
 	return nil
 }
 

@@ -114,6 +114,10 @@ func RunWorker(ctx context.Context, config WorkerConfig, deps WorkerDependencies
 
 func runWorkerSession(ctx context.Context, config WorkerConfig, deps WorkerDependencies, store *postgres.Store,
 	keys *workerSecretKeys, principal ports.Principal, signer cpipc.StepSigner) error {
+	signer = dispatchSigner{next: signer, check: store.CheckRunningOperation}
+	if deps.edgeSigner != nil {
+		deps.edgeSigner = dispatchSigner{next: deps.edgeSigner, check: store.CheckRunningOperation}
+	}
 	var connector *signedConnectors
 	var err error
 	if deps.productWorker != nil {
