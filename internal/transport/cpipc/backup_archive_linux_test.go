@@ -70,7 +70,7 @@ func TestBackupPreflightCauseStaysWithLocalExecutor(t *testing.T) {
 		if err == nil {
 			_, err = archiveCall(ctx, conn, uid, func(context.Context, ports.BackupArchiveRequest) (ports.BackupArchiveResult, error) {
 				return ports.BackupArchiveResult{}, errcode.New(errcode.BACKUP001, reason)
-			})
+			}, time.Now().Add(backupArchiveWait))
 		}
 		result <- err
 	}()
@@ -90,5 +90,57 @@ func TestBackupPreflightCauseStaysWithLocalExecutor(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
+	}
+}
+
+func TestBackupArchiveAdmissionDeadline(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admission.sock")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	uid := uint32(os.Geteuid())
+	deadline, _ := ctx.Deadline()
+	observed := make(chan time.Time, 1)
+	execute := func(job context.Context, _ ports.BackupArchiveRequest) (ports.BackupArchiveResult, error) {
+		limit, _ := job.Deadline()
+		observed <- limit
+		return ports.BackupArchiveResult{}, nil
+	}
+	if err := awaitArchiveRequest(ctx, listener, uid, execute, time.Now().Add(-time.Second)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expired admission returned %v", err)
+	}
+	// An admitted job can outlive admission, but never the caller.
+	admitUntil := time.Now().Add(3 * time.Second)
+	done := make(chan error, 1)
+	go func() {
+		done <- awaitArchiveRequest(ctx, listener, uid, execute, admitUntil)
+	}()
+	input := ports.BackupArchiveRequest{
+		Installation: ports.ID{1}, Organization: ports.ID{2}, Operation: ports.ID{3},
+		Destination: ports.ID{4}, Credential: ports.ID{5}, CredentialProof: ports.Digest{1},
+		Artifact: ports.Digest{2}, Manifest: ports.Digest{3},
+	}
+	if _, err := call[ports.BackupArchiveRequest, ports.BackupArchiveResult](ctx, Endpoint{Path: path, PeerUID: uid}, backupArchiveCall, input); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	select {
+	case limit := <-observed:
+		if !limit.Equal(deadline) || !limit.After(admitUntil) {
+			t.Fatalf("job deadline = %v, want parent %v after admission %v", limit, deadline, admitUntil)
+		}
+	default:
+		t.Fatal("archive executor was not called")
 	}
 }

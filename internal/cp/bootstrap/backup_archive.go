@@ -313,8 +313,6 @@ func (c archiveCommand) serve(ctx context.Context) error {
 		return err
 	}
 	defer closeKeys()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	defer cancel()
 	return cpipc.ServeBackupArchive(ctx, cpipc.BackupArchiveSocket(c.socket, c.mode == "verify"), c.uid, func(ctx context.Context, input ports.BackupArchiveRequest) (ports.BackupArchiveResult, error) {
 		proof, err := credential.proof(input)
 		if err != nil {
