@@ -201,8 +201,9 @@ func (s *GatewaySessionTx) Confirm(ctx context.Context, session, instance work.I
 	return nil
 }
 
-func (s *GatewaySessionTx) RecordObservationWatermarks(ctx context.Context, heartbeat uint64, marks []ObservationWatermark, expires time.Time) error {
-	return s.SessionLedger().RecordObservationWatermarks(ctx, s.State.Active, heartbeat, marks, expires)
+func (s *GatewaySessionTx) RecordObservationWatermarks(ctx context.Context, heartbeat uint64, marks []ObservationWatermark,
+	expires time.Time, metrics ports.FleetServerMetrics) error {
+	return s.SessionLedger().RecordObservationWatermarks(ctx, s.State.Active, heartbeat, marks, expires, metrics)
 }
 
 func (s *GatewaySessionTx) SessionLedger() *AgentTx {

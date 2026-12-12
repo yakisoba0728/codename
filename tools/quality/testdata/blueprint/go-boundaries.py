@@ -29,6 +29,7 @@ FILE_SCOPE = frozenset({
     NETLINK_FILE,
     "internal/adapters/docker/state.go",
     "internal/agent/secretfiles/volume.go",
+    "internal/agent/session/disk_linux.go",
     "internal/agent/spool/snapshot.go",
     "internal/client/bootstrap/ownership_unix.go",
     "internal/client/bootstrap/disk_linux.go",

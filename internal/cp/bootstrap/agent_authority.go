@@ -268,6 +268,10 @@ func (a agentAuthorityTx) checkpoint(ctx context.Context, req cpipc.AgentRequest
 	case a.isConnector():
 		compatibility = agentwire.KubernetesCompatibility(compatibility)
 	}
+	// Older gateways cannot forward the extended canonical heartbeat.
+	if !a.isConnector() && slices.Contains(req.Capabilities, agentwire.ServerMetricsCapability) {
+		compatibility = withServerMetrics(compatibility)
+	}
 	version, capabilities, compatible := compatibility.Negotiate(h)
 	if version != req.Protocol || !slices.Equal(capabilities, req.Capabilities) {
 		return nil, cpipc.ErrDenied
@@ -529,7 +533,11 @@ func (a agentAuthorityTx) lease(ctx context.Context, req cpipc.AgentRequest, pre
 			return nil, err
 		}
 	}
-	if err := a.tx.RecordObservationWatermarks(ctx, req.Session, h.Sequence, marks, expiry); err != nil {
+	var metrics ports.FleetServerMetrics
+	if !a.isConnector() {
+		metrics = heartbeatServerMetrics(h, a.now)
+	}
+	if err := a.tx.RecordObservationWatermarks(ctx, req.Session, h.Sequence, marks, expiry, metrics); err != nil {
 		return nil, err
 	}
 	if !prepare {

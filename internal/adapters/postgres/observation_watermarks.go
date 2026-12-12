@@ -7,6 +7,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
+	"github.com/codename-dev/codename/internal/ports"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -16,19 +17,27 @@ type ObservationWatermark struct {
 }
 
 // RecordObservationWatermarks advances the authenticated session heartbeat
-// and its resource floors in the same signer transaction.
-func (tx *AgentTx) RecordObservationWatermarks(ctx context.Context, session work.ID, heartbeat uint64, marks []ObservationWatermark, expires time.Time) error {
+// and its resource floors in the same signer transaction. An omitted or
+// regressed reading clears the entire previous sample, including its timestamp.
+// The API also matches the two receipt timestamps to detect an older writer.
+func (tx *AgentTx) RecordObservationWatermarks(ctx context.Context, session work.ID, heartbeat uint64, marks []ObservationWatermark,
+	expires time.Time, metrics ports.FleetServerMetrics) error {
 	if heartbeat == 0 || heartbeat > math.MaxInt64 || expires.IsZero() {
 		return errcode.AGENT003
 	}
 	org, agent, active := postgresID(tx.scope.Org), postgresID(tx.scope.Agent), postgresID(session)
 	tag, err := tx.tx.Exec(ctx, `
 UPDATE agent_progress_checkpoints SET observation_heartbeat_sequence=$4, observation_lease_until=$5,
+    (server_metrics_received_at, server_metrics_observed_at, server_cpu_millicores, server_memory_bytes, server_disk_bytes) =
+        (SELECT statement_timestamp(), $6::timestamptz, $7::bigint, $8::bigint, $9::bigint
+         WHERE $6 IS NOT NULL AND session_live_until IS NOT NULL
+           AND (session_heartbeat_at IS NULL OR server_metrics_observed_at IS NULL OR server_metrics_observed_at <= $6)),
     session_lease_acknowledged=session_heartbeat_at IS NOT NULL,
     session_heartbeat_at=CASE WHEN session_live_until IS NOT NULL THEN statement_timestamp() END,
     session_live_until=CASE WHEN session_live_until IS NOT NULL THEN statement_timestamp()+interval '30 seconds' END
 WHERE (org_id, agent_id, active_session_id)=($1,$2,$3) AND observation_heartbeat_sequence<$4`,
-		org, agent, active, signedStepGeneration(heartbeat), timestamp(expires))
+		org, agent, active, signedStepGeneration(heartbeat), timestamp(expires),
+		timestamp(metrics.ObservedAt), metrics.CPUMillicores, metrics.MemoryBytes, metrics.DiskBytes)
 	if err != nil {
 		return databaseError("could not advance the observation heartbeat", err)
 	}

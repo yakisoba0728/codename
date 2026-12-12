@@ -4056,6 +4056,23 @@ GRANT SELECT (kubernetes_replicas_capable) ON agent_progress_checkpoints TO code
 -- 0160 · 조직별 작업 목록의 시간순 페이지
 CREATE INDEX operations_org_history ON operations (org_id, created_at DESC, id DESC);
 
+-- 0161 · 서버 하트비트의 최신 자원 관측
+ALTER TABLE agent_progress_checkpoints
+    ADD COLUMN server_metrics_received_at timestamptz,
+    ADD COLUMN server_metrics_observed_at timestamptz,
+    ADD COLUMN server_cpu_millicores bigint CHECK (server_cpu_millicores >= 0),
+    ADD COLUMN server_memory_bytes bigint CHECK (server_memory_bytes >= 0),
+    ADD COLUMN server_disk_bytes bigint CHECK (server_disk_bytes >= 0),
+    ADD CONSTRAINT server_metrics_sample CHECK (
+        (server_metrics_observed_at IS NULL AND server_metrics_received_at IS NULL
+            AND num_nonnulls(server_cpu_millicores, server_memory_bytes, server_disk_bytes) = 0)
+        OR (server_metrics_observed_at IS NOT NULL AND server_metrics_received_at IS NOT NULL
+            AND num_nonnulls(server_cpu_millicores, server_memory_bytes, server_disk_bytes) > 0)
+    );
+GRANT SELECT (session_live_until, session_heartbeat_at, observation_lease_until,
+    server_metrics_received_at, server_metrics_observed_at, server_cpu_millicores, server_memory_bytes, server_disk_bytes)
+    ON agent_progress_checkpoints TO codename_api;
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;

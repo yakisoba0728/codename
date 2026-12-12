@@ -114,7 +114,7 @@ func startGateway(ctx context.Context, config GatewayConfig, deps GatewayDepende
 	}
 	service := gateway.Gateway{
 		Authority: deps.Authority, Relay: deps.Relay, Renewal: deps.Renewal, Rotation: deps.Rotation, Quarantine: deps.Quarantine, Logs: deps.Logs, LogGrants: deps.LogGrants,
-		Inbox: gatewayInbox{store, config.Installation}, Compatibility: config.Compatibility, Actions: config.Actions,
+		Inbox: gatewayInbox{store, config.Installation}, Compatibility: withServerMetrics(config.Compatibility), Actions: config.Actions,
 		ClusterActions: config.ClusterActions,
 	}
 	server, err := service.Operations(config.TLS, config.ClientCA)

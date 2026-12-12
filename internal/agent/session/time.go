@@ -135,7 +135,7 @@ func (l *live) requestLease(ctx context.Context, renewalSignature []byte, allowP
 	h := &workcodec.Heartbeat{SessionId: l.cp.SessionId, Sequence: seq, SentAt: workcodec.Timestamp(now),
 		TrustGeneration: l.hello.TrustGeneration, EnrollmentGeneration: l.hello.EnrollmentGeneration,
 		Writable: true, ReportProof: l.reportProof(head.Counter, seq), ObservationWatermarks: l.observationWatermarks(),
-		RenewalLeaseSignature: renewalSignature}
+		RenewalLeaseSignature: renewalSignature, ServerMetrics: l.metrics.Load()}
 	if err := l.sendReport(ctx, h, h.ReportProof); err != nil {
 		return nil, err
 	}

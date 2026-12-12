@@ -1061,8 +1061,48 @@ func (q *Queries) ReadFleetPlacementSlots(ctx context.Context, arg ReadFleetPlac
 
 const readFleetServers = `-- name: ReadFleetServers :many
 SELECT s.id, s.name::text AS name, s.roles::text[] AS roles, s.network_provider, s.private_address, s.labels,
-       s.generation::bigint AS generation, s.created_at, s.updated_at, s.open_tailnet_accepted, s.isolation_degraded, s.last_seen_at, s.decommissioned_at
+       s.generation::bigint AS generation, s.created_at, s.updated_at, s.open_tailnet_accepted, s.isolation_degraded, s.decommissioned_at,
+       coalesce(peer.last_seen, s.last_seen_at)::timestamptz AS last_seen_at,
+       CASE WHEN peer.id IS NULL THEN 'pending'
+            WHEN peer.connected THEN 'connected'
+            WHEN peer.lost THEN 'lost'
+            ELSE 'unknown' END::text AS connection_state,
+       peer.metrics_at, peer.server_cpu_millicores, peer.server_memory_bytes, peer.server_disk_bytes
 FROM servers s
+LEFT JOIN targets target ON target.org_id = s.org_id AND target.server_id = s.id
+LEFT JOIN LATERAL (
+    SELECT a.id, coalesce(cp.session_heartbeat_at, cp.journal_proven_at, a.last_seen_at)::timestamptz AS last_seen,
+           (cp.session_heartbeat_at BETWEEN a.approved_at AND statement_timestamp()
+              AND cp.session_heartbeat_at > statement_timestamp() - interval '30 seconds'
+              AND cp.session_live_until > statement_timestamp() AND cp.observation_lease_until > statement_timestamp()
+              AND cert.revoked_at IS NULL AND cert.activated_at <= cp.session_heartbeat_at
+              AND cert.expires_at > statement_timestamp() AND quarantine.incident_id IS NULL) IS TRUE AS connected,
+           (cp.session_heartbeat_at IS NOT NULL OR (cp.session_live_until IS NULL AND cp.journal_proven_at IS NOT NULL)) AS lost,
+           CASE WHEN cp.server_metrics_received_at = cp.session_heartbeat_at
+                 AND cp.server_metrics_observed_at > statement_timestamp() - interval '30 seconds'
+                 AND cp.server_metrics_observed_at <= statement_timestamp() + interval '5 seconds'
+                THEN cp.server_metrics_observed_at END::timestamptz AS metrics_at,
+           cp.server_cpu_millicores, cp.server_memory_bytes, cp.server_disk_bytes
+    FROM agents a
+    JOIN organizations o ON o.id = a.org_id
+    JOIN installations i ON i.id = o.installation_id AND i.trust_generation = a.trust_generation
+    LEFT JOIN agent_progress_checkpoints cp
+        ON (cp.org_id, cp.agent_id, cp.enrollment_generation, cp.trust_generation)
+         = (a.org_id, a.id, a.enrollment_generation, a.trust_generation)
+    LEFT JOIN LATERAL (
+        SELECT c.activated_at, c.expires_at, c.revoked_at FROM agent_certificates c
+        WHERE (c.org_id, c.agent_id, c.enrollment_generation, c.trust_generation)
+            = (a.org_id, a.id, a.enrollment_generation, a.trust_generation)
+          AND c.activated_at IS NOT NULL
+        ORDER BY c.activated_at DESC, c.issued_at DESC, c.serial DESC LIMIT 1
+    ) cert ON true
+    LEFT JOIN agent_identity_quarantines quarantine
+        ON (quarantine.org_id, quarantine.agent_id, quarantine.enrollment_generation, quarantine.trust_generation)
+         = (a.org_id, a.id, a.enrollment_generation, a.trust_generation)
+       AND quarantine.released_at IS NULL
+    WHERE a.org_id = target.org_id AND a.target_id = target.id AND a.approved_at IS NOT NULL AND a.revoked_at IS NULL
+    ORDER BY connected DESC, last_seen DESC NULLS LAST, a.id LIMIT 1
+) peer ON true
 WHERE s.org_id = $1
   AND ($2::uuid IS NULL OR s.id = $2)
   AND ($3::uuid IS NULL OR s.id > $3)
@@ -1097,10 +1137,17 @@ type ReadFleetServersRow struct {
 	UpdatedAt           pgtype.Timestamptz
 	OpenTailnetAccepted bool
 	IsolationDegraded   bool
-	LastSeenAt          pgtype.Timestamptz
 	DecommissionedAt    pgtype.Timestamptz
+	LastSeenAt          pgtype.Timestamptz
+	ConnectionState     string
+	MetricsAt           pgtype.Timestamptz
+	ServerCpuMillicores pgtype.Int8
+	ServerMemoryBytes   pgtype.Int8
+	ServerDiskBytes     pgtype.Int8
 }
 
+// A target may have several approved roles. Prefer a live session, then the most
+// recent validated heartbeat. Never combine readings from different agents.
 func (q *Queries) ReadFleetServers(ctx context.Context, arg ReadFleetServersParams) ([]ReadFleetServersRow, error) {
 	rows, err := q.db.Query(ctx, readFleetServers,
 		arg.OrgID,
@@ -1130,8 +1177,13 @@ func (q *Queries) ReadFleetServers(ctx context.Context, arg ReadFleetServersPara
 			&i.UpdatedAt,
 			&i.OpenTailnetAccepted,
 			&i.IsolationDegraded,
-			&i.LastSeenAt,
 			&i.DecommissionedAt,
+			&i.LastSeenAt,
+			&i.ConnectionState,
+			&i.MetricsAt,
+			&i.ServerCpuMillicores,
+			&i.ServerMemoryBytes,
+			&i.ServerDiskBytes,
 		); err != nil {
 			return nil, err
 		}

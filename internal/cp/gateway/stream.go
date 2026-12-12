@@ -730,6 +730,8 @@ func (g *Gateway) handleFrame(ctx context.Context, s stream, l live, frame agent
 
 func validHeartbeat(l live, h *agentwire.Heartbeat, last uint64) bool {
 	return l.mode == agentwire.Normal && h.Sequence > last &&
+		(h.ServerMetrics == nil || (l.hello.GetTargetKind() == agentwire.ServerTarget &&
+			slices.Contains(l.checkpoint.Capabilities, agentwire.ServerMetricsCapability))) &&
 		h.SessionId == l.checkpoint.SessionId && h.TrustGeneration == l.checkpoint.TrustGeneration &&
 		h.EnrollmentGeneration == l.checkpoint.EnrollmentGeneration
 }

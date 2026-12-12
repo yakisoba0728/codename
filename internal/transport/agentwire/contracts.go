@@ -14,6 +14,7 @@ type (
 	JournalProof         = workcodec.JournalProof
 	SessionLease         = workcodec.SessionLease
 	Heartbeat            = workcodec.Heartbeat
+	ServerMetrics        = agentv1.ServerMetrics
 	ObservationWatermark = workcodec.ObservationWatermark
 	Receipt              = workcodec.Receipt
 	ReceiptAck           = workcodec.ReceiptAck
@@ -28,6 +29,7 @@ type (
 )
 
 const (
+	ServerMetricsCapability   = "server-metrics-v1"
 	ClusterTarget             = workcodec.ClusterTarget
 	ClusterConnector          = workcodec.ClusterConnector
 	UnspecifiedMode           = workcodec.UnspecifiedMode

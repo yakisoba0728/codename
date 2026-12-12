@@ -172,7 +172,11 @@ func (s *GatewaySessionSigner) offer(ctx context.Context, tx *postgres.GatewaySe
 	if err != nil {
 		return cpipc.GatewaySessionResult{}, err
 	}
-	version, caps, compatible := s.Compatibility.Negotiate(hello)
+	compatibility := s.Compatibility
+	if hello.TargetKind == agentwire.ServerTarget {
+		compatibility = withServerMetrics(compatibility)
+	}
+	version, caps, compatible := compatibility.Negotiate(hello)
 	mode := gatewayHelloMode(hello, tx.State.Head, compatible)
 	now := time.Now()
 	until := minTime(now.Add(gatewayLeaseTTL), tx.State.Expires)
@@ -328,7 +332,7 @@ func (s *GatewaySessionSigner) lease(ctx context.Context, tx *postgres.GatewaySe
 	if err != nil {
 		return cpipc.GatewaySessionResult{}, errcode.AGENT003
 	}
-	if err := tx.RecordObservationWatermarks(ctx, beat.Sequence, marks, until); err != nil {
+	if err := tx.RecordObservationWatermarks(ctx, beat.Sequence, marks, until, heartbeatServerMetrics(beat, now)); err != nil {
 		return cpipc.GatewaySessionResult{}, err
 	}
 	if err := tx.SessionLedger().RecordJournalProof(ctx, tx.State.Active, beat.TrustGeneration, beat.EnrollmentGeneration, beat.ReportProof.JournalCounter); err != nil {

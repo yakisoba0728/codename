@@ -56,6 +56,7 @@ linters:
             - "!${config-path}/internal/adapters/docker/state.go"
             - "!${config-path}/internal/adapters/buildkit/{disk,netfilter}_linux.go"
             - "!${config-path}/internal/{agent/secretfiles/volume.go,agent/spool/snapshot.go}"
+            - "!${config-path}/internal/agent/session/disk_linux.go"
             - "!${config-path}/internal/client/{bootstrap/ownership_unix.go,bootstrap/disk_linux.go,rest/request.go}"
             - "!${config-path}/internal/cp/{bootstrap/signer.go,local/bootstrap/socket_linux.go,local/recovery/checkpoint_credential.go}"
             - "!${config-path}/internal/cp/bootstrap/secret_keys_unix.go"
@@ -167,6 +168,10 @@ linters:
       - linters: [forbidigo]
         path: '^internal/adapters/docker/state\.go$'
         text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/agent/session/disk_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Statfs\("/", &stat\)'
       - linters: [forbidigo]
         path: '^internal/agent/secretfiles/volume\.go$'
         text: '원시 파일 호출은 지정 파일 경계'

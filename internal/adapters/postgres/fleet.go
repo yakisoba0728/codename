@@ -60,8 +60,24 @@ func (store *Store) FleetServers(ctx context.Context, query ports.FleetQuery) ([
 	}, func(row sqlgen.ReadFleetServersRow) ports.FleetServer {
 		return ports.FleetServer{FleetObject: fleetObject(row.ID, row.Name, row.Generation, row.CreatedAt, row.UpdatedAt),
 			Roles: row.Roles, Network: row.NetworkProvider, PrivateAddress: row.PrivateAddress, Labels: row.Labels,
-			IsolationDegraded: row.IsolationDegraded, OpenTailnetAccepted: row.OpenTailnetAccepted, LastSeen: fleetTime(row.LastSeenAt), Decommissioned: fleetTime(row.DecommissionedAt)}
+			Connection: ports.FleetConnection(row.ConnectionState), Metrics: fleetServerMetrics(row),
+			IsolationDegraded: row.IsolationDegraded, OpenTailnetAccepted: row.OpenTailnetAccepted,
+			LastSeen: fleetTime(row.LastSeenAt), Decommissioned: fleetTime(row.DecommissionedAt)}
 	})
+}
+
+func fleetServerMetrics(row sqlgen.ReadFleetServersRow) *ports.FleetServerMetrics {
+	if !row.MetricsAt.Valid || row.DecommissionedAt.Valid || ports.FleetConnection(row.ConnectionState) != ports.FleetConnectionConnected {
+		return nil
+	}
+	value := func(v pgtype.Int8) *int64 {
+		if !v.Valid {
+			return nil
+		}
+		return &v.Int64
+	}
+	return &ports.FleetServerMetrics{ObservedAt: row.MetricsAt.Time.UTC(), CPUMillicores: value(row.ServerCpuMillicores),
+		MemoryBytes: value(row.ServerMemoryBytes), DiskBytes: value(row.ServerDiskBytes)}
 }
 
 func (store *Store) FleetClusters(ctx context.Context, query ports.FleetQuery) ([]ports.FleetCluster, error) {
