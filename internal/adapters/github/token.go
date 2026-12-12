@@ -45,8 +45,9 @@ func (c *Client) withReadToken(ctx context.Context, source Source, appJWT secret
 		return err
 	}
 	response, err := githubread.Request(ctx, c.send, address, address, "POST", appJWT, "", body)
-	if err != nil {
-		return err
+	if err != nil || ctx.Err() != nil {
+		clear(response.Body)
+		return errors.Join(err, ctx.Err())
 	}
 	var issued tokenResponse
 	if err := githubread.Decode(response, 201, &issued); err != nil {
@@ -62,9 +63,12 @@ func (c *Client) withReadToken(ctx context.Context, source Source, appJWT secret
 	token := secretvalue.New(plaintext)
 	clear(plaintext)
 	defer token.Destroy()
-	repo, err := c.reader.Repository(ctx, source.RepositoryID, token)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
+	}
+	repo, err := c.reader.Repository(ctx, source.RepositoryID, token)
+	if err != nil || ctx.Err() != nil {
+		return errors.Join(err, ctx.Err())
 	}
 	return use(repo, token, issued.ExpiresAt)
 }

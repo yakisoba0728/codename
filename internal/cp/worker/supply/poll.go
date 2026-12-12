@@ -3,6 +3,7 @@ package supply
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	domain "github.com/codename-dev/codename/internal/domain/supply"
@@ -15,6 +16,12 @@ const githubLookupTimeout = 20 * time.Second
 type GitHubBranch struct {
 	Organization ports.ID
 	Hook         domain.GitHubHook
+}
+
+func (branch GitHubBranch) lookupKey() ports.GitHubLookupKey {
+	return ports.GitHubLookupKey{
+		Organization: branch.Organization, Source: branch.Hook.Source, Ref: branch.Hook.Ref,
+	}
 }
 
 type PolledHead struct {
@@ -39,50 +46,95 @@ func NewGitHubPolls(list BranchList, lookup GitHubLookup) (func(context.Context)
 	if list == nil || lookup.Poll == nil || lookup.Intake == nil {
 		return nil, errcode.REQ006
 	}
+	// A slow prefix must not consume every run's deadline. Remember only
+	// where to resume, and always use the freshly approved branch list.
+	var resume atomic.Pointer[ports.GitHubLookupKey]
 	return func(ctx context.Context) error {
-		branches, err := list(ctx)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var failures error
-		for _, branch := range branches {
-			if err := ctx.Err(); err != nil {
-				return errors.Join(failures, err)
-			}
-			failures = errors.Join(failures, lookup.Observe(ctx, branch, ports.ID{}))
+		branches, err := list(ctx)
+		if err != nil || ctx.Err() != nil {
+			return pollErrors(ctx, err)
 		}
-		return failures
+		unique, start := pollOrder(branches, resume.Load())
+		var failures []error
+		for i := range unique {
+			branch := unique[(start+i)%len(unique)]
+			if ctx.Err() != nil {
+				next := branch.lookupKey()
+				resume.Store(&next)
+				return pollErrors(ctx, failures...)
+			}
+			if err := lookup.Observe(ctx, branch, ports.ID{}); err != nil {
+				failures = append(failures, err)
+			}
+		}
+		resume.Store(nil)
+		return pollErrors(ctx, failures...)
 	}, nil
+}
+
+func pollErrors(ctx context.Context, failures ...error) error {
+	err := errors.Join(failures...)
+	if canceled := ctx.Err(); canceled != nil && !errors.Is(err, canceled) {
+		return errors.Join(err, canceled)
+	}
+	return err
+}
+
+func pollOrder(branches []GitHubBranch, resume *ports.GitHubLookupKey) ([]GitHubBranch, int) {
+	seen := make(map[ports.GitHubLookupKey]struct{}, len(branches))
+	unique := make([]GitHubBranch, 0, len(branches))
+	start := 0
+	for _, branch := range branches {
+		key := branch.lookupKey()
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		if resume != nil && *resume == key {
+			start = len(unique)
+		}
+		unique = append(unique, branch)
+	}
+	return unique, start
 }
 
 func (lookup GitHubLookup) Observe(ctx context.Context, branch GitHubBranch, delivery ports.ID) error {
 	if lookup.Intake == nil || lookup.Poll == nil {
 		return errcode.REQ006
 	}
-	fence, err := lookup.Intake.Begin(ctx, ports.GitHubLookupKey{
-		Organization: branch.Organization, Source: branch.Hook.Source, Ref: branch.Hook.Ref,
-	})
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var failures error
+	fence, err := lookup.Intake.Begin(ctx, branch.lookupKey())
+	if err != nil || ctx.Err() != nil {
+		return pollErrors(ctx, err)
+	}
+	var failures []error
 	for fence.Number != 0 {
 		head, err := lookup.read(ctx, branch, fence)
+		if err != nil {
+			failures = append(failures, err)
+		}
+		if ctx.Err() != nil {
+			return pollErrors(ctx, failures...)
+		}
 		result, completeErr := lookup.Intake.Complete(ctx, ports.GitHubHeadObservation{
 			Organization: branch.Organization, Delivery: delivery, Fence: fence.Number, Failed: err != nil,
 			Revision: ports.SourceRevision{Source: branch.Hook.Source, Ref: branch.Hook.Ref, Commit: head.Commit},
 			ETag:     head.ETag, NotModified: head.NotModified,
 		})
-		failures = errors.Join(failures, err, completeErr)
-		if completeErr != nil || !result.Accepted {
-			return failures
+		if completeErr != nil || ctx.Err() != nil || !result.Accepted {
+			return pollErrors(ctx, append(failures, completeErr)...)
 		}
 		if result.Next.Number != 0 && result.Next.Number <= fence.Number {
-			return errors.Join(failures, errcode.WORK001)
+			return errors.Join(append(failures, errcode.WORK001)...)
 		}
 		fence, delivery = result.Next, ports.ID{}
 	}
-	return failures
+	return pollErrors(ctx, failures...)
 }
 
 func (lookup GitHubLookup) read(ctx context.Context, branch GitHubBranch, fence ports.GitHubLookupFence) (PolledHead, error) {
@@ -98,6 +150,14 @@ func (lookup GitHubLookup) read(ctx context.Context, branch GitHubBranch, fence 
 	head, err := lookup.Poll(call, branch, fence.ETag)
 	if err != nil {
 		return PolledHead{}, err
+	}
+	// A provider can return a response after the timer fired, or before
+	// the timer goroutine has observed that its deadline already passed.
+	if err := call.Err(); err != nil {
+		return PolledHead{}, err
+	}
+	if effective, _ := call.Deadline(); !time.Now().Before(effective) {
+		return PolledHead{}, context.DeadlineExceeded
 	}
 	if head.NotModified {
 		if fence.ETag == "" || head.ETag != fence.ETag || head.Commit != "" {

@@ -3,8 +3,10 @@ package supply
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	domain "github.com/codename-dev/codename/internal/domain/supply"
@@ -149,5 +151,146 @@ func TestGitHubPollStopsAdmittingBranchesAfterCancellation(t *testing.T) {
 	}
 	if err := poll(ctx); calls != 1 || !errors.Is(err, context.Canceled) || !errors.Is(err, errcode.WORK001) {
 		t.Fatalf("after cancellation: admissions = %d, error = %v", calls, err)
+	}
+}
+
+func TestPollResumesAtNextApprovedKeyAndDeduplicatesEachPass(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first := GitHubBranch{Organization: ports.ID{1}, Hook: domain.GitHubHook{
+		Source: ports.SourceConnectionRef{2}, Ref: "refs/heads/main", InstallationID: 3, RepositoryID: 4,
+	}}
+	second, third := first, first
+	second.Organization = ports.ID{5}
+	third.Hook.Source = ports.SourceConnectionRef{6}
+	branches := []GitHubBranch{first, first, second, third}
+	var reads []GitHubBranch
+	var lists, finishes int
+	poll, err := NewGitHubPolls(func(context.Context) ([]GitHubBranch, error) {
+		lists++
+		return branches, nil
+	}, GitHubLookup{
+		Intake: lookupIntake{
+			begin: func(context.Context, ports.GitHubLookupKey) (ports.GitHubLookupFence, error) {
+				return ports.GitHubLookupFence{Number: 1, ExpiresAt: time.Now().Add(time.Minute)}, nil
+			},
+			complete: func(ctx context.Context, _ ports.GitHubHeadObservation) (ports.GitHubLookupResult, error) {
+				if ctx.Err() != nil {
+					t.Fatal("completed a canceled lookup")
+				}
+				finishes++
+				return ports.GitHubLookupResult{Accepted: true}, nil
+			},
+		},
+		Poll: func(_ context.Context, branch GitHubBranch, _ string) (PolledHead, error) {
+			reads = append(reads, branch)
+			if len(reads) == 1 {
+				cancel()
+			}
+			return PolledHead{Commit: strings.Repeat("a", 40)}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := poll(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled poll returned %v", err)
+		}
+	}
+	second.Hook.RepositoryID = 7
+	branches = []GitHubBranch{third, first, second, second}
+	if err := poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if lists != 2 || finishes != 3 || !slices.Equal(reads, []GitHubBranch{first, second, third, first}) {
+		t.Fatalf("lists=%d completions=%d branches=%+v", lists, finishes, reads)
+	}
+}
+
+func TestLookupDiscardsLateSuccessAndRechecksWithAcceptedETag(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const tag = `W/"accepted"`
+		var observations []ports.GitHubHeadObservation
+		lookup := GitHubLookup{
+			Intake: lookupIntake{
+				begin: func(context.Context, ports.GitHubLookupKey) (ports.GitHubLookupFence, error) {
+					return ports.GitHubLookupFence{Number: 1, ETag: tag, ExpiresAt: time.Now().Add(30 * time.Second)}, nil
+				},
+				complete: func(_ context.Context, head ports.GitHubHeadObservation) (ports.GitHubLookupResult, error) {
+					observations = append(observations, head)
+					result := ports.GitHubLookupResult{Accepted: true}
+					if head.Fence == 1 {
+						result.Next = ports.GitHubLookupFence{Number: 2, ETag: tag, ExpiresAt: time.Now().Add(30 * time.Second)}
+					}
+					return result, nil
+				},
+			},
+			Poll: func(ctx context.Context, _ GitHubBranch, etag string) (PolledHead, error) {
+				if etag != tag {
+					t.Fatalf("wrong validator %q", etag)
+				}
+				if len(observations) == 0 {
+					<-ctx.Done()
+					return PolledHead{Commit: strings.Repeat("b", 40), ETag: `"late"`}, nil
+				}
+				return PolledHead{NotModified: true, ETag: tag}, nil
+			},
+		}
+		delivery := ports.ID{4}
+		err := lookup.Observe(t.Context(), GitHubBranch{}, delivery)
+		want := []ports.GitHubHeadObservation{
+			{Fence: 1, Delivery: delivery, Failed: true},
+			{Fence: 2, ETag: tag, NotModified: true},
+		}
+		if !errors.Is(err, context.DeadlineExceeded) || !slices.Equal(observations, want) {
+			t.Fatalf("observations=%+v error=%v", observations, err)
+		}
+	})
+}
+
+func TestLookupStopsOnStaleOrCanceledContinuation(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		accepted, cancel bool
+		next             work.Generation
+		want             error
+	}{
+		{"rejected", false, false, 8, nil},
+		{"repeated", true, false, 7, errcode.WORK001},
+		{"older", true, false, 6, errcode.WORK001},
+		{"canceled", true, true, 8, context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var reads, finishes int
+			lookup := GitHubLookup{
+				Intake: lookupIntake{
+					begin: func(context.Context, ports.GitHubLookupKey) (ports.GitHubLookupFence, error) {
+						return ports.GitHubLookupFence{Number: 7, ExpiresAt: time.Now().Add(time.Minute)}, nil
+					},
+					complete: func(context.Context, ports.GitHubHeadObservation) (ports.GitHubLookupResult, error) {
+						finishes++
+						if finishes > 1 {
+							t.Fatal("completed a stale or canceled follow-up")
+						}
+						if tc.cancel {
+							cancel()
+						}
+						return ports.GitHubLookupResult{Accepted: tc.accepted, Next: ports.GitHubLookupFence{
+							Number: tc.next, ExpiresAt: time.Now().Add(time.Minute),
+						}}, nil
+					},
+				},
+				Poll: func(context.Context, GitHubBranch, string) (PolledHead, error) {
+					reads++
+					return PolledHead{Commit: strings.Repeat("a", 40)}, nil
+				},
+			}
+			if err := lookup.Observe(ctx, GitHubBranch{}, ports.ID{}); !errors.Is(err, tc.want) || reads != 1 || finishes != 1 {
+				t.Fatalf("reads=%d completions=%d error=%v", reads, finishes, err)
+			}
+		})
 	}
 }
