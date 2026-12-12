@@ -4,14 +4,94 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"os"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
+	"github.com/moby/moby/client"
 )
+
+func TestImageInspectFailureDoesNotStartTransfer(t *testing.T) {
+	ref := imageReference(testPlacement())
+	for _, tc := range []struct {
+		name   string
+		status int
+	}{
+		{"unavailable", 503},
+		{"incomplete response", 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inspect := missingImage(ref)
+			inspect.status, inspect.body = tc.status, `{"Id":`
+			e := fakeExecutor(t, inspect)
+			if id, err := e.resolveImage(t.Context(), ref); id != "" || !errors.Is(err, errcode.WORK002) {
+				t.Fatalf("image=%q err=%v", id, err)
+			}
+		})
+	}
+}
+
+func TestCanceledPullCannotSucceedOnCleanStreamEnd(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	pull := mutate("POST", "/images/create", `{"status":"done"}`)
+	pull.check = func(*http.Request) { cancel() }
+	e := fakeExecutor(t, pull)
+	err := e.pullImage(ctx, imageReference(testPlacement()), client.ImagePullOptions{})
+	if !errors.Is(err, errcode.WORK002) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled pull err=%v", err)
+	}
+}
+
+func TestCanceledArchiveSkipsImageLoadAndReleasesFile(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	e := fakeExecutor(t)
+	e.stateDir = t.TempDir()
+	var file *os.File
+	e.registryArchive = func(_ context.Context, dst io.Writer, _ string, _ secretvalue.Value) error {
+		file = dst.(*os.File)
+		cancel()
+		return nil
+	}
+	credential := secretvalue.New([]byte("fixture-token"))
+	defer credential.Destroy()
+	err := e.loadRegistryImage(ctx, imageReference(testPlacement()), credential)
+	if !errors.Is(err, errcode.WORK002) || !errors.Is(err, context.Canceled) || file == nil {
+		t.Fatalf("archive cancellation err=%v", err)
+	}
+	if _, err := file.Stat(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("archive descriptor still open: %v", err)
+	}
+	if _, err := os.Stat(file.Name()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("archive file still present: %v", err)
+	}
+}
+
+func TestImageLoadProgressSeparatesInterruptionsFromInvalidFrames(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body io.Reader
+	}{
+		{"transport", io.MultiReader(strings.NewReader(`{"status":"loading"}`), iotest.ErrReader(errors.New("connection lost")))},
+		{"last frame with error", iotest.DataErrReader(iotest.TimeoutReader(strings.NewReader(`{"status":"loading"}`)))},
+		{"interrupted frame", io.MultiReader(strings.NewReader(`{"stream":`), iotest.ErrReader(io.ErrUnexpectedEOF))},
+		{"temporary daemon error", strings.NewReader(`{"errorDetail":{"code":503,"message":"unavailable"},"error":"unavailable"}`)},
+		{"throttled", strings.NewReader(`{"errorDetail":{"code":429}}`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := readImageLoadProgress(tc.body); !errors.Is(err, errcode.WORK002) {
+				t.Fatalf("interrupted image load err=%v", err)
+			}
+		})
+	}
+}
 
 func TestImageLoadProgressReportsFailure(t *testing.T) {
 	for _, test := range []struct {
