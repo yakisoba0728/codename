@@ -172,6 +172,13 @@ func (q *Queries) InsertStepNotice(ctx context.Context, arg InsertStepNoticePara
 const lockPendingNotice = `-- name: LockPendingNotice :one
 SELECT pending.operation_id, (pending.event_kind='operation.notification')::boolean AS notification_job,
        (CASE WHEN pending.event_kind='operation.notification' THEN 0 ELSE (pending.payload->>'step_no')::integer END)::integer AS step_no, pending.trust_generation::bigint AS trust_generation,
+       (CASE WHEN pending.event_kind = 'operation.step' AND pending.payload->>'step_no' = '1' THEN
+           EXISTS (SELECT FROM operations o JOIN change_plans p
+                ON (p.org_id, p.id, p.plan_digest) = (o.org_id, o.plan_id, o.plan_digest)
+              WHERE o.org_id = pending.org_id AND o.id = pending.operation_id
+                AND o.action = 'planAppDeploy' AND p.phase = 'Applied'
+                AND jsonb_typeof(p.sanitized_diff #> '{0,Intent,Source,Git}') = 'object')
+        ELSE false END)::boolean AS build_job,
        EXISTS (SELECT FROM operations o WHERE pending.event_kind = 'operation.step'
            AND o.org_id = pending.org_id AND o.id = pending.operation_id
            AND o.action IN ('planBackupCreate', 'planBackupVerify'))::boolean AS backup_job,
@@ -196,6 +203,7 @@ type LockPendingNoticeRow struct {
 	NotificationJob bool
 	StepNo          int32
 	TrustGeneration int64
+	BuildJob        bool
 	BackupJob       bool
 	ProviderJob     bool
 }
@@ -208,6 +216,7 @@ func (q *Queries) LockPendingNotice(ctx context.Context, arg LockPendingNoticePa
 		&i.NotificationJob,
 		&i.StepNo,
 		&i.TrustGeneration,
+		&i.BuildJob,
 		&i.BackupJob,
 		&i.ProviderJob,
 	)

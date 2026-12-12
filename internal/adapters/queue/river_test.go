@@ -218,6 +218,26 @@ func TestRiverUsesSuppliedTransaction(t *testing.T) {
 	}
 }
 
+func TestBuildQueueRunsOnlyOnGeneralWorkers(t *testing.T) {
+	for _, config := range []RiverConfig{
+		{Concurrency: 2}, {Concurrency: 2, IncludeProviders: true},
+		{Concurrency: 2, BackupOnly: true}, {Concurrency: 2, ProvidersOnly: true},
+	} {
+		r := River{config: config}
+		queues := r.consumerConfig(func(context.Context, ports.DispatchNotice) error { return nil }).Queues
+		if _, ok := queues[periodicQueue]; ok {
+			t.Fatal("dedicated periodic queue without periodic jobs")
+		}
+		want := config.Concurrency
+		if config.BackupOnly || config.ProvidersOnly {
+			want = 0
+		}
+		if queues[buildQueue].MaxWorkers != want || queues[river.QueueDefault].MaxWorkers != want {
+			t.Fatalf("unexpected Git and deployment worker limits: %v", queues)
+		}
+	}
+}
+
 func TestRiverRegistersOnlyConfiguredPeriodicJobs(t *testing.T) {
 	pool, err := pgxpool.New(t.Context(), "postgres://fixture@127.0.0.1:1/fixture")
 	if err != nil {
@@ -231,6 +251,7 @@ func TestRiverRegistersOnlyConfiguredPeriodicJobs(t *testing.T) {
 		enable func(*RiverConfig)
 	}{
 		{webhookRetention{}, "webhook.retention", func(c *RiverConfig) { c.RetainWebhooks = callback }},
+		{gitHubPoll{}, "github.poll", func(c *RiverConfig) { c.PollGitHub = callback }},
 		{webhookProcess{}, "webhook.process", func(c *RiverConfig) { c.ProcessWebhooks = callback }},
 		{registryCollection{}, "registry.collect", func(c *RiverConfig) { c.CollectRegistryImages = callback }},
 	}
@@ -241,7 +262,7 @@ func TestRiverRegistersOnlyConfiguredPeriodicJobs(t *testing.T) {
 			}}
 			enabled.enable(&r.config)
 			config := r.consumerConfig(func(context.Context, ports.DispatchNotice) error { return nil })
-			if len(config.PeriodicJobs) != 1 {
+			if len(config.PeriodicJobs) != 1 || config.Queues[periodicQueue].MaxWorkers != 1 {
 				t.Fatalf("scheduled %d jobs, want 1", len(config.PeriodicJobs))
 			}
 			client, err := river.NewClient(r.driver, config)

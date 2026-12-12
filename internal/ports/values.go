@@ -54,6 +54,7 @@ type DispatchRef struct {
 type DispatchNotice struct {
 	DispatchRef
 	NotificationJob bool
+	BuildJob        bool
 	BackupJob       bool
 	ProviderJob     bool
 	OperationID     OperationID

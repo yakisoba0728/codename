@@ -101,6 +101,7 @@ func (job stepDelivery) notice() ports.DispatchNotice {
 	}
 }
 
+const buildQueue = "git-build"
 const backupQueue = "backup"
 const providerQueue = "edge-provider"
 
@@ -111,6 +112,8 @@ func (r *River) Enqueue(ctx context.Context, tx pgx.Tx, n ports.DispatchNotice) 
 	queue := river.QueueDefault
 	if n.BackupJob {
 		queue = backupQueue
+	} else if n.BuildJob {
+		queue = buildQueue
 	} else if n.ProviderJob {
 		queue = providerQueue
 	}
@@ -179,6 +182,11 @@ func (r *River) consumerConfig(handler ports.DispatchHandler) *river.Config {
 		queue = providerQueue
 	}
 	queues := map[string]river.QueueConfig{queue: {MaxWorkers: r.config.Concurrency}}
+	if queue == river.QueueDefault {
+		// A build waits for the builder while holding a pool slot. Leave the
+		// regular worker free for unrelated rollouts and rollback requests.
+		queues[buildQueue] = river.QueueConfig{MaxWorkers: r.config.Concurrency}
+	}
 	if len(periodic) != 0 {
 		// Serialize supply maintenance without occupying the deployment worker.
 		queues[periodicQueue] = river.QueueConfig{MaxWorkers: 1}

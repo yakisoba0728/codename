@@ -121,7 +121,8 @@ func (d *dispatchTx) LockPending(ctx context.Context) (ports.DispatchNotice, err
 		return ports.DispatchNotice{}, errDispatchOrder
 	}
 	d.locked = ports.DispatchNotice{
-		DispatchRef: d.ref, NotificationJob: row.NotificationJob, BackupJob: row.BackupJob, ProviderJob: row.ProviderJob,
+		DispatchRef: d.ref, NotificationJob: row.NotificationJob, BuildJob: row.BuildJob,
+		BackupJob: row.BackupJob, ProviderJob: row.ProviderJob,
 		OperationID: row.OperationID.Bytes,
 		Step:        work.StepNumber(row.StepNo), TrustGeneration: work.Generation(row.TrustGeneration),
 	}

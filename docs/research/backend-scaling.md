@@ -88,3 +88,13 @@ CN_TEST_GOOSE="$(scripts/ci/install-tool goose)" go test -tags=integration \
 [GitHub의 REST API 권장 사항](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)에 맞춰 [브랜치 조회](../../internal/cp/worker/supply/poll.go)는 순차 실행과 ETag를 유지한다. 취소 시 다음 브랜치 조회를 시작하지 않는다. 정상 상태에서도 조회 시간의 합이 1분을 초과할 수 있다.
 
 [실제 River 회귀 시험](../../test/integration/queue/periodic_release_test.go)은 GitHub 조회를 의도적으로 멈춘 뒤 같은 프로세스에서 일반 작업을 발행한다. 기존 기본 동시성 1에서는 5초가 지나도 핸들러가 호출되지 않았다. 변경 후에는 조회를 풀기 전에 작업이 전달된다. 이 시험은 순서를 확인하며 배포 시간의 상한을 보장하지 않는다.
+
+## 장기 Git 빌드와 다른 앱의 배포
+
+기본 동시성이 1인 일반 워커는 `git-build`와 기본 큐에 각각 실행 자리 하나를 둔다. 백업 전용·공급자 전용 워커는 빌드 큐를 소비하지 않는다. [발행 시점의 조회](../../db/queries/queue.sql)는 적용된 앱 배포 계획의 첫 단계이고 승인한 소스에 Git 설정이 있을 때만 빌드 큐를 고른다. OCI 이미지 배포, 빌드 뒤의 릴리스 단계와 롤백은 기본 큐를 쓴다. 기존 단계 종류와 멱등 키는 그대로다. 실제 실행 전에 워커가 승인과 풀 할당을 다시 확인한다.
+
+[실제 River와 PostgreSQL 시험](../../test/integration/queue/build_dispatch_test.go)에서 Git 작업이 하나뿐인 풀 슬롯을 잡고 대기하는 동안 독립적인 OCI 배포와 롤백을 발행했다. 기존 워커는 5초가 지나도 다음 작업을 받지 못했다. 큐를 분리한 후 두 작업 모두 슬롯을 반환하기 전에 핸들러까지 도착했다. 빌더가 이미지를 만드는 과정은 대기 신호로 대체했다.
+
+[풀 슬롯](../../internal/adapters/postgres/build_pool.go)은 여전히 빌드 중 DB 트랜잭션과 연결 하나를 사용한다. 큐 분리는 같은 프로세스 안에서 작업 종류 사이의 대기를 줄인다. DB가 고갈되거나 한 빌드 풀에 요청이 몰릴 때의 처리량은 별도로 측정해야 한다.
+
+업그레이드할 때 새 일반 워커가 `git-build`와 `supply-periodic`을 소비하는지 확인한다. 롤백 전에는 새 작업 발행을 멈추고 두 큐의 실행·대기·예약·재시도 작업을 확인한다. 구버전 워커만 남으면 두 큐의 미완료 작업은 새 버전 소비자가 다시 기동할 때까지 대기한다.
