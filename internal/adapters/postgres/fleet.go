@@ -70,6 +70,11 @@ func fleetServerMetrics(row sqlgen.ReadFleetServersRow) *ports.FleetServerMetric
 	if !row.MetricsAt.Valid || row.DecommissionedAt.Valid || ports.FleetConnection(row.ConnectionState) != ports.FleetConnectionConnected {
 		return nil
 	}
+	// For a connected peer, last_seen_at is the heartbeat receipt time.
+	// A future sample rejected at receipt must not age into the query window.
+	if !row.LastSeenAt.Valid || row.MetricsAt.Time.After(row.LastSeenAt.Time.Add(5*time.Second)) {
+		return nil
+	}
 	value := func(v pgtype.Int8) *int64 {
 		if !v.Valid {
 			return nil

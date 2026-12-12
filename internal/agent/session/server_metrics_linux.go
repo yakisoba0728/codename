@@ -63,6 +63,18 @@ func readCPU() cpuSample {
 func parseCPU(r io.Reader) cpuSample {
 	var sample cpuSample
 	lines := bufio.NewScanner(r)
+	// The intr row after the CPU rows can exceed the scanner's token
+	// limit. Stop on its prefix without buffering the whole row.
+	lines.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		const prefix = "cpu"
+		if len(data) < len(prefix) {
+			return 0, nil, nil
+		}
+		if string(data[:len(prefix)]) != prefix {
+			return 0, nil, bufio.ErrFinalToken
+		}
+		return bufio.ScanLines(data, atEOF)
+	})
 	if !lines.Scan() {
 		return cpuSample{}
 	}
@@ -78,9 +90,6 @@ func parseCPU(r io.Reader) cpuSample {
 		sample.ticks[i] = v
 	}
 	for lines.Scan() {
-		if !strings.HasPrefix(lines.Text(), "cpu") {
-			break
-		}
 		sample.cores++
 	}
 	if lines.Err() != nil {

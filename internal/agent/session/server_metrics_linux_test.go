@@ -1,18 +1,30 @@
 package session
 
 import (
+	"bufio"
 	"context"
 	"crypto/ed25519"
 	"errors"
 	"math"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
 	"github.com/codename-dev/codename/internal/transport/agentwire"
 	"github.com/codename-dev/codename/internal/workcodec"
 )
+
+func TestServerCPUStopsBeforeLongInterruptRow(t *testing.T) {
+	const cpus = "cpu 10 0 0 90 0 0 0 0\ncpu0 10 0 0 90 0 0 0 0\n"
+	input := cpus + "intr 0" + strings.Repeat(" 0", bufio.MaxScanTokenSize/2) + "\n"
+	// The CPU prefix can span reads.
+	got := parseCPU(iotest.OneByteReader(strings.NewReader(input)))
+	if got.cores != 1 || got.ticks[0] != 10 || got.ticks[3] != 90 {
+		t.Fatalf("long interrupt row invalidated CPU counters: %+v", got)
+	}
+}
 
 func TestServerCPUWindow(t *testing.T) {
 	sample := func(ticks string) cpuSample {
