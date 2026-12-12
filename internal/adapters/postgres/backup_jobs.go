@@ -17,12 +17,16 @@ import (
 )
 
 type BackupJob struct {
-	action  model.Action
-	review  backupJobReview
-	subject work.ID
-	key     ports.StepKey
-	digest  work.Digest
+	action    model.Action
+	review    backupJobReview
+	subject   work.ID
+	key       ports.StepKey
+	digest    work.Digest
+	scheduled bool
 }
+
+// backupSchedulerAuthority marks a create that the daily schedule admitted under an approved policy.
+const backupSchedulerAuthority = "backup-scheduler"
 
 func (s *Store) FindBackupJob(ctx context.Context, notice ports.DispatchNotice, holder work.ID) (BackupJob, bool, error) {
 	job := BackupJob{key: ports.StepKey{OrganizationID: notice.OrganizationID, OperationID: notice.OperationID,
@@ -42,6 +46,7 @@ func (s *Store) FindBackupJob(ctx context.Context, notice ports.DispatchNotice, 
 			return databaseError("could not resolve backup work", err)
 		}
 		job.action, job.subject, job.digest = model.Action(row.Action), row.SubjectID.Bytes, digestValue(row.OPlanDigest)
+		job.scheduled = row.Authority == backupSchedulerAuthority
 		var review []backupJobReview
 		if err := json.Unmarshal(row.SanitizedDiff, &review); err != nil || len(review) != 1 || job.digest == (work.Digest{}) {
 			return errcode.WORK001
@@ -113,7 +118,7 @@ func (s *Store) backupJobHoldReason(ctx context.Context, q *sqlgen.Queries, job 
 	if phase != sqlgen.OperationPhaseQueued {
 		return "result-unknown", nil
 	}
-	reason, err := checkBackupAuthority(ctx, q, job.key)
+	reason, err := checkBackupAuthority(ctx, q, job)
 	if reason != "" || err != nil {
 		return reason, err
 	}
@@ -124,8 +129,15 @@ func (s *Store) backupJobHoldReason(ctx context.Context, q *sqlgen.Queries, job 
 	return "", err
 }
 
-func checkBackupAuthority(ctx context.Context, q *sqlgen.Queries, key ports.StepKey) (string, error) {
-	org, operation := postgresID(key.OrganizationID), postgresID(work.ID(key.OperationID))
+func checkBackupAuthority(ctx context.Context, q *sqlgen.Queries, job BackupJob) (string, error) {
+	org, operation := postgresID(job.key.OrganizationID), postgresID(work.ID(job.key.OperationID))
+	if job.scheduled {
+		reason, err := q.CheckScheduledBackupAuthority(ctx, sqlgen.CheckScheduledBackupAuthorityParams{OrgID: org, ID: operation})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "principal-revoked", nil
+		}
+		return reason, databaseError("could not recheck scheduled backup authority", err)
+	}
 	principal, err := q.ReadBackupJobPrincipal(ctx, sqlgen.ReadBackupJobPrincipalParams{OrgID: org, OperationID: operation})
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !principal.Valid {
 		return "principal-revoked", nil
@@ -210,7 +222,7 @@ func (s *Store) RenewBackupJob(ctx context.Context, job BackupJob, fence ports.L
 		if err != nil {
 			return err
 		}
-		reason, err := checkBackupAuthority(ctx, q, job.key)
+		reason, err := checkBackupAuthority(ctx, q, job)
 		if err != nil {
 			return err
 		}
@@ -257,7 +269,7 @@ func (s *Store) FinishBackupJob(ctx context.Context, job BackupJob, fence ports.
 		if !sameLease(step, fence) {
 			return ErrFenceLost
 		}
-		if reason, err := checkBackupAuthority(ctx, q, job.key); err != nil {
+		if reason, err := checkBackupAuthority(ctx, q, job); err != nil {
 			return err
 		} else if reason != "" {
 			return holdBackupJob(ctx, q, job.key, reason)

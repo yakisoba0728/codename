@@ -200,9 +200,35 @@ func backupPolicyView(ref model.ScopeRef, row ports.BackupPolicyRecord) (server.
 			LastTransitionTime: row.Updated.UTC(),
 		})
 	}
+	body.Status.Conditions = append(body.Status.Conditions, scheduledBackupConditions(row)...)
 	tag, err := representation.Version(body)
 	body.Metadata.ResourceVersion = tag
 	return body, tag, err
+}
+
+// scheduledBackupConditions reports the newest successful archive and a daily backup that
+// failed or is held. A policy without either reports neither condition.
+func scheduledBackupConditions(row ports.BackupPolicyRecord) []server.Condition {
+	var conditions []server.Condition
+	if row.LastSuccess != nil {
+		conditions = append(conditions, server.Condition{Type: "BackupSucceeded", Status: server.ConditionStatusTrue,
+			Reason: "Succeeded", LastTransitionTime: row.LastSuccess.UTC()})
+	}
+	attempt := row.Scheduled
+	if (attempt.Phase != "Failed" && attempt.Phase != "Held") || attempt.Observed == nil ||
+		(row.LastSuccess != nil && !attempt.Observed.After(*row.LastSuccess)) {
+		return conditions
+	}
+	message := attempt.Code
+	if attempt.Phase == "Held" {
+		message = attempt.Reason
+	}
+	condition := server.Condition{Type: "ScheduledBackup", Status: server.ConditionStatusFalse, Reason: attempt.Phase,
+		LastTransitionTime: attempt.Observed.UTC()}
+	if message != "" {
+		condition.Message = &message
+	}
+	return append(conditions, condition)
 }
 
 func volumeClaimView(ref model.ScopeRef, row ports.VolumeClaimRecord) (server.VolumeClaim, string, error) {

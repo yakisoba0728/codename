@@ -447,6 +447,8 @@ func serveReleaseWithRouteCompletion(ctx context.Context, config APIConfig, deps
 	logger := log.New(output, slog.LevelInfo, redact.Redactor{})
 	stopKeyMonitor := startRecipientMonitor(run, agreement, backend, logger)
 	defer stopKeyMonitor()
+	stopBackupScheduler := startBackupScheduler(run, releaseDeps.Store, releaseDeps.Installation, logger)
+	defer stopBackupScheduler()
 	logger.Write(ctx, slog.LevelInfo, "bootstrap started", log.Fields{Component: "api", Phase: "started"})
 	if err := serveAPI(run, cancel, func(context.Context) error {
 		return waitAPIWithRouteCompletion(cancel, server, routeIPC)
