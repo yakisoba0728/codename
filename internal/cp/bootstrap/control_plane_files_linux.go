@@ -47,12 +47,13 @@ type planeDigest struct {
 }
 
 type planeState struct {
-	Options planeOptions
-	UIDs    local.UIDs
-	Expires time.Time
-	Target  [32]byte
-	Files   map[string]planeDigest
-	Phase   string
+	Options     planeOptions
+	UIDs        local.UIDs
+	Expires     time.Time
+	Target      [32]byte
+	Files       map[string]planeDigest
+	Phase       string
+	ManagedBoot bool `json:",omitempty"`
 }
 
 func (s planeState) databaseConfig(dir string) recoveryDatabaseConfig {

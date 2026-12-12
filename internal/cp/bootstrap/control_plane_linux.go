@@ -138,7 +138,7 @@ func readPlaneState(dir string, opts planeOptions) (planeState, error) {
 		return s, fmt.Errorf("existing %s is unmanaged or has different installation options, refusing to replace it", dir)
 	}
 	switch s.Phase {
-	case "configured", "database", "setup", "running":
+	case "configured", "database", "setup", "running", "stopping", "stopped":
 	default:
 		return s, errors.New("unknown control-plane installation phase")
 	}
@@ -177,13 +177,16 @@ func installPlane(ctx context.Context, opts planeOptions, apply bool, output io.
 	if err != nil {
 		return err
 	}
+	if state.Phase == "stopping" {
+		return errors.New("finish uninstall control-plane apply before restarting this installation")
+	}
 	if state.Phase != "" {
 		if err := state.verify(dir); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintln(output, "preserving existing installation at phase", state.Phase)
 	}
-	if err := local.Preflight(ctx, opts.Isolation, opts.listeners(), state.Phase == "setup" || state.Phase == "running", output); err != nil {
+	if err := local.Preflight(ctx, opts.Isolation, opts.listeners(), state.Phase == "setup" || state.Phase == "running" || state.Phase == "stopped", output); err != nil {
 		return err
 	}
 	if state.Phase == "running" {
@@ -205,7 +208,7 @@ func installPlane(ctx context.Context, opts planeOptions, apply bool, output io.
 	if err != nil || state.Phase != current.Phase {
 		return errors.New("installation changed during checks, retry with the original options")
 	}
-	return state.advance(ctx, dir, systemPlaneSteps(dir, opts, server, output), output)
+	return current.advance(ctx, dir, systemPlaneSteps(dir, opts, server, output), output)
 }
 
 func (s *planeState) preflightDatabase(ctx context.Context, dir string) (*url.URL, error) {
@@ -241,7 +244,15 @@ func systemPlaneSteps(dir string, opts planeOptions, server *url.URL, output io.
 			return s.recordCredentials(dir)
 		},
 		setup: func(ctx context.Context, s *planeState) error { return s.initialize(ctx, dir) },
-		start: func(ctx context.Context, _ *planeState) error { return local.Start(ctx, opts.listeners(), output) },
+		start: func(ctx context.Context, s *planeState) error {
+			if !s.ManagedBoot && s.Phase == "setup" && local.FreshServiceInstall() {
+				s.ManagedBoot = true
+				if err := s.save(dir); err != nil {
+					return err
+				}
+			}
+			return local.Start(ctx, opts.listeners(), output)
+		},
 	}
 }
 
@@ -265,7 +276,7 @@ func (s *planeState) advance(ctx context.Context, dir string, steps planeSteps, 
 			run, next = steps.database, "database"
 		case "database":
 			run, next = steps.setup, "setup"
-		case "setup":
+		case "setup", "stopped":
 			run, next = steps.start, "running"
 		default:
 			return errors.New("unknown installation phase")

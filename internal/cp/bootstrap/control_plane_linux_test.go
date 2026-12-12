@@ -480,3 +480,47 @@ func TestControlPlaneRootStaging(t *testing.T) {
 	}
 	requireKeyTest(t, saved.verifyFiles(dir))
 }
+
+func TestControlPlaneStopResumesOnlyRecordedInstallation(t *testing.T) {
+	dir, s := planeFixture(t)
+	s.Phase = "running"
+	s.Files = map[string]planeDigest{"api/environment": {}}
+	requireKeyTest(t, s.save(dir))
+	if _, err := installedForRemoval(dir, s.Options.ID); err == nil {
+		t.Fatal("legacy installation adopted")
+	}
+	s.ManagedBoot = true
+	requireKeyTest(t, s.save(dir))
+	if _, err := installedForRemoval(dir, work.ID{2}); err == nil {
+		t.Fatal("unrelated installation accepted")
+	}
+	calls := 0
+	stop := func(context.Context, io.Writer) error {
+		calls++
+		current, err := installedForRemoval(dir, s.Options.ID)
+		if err != nil || current.Phase != "stopping" {
+			t.Fatalf("missing checkpoint: %s, %v", current.Phase, err)
+		}
+		if calls == 1 {
+			return io.ErrUnexpectedEOF
+		}
+		return nil
+	}
+	if err := s.stopServices(t.Context(), dir, io.Discard, stop); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("lost failure: %v", err)
+	}
+	current, err := installedForRemoval(dir, s.Options.ID)
+	requireKeyTest(t, err)
+	requireKeyTest(t, current.stopServices(t.Context(), dir, io.Discard, stop))
+	current, err = installedForRemoval(dir, s.Options.ID)
+	requireKeyTest(t, err)
+	if current.Phase != "stopped" || calls != 2 {
+		t.Fatalf("unexpected phase %s after %d stops", current.Phase, calls)
+	}
+	started := false
+	steps := planeSteps{start: func(context.Context, *planeState) error { started = true; return nil }}
+	requireKeyTest(t, current.advance(t.Context(), dir, steps, io.Discard))
+	if !started || current.Phase != "running" {
+		t.Fatal("installation did not resume at service start")
+	}
+}

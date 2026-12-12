@@ -82,3 +82,16 @@ sudo "$server" init --resume --installation "$installation_id" \
 - [systemctl](research/sources-control-plane-install.md#자료-3)의 `daemon-reload`, 인스턴스 유닛 `enable --now`, `is-active`, `show` 동작을 기준으로 기동과 확인을 분리했다.
 - PostgreSQL 18의 [연결 URL](research/sources-control-plane-install.md#자료-4), [TLS 인증서 검증](research/sources-control-plane-install.md#자료-5), [역할 생성 권한](research/sources-control-plane-install.md#자료-6)을 참조했다. 지원하는 URL 옵션과 루프백 예외는 이 설치 명령의 범위다.
 - [goose 공식 사용법](research/sources-control-plane-install.md#자료-7)에서 환경 파일과 `up` 실행 방식을 확인했다. 구체적인 이관 순서와 버전 검증은 저장소의 기존 이관 실행기를 사용한다.
+
+## 서비스 등록 제거와 재가동
+
+이 버전의 설치기가 서비스 템플릿과 자동 기동 링크가 없는 상태에서 설치를 시작한 호스트에 적용한다. 기존 수동 설치나 소유 기록이 없는 구버전 설치는 제거를 거절한다. 적용하기 전에 진행 중인 배포·백업을 정리하고 관리 API 중단 시간을 확보한다.
+
+```sh
+sudo "$server" uninstall control-plane plan --installation "$installation_id"
+sudo "$server" uninstall control-plane apply --installation "$installation_id"
+```
+
+설치 ID, 원래 계정, 설정 파일, systemd가 읽은 유닛과 자동 기동 링크를 확인한다. 적용하면 API, 게이트웨이, 워커, 서명자 순서로 중지하고 설치기가 만든 네 개의 자동 기동 링크를 제거한다. 중간에 실패하면 같은 ID로 제거를 다시 적용한다. 수동 별칭이나 다른 자동 기동 경로가 남아 있으면 운영자가 해당 설정을 확인해야 한다.
+
+PostgreSQL, 계정, 설정과 키, systemd 템플릿과 역할 설정, 바이너리, 앱과 데이터를 보존한다. 다시 기동하려면 설치 때 쓴 옵션으로 `install control-plane apply`를 실행한다. 이 경로에서는 DB 초기화와 첫 관리자 생성을 반복하지 않는다. 노드의 로컬 실행 환경 제거는 [노드 설치 안내](node-install.md)를 따른다.
