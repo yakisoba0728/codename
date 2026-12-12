@@ -76,6 +76,9 @@ func (s *Store) StartBackupJob(ctx context.Context, job BackupJob) (ports.LeaseF
 		if err != nil {
 			return err
 		}
+		if err := runnableOperation(state); err != nil {
+			return err
+		}
 		if err := s.checkBackupLease(ctx, q, fence); err != nil {
 			return err
 		}
@@ -85,13 +88,13 @@ func (s *Store) StartBackupJob(ctx context.Context, job BackupJob) (ports.LeaseF
 		}
 		if reason != "" {
 			held = true
-			return holdBackupJob(ctx, q, job.key, reason)
+			return s.holdBackupJob(ctx, q, job, fence, reason)
 		}
 		grant, err = s.loadBackupJobGrant(ctx, q, job)
 		if err != nil {
 			if errors.Is(err, errcode.RES001) || errors.Is(err, errcode.BACKUP002) {
 				held = true
-				return holdBackupJob(ctx, q, job.key, "policy-changed")
+				return s.holdBackupJob(ctx, q, job, fence, "policy-changed")
 			}
 			return err
 		}
@@ -195,15 +198,23 @@ func (s *Store) recordBackupJobStarted(ctx context.Context, q *sqlgen.Queries, j
 
 func (b BackupJob) IsVerification() bool { return b.action == BackupVerifyAction }
 
+func (b BackupJob) matches(fence ports.LeaseFence) bool {
+	return b.key == fence.Key && b.digest == fence.WorkDigest
+}
+
 func (s *Store) HoldUnknownBackupJob(ctx context.Context, job BackupJob, fence ports.LeaseFence) error {
-	return s.inWorkerTx(ctx, fence.Key.OrganizationID, func(_ pgx.Tx, q *sqlgen.Queries) error {
-		if _, err := s.lockOperation(ctx, q, fence.Key); err != nil {
+	if !job.matches(fence) {
+		return ErrFenceLost
+	}
+	return s.inWorkerTx(ctx, job.key.OrganizationID, func(_ pgx.Tx, q *sqlgen.Queries) error {
+		step, err := s.lockStep(ctx, q, job.key)
+		if err != nil {
 			return err
 		}
-		if err := s.checkBackupLease(ctx, q, fence); err != nil {
-			return err
+		if !sameLease(step, fence) {
+			return ErrFenceLost
 		}
-		return holdBackupJob(ctx, q, job.key, "result-unknown")
+		return s.holdBackupJob(ctx, q, job, fence, "result-unknown")
 	})
 }
 
@@ -214,6 +225,9 @@ func (b BackupJob) ArchiveRequest(grant BackupProbeGrant, proof work.Digest) por
 }
 
 func (s *Store) RenewBackupJob(ctx context.Context, job BackupJob, fence ports.LeaseFence) (ports.LeaseFence, error) {
+	if !job.matches(fence) {
+		return ports.LeaseFence{}, ErrFenceLost
+	}
 	var renewed ports.LeaseFence
 	var held bool
 	err := s.inWorkerTx(ctx, job.key.OrganizationID, func(_ pgx.Tx, q *sqlgen.Queries) error {
@@ -234,7 +248,7 @@ func (s *Store) RenewBackupJob(ctx context.Context, job BackupJob, fence ports.L
 		}
 		if reason != "" {
 			held = true
-			return holdBackupJob(ctx, q, job.key, reason)
+			return s.holdBackupJob(ctx, q, job, renewed, reason)
 		}
 		return nil
 	})
@@ -261,6 +275,9 @@ func (s *Store) checkLiveBackupJob(ctx context.Context, q *sqlgen.Queries, job B
 
 func (s *Store) FinishBackupJob(ctx context.Context, job BackupJob, fence ports.LeaseFence,
 	output ports.BackupArchiveResult, result error) error {
+	if !job.matches(fence) {
+		return ErrFenceLost
+	}
 	return s.inWorkerTx(ctx, job.key.OrganizationID, func(_ pgx.Tx, q *sqlgen.Queries) error {
 		step, err := s.lockStep(ctx, q, job.key)
 		if err != nil {
@@ -272,14 +289,14 @@ func (s *Store) FinishBackupJob(ctx context.Context, job BackupJob, fence ports.
 		if reason, err := checkBackupAuthority(ctx, q, job); err != nil {
 			return err
 		} else if reason != "" {
-			return holdBackupJob(ctx, q, job.key, reason)
+			return s.holdBackupJob(ctx, q, job, fence, reason)
 		}
 		reason, err := s.checkLiveBackupJob(ctx, q, job)
 		if err != nil {
 			return err
 		}
 		if reason != "" {
-			return holdBackupJob(ctx, q, job.key, reason)
+			return s.holdBackupJob(ctx, q, job, fence, reason)
 		}
 		if result == nil && !job.validOutput(output) {
 			result = errcode.BACKUP001
@@ -346,7 +363,25 @@ func recordBackupVerification(ctx context.Context, q *sqlgen.Queries, org, insta
 	return affected("could not update verified backup", count, err)
 }
 
-func holdBackupJob(ctx context.Context, q *sqlgen.Queries, key ports.StepKey, reason string) error {
+func (s *Store) holdBackupJob(ctx context.Context, q *sqlgen.Queries, job BackupJob, fence ports.LeaseFence, reason string) error {
+	if err := clearStepLease(ctx, q, fence, false); err != nil {
+		return err
+	}
+	if job.action == BackupCreateAction {
+		// A preflight hold has no archive. Only a Running row for this create
+		// can be closed, and an unknown result supplies no usable digests.
+		_, err := q.FinishBackupArchive(ctx, sqlgen.FinishBackupArchiveParams{
+			OrgID: postgresID(job.key.OrganizationID), InstallationID: postgresID(s.installation),
+			OperationID: postgresID(work.ID(job.key.OperationID)), Phase: "Failed",
+		})
+		if err != nil {
+			return databaseError("could not close held backup archive", err)
+		}
+	}
+	return recordBackupHold(ctx, q, job.key, reason)
+}
+
+func recordBackupHold(ctx context.Context, q *sqlgen.Queries, key ports.StepKey, reason string) error {
 	if err := settleStep(ctx, q, key, sqlgen.OperationPhaseHeld, reason); err != nil {
 		return err
 	}

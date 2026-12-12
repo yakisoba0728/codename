@@ -111,7 +111,10 @@ func RotateRestoredLogins(ctx context.Context, dsn string, installation work.ID,
 		return err
 	}
 	return rotateDatabaseLogins(ctx, dsn, installation, logins, authorize, func(ctx context.Context, tx pgx.Tx) error {
-		return initializeRecovery(ctx, tx, state, true)
+		if err := initializeRecovery(ctx, tx, state, true); err != nil {
+			return err
+		}
+		return settleImportedBackups(ctx, tx, state)
 	})
 }
 
