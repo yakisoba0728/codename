@@ -147,8 +147,21 @@ func diagnosticVersion(version string) string {
 
 func (o Options) localChecks(ctx context.Context, store *contextStore, opts diagnosticOptions) diagnosticReport {
 	report := diagnosticReport{Kind: "LocalDiagnostics", Version: diagnosticVersion(o.Version), OS: runtime.GOOS, Arch: runtime.GOARCH}
+	o.managementChecks(ctx, store, &report)
+	o.roleChecks(&report, opts.configRoot)
+	report.space(opts, o.text("diagnostic.space"))
+	report.add("recovery.kitMetadata", opts.kitFile != "", kitMetadata(opts.kitFile), o.text("diagnostic.kit"))
+	return report
+}
+
+func (o Options) managementChecks(ctx context.Context, store *contextStore, report *diagnosticReport) {
 	saved, err := selectContext(ctx, store, o.Getenv)
 	report.add("context", true, err == nil, o.text("diagnostic.context"))
+	if err != nil {
+		report.add("management.origin", false, false, "")
+		report.add("management.ca", false, false, "")
+		return
+	}
 	server := o.Getenv("CODENAME_SERVER")
 	if server == "" {
 		server = saved.Server
@@ -156,20 +169,36 @@ func (o Options) localChecks(ctx context.Context, store *contextStore, opts diag
 	origin, originErr := rest.Origin(server)
 	org := o.Getenv("CODENAME_ORG")
 	sameOrg := org == "" || validate.UUID(org) == nil && (saved.Organization == "" || saved.Organization == org)
-	valid := err == nil && originErr == nil && strings.HasPrefix(origin, "https://") &&
-		(saved.Server == "" || saved.Server == origin) && sameOrg
-	report.add("management.origin", server != "" || org != "", valid, o.text("diagnostic.origin"))
+	validOrigin := originErr == nil && strings.HasPrefix(origin, "https://") &&
+		(saved.Server == "" || saved.Server == origin)
 	hasCA := store.selected.CAFile != "" || o.Getenv("CODENAME_CA_FILE") != ""
-	report.add("management.ca", hasCA, hasCA && valid && o.validDiagnosticCA(store, origin), o.text("diagnostic.ca"))
-	report.roles(opts.configRoot, o.text("diagnostic.role"))
-	report.space(opts, o.text("diagnostic.space"))
-	report.add("recovery.kitMetadata", opts.kitFile != "", kitMetadata(opts.kitFile), o.text("diagnostic.kit"))
-	return report
+	action := o.text("diagnostic.origin")
+	if server == "" {
+		action = o.text("diagnostic.missing-server")
+	} else if validOrigin && !sameOrg {
+		action = o.text("diagnostic.org")
+	}
+	report.add("management.origin", server != "" || org != "" || hasCA, validOrigin && sameOrg, action)
+	if !validOrigin || !sameOrg || !hasCA {
+		report.add("management.ca", false, false, "")
+		return
+	}
+	valid, action := o.checkDiagnosticCA(store, origin)
+	report.add("management.ca", true, valid, action)
 }
 
-func (o Options) validDiagnosticCA(store *contextStore, origin string) bool {
+func (o Options) checkDiagnosticCA(store *contextStore, origin string) (bool, string) {
+	if store.selected.CAFile == "" && o.Getenv("CODENAME_SERVER") == "" {
+		return false, o.text("diagnostic.missing-server")
+	}
 	data, err := store.ca(origin, o.Getenv)
-	return err == nil && x509.NewCertPool().AppendCertsFromPEM(data)
+	if err != nil {
+		return false, o.text("diagnostic.ca-file")
+	}
+	if !x509.NewCertPool().AppendCertsFromPEM(data) {
+		return false, o.text("diagnostic.ca")
+	}
+	return true, ""
 }
 
 func (r *diagnosticReport) add(id string, requested, valid bool, action string) {
@@ -184,14 +213,14 @@ func (r *diagnosticReport) add(id string, requested, valid bool, action string) 
 	r.Checks = append(r.Checks, check)
 }
 
-func (r *diagnosticReport) roles(dir, action string) {
+func (o Options) roleChecks(r *diagnosticReport, dir string) {
 	if dir == "" {
 		r.add("installation.roles", false, false, "")
 		return
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		r.add("installation.roles", true, false, action)
+		r.add("installation.roles", true, false, o.text("diagnostic.config-root"))
 		return
 	}
 	defer func() { _ = root.Close() }()
@@ -201,8 +230,29 @@ func (r *diagnosticReport) roles(dir, action string) {
 			file = "environment"
 		}
 		info, err := root.Lstat(filepath.Join(role, file))
-		valid := err == nil && info.Size() > 0 && (info.Mode() == 0o400 || info.Mode() == 0o600)
+		valid, action := o.checkRoleFile(role, info, err)
 		r.add("installation."+role, true, valid, action)
+	}
+}
+
+func (o Options) checkRoleFile(role string, info os.FileInfo, err error) (bool, string) {
+	// config.ReadPrivate bounds server.json. The API uses a systemd environment file.
+	const maxRoleJSONBytes = 64 << 10
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return false, o.text("diagnostic.role-missing")
+	case err != nil:
+		return false, o.text("diagnostic.role-access")
+	case !info.Mode().IsRegular():
+		return false, o.text("diagnostic.role-type")
+	case info.Mode() != 0o400 && info.Mode() != 0o600:
+		return false, o.text("diagnostic.role-mode")
+	case info.Size() == 0:
+		return false, o.text("diagnostic.role-empty")
+	case role != "api" && info.Size() > maxRoleJSONBytes:
+		return false, o.text("diagnostic.role-size")
+	default:
+		return true, ""
 	}
 }
 

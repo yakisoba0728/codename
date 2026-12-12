@@ -86,6 +86,118 @@ func TestDoctorReportsLocalConfigurationWithoutConnecting(t *testing.T) {
 	}
 }
 
+func TestDiagnosticsSkipBlockedManagementChecks(t *testing.T) {
+	dir := configDirectory(t)
+	env := map[string]string{"CODENAME_CA_FILE": filepath.Join(dir, canary)}
+	r := diagnosticFrom(t, localDiagnostic(t, dir, env, 1, "doctor", "-o", "json"))
+	if c := diagnosticByID(t, r, "management.origin"); r.Failed != 1 || c.Status != "fail" || !strings.Contains(c.Action, "CODENAME_SERVER") {
+		t.Fatalf("missing origin for CA: %+v", r)
+	}
+	if c := diagnosticByID(t, r, "management.ca"); c.Status != "skipped" || c.Action != "" {
+		t.Fatalf("reported a CA check without an origin: %+v", c)
+	}
+
+	const saved = `{"active":"private-team","contexts":{"private-team":{"server":"https://hidden.example"}}}`
+	putFile(t, dir, contextsName, saved, 0600)
+	env["CODENAME_SERVER"] = "https://other.example"
+	r = diagnosticFrom(t, localDiagnostic(t, dir, env, 0, "support-bundle"))
+	if r.Failed != 1 || diagnosticByID(t, r, "management.origin").Status != "fail" || diagnosticByID(t, r, "management.ca").Status != "skipped" {
+		t.Fatalf("origin conflict counted as a CA failure: %+v", r)
+	}
+
+	env["CODENAME_SERVER"] = "https://hidden.example"
+	env["CODENAME_ORG"] = canary
+	r = diagnosticFrom(t, localDiagnostic(t, dir, env, 1, "doctor", "-o", "json"))
+	if r.Failed != 1 || !strings.Contains(diagnosticByID(t, r, "management.origin").Action, "CODENAME_ORG") ||
+		diagnosticByID(t, r, "management.ca").Status != "skipped" {
+		t.Fatalf("expected organization remediation: %+v", r)
+	}
+
+	env["CODENAME_CONTEXT"] = canary
+	r = diagnosticFrom(t, localDiagnostic(t, dir, env, 1, "doctor", "-o", "json", "--config-root", filepath.Join(dir, "missing")))
+	if r.Failed != 2 || diagnosticByID(t, r, "context").Status != "fail" ||
+		diagnosticByID(t, r, "management.origin").Status != "skipped" || diagnosticByID(t, r, "management.ca").Status != "skipped" ||
+		!strings.Contains(diagnosticByID(t, r, "installation.roles").Action, "--config-root") {
+		t.Fatalf("expected only independent failures: %+v", r)
+	}
+}
+
+func TestDoctorExplainsCAFailure(t *testing.T) {
+	dir := configDirectory(t)
+	const saved = `{"active":"private-team","contexts":{"private-team":{"server":"https://hidden.example"}}}`
+	putFile(t, dir, contextsName, saved, 0600)
+	path := filepath.Join(dir, "ca.pem")
+	env := map[string]string{"CODENAME_CA_FILE": path}
+	check := func(want string) {
+		t.Helper()
+		r := diagnosticFrom(t, localDiagnostic(t, dir, env, 1, "doctor", "--lang", "ko", "-o", "json"))
+		c := diagnosticByID(t, r, "management.ca")
+		if r.Failed != 1 || c.Status != "fail" || !strings.Contains(c.Action, want) {
+			t.Fatalf("expected %q in CA action: %+v", want, r)
+		}
+	}
+	check("CODENAME_SERVER")
+	env["CODENAME_SERVER"] = "https://hidden.example"
+	check("경로")
+	putFile(t, dir, "ca.pem", canary, 0600)
+	check("PEM")
+
+	const withCA = `{"active":"private-team","contexts":{"private-team":{"server":"https://hidden.example","caFile":"ca.pem"}}}`
+	putFile(t, dir, contextsName, withCA, 0600)
+	delete(env, "CODENAME_SERVER")
+	env["CODENAME_CA_FILE"] = filepath.Join(dir, "missing")
+	check("PEM")
+}
+
+func TestDiagnosticsRoleConfigSizeLimit(t *testing.T) {
+	dir := configDirectory(t)
+	for _, role := range []string{"api", "gateway", "signer", "worker"} {
+		if err := os.Mkdir(filepath.Join(dir, role), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	atLimit := strings.Repeat(" ", 64<<10)
+	putFile(t, dir, "api/environment", atLimit+canary, 0400)
+	putFile(t, dir, "gateway/server.json", atLimit, 0400)
+	putFile(t, dir, "signer/server.json", canary, 0600)
+	putFile(t, dir, "worker/server.json", atLimit+" ", 0600)
+	r := diagnosticFrom(t, localDiagnostic(t, dir, nil, 0, "support-bundle", "--config-root", dir))
+	if r.Failed != 1 || diagnosticByID(t, r, "installation.api").Status != "pass" ||
+		diagnosticByID(t, r, "installation.gateway").Status != "pass" {
+		t.Fatalf("unexpected role size checks: %+v", r)
+	}
+	if c := diagnosticByID(t, r, "installation.worker"); c.Status != "fail" || !strings.Contains(c.Action, "64 KiB") {
+		t.Fatalf("missing role size limit: %+v", c)
+	}
+	out := localDiagnostic(t, dir, nil, 1, "doctor", "--lang", "ko", "--config-root", dir)
+	if !strings.Contains(out, "installation.worker") || !strings.Contains(out, "64KiB") {
+		t.Fatalf("missing Korean size remediation: %s", out)
+	}
+}
+
+func TestDoctorDistinguishesRoleFileProblems(t *testing.T) {
+	dir := configDirectory(t)
+	for _, role := range []string{"api", "gateway", "signer"} {
+		if err := os.Mkdir(filepath.Join(dir, role), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	putFile(t, dir, "api/environment", "", 0400)
+	putFile(t, dir, "gateway/server.json", canary, 0644)
+	if err := os.Symlink("../api/environment", filepath.Join(dir, "signer/server.json")); err != nil {
+		t.Fatal(err)
+	}
+	r := diagnosticFrom(t, localDiagnostic(t, dir, nil, 1, "doctor", "--config-root", dir, "--lang", "ko", "-o", "json"))
+	if r.Failed != 4 {
+		t.Fatalf("expected four role failures: %+v", r)
+	}
+	for role, want := range map[string]string{"api": "비어", "gateway": "0400", "signer": "일반 파일", "worker": "누락"} {
+		if c := diagnosticByID(t, r, "installation."+role); c.Status != "fail" || !strings.Contains(c.Action, want) {
+			t.Errorf("missing %s remediation: %+v", role, c)
+		}
+	}
+}
+
 func TestSupportBundleOnlyExportsSelectedChecks(t *testing.T) {
 	dir := configDirectory(t)
 	for _, name := range []string{"api/environment", "worker/server.json", "gateway/server.json", "signer/server.json"} {
