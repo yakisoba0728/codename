@@ -112,8 +112,9 @@ BEGIN
 END
 $$;
 CREATE EVENT TRIGGER fail_installation_test ON ddl_command_end EXECUTE FUNCTION public.fail_installation_test();`)
-	if output := cli.run(t, false, command...); !strings.Contains(output, "process execution failed") {
-		t.Fatalf("the installer did not reach the interrupted migration: %s", output)
+	if output := cli.run(t, false, command...); !strings.Contains(output, "goose migration=0002 exit=1 reason=unknown ") ||
+		strings.Contains(output, "fixture interruption") || strings.Contains(output, "ALTER TABLE") {
+		t.Fatal("the installer did not identify the interrupted migration without exposing database output")
 	}
 	var version int64
 	require(t, admin.QueryRow(cli.ctx, `SELECT max(version_id) FROM codename_migrations.goose_db_version WHERE is_applied`).Scan(&version))

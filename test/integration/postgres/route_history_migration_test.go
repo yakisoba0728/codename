@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codename-dev/codename/db/migrations"
 	"github.com/codename-dev/codename/internal/cp/bootstrap"
 	local "github.com/codename-dev/codename/internal/cp/local/upgrade"
 	"github.com/codename-dev/codename/internal/platform/execargv"
@@ -33,7 +32,8 @@ func TestRouteHistoryMigrationRetry(t *testing.T) {
 	h := indexHarness{ctx: ctx, admin: admin, adminDSN: dsn, root: root}
 	gooseDSN, err := local.GooseDSN(dsns["migrator"], "codename_migrator")
 	require(t, err)
-	expand := func() error { return local.ApplyMigrations(ctx, goose, gooseDSN, migrations.Files) }
+	files := os.DirFS(filepath.Join(root, "db/migrations"))
+	expand := func() error { return local.ApplyMigrations(ctx, goose, gooseDSN, files) }
 	reader, blocker := h.holdReader(t, "step_signing_intents")
 	defer func() { _ = reader.Rollback(ctx) }()
 	done := make(chan error, 1)
