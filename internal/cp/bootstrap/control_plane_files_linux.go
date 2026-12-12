@@ -129,11 +129,26 @@ CODENAME_ENROLLMENT_CA_FILE=%[2]s/api/node-ca.pem
 CODENAME_SUPPLY_INTAKE=1
 CODENAME_GITHUB_INTAKE_SOCKET=/run/codename/supply/intake.sock
 CODENAME_GITHUB_WORKER_UID=%[6]d
+CODENAME_TRANSITION_SIGNER_SOCKET=/run/codename/transition/review.sock
+CODENAME_TRANSITION_SIGNER_UID=%[4]d
 `, s.Options.ID, dir, addresses.Management, s.UIDs["signer"], addresses.Enrollment, s.UIDs["worker"])
+	// Without an explicit role config the edge socket selects the standalone
+	// route signer, which does not serve enrollment or normal work signing.
+	signer := fmt.Sprintf(`CODENAME_ROLE_CONFIG=%s/signer/server.json
+CODENAME_TRANSITION_SIGNER_SOCKET=/run/codename/transition/review.sock
+CODENAME_TRANSITION_SIGNER_API_UID=%d
+CODENAME_EDGE_SIGNER_SOCKET=/run/codename/sign/edge.sock
+CODENAME_EDGE_SIGNER_WORKER_UID=%d
+`, dir, s.UIDs["api"], s.UIDs["worker"])
+	workerEnv := fmt.Sprintf(`CODENAME_EDGE_SIGNER_SOCKET=/run/codename/sign/edge.sock
+CODENAME_EDGE_SIGNER_UID=%d
+`, s.UIDs["signer"])
 	files := []planeFile{
 		{planeLogins, inventory, 0o400, 0},
 		{"peers.env", []byte(peers), 0o644, 0},
 		{"api/environment", []byte(api), 0o400, int(s.UIDs["api"])},
+		{"signer/environment", []byte(signer), 0o400, int(s.UIDs["signer"])},
+		{"worker/environment", []byte(workerEnv), 0o400, int(s.UIDs["worker"])},
 	}
 	for role, cfg := range configs {
 		cfg.Installation = s.Options.ID

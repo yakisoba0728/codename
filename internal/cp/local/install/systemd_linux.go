@@ -81,7 +81,10 @@ func checkUnits(etc string) error {
 			return err
 		}
 	}
-	base := filepath.Join(etc, "systemd/system")
+	return checkOverrides(filepath.Join(etc, "systemd/system"))
+}
+
+func checkOverrides(base string) error {
 	for _, role := range append([]string{""}, services...) {
 		path := filepath.Join(base, unit(role))
 		if role != "" && !missing(path) {
@@ -92,12 +95,71 @@ func checkUnits(etc string) error {
 			return err
 		}
 		for _, entry := range entries {
+			// A crash before or just after linking sockets.conf can leave
+			// our staging file here. systemd only reads *.conf drop-ins.
+			if strings.HasPrefix(entry.Name(), ".codename-") && !strings.HasSuffix(entry.Name(), ".conf") && entry.Type().IsRegular() {
+				continue
+			}
 			if role == "" || entry.Name() != "sockets.conf" {
 				return fmt.Errorf("check existing overrides in %s.d", path)
 			}
 		}
 	}
 	return nil
+}
+
+// Once the running phase is recorded we only diagnose missing configuration.
+// Earlier phases can still publish files left absent by an interrupted start.
+func CheckInstalled(ctx context.Context) error {
+	if err := requireSystemFiles("/etc"); err != nil {
+		return err
+	}
+	if err := checkLoadedUnits(ctx); err != nil {
+		return err
+	}
+	for _, role := range services {
+		if state, err := execute(ctx, systemctl, "is-enabled", unit(role)); err != nil || state != "enabled" {
+			return fmt.Errorf("check systemctl is-enabled %s, expected persistent boot enablement", unit(role))
+		}
+	}
+	return nil
+}
+
+func requireSystemFiles(etc string) error {
+	for target := range systemFiles() {
+		path := filepath.Join(etc, target)
+		if missing(path) {
+			return fmt.Errorf("restore the installed file %s", path)
+		}
+	}
+	return nil
+}
+
+// A unit in another systemd search directory can shadow the installed
+// template even when every file under /etc matches the release.
+func checkLoadedUnits(ctx context.Context) error {
+	for _, role := range services {
+		out, err := execute(ctx, systemctl, "show", "--property=LoadState,FragmentPath,DropInPaths,NeedDaemonReload,User,Group", unit(role))
+		if err != nil || !matchesUnit(role, out) {
+			return fmt.Errorf("check systemctl cat %s and daemon-reload, expected the installed template and role drop-in", unit(role))
+		}
+	}
+	return nil
+}
+
+func matchesUnit(role, out string) bool {
+	values := make(map[string]string)
+	for line := range strings.Lines(out) {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if ok {
+			values[key] = value
+		}
+	}
+	const base = "/etc/systemd/system/"
+	name := "codename-" + role
+	return values["LoadState"] == "loaded" && values["NeedDaemonReload"] == "no" &&
+		values["FragmentPath"] == base+unit("") && values["DropInPaths"] == base+unit(role)+".d/sockets.conf" &&
+		values["User"] == name && values["Group"] == name
 }
 
 // publishSystemFile only installs absent files. The installer never truncates a
@@ -203,6 +265,9 @@ func Start(ctx context.Context, endpoints Listeners, output io.Writer) error {
 	if _, err := execute(ctx, systemctl, "daemon-reload"); err != nil {
 		return errors.New("systemctl daemon-reload failed")
 	}
+	if err := checkLoadedUnits(ctx); err != nil {
+		return err
+	}
 	for _, role := range services {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -234,19 +299,35 @@ func WaitReady(ctx context.Context, endpoints Listeners) error {
 }
 
 func readiness(ctx context.Context, endpoints Listeners) string {
+	pids := make(map[string]string)
 	for _, role := range services {
 		if _, err := execute(ctx, systemctl, "is-active", "--quiet", unit(role)); err != nil {
 			return unit(role)
 		}
+		pids[role] = mainPID(ctx, role)
+		if pids[role] == "" {
+			return unit(role) + " MainPID"
+		}
 	}
 	for address, role := range endpoints.byRole() {
-		if !managedListener(ctx, address, role) {
+		if !managedListener(ctx, address, pids[role]) {
 			return role + " " + address
 		}
 	}
-	for _, path := range []string{"bootstrap/local.sock", "sign/work.sock", "session/agent.sock", "registry-inspection/worker.sock", "log-intake/worker.sock", "enrollment-lookup/lookup.sock", "edge-relay/work.sock", "supply/intake.sock", "supply/route.sock", "provider-material/accept.sock"} {
-		if info, err := os.Lstat("/run/codename/" + path); err != nil || info.Mode()&os.ModeSocket == 0 {
-			return "/run/codename/" + path
+	list, err := execute(ctx, sockets, "-Hlxnp")
+	if err != nil {
+		return "ss -Hlxnp"
+	}
+	for _, socket := range []struct{ role, name string }{
+		{"signer", "sign/work.sock"}, {"signer", "sign/edge.sock"}, {"signer", "transition/review.sock"}, {"signer", "session/agent.sock"},
+		{"worker", "registry-inspection/worker.sock"}, {"worker", "log-intake/worker.sock"},
+		{"gateway", "edge-relay/work.sock"},
+		{"api", "bootstrap/local.sock"}, {"api", "enrollment-lookup/lookup.sock"}, {"api", "supply/intake.sock"},
+		{"api", "supply/route.sock"}, {"api", "provider-material/accept.sock"},
+	} {
+		path := "/run/codename/" + socket.name
+		if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSocket == 0 || !ownsSocket(list, path, pids[socket.role]) {
+			return unit(socket.role) + " " + path
 		}
 	}
 	ids, err := LookupRoles()

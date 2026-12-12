@@ -134,8 +134,18 @@ func checkResources(ctx context.Context, isolation string) error {
 	return nil
 }
 
-func Preflight(ctx context.Context, isolation, goose string, endpoints Listeners, initialized bool, output io.Writer) error {
-	for _, path := range []string{server, systemctl, sysusers, tmpfiles, disk, sockets, goose} {
+func CheckGoose(ctx context.Context, goose string) error {
+	if err := checkProgram(goose); err != nil {
+		return err
+	}
+	if version, err := execute(ctx, goose, "-version"); err != nil || version != "goose version: v3.30.2" {
+		return errors.New("install the pinned goose v3.30.2 executable from tools/versions.lock")
+	}
+	return nil
+}
+
+func Preflight(ctx context.Context, isolation string, endpoints Listeners, initialized bool, output io.Writer) error {
+	for _, path := range []string{server, systemctl, sysusers, tmpfiles, disk, sockets} {
 		if err := checkProgram(path); err != nil {
 			return err
 		}
@@ -147,9 +157,6 @@ func Preflight(ctx context.Context, isolation, goose string, endpoints Listeners
 	}
 	if err := checkResources(ctx, isolation); err != nil {
 		return err
-	}
-	if version, err := execute(ctx, goose, "-version"); err != nil || version != "goose version: v3.30.2" {
-		return errors.New("install the pinned goose v3.30.2 executable from tools/versions.lock")
 	}
 	if isolation == "evaluation" {
 		_, _ = fmt.Fprintln(output, "warning: evaluation is for one trusted team, image deployments only at 1 GiB")
@@ -165,7 +172,7 @@ func Preflight(ctx context.Context, isolation, goose string, endpoints Listeners
 	}
 	for endpoint, role := range endpoints.byRole() {
 		if err := checkPort(ctx, endpoint); err != nil {
-			if !initialized || !managedListener(ctx, endpoint, role) {
+			if !initialized || !managedListener(ctx, endpoint, mainPID(ctx, role)) {
 				return fmt.Errorf("cannot bind %s for %s, check address and port ownership", endpoint, role)
 			}
 		}
@@ -181,14 +188,34 @@ func checkPort(ctx context.Context, address string) error {
 	return l.Close()
 }
 
-func managedListener(ctx context.Context, address, role string) bool {
+func mainPID(ctx context.Context, role string) string {
 	pid, err := execute(ctx, systemctl, "show", "--property=MainPID", "--value", unit(role))
 	n, parseErr := strconv.Atoi(pid)
 	if err != nil || parseErr != nil || n < 2 {
+		return ""
+	}
+	return pid
+}
+
+func managedListener(ctx context.Context, address, pid string) bool {
+	if pid == "" {
 		return false
 	}
 	out, err := execute(ctx, sockets, "-Hltnp4", "sport", "=", strings.Split(address, ":")[1])
 	return err == nil && ownsAddress(out, address, pid)
+}
+
+// An abandoned Unix socket has the same file type and owner as a live one.
+// Match the listening stream and the role's main process as well.
+func ownsSocket(list, path, pid string) bool {
+	for line := range strings.Lines(list) {
+		fields := strings.Fields(line)
+		if len(fields) >= 6 && fields[0] == "u_str" && fields[1] == "LISTEN" &&
+			fields[4] == path && strings.Contains(line, "pid="+pid+",") {
+			return true
+		}
+	}
+	return false
 }
 
 func ownsAddress(list, address, pid string) bool {

@@ -5,6 +5,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/codename-dev/codename/deploy/roles"
@@ -49,6 +51,16 @@ func TestInstallationPortAndListenerOwner(t *testing.T) {
 	}
 }
 
+func TestUnixSocketRequiresListeningRoleProcess(t *testing.T) {
+	const path = "/run/codename/transition/review.sock"
+	const out = `u_str LISTEN 0 4096 /run/codename/transition/review.sock 128 * 0 users:(("codename-server",pid=12345,fd=9))
+u_str LISTEN 0 4096 /run/codename/sign/work.sock 129 * 0 users:(("codename-server",pid=1234,fd=5))`
+	if !ownsSocket(out, path, "12345") || ownsSocket(out, path, "1234") ||
+		ownsSocket(out, path+".old", "12345") || ownsSocket(strings.ReplaceAll(out, "LISTEN", "ESTAB"), path, "12345") {
+		t.Fatal("expected an exact listening socket and main process ID match")
+	}
+}
+
 func TestSystemdFilesPublishOnceAndPreserveChanges(t *testing.T) {
 	etc := installationEtc(t)
 	if err := checkUnits(etc); err != nil {
@@ -68,6 +80,9 @@ func TestSystemdFilesPublishOnceAndPreserveChanges(t *testing.T) {
 	defer func() { _ = root.Close() }()
 	checkPublishedFiles(t, root, files)
 
+	if err := requireSystemFiles(etc); err != nil {
+		t.Fatal(err)
+	}
 	if err := checkUnits(etc); err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +95,103 @@ func TestSystemdFilesPublishOnceAndPreserveChanges(t *testing.T) {
 	}
 	if body, err := root.ReadFile(tmpFile); err != nil || string(body) != "operator settings" {
 		t.Fatal("changed operator settings")
+	}
+}
+
+func TestSystemdDropInInterruptedPublication(t *testing.T) {
+	etc := installationEtc(t)
+	files := systemFiles()
+	target := "systemd/system/" + unit("worker") + ".d/sockets.conf"
+	for path, source := range files {
+		if path != target {
+			if err := publishSystemFile(etc, path, source); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	path := filepath.Join(etc, target)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".codename-123"), []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkUnits(etc); err != nil {
+		t.Fatalf("interruption before link blocked resume: %v", err)
+	}
+	if err := requireSystemFiles(etc); err == nil || !strings.Contains(err.Error(), target) {
+		t.Fatal("accepted missing drop-in for a completed installation")
+	}
+	if err := publishSystemFile(etc, target, files[target]); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(path, filepath.Join(dir, ".codename-456")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkUnits(etc); err != nil {
+		t.Fatalf("interruption after link blocked resume: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".codename-789.conf"), []byte("extra"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if checkUnits(etc) == nil {
+		t.Fatal("accepted a conflicting drop-in")
+	}
+}
+
+func TestSystemdLoadedUnitMatchesPackage(t *testing.T) {
+	const loaded = `User=codename-signer
+Group=codename-signer
+LoadState=loaded
+FragmentPath=/etc/systemd/system/codename-server@.service
+DropInPaths=/etc/systemd/system/codename-server@signer.service.d/sockets.conf
+NeedDaemonReload=no
+`
+	if !matchesUnit("signer", loaded) || matchesUnit("worker", loaded) {
+		t.Fatal("incorrect role match")
+	}
+	for before, after := range map[string]string{
+		"LoadState=loaded":      "LoadState=masked",
+		"NeedDaemonReload=no":   "NeedDaemonReload=yes",
+		"Group=codename-signer": "Group=root",
+		"User=codename-signer":  "User=codename-api",
+		"FragmentPath=/etc":     "FragmentPath=/run",
+		"@.service":             "@signer.service",
+		"DropInPaths=":          "DropInPaths=/run/systemd/system/service.d/other.conf ",
+		"sockets.conf":          "other.conf",
+	} {
+		if matchesUnit("signer", strings.Replace(loaded, before, after, 1)) {
+			t.Errorf("accepted %q", after)
+		}
+	}
+}
+
+func TestSystemdSignerSocketAccess(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		data, err := roles.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	accounts := strings.Join(strings.Fields(read("codename.conf")), " ")
+	directories := strings.Join(strings.Fields(read("codename-tmpfiles.conf")), " ")
+	var writable []string
+	for line := range strings.Lines(read(unit("signer") + ".d/sockets.conf")) {
+		if paths, ok := strings.CutPrefix(line, "ReadWritePaths="); ok {
+			writable = append(writable, strings.Fields(paths)...)
+		}
+	}
+	for name, peer := range map[string]string{"sign": "worker", "transition": "api"} {
+		dir := "/run/codename/" + name
+		if !strings.Contains(accounts, "g codename-"+name+" -") ||
+			!strings.Contains(accounts+" ", "m codename-"+peer+" codename-"+name+" ") ||
+			!strings.Contains(directories, "d "+dir+" 2750 codename-signer codename-"+name+" -") ||
+			!slices.Contains(writable, dir) {
+			t.Fatalf("missing signer write access or %s group access to %s", peer, dir)
+		}
 	}
 }
 

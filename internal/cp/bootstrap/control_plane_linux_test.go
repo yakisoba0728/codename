@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -78,12 +79,25 @@ func TestControlPlaneDSN(t *testing.T) {
 		}
 	}
 	for _, url := range []string{
+		"postgres://admin:canary@db/a?sslmode=verify-full&sslrootcert=ca.pem",
+		"postgres://admin:canary@db/a?sslmode=verify-full&sslrootcert=%2Froot%2Fca.pem",
+		"postgres://admin:canary@db/a?sslmode=verify-full&sslrootcert=/var/tmp/ca.pem",
+		"postgres://admin:canary@db/a?sslmode=verify-full&sslrootcert=/etc/../tmp/ca.pem",
 		"admin", "postgres://admin:canary@db/a?sslmode=disable", "postgres://admin:canary@db1,db2/a?sslmode=verify-full",
 		"postgres://admin:canary@db/?sslmode=verify-full", "postgres://admin:canary@db/a?sslmode=verify-full&host=db2",
 		"postgres://admin:canary@db/a?sslmode=verify-full&sslmode=disable", "postgres://admin:canary@db/a?sslmode=prefer",
 	} {
 		if _, err := parsePlaneDSN(url); err == nil || strings.Contains(err.Error(), "canary") {
 			t.Fatal("accepted unsupported DSN or printed its credentials")
+		}
+	}
+}
+
+func TestControlPlaneHelpOffline(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"plan", "-h"}, {"preflight", "--help"}, {"apply", "--help"}} {
+		var out, stderr bytes.Buffer
+		if runControlPlane(t.Context(), args, &out, &stderr) != 0 || out.String() != controlPlaneUsage+"\n" || stderr.Len() != 0 {
+			t.Errorf("unexpected help for %v: %q, %q", args, out.String(), stderr.String())
 		}
 	}
 }
@@ -131,11 +145,8 @@ func TestControlPlaneGeneratedRoleContracts(t *testing.T) {
 		signer.GatewaySocket.PeerUID != s.UIDs["gateway"] || gateway.EdgeRelay.Path != worker.EdgeRelay.Path || gateway.Listen != "10.1.2.3:7443" {
 		t.Fatal("mismatched IPC or listeners")
 	}
-	for _, name := range []string{"peers.env", "api/environment"} {
-		for line := range strings.Lines(string(files[name].data)) {
-			key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
-			t.Setenv(key, value)
-		}
+	for key, value := range planeUnitEnvironment(t, files, "api") {
+		t.Setenv(key, value)
 	}
 	api, err := readAPIEnvironment()
 	requireKeyTest(t, err)
@@ -145,22 +156,109 @@ func TestControlPlaneGeneratedRoleContracts(t *testing.T) {
 	}
 }
 
-func TestControlPlaneLogIntakePeers(t *testing.T) {
+// Read the literal assignments used by our packaged units so a missing
+// EnvironmentFile or socket setting cannot be hidden by the test fixture.
+func planeUnitEnvironment(t *testing.T, files map[string]planeFile, role string) map[string]string {
+	t.Helper()
+	roles, err := os.OpenRoot("../../../deploy/roles")
+	requireKeyTest(t, err)
+	defer func() { _ = roles.Close() }()
+	env := make(map[string]string)
+	for _, unit := range []string{"codename-server@.service", "codename-server@" + role + ".service.d/sockets.conf"} {
+		body, err := roles.ReadFile(unit)
+		requireKeyTest(t, err)
+		for raw := range strings.Lines(string(body)) {
+			line := strings.TrimSpace(raw)
+			if entry, ok := strings.CutPrefix(line, "Environment="); ok {
+				addPlaneAssignments(t, env, entry)
+			}
+			if path, ok := strings.CutPrefix(line, "EnvironmentFile="); ok {
+				name := strings.TrimPrefix(strings.TrimPrefix(path, "-"), "/etc/codename/")
+				file, exists := files[name]
+				if !exists {
+					t.Fatalf("%s references missing %s", unit, name)
+				}
+				addPlaneAssignments(t, env, string(file.data))
+			}
+		}
+	}
+	return env
+}
+
+func addPlaneAssignments(t *testing.T, env map[string]string, data string) {
+	t.Helper()
+	for line := range strings.Lines(data) {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || key == "" {
+			t.Fatal("invalid environment entry")
+		}
+		env[key] = value
+	}
+}
+
+func TestControlPlaneSystemdPeers(t *testing.T) {
 	dir, s := planeFixture(t)
 	files := planeMaterials(t, dir, s)
-	for _, key := range []string{"CODENAME_LOG_WORKER_UID", "CODENAME_WORKER_UID", "CODENAME_LOG_GATEWAY_UID", "CODENAME_GATEWAY_UID"} {
-		t.Setenv(key, "")
+	api := planeUnitEnvironment(t, files, "api")
+	signer := planeUnitEnvironment(t, files, "signer")
+	worker := planeUnitEnvironment(t, files, "worker")
+	gateway := planeUnitEnvironment(t, files, "gateway")
+	uid := func(role string) string { return strconv.Itoa(int(s.UIDs[role])) }
+	if signer[roleConfigEnv] != dir+"/signer/server.json" {
+		t.Fatal("edge socket would select standalone signer and disable enrollment")
 	}
-	for line := range strings.Lines(string(files["peers.env"].data)) {
-		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+	if signer[transitionSignerSocket] != "/run/codename/transition/review.sock" || api[transitionSignerSocket] != signer[transitionSignerSocket] ||
+		api["CODENAME_TRANSITION_SIGNER_UID"] != uid("signer") || signer["CODENAME_TRANSITION_SIGNER_API_UID"] != uid("api") {
+		t.Fatal("missing transition review or held retry peer")
+	}
+	if signer[edgeSignerSocketEnv] != "/run/codename/sign/edge.sock" || worker[edgeSignerSocketEnv] != signer[edgeSignerSocketEnv] ||
+		worker["CODENAME_EDGE_SIGNER_UID"] != uid("signer") || signer["CODENAME_EDGE_SIGNER_WORKER_UID"] != uid("worker") {
+		t.Fatal("missing dedicated edge signing peer")
+	}
+	if worker["CODENAME_LOG_INTAKE_SOCKET"] != DefaultLogIntakeSocket || gateway["CODENAME_LOG_INTAKE_SOCKET"] != DefaultLogIntakeSocket ||
+		worker["CODENAME_GATEWAY_UID"] != uid("gateway") || gateway["CODENAME_WORKER_UID"] != uid("worker") {
+		t.Fatal("missing log intake peer")
+	}
+	if os.Geteuid() == 0 {
+		return // Runtime endpoints require a non-root process.
+	}
+	for role, env := range map[string]map[string]string{"worker": worker, "gateway": gateway, "signer": signer, "api": api} {
+		t.Run(role, func(t *testing.T) {
+			checkPlaneRoleEnvironment(t, role, files, env)
+		})
+	}
+}
+
+func checkPlaneRoleEnvironment(t *testing.T, role string, files map[string]planeFile, env map[string]string) {
+	t.Helper()
+	for _, entry := range os.Environ() {
+		if key, _, _ := strings.Cut(entry, "="); strings.HasPrefix(key, "CODENAME_") {
+			t.Setenv(key, "")
+		}
+	}
+	for key, value := range env {
 		t.Setenv(key, value)
 	}
-	t.Setenv("CODENAME_LOG_INTAKE_SOCKET", DefaultLogIntakeSocket)
-	for _, role := range []string{"gateway", "worker"} {
-		name := strings.ToUpper(role) + "_UID"
-		endpoint, err := logIntakeEndpoint("CODENAME_LOG_"+name, "CODENAME_"+name)
-		if err != nil || endpoint == nil || endpoint.Path != DefaultLogIntakeSocket || endpoint.PeerUID != s.UIDs[role] {
-			t.Fatalf("generated log intake settings for peer %s: %v, %v", role, endpoint, err)
+	switch role {
+	case "worker":
+		var cfg productConfig
+		requireKeyTest(t, json.Unmarshal(files["worker/server.json"].data, &cfg, json.RejectUnknownMembers(true)))
+		runtime, _, err := cfg.configuredProductWorker("fixture")
+		if err != nil || runtime.edgeSigner == nil || runtime.EdgeRelay == nil || runtime.RouteCompletion == nil || runtime.LogIntake == nil {
+			t.Fatalf("incomplete product worker: %v", err)
+		}
+	case "signer":
+		endpoints, err := readSignerEndpoints()
+		if err != nil || endpoints.edge == nil || endpoints.transition == nil {
+			t.Fatalf("incomplete product signer: %v", err)
+		}
+	case "gateway":
+		if endpoint, err := logIntakeEndpoint("CODENAME_LOG_WORKER_UID", "CODENAME_WORKER_UID"); err != nil || endpoint == nil {
+			t.Fatalf("incomplete gateway: %v", err)
+		}
+	case "api":
+		if endpoint, err := routeRoleEndpoint(transitionSignerSocket, "CODENAME_TRANSITION_SIGNER_UID"); err != nil || endpoint == nil {
+			t.Fatalf("incomplete API: %v", err)
 		}
 	}
 }
@@ -207,6 +305,18 @@ func TestControlPlaneResumeEachStep(t *testing.T) {
 		t.Run(stop, func(t *testing.T) {
 			testPlaneResume(t, stop)
 		})
+	}
+}
+
+func TestControlPlaneResumeAfterDatabaseDoesNotNeedProvisioningFiles(t *testing.T) {
+	dir, s := planeFixture(t)
+	s.Options.AdminFile = filepath.Join(dir, "removed.dsn")
+	s.Options.Goose = filepath.Join(dir, "removed-goose")
+	for _, phase := range []string{"database", "setup", "running"} {
+		s.Phase = phase
+		if server, err := s.preflightDatabase(t.Context(), dir); err != nil || server != nil {
+			t.Fatalf("%s required provisioning inputs after migration: %v", phase, err)
+		}
 	}
 }
 

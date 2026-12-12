@@ -43,7 +43,9 @@ func parsePlaneOptions(args []string) (planeOptions, error) {
 	flags.StringVar(&o.Goose, "goose", "/usr/local/libexec/codename/goose", "")
 	flags.StringVar(&o.Isolation, "isolation", "standard", "")
 	flags.StringVar(&o.GatewayIP, "gateway-ip", "127.0.0.1", "")
-	if flags.Parse(args) != nil || flags.NArg() != 0 {
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return o, flag.ErrHelp
+	} else if err != nil || flags.NArg() != 0 {
 		return o, errUsage
 	}
 	var err error
@@ -65,11 +67,19 @@ func parsePlaneOptions(args []string) (planeOptions, error) {
 }
 
 func runControlPlane(ctx context.Context, args []string, stdout, output io.Writer) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		_, _ = fmt.Fprintln(stdout, controlPlaneUsage)
+		return 0
+	}
 	if len(args) == 0 || (args[0] != "plan" && args[0] != "preflight" && args[0] != "apply") {
 		_, _ = fmt.Fprintln(output, controlPlaneUsage)
 		return 2
 	}
 	opts, err := parsePlaneOptions(args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		_, _ = fmt.Fprintln(stdout, controlPlaneUsage)
+		return 0
+	}
 	if err != nil {
 		if !errors.Is(err, errUsage) {
 			_, _ = fmt.Fprintln(output, err)
@@ -82,7 +92,7 @@ func runControlPlane(ctx context.Context, args []string, stdout, output io.Write
 		_, _ = fmt.Fprintf(stdout, `Offline plan for %s (%s, local management)
 1. Check Ubuntu 24.04 amd64, systemd, server, goose, memory, space, ports and dedicated PostgreSQL 18.
 2. Install /etc/sysusers.d/codename.conf and create separate api, gateway, worker and signer accounts.
-3. Publish /etc/codename with peers.env, api/environment, worker/server.json, signer/server.json, gateway/server.json, TLS and storage keys.
+3. Publish /etc/codename with peers.env, api/environment, worker/environment, signer/environment, worker/server.json, signer/server.json, gateway/server.json, TLS and storage keys.
 4. Prepare /etc/codename/db/initial and migrate the database using %s.
 5. Initialize https://%s and write /etc/codename/setup-token and /etc/codename/recovery-master.age.
 6. Install /etc/tmpfiles.d/codename.conf and /etc/systemd/system/codename-server@.service with drop-ins.
@@ -173,24 +183,18 @@ func installPlane(ctx context.Context, opts planeOptions, apply bool, output io.
 		}
 		_, _ = fmt.Fprintln(output, "preserving existing installation at phase", state.Phase)
 	}
-	if err := local.Preflight(ctx, opts.Isolation, opts.Goose, opts.listeners(), state.Phase == "setup" || state.Phase == "running", output); err != nil {
+	if err := local.Preflight(ctx, opts.Isolation, opts.listeners(), state.Phase == "setup" || state.Phase == "running", output); err != nil {
 		return err
 	}
-	var server *url.URL
-	if state.Phase == "" || state.Phase == "configured" {
-		server, err = readPlaneDSN(opts.AdminFile)
-		if err != nil {
-			return err
-		}
-		if err := state.checkTarget(ctx, dir, server); err != nil {
-			return err
-		}
-	}
-	if !apply {
-		return nil
-	}
 	if state.Phase == "running" {
+		if err := local.CheckInstalled(ctx); err != nil || !apply {
+			return err
+		}
 		return local.WaitReady(ctx, opts.listeners())
+	}
+	server, err := state.preflightDatabase(ctx, dir)
+	if err != nil || !apply {
+		return err
 	}
 	unlock, err := update.Lock("/run/codename-install")
 	if err != nil {
@@ -202,6 +206,20 @@ func installPlane(ctx context.Context, opts planeOptions, apply bool, output io.
 		return errors.New("installation changed during checks, retry with the original options")
 	}
 	return state.advance(ctx, dir, systemPlaneSteps(dir, opts, server, output), output)
+}
+
+func (s *planeState) preflightDatabase(ctx context.Context, dir string) (*url.URL, error) {
+	if s.Phase != "" && s.Phase != "configured" {
+		return nil, nil
+	}
+	if err := local.CheckGoose(ctx, s.Options.Goose); err != nil {
+		return nil, err
+	}
+	server, err := readPlaneDSN(s.Options.AdminFile)
+	if err != nil {
+		return nil, err
+	}
+	return server, s.checkTarget(ctx, dir, server)
 }
 
 func systemPlaneSteps(dir string, opts planeOptions, server *url.URL, output io.Writer) planeSteps {
@@ -323,7 +341,26 @@ func parsePlaneDSN(value string) (*url.URL, error) {
 	if mode != "verify-full" && (mode != "disable" || !ip.IsLoopback()) {
 		return nil, errors.New("specify sslmode=verify-full, or sslmode=disable for a literal loopback address")
 	}
+	if values.Has("sslrootcert") {
+		if err := checkPlaneCA(values.Get("sslrootcert")); err != nil {
+			return nil, err
+		}
+	}
 	return server, nil
+}
+
+// The admin and migrator connect outside the service mount namespace.
+// Reject hidden paths before the database phase commits the connection URLs.
+func checkPlaneCA(ca string) error {
+	if !setupPath(ca) || validate.Text(ca, 4096) != nil {
+		return errors.New("use an absolute sslrootcert file path readable by all service accounts")
+	}
+	for _, hidden := range []string{"/root", "/home", "/run/user", "/tmp", "/var/tmp"} {
+		if ca == hidden || strings.HasPrefix(ca, hidden+"/") {
+			return errors.New("ProtectHome and PrivateTmp hide this sslrootcert path from services, use a shared CA file under /etc")
+		}
+	}
+	return nil
 }
 
 func (s *planeState) recordCredentials(dir string) error {

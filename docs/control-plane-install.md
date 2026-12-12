@@ -9,6 +9,7 @@
 - 쓰기 가능한 PostgreSQL 18 서버에 비어 있는 전용 DB를 먼저 만든다. 이 자동 설치 경로는 클러스터에 기존 Codename 기반 역할이 없는 상태를 지원한다. 관리자에게는 DB 소유권과 역할 생성 권한이 필요하다. 백업 역할에 `BYPASSRLS`를 부여할 수 있어야 하며, 역할별 로그인과 멤버십도 생성할 수 있어야 한다. 전용 클러스터의 초기 관리자를 사용한다. DBA가 미리 역할을 만든 환경이나 복원은 [기존 개별 명령](../deploy/roles/README.md)을 따른다.
 - 관리자 PostgreSQL URL 하나를 `/root/codename-db-admin.dsn` 같은 root 소유 `0400` 일반 파일에 둔다. 상위 경로는 root가 관리하며 심볼릭 링크를 두지 않는다. 이 입력과 goose는 설치 디렉터리 밖에 둔다. 비밀번호를 인자나 셸 이력에 넣지 않는다. URL 형식은 `postgresql://USER:PASSWORD@db.internal:5432/codename?sslmode=verify-full&sslrootcert=/etc/ssl/certs/db-ca.pem`이다. 특수 문자는 URL 인코딩한다. 사용자와 DB를 명시하고 단일 호스트만 쓴다. 추가 옵션은 `connect_timeout`을 허용한다. `sslrootcert`를 지정한다면 네 역할과 goose가 읽을 수 있는 공개 CA 절대 경로를 쓴다. 루프백 IP 리터럴에만 `sslmode=disable`을 허용한다.
 - 관리 API는 `https://127.0.0.1:7400`으로 고정한다. 게이트웨이는 기본 `127.0.0.1`의 운영 mTLS `7443/tcp`와 등록·복귀 TLS `7444/tcp`를 쓴다. 다른 호스트의 노드를 연결하려면 처음부터 `--gateway-ip`에 이 호스트에 할당된 RFC 1918 IPv4 주소를 지정한다. 접근할 노드만 해당 두 포트에 닿도록 네트워크를 미리 준비한다. 관리 주소는 그대로 유지된다.
+- 관리자 DSN 파일은 `/root`에 둘 수 있다. DSN이 가리키는 `sslrootcert` 파일은 서비스에서도 읽어야 한다. `ProtectHome`과 `PrivateTmp`로 가려지는 `/root`, `/home`, `/run/user`, `/tmp`, `/var/tmp` 아래의 경로는 설치 전에 거부한다. 심볼릭 링크를 사용한다면 실제 대상도 서비스에서 읽을 수 있어야 한다.
 
 ## 설치 순서
 
@@ -31,7 +32,9 @@ sudo "$server" install control-plane apply "${options[@]}"
 2. `preflight`는 root에서 서버 실행 파일과 도구, OS, 메모리, 디스크와 inode, 기존 설정 충돌을 검사한다. TCP 포트는 잠시 바인딩했다가 닫는다. 재시도 중 이미 열린 포트는 해당 systemd 유닛의 주 프로세스가 소유해야 한다. DB 버전·쓰기 가능 여부·권한·기존 역할과 설치 호스트 간 시각 차이를 조회한다. 1분 넘게 차이 나면 시간을 동기화한다. 새 역할이나 파일은 만들지 않는다.
 3. `apply`는 점검을 다시 실행하고 설치 잠금을 얻는다. 계정을 만들고 실제 UID로 역할 설정과 IPC 상대를 연결한다. 작업 서명 키, 노드 CA, 별도의 관리 CA와 TLS 인증서, 신원 키, 등록용 MAC 키 및 용도별 시크릿 키를 생성한다. 역할별 디렉터리는 `0700`, 역할의 키와 설정은 `0400`이다. 같은 파일시스템에서 임시 디렉터리를 완성한 뒤 `/etc/codename`에 한 번에 배치한다.
 4. 기존 `install database`와 같은 경로로 로그인 7개와 `/etc/codename/db/initial`의 UID별 `0600` 자격 파일, River 접근 정책과 내장 이관을 준비한다. 이어서 `init`의 설치 행·최초 서명 키 등록·설정 토큰 발급 절차를 실행한다.
-5. systemd 템플릿과 역할별 drop-in을 설치하고 `/run/codename` 아래 IPC 경로를 만든다. `signer`, `worker`, `gateway`, `api` 순으로 부팅 시 자동 실행을 켜고 기동한다. 최대 1분 동안 유닛 상태, 리스너 소유 프로세스, 로그 수신 소켓을 포함한 IPC 소켓 및 API UID의 로컬 상태 조회를 확인한다. 설치기는 worker와 gateway가 서로의 UID를 읽도록 `peers.env`를 생성한다. [앱 로그 수집](workload-logs.md)은 Docker 노드에서 별도로 켠다.
+5. systemd 템플릿과 역할별 drop-in을 설치하고 `/run/codename` 아래 IPC 경로를 만든다. systemd가 읽은 템플릿, drop-in, 사용자와 그룹을 확인한 뒤 `signer`, `worker`, `gateway`, `api` 순으로 부팅 시 자동 실행을 켜고 기동한다. 최대 1분 동안 각 유닛의 주 프로세스가 해당 TCP 포트와 IPC 소켓에서 수신 중인지 확인하고 API UID로 로컬 상태를 조회한다.
+
+공통 UID는 `peers.env`에 둔다. API, worker, signer는 각 역할의 `environment`도 읽는다. API는 `/run/codename/transition/review.sock`으로 signer에 배포 전환과 보류된 작업의 재시도 조건을 확인한다. worker는 `/run/codename/sign/edge.sock`으로 경로 서명을 요청한다. signer는 `CODENAME_ROLE_CONFIG`로 지정한 `signer/server.json`을 함께 읽어 노드 등록과 일반 작업 서명도 제공한다. [앱 로그 수집](workload-logs.md)은 Docker 노드에서 별도로 켠다.
 
 성공 시 관리 주소와 파일 경로만 안내하고 초기 자격 내용은 출력하지 않는다. 종료 코드 `0`은 성공, `1`은 점검 또는 실행 실패, `2`는 인자나 실행 사용자 오류다.
 
@@ -47,15 +50,17 @@ sudo "$server" install control-plane apply "${options[@]}"
 
 ## 중단 후 재실행
 
-같은 UUID와 같은 인자로 `preflight`, `apply`를 다시 실행한다. UUID 생성 줄은 다시 실행하지 않는다. `/etc/codename/control-plane-install.json`은 root 전용 진행 기록이다. 직접 편집하지 않는다.
+설치를 시작한 릴리스에서 같은 UUID와 같은 인자로 `preflight`, `apply`를 다시 실행한다. UUID 생성 줄은 다시 실행하지 않는다. `/etc/codename/control-plane-install.json`은 root 전용 진행 기록이다. 직접 편집하지 않는다. `database` 단계가 기록된 뒤에는 원래의 관리자 DSN과 goose 경로를 인자로 유지하되 두 파일을 다시 준비할 필요는 없다.
 
 | 마지막 완료 단계 | 재실행 동작 |
 | --- | --- |
 | 설정 배치 전 | 동일한 sysusers 파일과 이미 만든 계정을 재사용한다. 공개되지 않은 임시 디렉터리는 사용하지 않는다. |
 | `configured` | 기존 UID, 원본 설정과 키, DB 대상과 남아 있는 로그인 목록을 대조한다. 동일한 로그인으로 DB 준비와 미완료 이관을 재시도한다. |
 | `database` | 설치 행과 최초 작업 키가 이미 커밋됐다면 같은 미완료 설치인지 확인한다. 이미 게시된 토큰 파일을 보존한다. |
-| `setup` | 새 토큰을 발급하지 않고 기동 절차를 재시도한다. 이미 기동한 역할을 중지하지 않는다. |
-| `running` | 기존 설정과 기동 상태를 확인한다. 중지된 서비스를 강제로 다시 시작하지 않는다. |
+| `setup` | 새 토큰을 발급하지 않고 기동 절차를 재시도한다. drop-in 설치 중 남은 임시 파일은 무시하고 누락된 파일만 배치한다. 이미 기동한 역할을 중지하지 않는다. |
+| `running` | 설치 파일, systemd가 읽은 설정과 부팅 시 자동 실행 여부를 확인한다. `apply`는 기동 상태도 확인하며 중지된 서비스를 다시 시작하지 않는다. |
+
+유닛 설정 불일치가 보고되면 해당 역할의 `systemctl cat codename-server@signer.service`와 같이 실제 템플릿과 추가 drop-in을 확인한다. 다른 디렉터리의 인스턴스 유닛이나 추가 drop-in을 자동으로 삭제하지 않는다. 원본 구성을 복원했다면 `sudo systemctl daemon-reload` 후 재시도한다.
 
 다른 설치 UUID, 변경된 역할 UID·경로·파일·권한 또는 충돌하는 서비스가 있으면 멈춘다. 원본을 복원하고 해당 역할의 `systemctl status`와 `journalctl -u`를 확인한다. 실패 시 기존 데이터, DB 역할, 이미 완료한 이관과 기동된 서비스는 자동으로 삭제하거나 되돌리지 않는다. 첫 관리자 생성 전 토큰이 만료됐다면 다음 명령으로 명시적으로 재발급한다. 이전 토큰은 폐기된다.
 
