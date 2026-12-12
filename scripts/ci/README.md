@@ -25,6 +25,8 @@ Presubmit의 Go 잡은 변경된 파일을 현재 Go 패키지에 대응시켜 �
 
 린트는 전체 Go 시험 파일에서 `TestMain`이 마지막 문장에서 `os.Exit(m.Run())`으로 시험 상태를 전달하는지 검사한다. 단위 시험 커버리지 게이트는 `unit.test.jsonl`에 기록된 최상위 시험 통과 수를 `tools/quality/test-counts.json`과 대조한다. 시험 이동이나 삭제로 최소값을 낮출 때는 변경 사유와 함께 기준 파일을 검토한다.
 
+직렬 커버리지 검사와 병렬 검사에서 `internal/platform/update`를 실행하는 샤드는 `scripts/ci/install-tool cosign`으로 고정한 실행 파일을 사용한다. 집계기는 `TestUPF09RealCosign`의 최상위 통과 기록이 없으면 해당 패키지의 전체 시험 수가 기준을 넘어도 실패한다. 로컬에서 이 시험만 재현하려면 `CODENAME_TEST_COSIGN="$(scripts/ci/install-tool cosign)" go test -count=1 -v -run '^TestUPF09RealCosign$' ./internal/platform/update`를 실행한다. 저장소에 포함된 공개 시험 자료를 검증하며 릴리스를 게시하지 않는다.
+
 계약 게이트는 `npm ci --ignore-scripts`로 무결성이 고정된 Redocly를 임시 디렉터리에 설치한다. 동결 커밋과 `CI_BASE`의 REST·protobuf를 비교하려면 전체 Git 이력이 필요하다. A.9.1·A.9.3, PRD, §5.3 나머지 계약의 발췌본은 `test/contract/testdata/`에 보관하며 체크섬은 원본과 대조 후 갱신한다.
 
 실환경 게이트는 Linux cgroup v2, 로컬 Docker 소켓, `kubectl`, `/usr/bin/time`, 핀 버전의 호스트 k3s와 `/etc/rancher/k3s/k3s.yaml`을 읽을 수 있는 러너에서 실행한다. DinD는 권한 있는 컨테이너를 사용하므로 승인된 코드를 격리된 인프라 러너에서 실행한다. `deploy/install/preflight.sh`로 참조 환경을 미리 점검할 수 있다.

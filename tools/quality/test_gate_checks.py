@@ -194,6 +194,24 @@ class TestReleaseAnchors(unittest.TestCase):
 
 
 class TestTestCounts(unittest.TestCase):
+    def test_update_package_requires_the_real_cosign_test(self):
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory, "baseline.json")
+            events = Path(directory, "unit.test.jsonl")
+            package = "github.com/codename-dev/codename/internal/platform/update"
+            baseline.write_text(json.dumps({package: 1}))
+            ordinary = {"Package": package, "Action": "pass", "Test": "TestOther"}
+            required = dict(ordinary, Test="TestUPF09RealCosign")
+            for event in (None, dict(required, Action="skip"), dict(required, Package="other"),
+                          dict(required, Test="TestUPF09RealCosign/child"), required):
+                with self.subTest(event=event):
+                    cases = [ordinary, event] if event else [ordinary]
+                    events.write_text("\n".join(map(json.dumps, cases)) + "\n")
+                    result = run_gate("check-test-counts.py", directory, str(baseline), str(events))
+                    self.assertEqual(result.returncode, 0 if event == required else 1, result.stderr)
+                    if event != required:
+                        self.assertIn("TestUPF09RealCosign", result.stderr)
+
     def test_package_with_no_passed_tests(self):
         with tempfile.TemporaryDirectory() as directory:
             baseline = Path(directory, "baseline.json")

@@ -192,10 +192,13 @@ def perform(root, evidence, description, reference):
         directory, manifest = verified_binaries(root)
         env |= {"CN_TEST_VM_BINARY_DIR": str(directory), "CN_TEST_VM_BINARY_SHA256": str(manifest)}
     if "shard" in description:
+        packages = reference["shards"][description["shard"]]
+        if MODULE + "/internal/platform/update" in packages:
+            env["CODENAME_TEST_COSIGN"] = output("scripts/ci/install-tool", "cosign")
         with (evidence / "unit.test.jsonl").open("w") as events:
             command("go", "test", "-race", "-count=1", "-p", "2", "-parallel", "2", "-json",
                     "-covermode=atomic", "-coverpkg=./...", f"-coverprofile={evidence / 'unit-coverage.out'}",
-                    *reference["shards"][description["shard"]], env=env, stdout=events)
+                    *packages, env=env, stdout=events)
     elif profile := description.get("k3s"):
         command("make", "--no-print-directory", "ci-k3s-profile", env=env | {"CI_K3S_PROFILE": profile})
     elif "product" in description:

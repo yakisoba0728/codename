@@ -323,9 +323,10 @@ coverage() {
             python3 -I scripts/ci/round-suites.py --product "$evidence" "$suite"
         fi
     done
-    local tests="$evidence/unit.test.jsonl"
+    local tests="$evidence/unit.test.jsonl" cosign
+    cosign=$("$install_tool" cosign)
     printf '단위 시험 이벤트 %s\n' "$tests"
-    go test -p "$go_parallelism" -parallel 4 -count=1 -json "$@" -covermode=atomic -coverpkg=./... -coverprofile="$profile" ./... >"$tests"
+    CODENAME_TEST_COSIGN="$cosign" go test -p "$go_parallelism" -parallel 4 -count=1 -json "$@" -covermode=atomic -coverpkg=./... -coverprofile="$profile" ./... >"$tests"
     python3 -I "$quality/check-test-counts.py" "$quality/test-counts.json" "$tests"
     # The live profile includes the adapter's unit tests, so replace its unit-only entries.
     awk 'FNR == NR {

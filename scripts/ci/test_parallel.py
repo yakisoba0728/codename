@@ -137,6 +137,20 @@ esac
 
 
 class ParallelTest(unittest.TestCase):
+    def test_real_cosign_follows_the_update_package_to_its_shard(self):
+        perform = CI["perform"]
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        update = CI["MODULE"] + "/internal/platform/update"
+        reference = {"base": "main", "shards": [["other"], [update]]}
+        install, run = mock.Mock(return_value="/pinned/cosign"), mock.Mock()
+        with mock.patch.dict(perform.__globals__, {"output": install, "command": run}):
+            perform(root, root, {"shard": 0}, reference)
+            install.assert_not_called()
+            perform(root, root, {"shard": 1}, reference)
+        install.assert_called_once_with("scripts/ci/install-tool", "cosign")
+        self.assertEqual(run.call_args.kwargs["env"]["CODENAME_TEST_COSIGN"], "/pinned/cosign")
+        self.assertIn(update, run.call_args.args)
+
     def test_shards_use_observations_and_preserve_the_package_set(self):
         packages = ["d", "c", "b", "a"]
         history = {"b": [1000, 7000, 9000, 10000], "a": [5000]}
