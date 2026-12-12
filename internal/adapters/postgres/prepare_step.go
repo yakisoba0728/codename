@@ -190,12 +190,21 @@ const approvedGitArtifact = approvedGitRevision + `
 const dockerRevisionImage = `
   AND ((` + approvedGitArtifact + `) OR (true` + matchesRevisionImage + `))`
 
+// A Shift addresses the edge but keeps the ordinal approved for its workload
+// slot. A held shift retry shares its parent's release.
+func dockerReleaseInstance(assignment string) string {
+	return `
+LEFT JOIN approved_docker_placement_members AS instance
+    ON (instance.org_id,instance.operation_id,instance.placement_id,instance.target_id)
+     = (o.org_id,o.release_id,placement.id,` + assignment + `.target_id)`
+}
+
 var dockerStepInput = `
 SELECT o.project_id, o.environment_id, application.id, service.id, revision.id, placement.id, assignment.id, target.id, agent.id,
        target.server_id, assignment.slot, backend.number, image.repository, artifact.digest::bytea,
        o.policy_generation::bigint, application.generation::bigint, agent.enrollment_generation::bigint,
        CASE WHEN stage.lifecycle THEN service.id ELSE application.id END,
-       CASE WHEN o.action = 'planAppRestart' THEN placement.issued_restart_ordinal ELSE 0 END::bigint,
+       CASE WHEN o.action = 'planAppRestart' THEN placement.issued_restart_ordinal ELSE coalesce(instance.restart_ordinal,0) END::bigint,
        stage.lifecycle, stage.phase, coalesce(rollout.min_ready, -1), coalesce(rollout.drain, -1),
        routed.count, approved_shift.route_id IS NOT NULL, shift.id, shift.selected_group_id, shift.target, shift.agent,
        shift.route_generation, shift.enrollment_generation, shift.host, approved_shift.profile,
@@ -224,6 +233,7 @@ JOIN placements AS placement ON (placement.org_id, placement.application_id) = (
                                   ELSE p.typed_input->'placementRefs'->>stage.target_index END
 JOIN services AS service ON (service.org_id, service.id) = (placement.org_id, placement.service_id)
 JOIN assignments AS assignment ON (assignment.org_id, assignment.placement_id) = (placement.org_id, placement.id)
+` + dockerReleaseInstance("assignment") + `
 JOIN targets AS target ON (target.org_id, target.id) = (assignment.org_id, assignment.target_id)
 JOIN agents AS agent ON (agent.org_id, agent.target_id) = (target.org_id, target.id)
 JOIN revisions AS revision ON (revision.org_id, revision.application_id) = (application.org_id, application.id)

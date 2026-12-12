@@ -279,13 +279,14 @@ func (db *tenantTx) projectRolloutTargets(ctx context.Context, args sqlgen.Verif
 		if applied > math.MaxInt64 {
 			return errcode.RUN002
 		}
-		if err := db.queries.SaveReleaseTarget(ctx, sqlgen.SaveReleaseTargetParams{
+		count, err := db.queries.SaveReleaseTarget(ctx, sqlgen.SaveReleaseTargetParams{
 			OrgID: args.OrgID, ProjectID: args.ProjectID, EnvironmentID: args.EnvironmentID, ApplicationID: args.ApplicationID,
 			ReleaseID: args.ID, PlacementID: postgresID(item.PlacementID), TargetID: postgresID(item.Target.TargetID),
 			ServingRevisionID: postgresID(target.Serving.ID), Phase: targetPhase(item, run.Plan.Restart), ObservedAt: timestamp(item.ObservedAt),
 			ObservedGeneration: generation, AppliedRestartOrdinal: int64(applied),
-		}); err != nil {
-			return databaseError("could not project release target progress", err)
+		})
+		if err := affected("could not project release target progress", count, err); err != nil {
+			return err
 		}
 	}
 	return nil

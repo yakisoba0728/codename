@@ -4045,6 +4045,10 @@ CREATE INDEX signing_route_history ON step_signing_intents (org_id, resource_id,
     WHERE authorized_action = 'ApplyRoute' AND role IN ('edge', 'cluster-connector');
 DROP INDEX signing_edge_route_history;
 
+-- 0158 · 동일 리비전을 다시 선택한 Docker 대상의 승인 순번
+ALTER TABLE approved_docker_placement_members
+    ADD COLUMN restart_ordinal seq_no NOT NULL DEFAULT 0;
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;

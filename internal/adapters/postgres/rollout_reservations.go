@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"math"
 
 	"github.com/codename-dev/codename/internal/domain/inventory"
 	"github.com/codename-dev/codename/internal/domain/placement"
@@ -16,10 +17,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func (db *tenantTx) approveDockerPlacementMembers(ctx context.Context, operation pgtype.UUID) error {
-	_, err := db.raw.Exec(ctx, `
-INSERT INTO approved_docker_placement_members (org_id,operation_id,placement_id,group_generation,target_id,target_generation,agent_id,enrollment_generation)
-SELECT rp.org_id,rp.release_id,p.id,g.generation,t.id,t.generation,a.id,a.enrollment_generation
+// A release reselecting a serving revision keeps that target's applied instance.
+// Pin it at acceptance: the last issued restart might have failed, and the target
+// projection changes while the worker and signer process the release.
+func (db *tenantTx) approveDockerPlacementMembers(ctx context.Context, operation pgtype.UUID, app work.ID, intent deploymentIntent) error {
+	state, err := db.readRolloutSnapshot(ctx, rolloutPosition(db.session.scope.Ref(), app))
+	if err != nil {
+		return err
+	}
+	var placements, targets []pgtype.UUID
+	var ordinals []int64
+	for _, placement := range intent.Placements {
+		for target, current := range state.Placements[placement.Bytes].Targets {
+			if current.Target.Ref.Kind != work.RuntimeDocker || current.Serving.ID != intent.Revision || current.AppliedOrdinal == 0 {
+				continue
+			}
+			if current.AppliedOrdinal > math.MaxInt64 {
+				return errcode.RUN002
+			}
+			placements = append(placements, placement)
+			targets = append(targets, postgresID(target))
+			ordinals = append(ordinals, int64(current.AppliedOrdinal))
+		}
+	}
+	_, err = db.raw.Exec(ctx, `
+INSERT INTO approved_docker_placement_members (org_id,operation_id,placement_id,group_generation,target_id,target_generation,agent_id,enrollment_generation,restart_ordinal)
+SELECT rp.org_id,rp.release_id,p.id,g.generation,t.id,t.generation,a.id,a.enrollment_generation,coalesce(serving.ordinal,0)
 FROM release_placements rp
 JOIN placements p ON (p.org_id,p.id)=(rp.org_id,rp.placement_id)
 JOIN placement_groups g ON (g.org_id,g.id)=(p.org_id,p.group_id)
@@ -27,9 +50,11 @@ JOIN placement_group_targets m ON (m.org_id,m.group_id)=(g.org_id,g.id)
 JOIN targets t ON (t.org_id,t.id)=(m.org_id,m.target_id)
 JOIN agents a ON (a.org_id,a.target_id)=(t.org_id,t.id)
 JOIN operations o ON (o.org_id,o.id)=(rp.org_id,rp.release_id)
+LEFT JOIN unnest($3::uuid[], $4::uuid[], $5::bigint[]) AS serving(placement_id,target_id,ordinal)
+    ON (serving.placement_id,serving.target_id)=(p.id,t.id)
 WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='docker'
     AND a.approved_at IS NOT NULL AND a.revoked_at IS NULL AND a.trust_generation=o.trust_generation
-    AND a.approved_roles=ARRAY['workload']::agent_role[]`, db.org(), operation)
+    AND a.approved_roles=ARRAY['workload']::agent_role[]`, db.org(), operation, placements, targets, ordinals)
 	return databaseError("could not record approved Docker placement members", err)
 }
 

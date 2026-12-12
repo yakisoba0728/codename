@@ -35,6 +35,9 @@ func TestSameOrdinalConvergesAndNextOrdinalReplaces(t *testing.T) {
 	input.Docker.Readiness.Interval = time.Millisecond
 	observed := runtime.AppliedResource{RevisionID: input.RevisionID, RestartOrdinal: 1}
 	item := inspectFixture(input, "current", "running", containerLabels(input))
+	// Re-selecting this revision advances the release but reuses its instance.
+	input.Resource.Generation++
+	input.Resource.Fence++
 	e := fakeExecutor(t, containerList(input, "current"), item, networkList(input), inspectNetworkFixture(input, true),
 		inspectedImage(imageReference(input)), item, item)
 	e.readiness = func(_ context.Context, item runtime.DockerReplica) (runtime.PublicProbe, error) {

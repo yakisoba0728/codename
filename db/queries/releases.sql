@@ -100,7 +100,7 @@ INSERT INTO release_placement_states (
 ON CONFLICT (org_id, placement_id) DO UPDATE
 SET active_revision_id = excluded.active_revision_id, last_healthy_revision_id = excluded.last_healthy_revision_id;
 
--- name: SaveReleaseTarget :exec
+-- name: SaveReleaseTarget :execrows
 INSERT INTO release_target_states (
     org_id, project_id, environment_id, application_id, release_id, placement_id, target_id,
     serving_revision_id, phase, observed_generation, observed_at, applied_restart_ordinal
@@ -112,7 +112,9 @@ SET serving_revision_id = excluded.serving_revision_id, phase = excluded.phase,
     applied_restart_ordinal = excluded.applied_restart_ordinal
 WHERE release_target_states.observed_generation <= excluded.observed_generation
     AND release_target_states.observed_at <= excluded.observed_at
-    AND release_target_states.applied_restart_ordinal <= excluded.applied_restart_ordinal;
+    -- Prepare and Verify still describe the old serving instance until Shift.
+    AND (release_target_states.serving_revision_id IS DISTINCT FROM excluded.serving_revision_id
+         OR release_target_states.applied_restart_ordinal <= excluded.applied_restart_ordinal);
 
 -- name: ReleaseOperationOrganization :one
 SELECT org_id FROM operation_index WHERE id = $1;

@@ -140,7 +140,7 @@ SELECT o.project_id, o.environment_id, p.id, o.actor_id, coalesce(h.id, token.id
        step.lease_holder, step.lease_fence::bigint, step.attempt, step.lease_expires_at, step.work_digest::bytea,
        intent.target_id, intent.agent_id, intent.canonical_input, intent.resource_fence::bigint,
        intent.enrollment_generation::bigint, intent.nonce, intent.issued_at, intent.expires_at, signed.signature, signed.key_id, o.phase::text, o.action,
-       COALESCE(restart.issued_ordinal, 0)::bigint, COALESCE(restart.previous_ordinal, 0)::bigint,
+       COALESCE(restart.issued_ordinal, instance.restart_ordinal, 0)::bigint, COALESCE(restart.previous_ordinal, 0)::bigint,
        stage.phase, coalesce(rollout.min_ready, -1), coalesce(rollout.drain, -1),
        routed.count, approved_shift.route_id IS NOT NULL, shift.id, shift.selected_group_id, shift.target,
        shift.agent, shift.route_generation, shift.enrollment_generation, shift.host, approved_shift.profile,
@@ -214,7 +214,7 @@ JOIN services AS service ON (service.org_id, service.id) = (placement.org_id, pl
 LEFT JOIN assignments AS slot_assignment
   ON (slot_assignment.org_id, slot_assignment.placement_id, slot_assignment.slot, slot_assignment.active_group_id)
    = (placement.org_id, placement.id, stage.slot, placement.group_id)
-` + rolloutLimitsJoin + revisionImageJoin + dockerRouteShiftJoin + `
+` + dockerReleaseInstance("slot_assignment") + rolloutLimitsJoin + revisionImageJoin + dockerRouteShiftJoin + `
 JOIN placement_group_grants AS grant_row ON (grant_row.org_id, grant_row.project_id, grant_row.environment_id, grant_row.group_id)
   = (o.org_id, o.project_id, o.environment_id, placement.group_id)
 JOIN placement_group_targets AS member ON (member.org_id, member.group_id, member.target_id)

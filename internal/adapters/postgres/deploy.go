@@ -483,7 +483,7 @@ func (db *tenantTx) insertReleaseForSubject(ctx context.Context, plan model.Chan
 	if err := db.approveRegistryPull(ctx, op.ID, intent.Pull); err != nil {
 		return err
 	}
-	if err := db.approveDockerPlacementMembers(ctx, op.ID); err != nil {
+	if err := db.approveDockerPlacementMembers(ctx, op.ID, app, intent); err != nil {
 		return err
 	}
 	return db.approveDockerRouteShift(ctx, application, op.ID, intent.Placements)

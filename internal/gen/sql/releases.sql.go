@@ -533,7 +533,7 @@ func (q *Queries) SaveReleasePlacement(ctx context.Context, arg SaveReleasePlace
 	return err
 }
 
-const saveReleaseTarget = `-- name: SaveReleaseTarget :exec
+const saveReleaseTarget = `-- name: SaveReleaseTarget :execrows
 INSERT INTO release_target_states (
     org_id, project_id, environment_id, application_id, release_id, placement_id, target_id,
     serving_revision_id, phase, observed_generation, observed_at, applied_restart_ordinal
@@ -545,7 +545,9 @@ SET serving_revision_id = excluded.serving_revision_id, phase = excluded.phase,
     applied_restart_ordinal = excluded.applied_restart_ordinal
 WHERE release_target_states.observed_generation <= excluded.observed_generation
     AND release_target_states.observed_at <= excluded.observed_at
-    AND release_target_states.applied_restart_ordinal <= excluded.applied_restart_ordinal
+    -- Prepare and Verify still describe the old serving instance until Shift.
+    AND (release_target_states.serving_revision_id IS DISTINCT FROM excluded.serving_revision_id
+         OR release_target_states.applied_restart_ordinal <= excluded.applied_restart_ordinal)
 `
 
 type SaveReleaseTargetParams struct {
@@ -563,8 +565,8 @@ type SaveReleaseTargetParams struct {
 	AppliedRestartOrdinal int64
 }
 
-func (q *Queries) SaveReleaseTarget(ctx context.Context, arg SaveReleaseTargetParams) error {
-	_, err := q.db.Exec(ctx, saveReleaseTarget,
+func (q *Queries) SaveReleaseTarget(ctx context.Context, arg SaveReleaseTargetParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveReleaseTarget,
 		arg.OrgID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -578,7 +580,10 @@ func (q *Queries) SaveReleaseTarget(ctx context.Context, arg SaveReleaseTargetPa
 		arg.ObservedGeneration,
 		arg.AppliedRestartOrdinal,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const syncRolloutOperation = `-- name: SyncRolloutOperation :execrows
