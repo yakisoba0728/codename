@@ -5,7 +5,7 @@ Docker 워크로드 에이전트는 배포한 컨테이너의 표준 출력과 �
 ## 수집 켜기
 
 1. [서버 역할 구성](../deploy/roles/README.md#에이전트-로그-스풀)에 따라 worker와 gateway에 같은 로그 수신 소켓을 지정한다. 기본 배포 파일은 `CODENAME_LOG_INTAKE_SOCKET=/run/codename/log-intake/worker.sock`을 사용한다. worker에는 gateway 계정의 UID를 `CODENAME_LOG_GATEWAY_UID` 또는 `CODENAME_GATEWAY_UID`로, gateway에는 worker 계정의 UID를 `CODENAME_LOG_WORKER_UID` 또는 `CODENAME_WORKER_UID`로 지정한다. 기본 디렉터리는 worker가 소유하고 gateway가 `codename-log-intake` 그룹으로 접근한다.
-2. `role=workload`, `runtime=docker`인 노드의 기존 `CODENAME_AGENT_RUNTIME_CONFIG_JSON` 최상위에 `"workloadLogBytes": 4194304`를 추가한다. 별도의 `CODENAME_AGENT_SESSION_CONFIG` 파일을 사용하면 그 파일의 `"WorkloadLogBytes": 4194304`처럼 0이 아닌 값으로 덮어쓸 수 있다. 두 설정이 모두 0이거나 없으면 수집을 끈다. 허용 범위는 앱·서비스별로 65,536~67,108,864바이트다. 잘못된 상한이나 스풀 오류가 발생해도 작업 수신은 계속한다.
+2. [노드 설치 명령](node-install.md)으로 Docker 노드를 새로 등록할 때는 설치 JSON에 `"WorkloadLogBytes": 4194304`를 추가한다. 이미 이 명령으로 설치했다면 생성된 `agent.env`를 그대로 두고 `session.json`의 `WorkloadLogBytes`를 설정한다. 수동 구성한 `role=workload`, `runtime=docker` 노드는 `CODENAME_AGENT_RUNTIME_CONFIG_JSON` 최상위에 `"workloadLogBytes": 4194304`를 추가한다. 별도의 `CODENAME_AGENT_SESSION_CONFIG` 파일을 사용하면 그 파일의 `"WorkloadLogBytes": 4194304`처럼 0이 아닌 값으로 덮어쓸 수 있다. 세션의 0은 런타임 설정을 유지한다. 두 설정이 모두 0이거나 없으면 수집을 끈다. 허용 범위는 앱·서비스별로 65,536~67,108,864바이트다. 잘못된 상한이나 스풀 오류가 발생해도 작업 수신은 계속한다.
 3. 변경한 역할과 에이전트를 다시 시작한다. 에이전트는 서명된 `EnsureRevision`을 성공적으로 적용하고 저널에 기록한 컨테이너를 찾는다. 기능 도입 전에 만든 저널에는 앱·서비스 정보가 없으므로 다음 배포로 정보가 기록된 뒤부터 수집한다. 자동 수집에는 `CODENAME_LOG_SOURCES_FILE`이나 수동 로그 소켓이 필요 없다.
 
 ## 조회

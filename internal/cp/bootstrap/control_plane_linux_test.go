@@ -145,6 +145,26 @@ func TestControlPlaneGeneratedRoleContracts(t *testing.T) {
 	}
 }
 
+func TestControlPlaneLogIntakePeers(t *testing.T) {
+	dir, s := planeFixture(t)
+	files := planeMaterials(t, dir, s)
+	for _, key := range []string{"CODENAME_LOG_WORKER_UID", "CODENAME_WORKER_UID", "CODENAME_LOG_GATEWAY_UID", "CODENAME_GATEWAY_UID"} {
+		t.Setenv(key, "")
+	}
+	for line := range strings.Lines(string(files["peers.env"].data)) {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		t.Setenv(key, value)
+	}
+	t.Setenv("CODENAME_LOG_INTAKE_SOCKET", DefaultLogIntakeSocket)
+	for _, role := range []string{"gateway", "worker"} {
+		name := strings.ToUpper(role) + "_UID"
+		endpoint, err := logIntakeEndpoint("CODENAME_LOG_"+name, "CODENAME_"+name)
+		if err != nil || endpoint == nil || endpoint.Path != DefaultLogIntakeSocket || endpoint.PeerUID != s.UIDs[role] {
+			t.Fatalf("generated log intake settings for peer %s: %v, %v", role, endpoint, err)
+		}
+	}
+}
+
 func TestControlPlaneTrustMaterial(t *testing.T) {
 	dir, s := planeFixture(t)
 	files := planeMaterials(t, dir, s)

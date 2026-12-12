@@ -230,6 +230,23 @@ func (f *installFixture) assertRerun() {
 	}
 }
 
+func TestNodeInstallConfiguresDockerLogSpool(t *testing.T) {
+	for _, limit := range []int{0, 65536, 67108864} {
+		f := newInstallFixture(t)
+		f.spec["WorkloadLogBytes"] = limit
+		f.authority.phase = "issued"
+		f.expect(f.args(), f.token(), 0, "enrolled as agent")
+		f.env()
+		var cfg runtimeRegistration
+		raw := os.Getenv(runtimeConfigEnv)
+		if err := json.Unmarshal([]byte(raw), &cfg, json.RejectUnknownMembers(true)); err != nil ||
+			cfg.WorkloadLogs != limit || strings.Contains(raw, "workloadLogBytes") != (limit != 0) {
+			t.Fatalf("unexpected installed workload log bound for %d: %d, %v", limit, cfg.WorkloadLogs, err)
+		}
+		f.expect(f.args(), nil, 0, "local status enrolled")
+	}
+}
+
 func TestNodeInstallReconnectsWithInstalledEnvironment(t *testing.T) {
 	f := newInstallFixture(t)
 	gateway, hellos := f.gateway()
@@ -324,6 +341,9 @@ func TestNodeInstallConnectorUsesEnrollmentFile(t *testing.T) {
 			"gatewayName": "local", "gatewayNamespace": "workloads", "gatewayListener": "https", "listener": "https", "TLSSecret": "tls",
 		},
 	}
+	f.spec["WorkloadLogBytes"] = 65536
+	f.expect(f.args(), f.token(), 2, errNodeConfig.Error())
+	delete(f.spec, "WorkloadLogBytes")
 	f.expect(f.args(), f.token(), 0, "local status enrolled")
 	f.env()
 	var registration runtimeRegistration
@@ -399,6 +419,11 @@ func TestNodeInstallStopsBeforeUseOfInvalidInputs(t *testing.T) {
 			delete(f.spec, field)
 		}
 	}
+	for _, limit := range []int{-1, 65535, 67108865} {
+		f.spec["WorkloadLogBytes"] = limit
+		f.expect(f.args(), f.token(), 2, errNodeConfig.Error())
+	}
+	delete(f.spec, "WorkloadLogBytes")
 	f.spec["DockerSocket"] = f.path("ca.pem")
 	f.expect(f.args(), f.token(), 2, errNodeSocket.Error())
 	f.spec["DockerSocket"] = installEngine(t, "1.56")

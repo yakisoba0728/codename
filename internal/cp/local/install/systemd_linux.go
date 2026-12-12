@@ -244,7 +244,7 @@ func readiness(ctx context.Context, endpoints Listeners) string {
 			return role + " " + address
 		}
 	}
-	for _, path := range []string{"bootstrap/local.sock", "sign/work.sock", "session/agent.sock", "registry-inspection/worker.sock", "enrollment-lookup/lookup.sock", "edge-relay/work.sock", "supply/intake.sock", "supply/route.sock", "provider-material/accept.sock"} {
+	for _, path := range []string{"bootstrap/local.sock", "sign/work.sock", "session/agent.sock", "registry-inspection/worker.sock", "log-intake/worker.sock", "enrollment-lookup/lookup.sock", "edge-relay/work.sock", "supply/intake.sock", "supply/route.sock", "provider-material/accept.sock"} {
 		if info, err := os.Lstat("/run/codename/" + path); err != nil || info.Mode()&os.ModeSocket == 0 {
 			return "/run/codename/" + path
 		}

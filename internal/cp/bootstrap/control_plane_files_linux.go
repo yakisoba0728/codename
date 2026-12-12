@@ -105,13 +105,14 @@ func (s planeState) roleFiles(dir string) ([]planeFile, error) {
 	}
 	peers := fmt.Sprintf(`CODENAME_API_UID=%[1]d
 CODENAME_WORKER_UID=%[2]d
+CODENAME_GATEWAY_UID=%[3]d
 CODENAME_PROVIDER_MATERIAL_SOCKET=/run/codename/provider-material/accept.sock
 CODENAME_PROVIDER_MATERIAL_API_UID=%[1]d
 CODENAME_PROVIDER_MATERIAL_WORKER_UID=%[2]d
 CODENAME_ROUTE_COMPLETION_SOCKET=/run/codename/supply/route.sock
 CODENAME_ROUTE_COMPLETION_API_UID=%[1]d
 CODENAME_ROUTE_COMPLETION_WORKER_UID=%[2]d
-`, s.UIDs["api"], s.UIDs["worker"])
+`, s.UIDs["api"], s.UIDs["worker"], s.UIDs["gateway"])
 	api := fmt.Sprintf(`CODENAME_INSTALLATION_ID=%[1]s
 CODENAME_DATABASE_DSN_FILE=%[2]s/db/initial/api.dsn
 CODENAME_IDENTITY_KEY_FILE=%[2]s/api/identity.key

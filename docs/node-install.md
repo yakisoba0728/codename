@@ -65,6 +65,12 @@ codename token create --kind enrollment --target-kind Server --target-id "$SERVE
 }
 ```
 
+[Docker 앱 로그](workload-logs.md)를 수집하려면 첫 설치 전에 위 JSON에
+`"WorkloadLogBytes": 4194304`를 추가한다. 기본값 0은 수집을 끈다. 0 이외에는
+앱·서비스별 65,536~67,108,864바이트를 지정한다. 설치기는 범위 밖의 값과
+Kubernetes 커넥터의 0이 아닌 값을 등록 전에 거절한다. 생성한 `agent.env`는
+설치 상태 검증에 쓰므로 직접 편집하지 않는다.
+
 ```sh
 state=/var/lib/codename-node
 codename-agent install --state-dir "$state" --config /etc/codename/node.json --prepare-only

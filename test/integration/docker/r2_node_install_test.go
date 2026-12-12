@@ -32,7 +32,7 @@ func TestR2NodeInstallation(t *testing.T) {
 		"CA": filepath.Join(root, "ca.pem"), "CAFingerprint": f.caDigest.String(), "TrustGeneration": 1,
 		"SigningKeyID": "work-test", "SigningPublicKey": hex.EncodeToString(public),
 		"Gateway": "https://" + f.gateway, "EnrollmentAddress": "https://" + f.enrollment,
-		"DockerSocket": strings.TrimPrefix(daemon.engine.DaemonHost(), "unix://")}
+		"WorkloadLogBytes": 4 << 20, "DockerSocket": strings.TrimPrefix(daemon.engine.DaemonHost(), "unix://")}
 	config := filepath.Join(root, "node.json")
 	check(t, os.WriteFile(config, must(json.Marshal(setup)), 0o600))
 	node := &r2EnrollingNode{f: f, dir: filepath.Join(root, "installed")}
@@ -68,8 +68,12 @@ func TestR2NodeInstallation(t *testing.T) {
 	expect(command(false, "", nil), "enrolled")
 	expect(command(true, "", nil), "enrolled")
 
+	installed := f.source(filepath.Join(node.dir, "agent.env"))
+	if !strings.Contains(installed, `"workloadLogBytes":4194304`) {
+		t.Fatal("resuming installation lost the requested log spool size")
+	}
 	var env []string
-	for line := range strings.Lines(f.source(filepath.Join(node.dir, "agent.env"))) {
+	for line := range strings.Lines(installed) {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if !ok || len(value) < 2 || value[0] != '\'' || value[len(value)-1] != '\'' {
 			t.Fatal("malformed installed EnvironmentFile")

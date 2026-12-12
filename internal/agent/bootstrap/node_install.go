@@ -17,6 +17,7 @@ import (
 	"time"
 
 	dockerexec "github.com/codename-dev/codename/internal/adapters/docker"
+	"github.com/codename-dev/codename/internal/agent/spool"
 	"github.com/codename-dev/codename/internal/platform/config"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/update"
@@ -44,6 +45,7 @@ type nodeInstallConfig struct {
 	CA, CAFingerprint                        string
 	EnrollmentAddress, Gateway               string
 	DockerSocket                             string         `json:",omitempty"`
+	WorkloadLogBytes                         int            `json:",omitzero"`
 	Kubernetes                               jsontext.Value `json:",omitempty"`
 }
 
@@ -235,10 +237,11 @@ func (s nodeInstallConfig) valid(c sessionConfig) bool {
 	}
 	switch s.Role {
 	case "workload":
-		return nodePath(s.DockerSocket) && len(s.Kubernetes) == 0
+		return nodePath(s.DockerSocket) && len(s.Kubernetes) == 0 &&
+			(s.WorkloadLogBytes == 0 || s.WorkloadLogBytes >= spool.MinBytes && s.WorkloadLogBytes <= spool.MaxBytes)
 	case clusterConnector:
 		var kube KubernetesRuntimeConfig
-		if s.DockerSocket != "" || json.Unmarshal(s.Kubernetes, &kube, json.RejectUnknownMembers(true)) != nil {
+		if s.DockerSocket != "" || s.WorkloadLogBytes != 0 || json.Unmarshal(s.Kubernetes, &kube, json.RejectUnknownMembers(true)) != nil {
 			return false
 		}
 		account := kube.ServiceAccount
@@ -264,6 +267,9 @@ func (s nodeInstallConfig) environment(c sessionConfig) ([]byte, error) {
 	fmt.Fprintf(&env, "CODENAME_GATEWAY='%s'\nSTATE_DIRECTORY='%s'\n", s.Gateway, c.ReturnDirectory)
 	if c.workloadRole() {
 		registration["runtime"], registration["agentId"], registration["dockerSocket"] = "docker", c.AgentID, s.DockerSocket
+		if s.WorkloadLogBytes != 0 {
+			registration["workloadLogBytes"] = s.WorkloadLogBytes
+		}
 		fmt.Fprintf(&env, "%s='%s'\n", sessionConfigEnv, session)
 	} else {
 		registration["runtime"], registration["enrollmentFile"], registration["kubernetes"] = "kubernetes", session, s.Kubernetes

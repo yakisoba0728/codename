@@ -31,7 +31,7 @@ sudo "$server" install control-plane apply "${options[@]}"
 2. `preflight`는 root에서 서버 실행 파일과 도구, OS, 메모리, 디스크와 inode, 기존 설정 충돌을 검사한다. TCP 포트는 잠시 바인딩했다가 닫는다. 재시도 중 이미 열린 포트는 해당 systemd 유닛의 주 프로세스가 소유해야 한다. DB 버전·쓰기 가능 여부·권한·기존 역할과 설치 호스트 간 시각 차이를 조회한다. 1분 넘게 차이 나면 시간을 동기화한다. 새 역할이나 파일은 만들지 않는다.
 3. `apply`는 점검을 다시 실행하고 설치 잠금을 얻는다. 계정을 만들고 실제 UID로 역할 설정과 IPC 상대를 연결한다. 작업 서명 키, 노드 CA, 별도의 관리 CA와 TLS 인증서, 신원 키, 등록용 MAC 키 및 용도별 시크릿 키를 생성한다. 역할별 디렉터리는 `0700`, 역할의 키와 설정은 `0400`이다. 같은 파일시스템에서 임시 디렉터리를 완성한 뒤 `/etc/codename`에 한 번에 배치한다.
 4. 기존 `install database`와 같은 경로로 로그인 7개와 `/etc/codename/db/initial`의 UID별 `0600` 자격 파일, River 접근 정책과 내장 이관을 준비한다. 이어서 `init`의 설치 행·최초 서명 키 등록·설정 토큰 발급 절차를 실행한다.
-5. systemd 템플릿과 역할별 drop-in을 설치하고 `/run/codename` 아래 IPC 경로를 만든다. `signer`, `worker`, `gateway`, `api` 순으로 부팅 시 자동 실행을 켜고 기동한다. 최대 1분 동안 유닛 상태, 리스너 소유 프로세스, IPC 소켓 및 API UID의 로컬 상태 조회를 확인한다.
+5. systemd 템플릿과 역할별 drop-in을 설치하고 `/run/codename` 아래 IPC 경로를 만든다. `signer`, `worker`, `gateway`, `api` 순으로 부팅 시 자동 실행을 켜고 기동한다. 최대 1분 동안 유닛 상태, 리스너 소유 프로세스, 로그 수신 소켓을 포함한 IPC 소켓 및 API UID의 로컬 상태 조회를 확인한다. 설치기는 worker와 gateway가 서로의 UID를 읽도록 `peers.env`를 생성한다. [앱 로그 수집](workload-logs.md)은 Docker 노드에서 별도로 켠다.
 
 성공 시 관리 주소와 파일 경로만 안내하고 초기 자격 내용은 출력하지 않는다. 종료 코드 `0`은 성공, `1`은 점검 또는 실행 실패, `2`는 인자나 실행 사용자 오류다.
 
