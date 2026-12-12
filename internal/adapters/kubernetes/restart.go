@@ -34,6 +34,12 @@ func (e *Executor) restartRevision(ctx context.Context, action runtime.Kubernete
 	if err != nil {
 		return err
 	}
+	// A SHIFT can advance the Service fence without changing the selected Deployment.
+	if backend != nil {
+		if err := ownership(backend, &stamp); err != nil {
+			return err
+		}
+	}
 	desired := e.deployment(stamp, action)
 	if !e.validRestart(backend, current, desired, action) {
 		return errcode.RUN002

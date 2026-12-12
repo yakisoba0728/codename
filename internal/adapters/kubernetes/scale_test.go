@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -10,8 +11,72 @@ import (
 	kuberuntime "k8s.io/apimachinery/pkg/runtime"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 )
+
+func TestShiftWaitsForRequestedReplicasBeforeChangingService(t *testing.T) {
+	c, active, shift, candidate := switchFixture(t, 5*time.Second)
+	// The first read still shows a fully ready Deployment at the previous size.
+	previous := candidate.DeepCopy()
+	previous.Spec.Replicas = new(int32(2))
+	previous.Status = apps.DeploymentStatus{ObservedGeneration: 1, Replicas: 2, ReadyReplicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}
+	candidate.Generation++
+	candidate.Status.ObservedGeneration = candidate.Generation
+	if _, err := c.client.AppsV1().Deployments(candidate.Namespace).Update(t.Context(), candidate, meta.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	c.client.PrependReactor("get", "deployments", func(a k8stesting.Action) (bool, kuberuntime.Object, error) {
+		if a.(k8stesting.GetAction).GetName() == candidate.Name {
+			reads++
+			if reads == 1 {
+				return true, previous, nil
+			}
+			if reads == 2 && c.updated() != 0 {
+				t.Fatal("Service switched before the Deployment reached the requested size")
+			}
+		}
+		return false, nil, nil
+	})
+	if err := c.executor.applyRevision(t.Context(), shift); err != nil {
+		t.Fatal(err)
+	}
+	if live := c.service(active.Name); live.Spec.Selector[revisionKey] != shift.RevisionID.String() || live.Annotations[switchKey] != "" {
+		t.Fatal("Service did not finish switching after the replica count converged")
+	}
+}
+
+func TestShiftKeepsUnconfirmedActiveScaleUnknown(t *testing.T) {
+	c, _, shift, _ := switchFixture(t, 100*time.Millisecond)
+	shift.RevisionID = shift.ExpectedActiveRevisionID
+	shift.Replicas++
+	if err := c.executor.applyRevision(t.Context(), shift); errcode.Of(err) != errcode.WORK002 {
+		t.Fatalf("unconfirmed scale of the selected revision = %v", err)
+	}
+	if c.updated() != 0 {
+		t.Fatal("unconfirmed scale advanced the Service stamp")
+	}
+}
+
+func TestFirstBindingLeavesWrongSizedCandidateUnbound(t *testing.T) {
+	c := newShiftCluster(t, 100*time.Millisecond)
+	shift := guardedRevision()
+	shift.Stage = runtime.KubernetesShift
+	candidate := c.addRevision(shift)
+	shift.Replicas++
+	if err := c.executor.applyRevision(t.Context(), shift); !errors.Is(err, errcode.RUN002) {
+		t.Fatalf("first binding at the wrong size = %v", err)
+	}
+	if !c.exists(candidate) {
+		t.Fatal("first binding retired the candidate before its replica count converged")
+	}
+	for _, action := range c.client.Actions() {
+		if action.Matches("create", "services") {
+			t.Fatal("first binding exposed a candidate at the wrong size")
+		}
+	}
+}
 
 func TestLiveScaleRequiresRequestedPodsAndEndpoints(t *testing.T) {
 	ctx := t.Context()

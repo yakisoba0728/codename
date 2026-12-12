@@ -129,7 +129,7 @@ func (e *Executor) bindFirstRevision(ctx context.Context, active *core.Service, 
 			return err
 		}
 	}
-	candidate, err := e.waitCandidate(ctx, stamp, action.Ref, action.RevisionID)
+	candidate, err := e.waitCandidate(ctx, stamp, action.Ref, action.RevisionID, &action.Replicas)
 	if err != nil {
 		return err
 	}
@@ -223,7 +223,9 @@ func (e *Executor) finishFirstBindingRollback(ctx context.Context, parked *core.
 }
 
 func (e *Executor) verifySelectedRevision(ctx context.Context, active *core.Service, stamp meta.ObjectMeta, action runtime.KubernetesRevisionSpec) error {
-	candidate, err := e.waitCandidate(ctx, stamp, action.Ref, action.RevisionID)
+	// The Service already selects this revision. Let waitServing check the
+	// requested size so an unconfirmed selection still reports WORK002.
+	candidate, err := e.waitCandidate(ctx, stamp, action.Ref, action.RevisionID, nil)
 	if err != nil {
 		return err
 	}
@@ -260,7 +262,7 @@ func (e *Executor) switchRevision(ctx context.Context, active *core.Service, sta
 		return errcode.RUN002
 	}
 	if active.Annotations[switchKey] == "" {
-		candidate, err := e.waitCandidate(ctx, stamp, action.Ref, action.RevisionID)
+		candidate, err := e.waitCandidate(ctx, stamp, action.Ref, action.RevisionID, &replicas)
 		if err != nil {
 			return err
 		}
@@ -286,7 +288,7 @@ func (e *Executor) switchRevision(ctx context.Context, active *core.Service, sta
 	return e.commitSwitch(ctx, active)
 }
 
-func (e *Executor) waitCandidate(ctx context.Context, stamp meta.ObjectMeta, ref runtime.ResourceRef, revision runtime.ID) (*apps.Deployment, error) {
+func (e *Executor) waitCandidate(ctx context.Context, stamp meta.ObjectMeta, ref runtime.ResourceRef, revision runtime.ID, replicas *int32) (*apps.Deployment, error) {
 	deployments := e.kube.AppsV1().Deployments(e.config.Namespace)
 	stamp.Name = revisionDeploymentName(ref.ID, revision)
 	var candidate *apps.Deployment
@@ -301,8 +303,10 @@ func (e *Executor) waitCandidate(ctx context.Context, stamp meta.ObjectMeta, ref
 		if err != nil || made.Generation > ref.Generation || made.Fence > ref.Fence || current.Labels[revisionKey] != revision.String() {
 			return false, ErrStaleResource
 		}
+		// A Deployment can still be ready at its old size. Wait for the
+		// requested count before exposing it through the Service.
 		candidate = current
-		return deploymentReady(candidate), nil
+		return deploymentReady(candidate) && (replicas == nil || *candidate.Spec.Replicas == *replicas), nil
 	})
 	if err != nil {
 		return nil, errcode.New(errcode.RUN002, err)

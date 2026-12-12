@@ -13,7 +13,29 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
+	"github.com/codename-dev/codename/internal/ports/runtime"
 )
+
+func TestRestartRejectsWorkOlderThanReturnToPriorRevision(t *testing.T) {
+	ctx := t.Context()
+	c, _, _, back, _ := returnFixture(t, time.Second)
+	if err := c.executor.applyRevision(ctx, back); err != nil {
+		t.Fatal(err)
+	}
+	// Both Deployments predate this restart, but the Service selected the
+	// prior revision again at a later fence.
+	restart := back
+	restart.Ref.Fence--
+	restart.Stage, restart.ExpectedActiveRevisionID, restart.RestartOrdinal = runtime.KubernetesRestart, back.RevisionID, 1
+	if err := c.executor.restartRevision(ctx, restart); !errors.Is(err, ErrStaleResource) {
+		t.Fatalf("restart after a newer cutover = %v", err)
+	}
+	for _, action := range c.client.Actions() {
+		if action.Matches("patch", "deployments") {
+			t.Fatal("stale restart attempted to patch the selected Deployment")
+		}
+	}
+}
 
 func TestRestartRequiresLiveReadyPodsFromDeployment(t *testing.T) {
 	controllers := map[types.UID]string{"set-uid": "set"}
