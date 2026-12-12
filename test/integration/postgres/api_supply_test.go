@@ -296,7 +296,7 @@ func (f *supplyFixture) checkSupplyPool(t *testing.T) {
 	input := server.BuildPoolPlan{Name: "supply-pool", Spec: server.BuildPoolSpec{
 		Architecture: "amd64", MaxConcurrent: 2, ServerRefs: []server.UID{server.UID(f.builder)},
 	}}
-	f.apply(t, f.plan(t, path+"/plan", input), map[string]string{}, "")
+	f.checkPoolOperation(t, f.apply(t, f.plan(t, path+"/plan", input), map[string]string{}, ""))
 	var page server.BuildPoolPage
 	f.call(t, false, "GET", path, f.bearer, nil, 200, &page)
 	if len(page.Items) != 1 || page.Items[0].Spec.MaxConcurrent != 2 || len(page.Items[0].Spec.ServerRefs) != 1 {
@@ -309,13 +309,35 @@ func (f *supplyFixture) checkSupplyPool(t *testing.T) {
 	missingBuilder := input
 	missingBuilder.Spec.ServerRefs = []server.UID{server.UID(newFixtureID(t))}
 	f.callHeaders(t, false, "POST", path+"/plan", f.bearer, missingBuilder, map[string]string{"Idempotency-Key": rand.Text()}, 404, nil)
-	f.apply(t, f.plan(t, path+"/plan", input), map[string]string{}, "")
+	f.checkPoolOperation(t, f.apply(t, f.plan(t, path+"/plan", input), map[string]string{}, ""))
 	var pool server.BuildPool
 	f.call(t, false, "GET", path+"/"+page.Items[0].Metadata.Uid.String(), f.bearer, nil, 200, &pool)
 	f.callHeaders(t, false, "POST", path+"/plan", f.bearer, input, map[string]string{"Idempotency-Key": rand.Text()}, 409, nil)
 	if pool.Metadata.Generation != 2 || pool.Spec.MaxConcurrent != 3 {
 		t.Fatal("pool update was not applied")
 	}
+}
+
+func (f *supplyFixture) checkPoolOperation(t *testing.T, accepted server.Operation) {
+	t.Helper()
+	var detail server.Operation
+	var page server.OperationPage
+	f.call(t, false, "GET", "/api/v1/operations/"+accepted.Metadata.Uid.String(), f.bearer, nil, 200, &detail)
+	f.call(t, false, "GET", "/api/v1/operations?organizationRef="+f.org.String(), f.bearer, nil, 200, &page)
+	want := server.SubjectRef{Kind: "Organization", Uid: server.UID(f.org)}
+	for _, item := range page.Items {
+		if item.Metadata.Uid != accepted.Metadata.Uid {
+			continue
+		}
+		if accepted.Spec.SubjectRef != want || item.Spec.SubjectRef != want || detail.Spec.SubjectRef != want {
+			t.Fatalf("pool operation subject: accepted=%v list=%v detail=%v", accepted.Spec.SubjectRef, item.Spec.SubjectRef, detail.Spec.SubjectRef)
+		}
+		if item.Metadata.ResourceVersion != detail.Metadata.ResourceVersion {
+			t.Fatal("pool operation versions differ between list and detail")
+		}
+		return
+	}
+	t.Fatal("accepted pool operation missing from organization history")
 }
 
 func (f *supplyFixture) checkSupplyCLI(t *testing.T) {
