@@ -142,14 +142,38 @@ func (s *Spool) AppendWithPositions(inputs []Input, positions ...Position) (Curs
 	if err := next.updatePositions(positions); err != nil {
 		return Cursor{}, err
 	}
-	capacity := s.capacity - next.positionBytes()
-	for next.bytes > capacity {
-		next.trimOne()
-	}
+	next.fit(s.capacity - next.positionBytes())
 	if err := s.commit(next); err != nil {
 		return Cursor{}, err
 	}
 	return next.cursor(next.header.Next), nil
+}
+
+// A gap is attributable only when the CP has matching logs on both sides.
+// Keep the first real entry of a positioned source through initial overflow,
+// without exceeding the disk budget or displacing the newest entry.
+func (s *snapshot) fit(capacity int) {
+	if len(s.positions) > 0 && s.header.Floor == 0 && s.bytes > capacity && len(s.lines) > 1 {
+		s.anchor = s.lines[0]
+	}
+	if len(s.anchor) > 0 {
+		if len(s.anchor)+len(s.lines[len(s.lines)-1]) > capacity {
+			s.releaseAnchor()
+		} else {
+			s.header.Format = [len(format)]byte([]byte(anchoredFormat))
+			capacity -= len(s.anchor)
+		}
+	}
+	for s.bytes > capacity {
+		s.trimOne()
+	}
+}
+
+func (s *snapshot) releaseAnchor() {
+	if len(s.anchor) != 0 {
+		s.anchor = nil
+		s.header.Format = [len(format)]byte([]byte(positionedFormat))
+	}
 }
 
 func (s *Spool) encode(offset uint64, input Input) ([]byte, error) {
@@ -180,6 +204,13 @@ func (s *Spool) Read(from Cursor, limit int) (Page, error) {
 	h := s.current.header
 	if limit < 1 || limit > MaxBatch || !h.accepts(from) {
 		return Page{}, ErrCursor
+	}
+	if from.NextOffset == 0 && len(s.current.anchor) > 0 {
+		var first Entry
+		if err := json.Unmarshal(s.current.anchor, &first); err != nil {
+			return Page{}, ErrStorage
+		}
+		return Page{Entries: []Entry{first}, Next: s.current.cursor(1)}, nil
 	}
 	if from.NextOffset < h.Floor {
 		end, reason := h.Floor, Capacity
@@ -215,6 +246,7 @@ func (s *Spool) Ack(committed Cursor) error {
 		return nil
 	}
 	next.header.Ack = committed.NextOffset
+	next.releaseAnchor()
 	for next.header.Floor < next.header.Ack {
 		next.trimOne()
 	}
