@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/codename-dev/codename/internal/cp/rest/internal/representation"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
@@ -162,11 +163,37 @@ func (s *strictServer) listAudit(ctx context.Context, req server.ListAuditReques
 	return server.ListAudit200JSONResponse{Items: items, NextPageToken: next}, nil
 }
 
+func (s *strictServer) historyFilters(org, project, env, app, target *server.UID, from, until *time.Time) (ports.HistoryQuery, error) {
+	// The reader uses zero values to mean an omitted filter. Reject explicit
+	// zeros before they can turn a scoped request into a wider query.
+	for _, ref := range []*server.UID{org, project, env, app, target} {
+		if ref != nil && *ref == (server.UID{}) {
+			return ports.HistoryQuery{}, errcode.REQ001
+		}
+	}
+	for _, bound := range []*time.Time{from, until} {
+		if bound != nil && (bound.IsZero() || bound.UTC().Year() < 1 || bound.UTC().Year() > 9999) {
+			return ports.HistoryQuery{}, errcode.REQ001
+		}
+	}
+	return ports.HistoryQuery{
+		Scope:       s.hierarchyRef(deref(org), deref(project), deref(env)),
+		Application: uidValue(app), Target: uidValue(target),
+		From: deref(from).UTC(), Until: deref(until).UTC(),
+	}, nil
+}
+
 func (s *strictServer) listOperations(ctx context.Context, req server.ListOperationsRequestObject) (server.ListOperationsResponseObject, error) {
 	p := req.Params
-	query := ports.HistoryQuery{Kind: "operations", Scope: s.hierarchyRef(deref(p.OrganizationRef), deref(p.ProjectRef), deref(p.EnvironmentRef)),
-		Application: uidValue(p.ApplicationRef), Target: uidValue(p.TargetRef), From: deref(p.From), Until: deref(p.Until),
-		ScopeFilter: string(deref(p.Scope)), Phases: deref(p.Phase)}
+	query, err := s.historyFilters(p.OrganizationRef, p.ProjectRef, p.EnvironmentRef, p.ApplicationRef, p.TargetRef, p.From, p.Until)
+	if err != nil {
+		return nil, err
+	}
+	query.Kind, query.ScopeFilter = "operations", string(deref(p.Scope))
+	// SQL matches any requested phase. Bind the cursor to that set.
+	phases := slices.Clone(deref(p.Phase))
+	slices.Sort(phases)
+	query.Phases = slices.Compact(phases)
 	rows, next, err := s.history(ctx, "listOperations", query, p.PageSize, p.PageToken)
 	if err != nil {
 		return nil, err
@@ -184,9 +211,11 @@ func (s *strictServer) listOperations(ctx context.Context, req server.ListOperat
 
 func (s *strictServer) listEvents(ctx context.Context, req server.ListEventsRequestObject) (server.ListEventsResponseObject, error) {
 	p := req.Params
-	query := ports.HistoryQuery{Kind: "events", Scope: s.hierarchyRef(deref(p.OrganizationRef), deref(p.ProjectRef), deref(p.EnvironmentRef)),
-		Application: uidValue(p.ApplicationRef), Target: uidValue(p.TargetRef), From: deref(p.From), Until: deref(p.Until),
-		ScopeFilter: string(deref(p.Scope)), Filter: deref(p.Type)}
+	query, err := s.historyFilters(p.OrganizationRef, p.ProjectRef, p.EnvironmentRef, p.ApplicationRef, p.TargetRef, p.From, p.Until)
+	if err != nil {
+		return nil, err
+	}
+	query.Kind, query.ScopeFilter, query.Filter = "events", string(deref(p.Scope)), deref(p.Type)
 	rows, next, err := s.history(ctx, "listEvents", query, p.PageSize, p.PageToken)
 	if err != nil {
 		return nil, err
