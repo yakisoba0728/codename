@@ -19,10 +19,20 @@ const (
 // reports only that the worker has not stored the report at its floor. Each
 // call is its own signer request and transaction; no caller lock is held.
 func awaitTransitionObservation(ctx context.Context, wait time.Duration, review func(context.Context) error) error {
-	deadline := time.Now().Add(wait)
-	for {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	for ctx.Err() == nil {
 		err := review(ctx)
-		if !errors.Is(err, ports.ErrTransitionObservationPending) || !time.Now().Add(transitionObservationRetry).Before(deadline) {
+		if !errors.Is(err, ports.ErrTransitionObservationPending) {
+			if err != nil && ctx.Err() != nil {
+				// An in-flight review can exhaust this budget as well. It
+				// did not establish that the evidence changed.
+				return ports.ErrTransitionObservationPending
+			}
+			return err
+		}
+		if time.Until(deadline) <= transitionObservationRetry {
 			return err
 		}
 		timer := time.NewTimer(transitionObservationRetry)
@@ -33,4 +43,5 @@ func awaitTransitionObservation(ctx context.Context, wait time.Duration, review 
 		case <-timer.C:
 		}
 	}
+	return ports.ErrTransitionObservationPending
 }

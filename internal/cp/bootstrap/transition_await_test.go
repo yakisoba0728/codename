@@ -98,3 +98,28 @@ func TestAwaitedTransitionConfirmKeepsItsAnswers(t *testing.T) {
 		})
 	}
 }
+
+func TestTransitionReviewBoundsInFlightRequests(t *testing.T) {
+	const budget = time.Second
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	err := awaitTransitionObservation(ctx, budget, func(call context.Context) error {
+		calls++
+		if deadline, ok := call.Deadline(); !ok || time.Until(deadline) > budget {
+			t.Fatal("signer request did not inherit the observation deadline")
+		}
+		cancel()
+		return call.Err()
+	})
+	if !errors.Is(err, ports.ErrTransitionObservationPending) || calls != 1 {
+		t.Fatalf("cancelled review: %v after %d calls", err, calls)
+	}
+	err = awaitTransitionObservation(ctx, budget, func(context.Context) error {
+		t.Fatal("started a review after cancellation")
+		return nil
+	})
+	if !errors.Is(err, ports.ErrTransitionObservationPending) {
+		t.Fatalf("cancellation was treated as changed evidence: %v", err)
+	}
+}
