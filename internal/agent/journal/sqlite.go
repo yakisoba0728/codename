@@ -55,10 +55,13 @@ CREATE TABLE IF NOT EXISTS applied_resource (
  operation TEXT NOT NULL, step INTEGER NOT NULL, digest BLOB NOT NULL
 );`
 
-const envelopeEvidenceSchema = `
+const supplementalSchema = `
 CREATE TABLE IF NOT EXISTS envelope_evidence (
  trust INTEGER NOT NULL, enrollment INTEGER NOT NULL, resource TEXT NOT NULL,
  generation INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY (trust, enrollment, resource)
+);
+CREATE TABLE IF NOT EXISTS docker_predecessor (
+ id TEXT PRIMARY KEY, operation TEXT NOT NULL, revision TEXT NOT NULL, ordinal TEXT NOT NULL
 );`
 
 type Journal struct {
@@ -105,7 +108,7 @@ func (j *Journal) initialize(ctx context.Context, agentID string) error {
 		if err := migrate(ctx, tx, version, instance.String(), agentID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, envelopeEvidenceSchema); err != nil {
+		if _, err := tx.ExecContext(ctx, supplementalSchema); err != nil {
 			return err
 		}
 		var bound string
@@ -605,24 +608,20 @@ func storeApplied(ctx context.Context, tx *sql.Tx, envelope *workcodec.SignedEnv
 		if _, err := work.ParseID(revision); err != nil {
 			return workcodec.ErrJournalDiverged
 		}
+		ordinal := strconv.FormatUint(input.GetEnsureRevision().GetRestartOrdinal(), 10)
+		if input.GetEnsureRevision().GetKubernetesStage() == workcodec.KubernetesStageUnspecified {
+			if err := rememberDockerPredecessor(ctx, tx, envelope, revision, ordinal); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO applied_resource (id, revision, generation, operation, step, digest, ordinal) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, generation=excluded.generation,
  operation=excluded.operation, step=excluded.step, digest=excluded.digest, ordinal=excluded.ordinal`,
-			envelope.ResourceId, revision, envelope.ResourceGeneration, envelope.OperationId, envelope.Step, envelope.WorkDigest,
-			strconv.FormatUint(input.GetEnsureRevision().GetRestartOrdinal(), 10))
+			envelope.ResourceId, revision, envelope.ResourceGeneration, envelope.OperationId, envelope.Step, envelope.WorkDigest, ordinal)
 		return err
 	case input.GetRetireRevision() != nil:
-		revision := input.GetRetireRevision().GetRevisionId()
-		ordinal := strconv.FormatUint(input.GetRetireRevision().GetRestartOrdinal(), 10)
-		_, err := tx.ExecContext(ctx, `
-INSERT INTO applied_resource (id, revision, generation, operation, step, digest) VALUES (?, '', ?, ?, ?, ?)
-ON CONFLICT(id) DO UPDATE SET revision=CASE WHEN revision = ? AND ordinal = ? THEN '' ELSE revision END,
- ordinal=CASE WHEN revision = ? AND ordinal = ? THEN '0' ELSE ordinal END,
- generation=excluded.generation, operation=excluded.operation, step=excluded.step, digest=excluded.digest`,
-			envelope.ResourceId, envelope.ResourceGeneration, envelope.OperationId, envelope.Step, envelope.WorkDigest,
-			revision, ordinal, revision, ordinal)
-		return err
+		return retireApplied(ctx, tx, envelope)
 	case input.GetApplyRoute() != nil:
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO applied_resource (id, revision, generation, operation, step, digest) VALUES (?, '', ?, ?, ?, ?)
