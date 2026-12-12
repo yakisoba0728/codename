@@ -46,6 +46,9 @@ func NewGitHubPolls(list BranchList, lookup GitHubLookup) (func(context.Context)
 		}
 		var failures error
 		for _, branch := range branches {
+			if err := ctx.Err(); err != nil {
+				return errors.Join(failures, err)
+			}
 			failures = errors.Join(failures, lookup.Observe(ctx, branch, ports.ID{}))
 		}
 		return failures

@@ -125,3 +125,29 @@ func TestGitHubLookupRunsOneCoalescedRecheck(t *testing.T) {
 		t.Fatalf("coalesced recheck did not run once: reads=%d, completions=%d, err=%v", reads, finishes, err)
 	}
 }
+
+func TestGitHubPollStopsAdmittingBranchesAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var calls int
+	lookup := GitHubLookup{
+		Intake: lookupIntake{begin: func(context.Context, ports.GitHubLookupKey) (ports.GitHubLookupFence, error) {
+			calls++
+			cancel()
+			return ports.GitHubLookupFence{}, errcode.WORK001
+		}},
+		Poll: func(context.Context, GitHubBranch, string) (PolledHead, error) {
+			t.Fatal("no branch was admitted")
+			return PolledHead{}, nil
+		},
+	}
+	poll, err := NewGitHubPolls(func(context.Context) ([]GitHubBranch, error) {
+		return make([]GitHubBranch, 100), nil
+	}, lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := poll(ctx); calls != 1 || !errors.Is(err, context.Canceled) || !errors.Is(err, errcode.WORK001) {
+		t.Fatalf("after cancellation: admissions = %d, error = %v", calls, err)
+	}
+}

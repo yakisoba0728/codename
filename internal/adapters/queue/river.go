@@ -19,6 +19,7 @@ import (
 
 const (
 	schema        = "codename_queue"
+	periodicQueue = "supply-periodic"
 	maxAttempts   = 25
 	defaultJobTTL = 22 * time.Minute
 	defaultRescue = 23 * time.Minute
@@ -178,6 +179,10 @@ func (r *River) consumerConfig(handler ports.DispatchHandler) *river.Config {
 		queue = providerQueue
 	}
 	queues := map[string]river.QueueConfig{queue: {MaxWorkers: r.config.Concurrency}}
+	if len(periodic) != 0 {
+		// Serialize supply maintenance without occupying the deployment worker.
+		queues[periodicQueue] = river.QueueConfig{MaxWorkers: 1}
+	}
 	if r.config.NotificationHandler != nil {
 		river.AddWorker(workers, notificationWorker{deliver: r.config.NotificationHandler})
 		queues[notificationQueue] = river.QueueConfig{MaxWorkers: r.config.Concurrency}
@@ -277,7 +282,7 @@ func (w periodicWorker[T]) Work(ctx context.Context, _ *river.Job[T]) error {
 
 func periodicInterval(period time.Duration, args river.JobArgs) *river.PeriodicJob {
 	return river.NewPeriodicJob(river.PeriodicInterval(period), func() (river.JobArgs, *river.InsertOpts) {
-		return args, &river.InsertOpts{UniqueOpts: river.UniqueOpts{ByPeriod: period}}
+		return args, &river.InsertOpts{Queue: periodicQueue, UniqueOpts: river.UniqueOpts{ByPeriod: period}}
 	}, &river.PeriodicJobOpts{RunOnStart: true})
 }
 
