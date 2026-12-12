@@ -42,6 +42,7 @@ func TestR4ProductPrivateImagePull(t *testing.T) {
 	}
 	t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" -tags=registry_pull_fixture"))
 	t.Run("registry_failure", func(t *testing.T) { testR4ProductPrivateImagePull(t, pullRegistryFailure) })
+	t.Run("registry_unavailable_once", func(t *testing.T) { testR4ProductPrivateImagePull(t, pullTransientFailure) })
 	t.Run("agent_restart_after_delivery", func(t *testing.T) { testR4ProductPrivateImagePull(t, pullAgentRestart) })
 	t.Run("certificate_renewal_after_delivery", func(t *testing.T) { testR4ProductPrivateImagePull(t, pullCertificateRenewal) })
 }
@@ -50,6 +51,7 @@ type privatePullDisruption int
 
 const (
 	pullRegistryFailure privatePullDisruption = iota
+	pullTransientFailure
 	pullAgentRestart
 	pullCertificateRenewal
 )
@@ -98,20 +100,28 @@ func testR4ProductPrivateImagePull(t *testing.T, disruption privatePullDisruptio
 	initialSession := f.waitForPullSession("")
 	api, intake, key := f.startR4RESTAt("https://"+registry, digest)
 	app := api.declareApplicationWithImage("r4-private-registry", repository+":fixture", 0)
-	wantActions := "DeliverSecret:Completed,EnsureRevision:Rejected,DeliverSecret:Completed,EnsureRevision:Completed"
-	if disruption != pullRegistryFailure {
+	var wantActions string
+	switch disruption {
+	case pullRegistryFailure:
+		relay.mode.Store(missingOnce)
+		wantActions = "DeliverSecret:Completed,EnsureRevision:Rejected,DeliverSecret:Completed,EnsureRevision:Completed"
+	case pullTransientFailure:
+		relay.mode.Store(unavailableOnce)
+		wantActions = "DeliverSecret:Completed,EnsureRevision:Completed"
+	case pullAgentRestart, pullCertificateRenewal:
 		// Keep the initial lease for approval while delaying the first delivery.
 		stop()
 		wantActions = "DeliverSecret:Completed,DeliverSecret:Completed,EnsureRevision:Completed"
-	} else {
-		relay.mode.Store(unavailableOnce)
 	}
 	op, revision := api.deploy(app, intake, key, digest)
 	operation := work.ID(op.Metadata.Uid).String()
-	if disruption != pullRegistryFailure {
+	if disruption == pullAgentRestart || disruption == pullCertificateRenewal {
 		f.replacePullSessionAfterDelivery(operation, initialSession, startAgent, disruption)
 	}
 	f.waitR4Rollout(operation)
+	if relay.mode.Load() != 0 {
+		t.Fatal("the registry did not exercise the requested manifest response")
+	}
 	f.assertPrivatePullReceipts(operation, wantActions)
 	items := must(engine.ContainerList(ctx, client.ContainerListOptions{All: true,
 		Filters: client.Filters{}.Add("label", "codename.example/installation")})).Items
@@ -299,7 +309,7 @@ WHERE operation_id=$1 AND authorized_action='DeliverSecret'`, &delivery, operati
 AND safe_fields->>'event'='activated')`, &activated)
 			return activated
 		})
-	case pullRegistryFailure:
+	case pullRegistryFailure, pullTransientFailure:
 		f.t.Fatal("registry failure does not replace the pull session")
 	}
 	successor := f.waitForPullSession(original)

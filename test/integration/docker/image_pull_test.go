@@ -109,6 +109,7 @@ const (
 	redirectRegistryBlob = 1
 	corruptRegistryBlob  = 2
 	unavailableOnce      = 3
+	missingOnce          = 4
 )
 
 type registryRelay struct {
@@ -146,8 +147,13 @@ func redirectingRegistry(t *testing.T, fixture testkit.TLSRegistryFixture, basic
 		w.WriteHeader(http.StatusBadGateway)
 	}
 	proxy.ModifyResponse = func(response *http.Response) error {
-		if strings.Contains(response.Request.URL.Path, "/manifests/") && relay.mode.CompareAndSwap(unavailableOnce, 0) {
-			response.StatusCode, response.Status = http.StatusServiceUnavailable, "503 Service Unavailable"
+		if strings.Contains(response.Request.URL.Path, "/manifests/") {
+			switch {
+			case relay.mode.CompareAndSwap(unavailableOnce, 0):
+				response.StatusCode, response.Status = http.StatusServiceUnavailable, "503 Service Unavailable"
+			case relay.mode.CompareAndSwap(missingOnce, 0):
+				response.StatusCode, response.Status = http.StatusNotFound, "404 Not Found"
+			}
 		}
 		if response.StatusCode != http.StatusOK || !strings.Contains(response.Request.URL.Path, "/blobs/") {
 			return nil
