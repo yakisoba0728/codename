@@ -107,3 +107,39 @@ func previousRestartReceipt(t *testing.T, installation work.ID, step postgres.Ma
 func restartEvidenceID(last byte) work.ID {
 	return work.ID{6: 0x40, 8: 0x80, 15: last}
 }
+
+func TestDrainFindsServingInstanceBeyondRecentCandidates(t *testing.T) {
+	f := newDiscardFixture(t)
+	f.step.Fence = 100
+	target := retiredInstance{Revision: restartEvidenceID(50), Ordinal: 3}
+	f.step.Input = f.input(t, target.Revision, target.Ordinal, true)
+	earlier := restartEvidenceID(51)
+	for _, count := range []int{32, 33, 65} {
+		for _, retired := range []bool{false, true} {
+			scan := func(yield func(postgres.RestartReceipt, error) bool) {
+				if !yield(f.receipt(t, work.ID(f.step.Lease.Key.OperationID), 4, 99, f.step.Revision, 0, false), nil) {
+					return
+				}
+				for i := 2; i < count; i++ {
+					if !yield(f.receipt(t, earlier, 4, uint64(100-i), restartEvidenceID(52), uint64(i), i%2 == 0), nil) {
+						return
+					}
+				}
+				if retired && !yield(f.receipt(t, earlier, 7, 2, target.Revision, target.Ordinal, true), nil) {
+					return
+				}
+				if yield(f.receipt(t, earlier, 4, 1, target.Revision, target.Ordinal, false), nil) {
+					t.Fatal("read past decisive receipt")
+				}
+			}
+			got, candidate, err := drainEvidence(f.installation, f.step, f.public, scan)
+			if retired {
+				if err == nil {
+					t.Fatalf("accepted retired target at %d", count)
+				}
+			} else if err != nil || got != target || candidate.Prepared != 4 {
+				t.Fatalf("receipt %d: target=%+v candidate=%+v err=%v", count, got, candidate, err)
+			}
+		}
+	}
+}

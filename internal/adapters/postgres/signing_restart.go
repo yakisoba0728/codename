@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"iter"
 
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/jackc/pgx/v5"
@@ -11,8 +12,6 @@ import (
 type RestartReceipt struct {
 	Input, SigningBytes, Signature []byte
 }
-
-const priorReceiptLimit = 32
 
 // PriorRestartReceipt returns the latest completed revision receipt whose input matches the
 // requested placement and revision. Other placements and revisions can share the resource fence.
@@ -38,10 +37,35 @@ func (tx *SigningStepTx) PriorRestartReceipt(ctx context.Context, step ManagedSt
 	return RestartReceipt{}, ErrNotFound
 }
 
-// PriorReceipts returns completed revision work on the step's resource below its fence, newest first.
+// DrainReceipts streams completed work newest first. The start being retired
+// may predate any number of failed candidates on the same slot. The caller
+// must finish the iteration before using this transaction again.
+func (tx *SigningStepTx) DrainReceipts(ctx context.Context, step ManagedStepEvidence) iter.Seq2[RestartReceipt, error] {
+	return func(yield func(RestartReceipt, error) bool) {
+		const failure = "could not read the preceding drain receipts"
+		rows, err := tx.priorReceiptRows(ctx, step, []string{"EnsureRevision", "RetireRevision"}, nil)
+		if err != nil {
+			yield(RestartReceipt{}, databaseError(failure, err))
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			receipt, err := pgx.RowToStructByPos[RestartReceipt](rows)
+			if !yield(receipt, databaseError(failure, err)) || err != nil {
+				return
+			}
+		}
+		if err := rows.Err(); err != nil {
+			yield(RestartReceipt{}, databaseError(failure, err))
+		}
+	}
+}
+
+// PriorReceipts returns the latest completion for candidate discard.
+// Discard checks the rest of the slot separately through InstanceHistory.
 func (tx *SigningStepTx) PriorReceipts(ctx context.Context, step ManagedStepEvidence) ([]RestartReceipt, error) {
 	const failure = "could not read the preceding receipts"
-	limit := priorReceiptLimit
+	limit := 1
 	rows, err := tx.priorReceiptRows(ctx, step, []string{"EnsureRevision", "RetireRevision"}, &limit)
 	if err != nil {
 		return nil, databaseError(failure, err)
