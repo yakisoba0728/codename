@@ -42,6 +42,9 @@ func (r *Renderer) Remove(ctx context.Context, envelope runtime.VerifiedEnvelope
 }
 
 func (r *Renderer) removeRoute(ctx context.Context, intent runtime.RouteIntent) (runtime.RouteReceipt, error) {
+	if err := r.recoverPublication(ctx); err != nil {
+		return runtime.RouteReceipt{}, err
+	}
 	ref := intent.Resource
 	previous, err := r.known(ref)
 	if err != nil {
@@ -49,9 +52,6 @@ func (r *Renderer) removeRoute(ctx context.Context, intent runtime.RouteIntent) 
 	}
 	if previous.Removed && ref == previous.Handle.Resource && previous.Hostname == intent.Hostname {
 		return previous.Receipt, nil
-	}
-	if ctx.Err() != nil || r.recoveryRequired {
-		return runtime.RouteReceipt{}, ErrRoute
 	}
 	if previous.Document == nil {
 		if _, err := r.root.Lstat(activePath(ref)); !errors.Is(err, fs.ErrNotExist) {

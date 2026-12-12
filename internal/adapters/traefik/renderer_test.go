@@ -563,3 +563,34 @@ func TestHealthRefreshPreservesRouteRemoval(t *testing.T) {
 		t.Fatalf("removed route has an active file: %v", err)
 	}
 }
+
+func TestRemoveRetriesRecoveryWithoutRestart(t *testing.T) {
+	f := newFixture(t)
+	first := fixtureIntent(1, "10.2.0.1")
+	prepared := f.prepare(t, runtime.LastKnownRoute{}, first)
+	if _, err := f.apply(t, prepared, first); err != nil {
+		t.Fatal(err)
+	}
+	remove := fixtureIntent(2, "10.2.0.1")
+	remove.Backends = nil
+	attempt := func() error {
+		f.renderer.mu.Lock()
+		defer f.renderer.mu.Unlock()
+		_, err := f.renderer.removeRoute(t.Context(), remove)
+		return err
+	}
+	f.renderer.probe = func(context.Context, runtime.ApprovedHostname) (ProbeResponse, error) {
+		return ProbeResponse{}, errors.New("edge unreachable")
+	}
+	for i := range 2 {
+		if err := attempt(); !errors.Is(err, ErrRollback) || !f.renderer.recoveryRequired {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	f.renderer.probe = f.probe
+	for i := range 2 {
+		if err := attempt(); err != nil || f.renderer.recoveryRequired {
+			t.Fatalf("recovered removal %d: %v", i, err)
+		}
+	}
+}

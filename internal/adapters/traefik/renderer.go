@@ -232,20 +232,13 @@ func (r *Renderer) Apply(ctx context.Context, envelope runtime.VerifiedEnvelope,
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := ctx.Err(); err != nil {
+	if err := r.recoverPublication(ctx); err != nil {
 		return runtime.RouteReceipt{}, err
 	}
 	if action, ok := envelope.Action().(work.EdgeRouteAction); ok && action.ExpectedTransition != (work.Digest{}) {
 		if err := r.compareRouteTransition(ctx, envelope.Key().OrganizationID, action); err != nil {
 			return runtime.RouteReceipt{}, err
 		}
-	}
-	if r.recoveryRequired {
-		if err := r.restore(ctx, r.recoveryCandidate, r.recoveryPrior); err != nil {
-			return runtime.RouteReceipt{}, errors.Join(ErrRollback, err)
-		}
-		r.recoveryRequired = false
-		r.recoveryCandidate, r.recoveryPrior = routeConfig{}, confirmedRoute{}
 	}
 	known, err := r.known(prepared.Resource)
 	if err != nil {
@@ -323,6 +316,20 @@ func (r *Renderer) confirmAndRemember(ctx context.Context, config routeConfig, r
 		}
 	}
 	return r.remember(config, receipt)
+}
+
+// recoverPublication runs under the publication lock before any mutation
+// or comparison with the provider's active configuration.
+func (r *Renderer) recoverPublication(ctx context.Context) error {
+	if err := ctx.Err(); err != nil || !r.recoveryRequired {
+		return err
+	}
+	if err := r.restore(ctx, r.recoveryCandidate, r.recoveryPrior); err != nil {
+		return errors.Join(ErrRollback, err)
+	}
+	r.recoveryRequired = false
+	r.recoveryCandidate, r.recoveryPrior = routeConfig{}, confirmedRoute{}
+	return ctx.Err()
 }
 
 func (r *Renderer) restore(ctx context.Context, candidate routeConfig, prior confirmedRoute) error {

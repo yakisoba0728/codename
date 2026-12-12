@@ -100,6 +100,17 @@ func TestBoundRouteSurvivesRestartAndRejectsMismatchedTransition(t *testing.T) {
 		}
 	})
 	loaded[0] = "http://10.2.0.1:8080"
+	renderer.probeTimeout = 100 * time.Millisecond
+	renderer.probe = func(context.Context, runtime.ApprovedHostname) (ProbeResponse, error) {
+		return ProbeResponse{}, errors.New("edge unreachable")
+	}
+	if err := apply(next, want); !errors.Is(err, ErrRollback) || !renderer.recoveryRequired {
+		t.Fatalf("transition should require recovery: %v", err)
+	}
+	renderer.probe = f.probe
+	if err := apply(next, work.Digest{99}); !errors.Is(err, ErrRoute) || renderer.recoveryRequired {
+		t.Fatalf("recovered route must still check transition digest: %v", err)
+	}
 	if err := apply(next, want); err != nil {
 		t.Fatal(err)
 	}
