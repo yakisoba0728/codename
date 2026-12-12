@@ -114,12 +114,19 @@ func (e *Executor) installSecretWrapper(ctx context.Context, input runtime.Resol
 		len(v.Options) != 0 || !labelsMatch(v.Labels, labels) {
 		return conflict()
 	}
-	seed, err := e.engine.ContainerCreate(ctx, client.ContainerCreateOptions{
+	spec := client.ContainerCreateOptions{
 		Name: name + "-seed", Image: image, Config: &container.Config{Labels: labels, Entrypoint: []string{"/dev/null"}},
 		HostConfig: &container.HostConfig{NetworkMode: "none", ReadonlyRootfs: true, CapDrop: []string{"ALL"},
 			Mounts: []mount.Mount{{Type: mount.TypeVolume, Source: name, Target: wrapperSeedDir,
 				VolumeOptions: &mount.VolumeOptions{NoCopy: true}}}},
-	})
+	}
+	seed, err := e.engine.ContainerCreate(ctx, spec)
+	if errdefs.IsConflict(err) {
+		if err := e.removeWrapperSeed(ctx, input); err != nil {
+			return err
+		}
+		seed, err = e.engine.ContainerCreate(ctx, spec)
+	}
 	if err != nil || seed.ID == "" {
 		return unknown(ctx)
 	}
@@ -134,6 +141,34 @@ func (e *Executor) installSecretWrapper(ctx context.Context, input runtime.Resol
 		_ = e.removeSecretWrapper(cleanup, input)
 	}
 	return copyErr
+}
+
+// An interrupted copy can strand a never-started seed. Only remove the
+// inspected container by ID, and only if it owns this exact wrapper volume.
+func (e *Executor) removeWrapperSeed(ctx context.Context, input runtime.ResolvedPlacement) error {
+	name := secretWrapperName(input)
+	result, err := e.engine.ContainerInspect(ctx, name+"-seed", client.ContainerInspectOptions{})
+	if errdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return unknown(ctx)
+	}
+	seed := result.Container
+	if seed.ID == "" || seed.Name != "/"+name+"-seed" || seed.State == nil || seed.State.Status != container.StateCreated ||
+		seed.Config == nil || !labelsMatch(seed.Config.Labels, secretWrapperLabels(input)) ||
+		!slices.Equal(seed.Config.Entrypoint, []string{"/dev/null"}) || len(seed.Mounts) != 1 {
+		return conflict()
+	}
+	m := seed.Mounts[0]
+	if m.Type != mount.TypeVolume || m.Name != name || m.Destination != wrapperSeedDir {
+		return conflict()
+	}
+	_, err = e.engine.ContainerRemove(ctx, seed.ID, client.ContainerRemoveOptions{})
+	if errdefs.IsNotFound(err) {
+		return nil
+	}
+	return removal(ctx, err)
 }
 
 func (e *Executor) copySecretWrapper(ctx context.Context, id string) error {
@@ -162,6 +197,12 @@ func (e *Executor) removeSecretWrapper(ctx context.Context, input runtime.Resolv
 		return conflict()
 	}
 	_, err = e.engine.VolumeRemove(ctx, name, client.VolumeRemoveOptions{})
+	if errdefs.IsConflict(err) {
+		if err := e.removeWrapperSeed(ctx, input); err != nil {
+			return err
+		}
+		_, err = e.engine.VolumeRemove(ctx, name, client.VolumeRemoveOptions{})
+	}
 	if errdefs.IsNotFound(err) {
 		return nil
 	}
