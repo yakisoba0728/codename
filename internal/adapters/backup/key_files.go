@@ -42,7 +42,7 @@ func keyFilesPath(digest work.Digest, part int) string {
 func (a *Archive) putKeyFiles(ctx context.Context, m Manifest, raw []byte) error {
 	for index, offset := 0, 0; offset < len(raw); index++ {
 		end := min(offset+ObjectSize, len(raw))
-		if err := a.objects.Put(ctx, keyFilesPath(m.Digest, index), raw[offset:end]); err != nil {
+		if err := a.putObject(ctx, keyFilesPath(m.Digest, index), raw[offset:end]); err != nil {
 			return err
 		}
 		offset = end

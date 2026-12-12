@@ -39,6 +39,21 @@ func BackupArchiveSocket(path string, verify bool) string {
 	return path + ".create"
 }
 
+// BackupArchiveReady checks for a live executor before the worker records a
+// start. Closing without a request leaves the one-shot executor available.
+func BackupArchiveReady(ctx context.Context, path string, verify bool) bool {
+	if !backupArchivePath(path) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, callDeadline)
+	defer cancel()
+	conn, err := dialPeer(ctx, BackupArchiveSocket(path, verify), 0)
+	if err != nil {
+		return false
+	}
+	return conn.Close() == nil
+}
+
 func backupArchivePath(path string) bool {
 	return runtime.GOOS == "linux" && filepath.IsAbs(path) && filepath.Clean(path) == path
 }
@@ -50,7 +65,7 @@ func ServeBackupArchive(parent context.Context, path string, workerUID uint32, e
 		!ownedSocketDirectory(filepath.Dir(path)) {
 		return errcode.New(errcode.REQ006, ErrConfig)
 	}
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	listener, err := bindSocket(parent, path)
 	if err != nil {
 		return errcode.New(errcode.PLATFORM001, ErrUnavailable)
 	}

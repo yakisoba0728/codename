@@ -24,7 +24,33 @@ var (
 	ErrPostgres              = errors.New("postgres backup command failed")
 	ErrPostgresConfiguration = errors.New("postgres backup command configuration rejected")
 	ErrPostgresInputIO       = errors.New("postgres backup executable input I/O failed")
+	ErrScratchSpace          = errors.New("insufficient space for encrypted backup dump")
 )
+
+// IsStorageFull also covers a quota or space failure after the initial check.
+func IsStorageFull(err error) bool {
+	return errors.Is(err, ErrScratchSpace) || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
+}
+
+func checkScratchSpace(file *os.File, size int64) error {
+	var stats syscall.Statfs_t
+	if err := syscall.Fstatfs(int(file.Fd()), &stats); err != nil {
+		return &os.PathError{Op: "fstatfs", Path: file.Name(), Err: err}
+	}
+	blockSize := stats.Frsize
+	if blockSize == 0 {
+		blockSize = stats.Bsize
+	}
+	if !scratchFits(stats.Bavail, int64(blockSize), size) {
+		return ErrScratchSpace
+	}
+	return nil
+}
+
+func scratchFits(blocks uint64, blockSize, size int64) bool {
+	// Round the signed dump size up to whole blocks without overflowing.
+	return blockSize > 0 && size > 0 && blocks >= uint64((size-1)/blockSize)+1
+}
 
 type backupSnapshot func(context.Context, string, func(context.Context, string) error) (ports.BackupDatabaseEvidence, error)
 
@@ -259,14 +285,14 @@ func migrationCounts(sql string) map[int64]int {
 	return nil
 }
 
-func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, history *[]byte, copyArchive func(*os.File) error) error {
+func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, history *[]byte, copyArchive func(*os.File) error) (resultErr error) {
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 	dir, err := os.MkdirTemp(p.dir, "postgres-")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(dir)) }()
 	fifo := filepath.Join(dir, "archive")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		return &os.PathError{Op: "mkfifo", Path: fifo, Err: err}
@@ -279,7 +305,7 @@ func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, history 
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { resultErr = errors.Join(resultErr, root.Close()) }()
 	run := func() error {
 		result, err := executable.Run(ctx, nil, args...)
 		if errors.Is(err, execargv.ErrPolicy) {
@@ -306,12 +332,12 @@ func executableConfigurationError(err error) error {
 	return errors.Join(ErrPostgresConfiguration, err)
 }
 
-func dumpPipe(root *os.Root, run func() error, copyArchive func(*os.File) error, cancel context.CancelFunc) error {
+func dumpPipe(root *os.Root, run func() error, copyArchive func(*os.File) error, cancel context.CancelFunc) (resultErr error) {
 	stream, err := root.OpenFile("archive", os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = stream.Close() }()
+	defer func() { resultErr = errors.Join(resultErr, stream.Close()) }()
 	// Keep the reader from seeing EOF before pg_dump opens the FIFO.
 	guard, err := root.OpenFile("archive", os.O_WRONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -319,9 +345,7 @@ func dumpPipe(root *os.Root, run func() error, copyArchive func(*os.File) error,
 	}
 	result := make(chan error, 1)
 	go func() {
-		err := run()
-		_ = guard.Close()
-		result <- err
+		result <- errors.Join(run(), guard.Close())
 	}()
 	err = copyArchive(stream)
 	if err != nil {

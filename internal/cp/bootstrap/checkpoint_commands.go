@@ -123,6 +123,11 @@ func reportCheckpointError(output io.Writer, err error) int {
 		if advice := postgres.RestorePreflightAdvice(err); advice != "" {
 			_, _ = fmt.Fprintln(output, advice)
 		}
+		if errors.Is(err, backup.ErrArchiveSize) {
+			_, _ = fmt.Fprintln(output, "암호화된 DB 덤프가 --max-bytes 상한을 초과했습니다. 임시 저장 공간과 상한을 확인한 뒤 다시 실행하세요.")
+		} else if code == errcode.PLATFORM001 && backup.IsStorageFull(err) {
+			_, _ = fmt.Fprintln(output, "로컬 저장 공간이나 디스크 할당량이 부족합니다. 여유 공간을 확보한 뒤 다시 실행하세요.")
+		}
 		var diagnostic *backup.PostgresCommandError
 		if errors.As(err, &diagnostic) {
 			_, _ = fmt.Fprintln(output, diagnostic)

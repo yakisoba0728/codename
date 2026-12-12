@@ -13,6 +13,46 @@ import (
 	"github.com/codename-dev/codename/internal/ports"
 )
 
+func TestBackupArchiveReadinessRejectsStaleSocket(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "backup")
+	if err := os.Chmod(filepath.Dir(base), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, verify := range []bool{false, true} {
+		path := BackupArchiveSocket(base, verify)
+		listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		listener.SetUnlinkOnClose(false)
+		if ready := BackupArchiveReady(t.Context(), base, verify); ready != (os.Geteuid() == 0) {
+			t.Errorf("live executor readiness = %t for uid %d", ready, os.Geteuid())
+		}
+		if err := listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if BackupArchiveReady(t.Context(), base, verify) {
+			t.Fatal("worker would start a job for an abandoned socket")
+		}
+		if os.Geteuid() != 0 {
+			continue
+		}
+		// The replacement executor should bind and wait for a request.
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		err = ServeBackupArchive(ctx, path, 1001, func(context.Context, ports.BackupArchiveRequest) (ports.BackupArchiveResult, error) {
+			t.Error("an abandoned socket triggered an archive operation")
+			return ports.BackupArchiveResult{}, ErrDenied
+		})
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("stale socket prevented executor restart: %v", err)
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("restarted executor left socket behind: %v", err)
+		}
+	}
+}
+
 func TestBackupPreflightCauseStaysWithLocalExecutor(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()

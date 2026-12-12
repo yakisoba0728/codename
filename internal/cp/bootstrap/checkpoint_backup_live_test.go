@@ -280,8 +280,15 @@ func TestBackupRehearsalVerifiesCheckpointArchiveLive(t *testing.T) {
 					return nil
 				},
 			}
-			result, err := executor.execute(ctx, ports.BackupArchiveRequest{Installation: installation, Organization: org,
-				Artifact: tc.manifest.Digest, Manifest: tc.manifest.EncryptedDigest})
+			request := ports.BackupArchiveRequest{Installation: installation, Organization: org,
+				Artifact: tc.manifest.Digest, Manifest: tc.manifest.EncryptedDigest}
+			if tc.name == "valid" {
+				// Correct the local options and retry against the same empty target.
+				limited, err := backup.NewArchive(objects, dir, tc.manifest.Size-1)
+				requireKeyTest(t, err)
+				checkRehearsalSetup(t, executor, request, limited)
+			}
+			result, err := executor.execute(ctx, request)
 			if !errors.Is(err, tc.want) || (tc.want == nil && result.Artifact != tc.manifest.Digest) ||
 				(tc.want != nil && result.Artifact != (work.Digest{})) {
 				t.Fatalf("rehearsal result = %+v, %v, want %v", result, err, tc.want)
@@ -330,6 +337,23 @@ func TestBackupRehearsalVerifiesCheckpointArchiveLive(t *testing.T) {
 		}
 		runPrivilegedRestoreFixture(t, ctx, node, source, migrator, reader, objects, identity, public, root, ref, org, digests, master)
 	})
+}
+
+func checkRehearsalSetup(t *testing.T, executor archiveVerification, request ports.BackupArchiveRequest, limited *backup.Archive) {
+	t.Helper()
+	executor.rehearse = func(context.Context, func(context.Context) error, func(context.Context) error) error {
+		t.Fatal("invalid local options reached the rehearsal database")
+		return nil
+	}
+	small := executor
+	small.archive = limited
+	if _, err := small.execute(t.Context(), request); !errors.Is(err, errcode.REQ006) || !errors.Is(err, backup.ErrArchiveSize) {
+		t.Fatalf("local archive size mismatch returned %v", err)
+	}
+	executor.keys = nil
+	if _, err := executor.execute(t.Context(), request); !errors.Is(err, errcode.REQ006) {
+		t.Fatalf("missing key target returned %v", err)
+	}
 }
 
 func assertRestoreArchiveError(t *testing.T, ctx context.Context, archive *backup.Archive, manifest backup.Manifest,

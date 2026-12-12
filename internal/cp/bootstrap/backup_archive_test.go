@@ -59,6 +59,7 @@ func TestBackupVerificationClassifiesIntegritySeparatelyFromTransientFailure(t *
 		want errcode.Code
 	}{
 		{backup.ErrManifest, errcode.BACKUP001},
+		{backup.ErrArchiveSize, errcode.REQ006},
 		{fmt.Errorf("wrapped: %w", backup.ErrIntegrity), errcode.BACKUP001},
 		{errors.New("temporary storage failure"), errcode.WORK002},
 		{&os.PathError{Op: "read", Path: "archive", Err: errors.New("fixture disk I/O failure")}, errcode.PLATFORM001},
@@ -67,6 +68,51 @@ func TestBackupVerificationClassifiesIntegritySeparatelyFromTransientFailure(t *
 		if got := verificationFailure(tc.err); errcode.Of(got) != tc.want {
 			t.Errorf("%v classified as %v, want %v", tc.err, got, tc.want)
 		}
+	}
+}
+
+func TestArchiveCapacityAdviceDoesNotReportCorruption(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		code  errcode.Code
+		hint  string
+	}{
+		{backup.ErrArchiveSize, errcode.REQ006, "--max-bytes"},
+		{backup.ErrScratchSpace, errcode.PLATFORM001, "여유 공간"},
+		{&os.PathError{Op: "write", Path: "private-path", Err: backup.ErrScratchSpace}, errcode.PLATFORM001, "할당량"},
+	} {
+		err := verificationFailure(tc.cause)
+		var output bytes.Buffer
+		entry, _ := errcode.Lookup(tc.code)
+		if status := reportRestoreError(&output, err); status != entry.CLIExit || !errors.Is(err, tc.code) ||
+			!bytes.Contains(output.Bytes(), []byte(tc.hint)) || bytes.Contains(output.Bytes(), []byte("private-path")) {
+			t.Errorf("failure %v returned %d, %q", tc.cause, status, output.String())
+		}
+	}
+}
+
+func TestRestoreReportsCredentialCleanupFailure(t *testing.T) {
+	dir := t.TempDir()
+	parent := filepath.Join(dir, "occupied")
+	if err := os.WriteFile(parent, []byte("preserve"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(parent, "staged")
+	err := discardStagedCredentials(path, errcode.REQ006)
+	var cleanup *credentialCleanupError
+	if !errors.Is(err, errcode.REQ006) || !errors.As(err, &cleanup) || cleanup.directory != path {
+		t.Fatalf("lost original or cleanup failure: %v", err)
+	}
+	var output bytes.Buffer
+	entry, _ := errcode.Lookup(errcode.PLATFORM001)
+	if exit := reportRestoreError(&output, err); exit != entry.CLIExit || !bytes.Contains(output.Bytes(), []byte(path)) {
+		t.Fatalf("operator could not locate staged credentials: exit %d, %q", exit, output.String())
+	}
+	if err := discardStagedCredentials(dir, errcode.REQ006); !errors.Is(err, errcode.REQ006) || errors.As(err, &cleanup) {
+		t.Fatalf("successful cleanup changed restore failure: %v", err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staged directory remains: %v", err)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -113,36 +114,33 @@ func (a *Archive) create(ctx context.Context, source DumpSource, installation wo
 	if source == nil || err != nil || sign == nil || installation == (work.ID{}) || !validTime(at) {
 		return Manifest{}, ErrManifest
 	}
-	file, err := os.CreateTemp(a.dir, "archive-")
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return Manifest{}, err
 	}
-	defer discard(file)
-	digest := sha256.New()
-	bounded := &sizeWriter{dst: io.MultiWriter(file, digest), remaining: a.maxSize}
-	m.Database, err = encryptDump(ctx, source, recipient, bounded)
-	if err != nil {
-		return Manifest{}, err
-	}
-	m.Size = a.maxSize - bounded.remaining
-	digest.Sum(m.Digest[:0])
-	keyMember, err := archiveKeyMember(ctx, &m, recipient, keys)
-	if err != nil {
-		return Manifest{}, err
-	}
-	if m.Signature, err = sign(m.signingInput()); err != nil || len(m.Signature) != ed25519.SignatureSize {
-		return Manifest{}, ErrManifest
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return Manifest{}, err
-	}
-	if err := a.transfer(ctx, m, func(key string, size int) error {
-		part := make([]byte, size)
-		if _, err := io.ReadFull(file, part); err != nil {
+	var keyMember []byte
+	err = a.withScratch(func(file *os.File) error {
+		digest := sha256.New()
+		bounded := &sizeWriter{dst: io.MultiWriter(file, digest), remaining: a.maxSize}
+		var err error
+		m.Database, err = encryptDump(ctx, source, recipient, bounded)
+		if err != nil {
 			return err
 		}
-		return a.objects.Put(ctx, key, part)
-	}); err != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		m.Size = a.maxSize - bounded.remaining
+		digest.Sum(m.Digest[:0])
+		keyMember, err = archiveKeyMember(ctx, &m, recipient, keys)
+		if err != nil {
+			return err
+		}
+		if m.Signature, err = sign(m.signingInput()); err != nil || len(m.Signature) != ed25519.SignatureSize {
+			return ErrManifest
+		}
+		return a.upload(ctx, m, file)
+	})
+	if err != nil {
 		return Manifest{}, err
 	}
 	if m.KeyFiles != nil {
@@ -155,10 +153,23 @@ func (a *Archive) create(ctx context.Context, source DumpSource, installation wo
 		return Manifest{}, err
 	}
 	m.EncryptedDigest = sha256.Sum256(encoded)
-	if err := a.objects.Put(ctx, manifestKey(m.Digest), encoded); err != nil {
+	if err := a.putObject(ctx, manifestKey(m.Digest), encoded); err != nil {
 		return Manifest{}, err
 	}
 	return m, nil
+}
+
+func (a *Archive) upload(ctx context.Context, m Manifest, file *os.File) error {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return a.transfer(ctx, m, func(key string, size int) error {
+		part := make([]byte, size)
+		if _, err := io.ReadFull(file, part); err != nil {
+			return err
+		}
+		return a.putObject(ctx, key, part)
+	})
 }
 
 func archiveKeyMember(ctx context.Context, m *Manifest, recipient age.Recipient, keys KeyFileSource) ([]byte, error) {
@@ -240,8 +251,11 @@ func (a *Archive) LoadManifest(ctx context.Context, digest work.Digest, installa
 	raw, err := io.ReadAll(io.LimitReader(plain, 4097))
 	defer clear(raw)
 	var m Manifest
-	if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &m) != nil || m.Digest != digest || !a.validManifest(m, installation, key) {
+	if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &m) != nil || m.Digest != digest {
 		return Manifest{}, ErrManifest
+	}
+	if err := a.checkManifest(m, installation, key); err != nil {
+		return Manifest{}, err
 	}
 	m.EncryptedDigest = sha256.Sum256(encoded)
 	return m, nil
@@ -282,7 +296,10 @@ func (a *Archive) Restore(ctx context.Context, m Manifest, installation work.ID,
 func (a *Archive) VerifiedKeyFiles(ctx context.Context, m Manifest, installation work.ID, key ed25519.PublicKey,
 	recoveryKey secretvalue.Value,
 ) (KeyFiles, error) {
-	if !a.validManifest(m, installation, key) || m.KeyFiles == nil {
+	if err := a.checkManifest(m, installation, key); err != nil {
+		return KeyFiles{}, err
+	}
+	if m.KeyFiles == nil {
 		return KeyFiles{}, ErrManifest
 	}
 	identity, err := recoveryIdentity(recoveryKey)
@@ -303,22 +320,33 @@ func (a *Archive) RestoreWithKeyFiles(ctx context.Context, m Manifest, installat
 
 func (a *Archive) open(ctx context.Context, m Manifest, installation work.ID, key ed25519.PublicKey,
 	recoveryKey secretvalue.Value, target RestoreTarget, keys KeyFileTarget) error {
-	if !a.validManifest(m, installation, key) {
+	if err := a.checkManifest(m, installation, key); err != nil {
+		return err
+	}
+	if m.KeyFiles != nil && target != nil && keys == nil {
 		return ErrManifest
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	identity, err := recoveryIdentity(recoveryKey)
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(a.dir, "archive-")
-	if err != nil {
+	return a.withScratch(func(file *os.File) error {
+		return a.restoreFile(ctx, m, file, identity, target, keys)
+	})
+}
+
+func (a *Archive) restoreFile(ctx context.Context, m Manifest, file *os.File, identity age.Identity,
+	target RestoreTarget, keys KeyFileTarget) error {
+	if err := checkScratchSpace(file, m.Size); err != nil {
 		return err
 	}
-	defer discard(file)
 	if err := a.download(ctx, m, file); err != nil {
 		return err
 	}
-	plain, err := decryptFile(file, identity)
+	plain, err := decryptFile(ctx, file, identity)
 	if err != nil {
 		return err
 	}
@@ -329,18 +357,15 @@ func (a *Archive) open(ctx context.Context, m Manifest, installation work.ID, ke
 	if err != nil {
 		return err
 	}
-	if m.KeyFiles != nil && target != nil && keys == nil {
-		return ErrManifest
-	}
 	if target == nil {
-		return nil
+		return ctx.Err()
 	}
 	// Preflight gets a separate read of the authenticated dump. Never
 	// hand the target a partially consumed stream or refetch remote parts.
 	if inspector, ok := target.(interface {
 		PreflightRestore(context.Context, io.Reader) error
 	}); ok {
-		inspection, err := decryptFile(file, identity)
+		inspection, err := decryptFile(ctx, file, identity)
 		if err != nil {
 			return err
 		}
@@ -349,11 +374,14 @@ func (a *Archive) open(ctx context.Context, m Manifest, installation work.ID, ke
 		}
 	}
 	// Authenticate the final age chunk before allowing any restore SQL to run.
-	plain, err = decryptFile(file, identity)
+	plain, err = decryptFile(ctx, file, identity)
 	if err != nil {
 		return err
 	}
 	if err := target.Restore(ctx, plain); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if keys != nil {
@@ -362,10 +390,17 @@ func (a *Archive) open(ctx context.Context, m Manifest, installation work.ID, ke
 	return nil
 }
 
-func (a *Archive) validManifest(m Manifest, installation work.ID, key ed25519.PublicKey) bool {
-	return installation != (work.ID{}) && m.Installation == installation && m.Size > 0 && m.Size <= a.maxSize &&
-		m.Digest != (work.Digest{}) && validTime(m.CreatedAt) && len(key) == ed25519.PublicKeySize &&
-		ed25519.Verify(key, m.signingInput(), m.Signature)
+func (a *Archive) checkManifest(m Manifest, installation work.ID, key ed25519.PublicKey) error {
+	if installation == (work.ID{}) || m.Installation != installation || m.Size <= 0 ||
+		m.Digest == (work.Digest{}) || !validTime(m.CreatedAt) || len(key) != ed25519.PublicKeySize ||
+		!ed25519.Verify(key, m.signingInput(), m.Signature) {
+		return ErrManifest
+	}
+	// A valid signed dump may have been created with a larger local budget.
+	if m.Size > a.maxSize {
+		return ErrArchiveSize
+	}
+	return nil
 }
 
 func (a *Archive) download(ctx context.Context, m Manifest, file io.Writer) error {
@@ -408,11 +443,26 @@ func (a *Archive) transfer(ctx context.Context, m Manifest, part func(string, in
 	return nil
 }
 
-func decryptFile(file *os.File, identity age.Identity) (io.Reader, error) {
+type archiveReader struct {
+	ctx  context.Context
+	file *os.File
+}
+
+func (r archiveReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.file.Read(p)
+}
+
+func decryptFile(ctx context.Context, file *os.File, identity age.Identity) (io.Reader, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	return decryptArchive(file, identity)
+	return decryptArchive(archiveReader{ctx, file}, identity)
 }
 
 func decryptArchive(source io.Reader, identity age.Identity) (io.Reader, error) {
@@ -427,14 +477,27 @@ func authenticateArchive(plain io.Reader) error {
 
 func archiveReadFailure(err error) error {
 	var file *os.PathError
-	if err == nil || errors.As(err, &file) {
+	if err == nil || errors.As(err, &file) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	return ErrIntegrity
 }
 
+func (a *Archive) putObject(ctx context.Context, key string, body []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return a.objects.Put(ctx, key, body)
+}
+
 func (a *Archive) readObject(ctx context.Context, key string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	body, err := a.objects.Get(ctx, key)
+	if canceled := ctx.Err(); canceled != nil {
+		return nil, canceled
+	}
 	if errors.Is(err, ErrIntegrity) {
 		return nil, ErrIntegrity
 	}
@@ -446,9 +509,28 @@ func (a *Archive) readObject(ctx context.Context, key string) ([]byte, error) {
 
 func validTime(at time.Time) bool { return !at.IsZero() && at.Year() > 0 && at.Year() <= 9999 }
 
-func discard(file *os.File) {
-	_ = file.Close()
-	_ = os.Remove(file.Name())
+func (a *Archive) withScratch(use func(*os.File) error) (resultErr error) {
+	file, err := os.CreateTemp(a.dir, "archive-")
+	if err != nil {
+		return err
+	}
+	// Windows requires closing the file before removing it.
+	if runtime.GOOS == "windows" {
+		defer func() { resultErr = errors.Join(resultErr, os.Remove(file.Name())) }()
+	}
+	defer func() {
+		if err := file.Close(); err != nil {
+			resultErr = errors.Join(resultErr, err)
+		}
+	}()
+	// Only this descriptor needs the encrypted dump. Unlink before writing so
+	// even an abrupt process exit releases the space without a cleanup pass.
+	if runtime.GOOS != "windows" {
+		if err := os.Remove(file.Name()); err != nil {
+			return err
+		}
+	}
+	return use(file)
 }
 
 type sizeWriter struct {

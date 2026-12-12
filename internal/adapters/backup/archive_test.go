@@ -234,6 +234,9 @@ type archiveReadError struct{ err error }
 func (r archiveReadError) Read([]byte) (int, error) { return 0, r.err }
 
 func TestArchiveLocalReadFailurePreservesCause(t *testing.T) {
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		requireError(t, authenticateArchive(archiveReadError{cause}), cause)
+	}
 	ioFailure := &os.PathError{Op: "read", Path: "archive", Err: errors.New("fixture disk read failure")}
 	_, err := decryptArchive(archiveReadError{ioFailure}, nil)
 	requireError(t, err, ioFailure)
@@ -280,6 +283,88 @@ func TestArchiveSizeLimitAtRestoreBoundary(t *testing.T) {
 			if (err == nil) != (size <= limit) {
 				t.Fatalf("size %d, limit %d: %v", size, limit, err)
 			}
+			if size > limit {
+				requireError(t, err, ErrArchiveSize)
+				requireError(t, archive.Verify(t.Context(), m, installation, public, identity), ErrArchiveSize)
+				_, err = archive.VerifiedKeyFiles(t.Context(), m, installation, public, identity)
+				requireError(t, err, ErrArchiveSize)
+				tampered := m
+				tampered.Size++
+				requireError(t, archive.Verify(t.Context(), tampered, installation, public, identity), ErrManifest)
+			}
 		}
 	}
+}
+
+type cancelAfterPut struct {
+	memoryObjects
+	cancel context.CancelFunc
+}
+
+func (s cancelAfterPut) Put(ctx context.Context, path string, body []byte) error {
+	err := s.memoryObjects.Put(ctx, path, body)
+	s.cancel()
+	return err
+}
+
+func TestArchiveCancellationStopsPublicationAndRestore(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	objects := memoryObjects{}
+	dir := privateDir(t)
+	a, err := NewArchive(cancelAfterPut{objects, cancel}, dir, ObjectSize)
+	must(t, err)
+	pub, sign := newSigningKey(t)
+	recipient, identity, err := GenerateRecoveryKey()
+	must(t, err)
+	t.Cleanup(identity.Destroy)
+	dump := dumpFunc(func(_ context.Context, out io.Writer) error {
+		_, err := io.WriteString(out, "database bytes")
+		return err
+	})
+	keys := func(context.Context) (KeyFiles, error) {
+		return KeyFiles{Wrapped: []byte("{}"), Recipients: []byte("{}")}, nil
+	}
+	_, err = a.CreateWithKeyFiles(ctx, dump, installation, now, recipient, sign, keys)
+	requireError(t, err, context.Canceled)
+	if len(objects) != 1 {
+		t.Fatalf("published keys or manifest after cancellation: %d objects", len(objects))
+	}
+	ctx, cancelDump := context.WithCancel(t.Context())
+	defer cancelDump()
+	withoutKeys := memoryObjects{}
+	plain, err := NewArchive(cancelAfterPut{withoutKeys, cancelDump}, dir, ObjectSize)
+	must(t, err)
+	_, err = plain.Create(ctx, dump, installation, now, recipient, sign)
+	requireError(t, err, context.Canceled)
+	if len(withoutKeys) != 1 {
+		t.Fatal("published manifest after cancellation of a dump without keys")
+	}
+	a, err = NewArchive(objects, dir, ObjectSize)
+	must(t, err)
+	m, err := a.CreateWithKeyFiles(t.Context(), dump, installation, now, recipient, sign, keys)
+	must(t, err)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	reject := restoreFunc(func(context.Context, io.Reader) error {
+		t.Fatal("cancellation during preflight reached restore")
+		return nil
+	})
+	target := inspectingTarget{reject, func(context.Context, io.Reader) error {
+		stop()
+		return nil
+	}}
+	rejectKeys := func(context.Context, KeyFiles) error {
+		t.Fatal("canceled restore installed key files")
+		return nil
+	}
+	requireError(t, a.RestoreWithKeyFiles(ctx, m, installation, pub, identity, target, rejectKeys), context.Canceled)
+	ctx, stopRestore := context.WithCancel(t.Context())
+	defer stopRestore()
+	restore := restoreFunc(func(context.Context, io.Reader) error {
+		stopRestore()
+		return nil
+	})
+	requireError(t, a.RestoreWithKeyFiles(ctx, m, installation, pub, identity, restore, rejectKeys), context.Canceled)
+	must(t, a.Verify(t.Context(), m, installation, pub, identity))
 }

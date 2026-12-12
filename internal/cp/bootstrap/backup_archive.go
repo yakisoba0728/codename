@@ -42,6 +42,10 @@ func (r archiveCreation) execute(ctx context.Context, input ports.BackupArchiveR
 	}
 	manifest, err := r.create(ctx, input)
 	if err != nil {
+		var path *os.PathError
+		if errors.Is(err, backup.ErrArchiveSize) || backup.IsStorageFull(err) || errors.As(err, &path) {
+			return ports.BackupArchiveResult{}, verificationFailure(err)
+		}
 		var diagnostic *backup.PostgresCommandError
 		if errors.As(err, &diagnostic) {
 			return ports.BackupArchiveResult{}, errcode.New(errcode.BACKUP001, err)
@@ -106,6 +110,10 @@ func (r archiveVerification) execute(ctx context.Context, input ports.BackupArch
 	if !validBackupScope(manifest, input.Organization) || manifest.EncryptedDigest != input.Manifest {
 		return ports.BackupArchiveResult{}, errcode.BACKUP001
 	}
+	// A missing key target can be corrected without consuming the empty DB.
+	if manifest.KeyFiles != nil && r.keys == nil {
+		return ports.BackupArchiveResult{}, errcode.REQ006
+	}
 	var staged backup.KeyFiles
 	defer func() {
 		clear(staged.Wrapped)
@@ -124,8 +132,8 @@ func (r archiveVerification) execute(ctx context.Context, input ports.BackupArch
 		if manifest.KeyFiles == nil {
 			return nil
 		}
-		if r.keys == nil {
-			return errcode.REQ006
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		return r.keys(ctx, staged)
 	})
@@ -182,6 +190,12 @@ func verificationFailure(err error) error {
 	}
 	if errors.Is(err, backup.ErrPostgresConfiguration) {
 		return backupLocalInputFailure(err)
+	}
+	if errors.Is(err, backup.ErrArchiveSize) {
+		return errcode.New(errcode.REQ006, err)
+	}
+	if backup.IsStorageFull(err) {
+		return errcode.New(errcode.PLATFORM001, err)
 	}
 	if errors.Is(err, backup.ErrManifest) || errors.Is(err, backup.ErrIntegrity) ||
 		errors.Is(err, recovery.ErrCheckpoint) {

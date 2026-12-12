@@ -104,24 +104,48 @@ func (config recoveryDatabaseConfig) valid() bool {
 	return true
 }
 
-func stageRecoveryDatabaseFiles(config recoveryDatabaseConfig, admin string, address *url.URL) (recoveryDatabaseFiles, error) {
+type credentialCleanupError struct {
+	directory string
+	cause     error
+}
+
+func (e *credentialCleanupError) Error() string {
+	return "could not remove staged database credentials"
+}
+func (e *credentialCleanupError) Unwrap() error { return e.cause }
+
+func discardStagedCredentials(directory string, cause error) error {
+	if err := os.RemoveAll(directory); err != nil {
+		return errcode.New(errcode.PLATFORM001, errors.Join(cause, &credentialCleanupError{directory, err}))
+	}
+	return cause
+}
+
+func stageRecoveryDatabaseFiles(config recoveryDatabaseConfig, admin string, address *url.URL) (_ recoveryDatabaseFiles, resultErr error) {
 	directory, err := os.MkdirTemp(config.Directory, "database-")
 	if err != nil {
 		return recoveryDatabaseFiles{}, errcode.New(errcode.PLATFORM001, err)
 	}
+	defer func() {
+		if resultErr != nil {
+			resultErr = discardStagedCredentials(directory, resultErr)
+		}
+	}()
 	root, err := os.OpenRoot(directory)
 	if err != nil {
-		_ = os.RemoveAll(directory)
 		return recoveryDatabaseFiles{}, errcode.New(errcode.PLATFORM001, err)
 	}
-	defer func() { _ = root.Close() }()
+	defer func() {
+		if err := root.Close(); err != nil {
+			resultErr = errcode.New(errcode.PLATFORM001, errors.Join(resultErr, err))
+		}
+	}()
 	files := recoveryDatabaseFiles{admin: admin, directory: directory}
 	for role, file := range config.Roles {
 		login := postgres.LoginReplacement{Base: "codename_" + role, Previous: file.Login,
 			Login: "cn_" + role + "_" + strings.ToLower(rand.Text()), Password: rand.Text()}
 		connection, err := stageDatabaseLogin(root, role, file.UID, address, login)
 		if err != nil {
-			_ = os.RemoveAll(directory)
 			return recoveryDatabaseFiles{}, errcode.New(errcode.PLATFORM001, err)
 		}
 		if role == "recovery" {
@@ -130,7 +154,6 @@ func stageRecoveryDatabaseFiles(config recoveryDatabaseConfig, admin string, add
 		files.logins = append(files.logins, login)
 	}
 	if err := publishCredentialDirectory(config.Directory, directory); err != nil {
-		_ = os.RemoveAll(directory)
 		return recoveryDatabaseFiles{}, errcode.New(errcode.PLATFORM001, err)
 	}
 	return files, nil

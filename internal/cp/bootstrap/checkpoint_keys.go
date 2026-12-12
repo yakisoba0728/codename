@@ -369,12 +369,16 @@ func restoreLocalCheckpointKey(ctx context.Context, args []string) error {
 func (files checkpointKeyFiles) restore(ctx context.Context, installation work.ID, artifact work.Digest,
 	kit restoreKit, verify, root ed25519.PublicKey, maxBytes int64,
 	openArchive func(restoreStart, work.ID) (*backup.Archive, work.ID, func(), error),
-) error {
+) (resultErr error) {
 	scratch, err := os.MkdirTemp("", "codename-checkpoint-restore-")
 	if err != nil {
 		return errcode.New(errcode.PLATFORM001, err)
 	}
-	defer func() { _ = os.RemoveAll(scratch) }()
+	defer func() {
+		if err := os.RemoveAll(scratch); err != nil {
+			resultErr = errors.Join(resultErr, errcode.New(errcode.PLATFORM001, err))
+		}
+	}()
 	archive, organization, release, err := openArchive(restoreStart{
 		storage: os.Getenv("CODENAME_BACKUP_CREDENTIAL_FILE"), scratch: scratch, maxBytes: maxBytes,
 	}, installation)
