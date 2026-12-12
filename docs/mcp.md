@@ -171,8 +171,10 @@ D-063의 알파 읽기 전용 프로필은 `codename mcp serve --toolsets=read`�
 - `limit`을 생략하면 100개를 요청하고, `from`·`cursor`를 모두 생략하면 `until`(없으면 현재)까지의 최근 15분을 요청한다. `limit`은 1~200이며 범위를 벗어나면 `E-MCP-001`이다.
 - 다음 페이지는 원래 필터에 반환된 `cursor`만 추가해 요청한다. 처음에 `from`을 생략했다면 다음 페이지도 생략한다. 서버가 첫 조회 시각을 기준으로 같은 범위를 유지한다.
 - 받은 레코드가 `limit`보다 많으면 `limit`개만 돌려주고, `cursor`를 마지막으로 돌려준 레코드의 커서로 바꾸고 `truncated: true`로 표시한다.
-- 로그 본문은 `{untrusted: true, source, text, truncated}` 블록이다. ANSI·제어 문자를 지우고 자격·카나리 문자열을 `[REDACTED]`로 가린다. `source`는 REST가 보낸 값 대신 레코드의 `stream`(`runtime`, `build`)으로 다시 정한다.
+- 로그 본문은 `{untrusted: true, source, text, truncated}` 블록이다. ANSI·제어 문자를 지우고 자격·카나리 문자열을 `[REDACTED]`로 가린다. `source`는 REST 응답에 기록된 출처를 유지한다.
 - 한 응답의 비신뢰 텍스트는 합해서 기본 16 KiB까지이며 `--response-budget`으로 조절한다. 넘치면 UTF-8 경계에서 자르고 그 블록과 페이지에 `truncated: true`를 표시한다.
+- 이미 한 건 이상 반환했고 다음 본문의 첫 글자조차 담을 수 없다면 다음 레코드는 다음 페이지로 넘긴다. 일부만 표시된 본문은 해당 레코드까지 읽은 것으로 간주한다. 잘린 줄 전체가 필요하면 예산을 늘려 같은 요청을 다시 보낸다.
+- 페이지가 잘려도 서버가 알려 준 누락 구간(`gaps`)을 함께 돌려준다. 같은 구간이 다음 응답에 다시 나올 수 있으므로 여러 페이지를 합칠 때는 구간의 `cursor`를 비교한다. 페이지 커서가 없을 때는 반환한 마지막 로그의 커서를 사용하며, 로그 없이 누락 구간만 있으면 마지막 구간의 커서를 사용한다.
 
 아래 응답은 관리 서버가 `\u001b[32mlistening\u001b[0m on :8080`과 `token=synthetic-canary ready`를 보낸 경우다.
 

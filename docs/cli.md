@@ -153,6 +153,7 @@ $ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:a
 - `-o json`·`yaml`·`table`은 `items`·`cursor`·`truncated`가 있는 한 페이지다. 다음 페이지는 `cursor` 값을 `--cursor`에 넣는다.
 - `-o ndjson`이나 `--follow`는 한 줄에 레코드 하나인 NDJSON 스트림이다. `kind`는 `log`, `gap`, `progress`, `heartbeat`, `end` 중 하나다.
 - `--follow`는 서버의 건수 상한이나 연결 기한에 도달하면 마지막으로 출력한 레코드의 커서와 같은 조회 조건으로 이어서 읽는다. 연결 사이의 `limit`·`deadline` 종료 레코드는 출력하지 않는다.
+- 재개 위치는 한 줄 전체를 출력한 `log`, `gap`, `progress`에서만 갱신한다. `heartbeat`와 `end`는 위치를 바꾸지 않는다. 사용자가 추적을 취소하면 종료 코드는 6이다. 자동화에서는 표준 출력의 NDJSON과 표준 오류의 진단을 분리해 받는다.
 - `end`의 `reason`이 `revoked`면 `E-STREAM-002`(종료 3), `unavailable`이거나 레코드가 줄 중간에서 끊기면 `E-PLATFORM-002`(종료 9)다.
 - 로그 본문은 앱이 쓴 비신뢰 텍스트이며 `untrusted: true`인 `entry` 블록에 담긴다.
 
