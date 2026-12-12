@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,7 +26,10 @@ import (
 )
 
 const nodeUsage = `usage: codename-agent install --state-dir DIR [--config FILE] [--prepare-only] < ENROLLMENT_TOKEN
-       codename-agent status --state-dir DIR`
+       codename-agent status --state-dir DIR [--json]`
+
+// Generated files must fit the same limit on the next config.ReadPrivate.
+const nodeFileLimit = 64 << 10
 
 var (
 	errNodeConfig = errors.New("invalid node configuration, runtime or trust pins")
@@ -52,6 +56,7 @@ type nodeInstallConfig struct {
 type nodeCommand struct {
 	dir, file   string
 	prepareOnly bool
+	jsonStatus  bool
 	output      io.Writer
 }
 
@@ -63,6 +68,8 @@ func runNodeCommand(ctx context.Context, args []string, stdin io.Reader, output 
 	if args[0] == "install" {
 		flags.StringVar(&n.file, "config", "", "public node configuration")
 		flags.BoolVar(&n.prepareOnly, "prepare-only", false, "prepare without enrollment")
+	} else {
+		flags.BoolVar(&n.jsonStatus, "json", false, "print local status as JSON")
 	}
 	err := flags.Parse(args[1:])
 	if errors.Is(err, flag.ErrHelp) {
@@ -100,7 +107,6 @@ func (n nodeCommand) install(ctx context.Context, stdin io.Reader) error {
 		return errNodeLock
 	}
 	defer unlock()
-	existing := exists(n.path("session.json"))
 	if n.file != "" {
 		if err := n.prepare(ctx); err != nil {
 			return err
@@ -110,18 +116,15 @@ func (n nodeCommand) install(ctx context.Context, stdin io.Reader) error {
 	if err != nil {
 		return err
 	}
-	// A new setup was checked before writing it. Existing requests must be
-	// able to collect their result even when the engine is offline.
-	if existing && !state.session.valid() && state.request == "" {
-		if err := state.setup.preflight(ctx); err != nil {
+	if !state.session.valid() && state.request == "" {
+		if err := n.finishPreparation(ctx, &state); err != nil {
 			return err
 		}
 	}
-	if n.prepareOnly {
-		return n.show(state)
-	}
-
 	if !state.session.valid() {
+		if n.prepareOnly {
+			return n.show(state)
+		}
 		e := newEnrollment(n.path("session.json"), n.output)
 		if err := e.run(ctx, stdin); err != nil {
 			return err
@@ -131,10 +134,21 @@ func (n nodeCommand) install(ctx context.Context, stdin io.Reader) error {
 			return err
 		}
 	}
-	if !state.session.valid() || !state.configured && installOnce(n.path("agent.env"), state.env) != nil {
+	// Once issuance is committed, restoring a missing environment is purely
+	// local preparation. It must also work with --prepare-only.
+	return n.finishEnvironment(state)
+}
+
+func (n nodeCommand) finishEnvironment(state nodeState) error {
+	if !state.session.valid() {
 		return errNodeState
 	}
-	state.configured = true
+	if !state.configured {
+		if installOnce(n.path("agent.env"), state.env) != nil {
+			return errNodeState
+		}
+		state.configured = true
+	}
 	return n.show(state)
 }
 
@@ -178,9 +192,30 @@ func (n nodeCommand) prepare(ctx context.Context) error {
 	}
 	setup.CA = n.path("ca.pem")
 	session.CA = setup.CA
-	snapshot, err := json.Marshal(setup)
+	// Check all generated files before pinning the setup to the directory.
+	// Issuing the first generation leaves the UUID and generation widths unchanged.
+	if _, err := setup.environment(session); err != nil {
+		return err
+	}
+	if _, err := marshalNodeFile(session); err != nil {
+		return err
+	}
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root.Raw})
+	return n.saveSetup(ctx, setup, ca)
+}
+
+func marshalNodeFile(value any) ([]byte, error) {
+	raw, err := json.Marshal(value)
+	if err != nil || len(raw) > nodeFileLimit {
+		return nil, errNodeConfig
+	}
+	return raw, nil
+}
+
+func (n nodeCommand) saveSetup(ctx context.Context, setup nodeInstallConfig, ca []byte) error {
+	snapshot, err := marshalNodeFile(setup)
 	if err != nil {
-		return errNodeConfig
+		return err
 	}
 	path := n.path("install.json")
 	if saved, err := config.ReadPrivate(path); err == nil {
@@ -190,30 +225,69 @@ func (n nodeCommand) prepare(ctx context.Context) error {
 		if exists(n.path("session.json")) {
 			return nil
 		}
-	} else if !n.fresh() {
+	} else if exists(path) {
+		return errNodeState
+	}
+	if !n.fresh() {
 		return errNodeState
 	}
 	if err := setup.preflight(ctx); err != nil {
 		return err
 	}
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root.Raw})
 	if installOnce(setup.CA, ca) != nil || installOnce(path, snapshot) != nil {
-		return errNodeState
-	}
-	raw, err = json.Marshal(session)
-	if err != nil || !n.fresh() || installOnce(n.path("session.json"), raw) != nil {
 		return errNodeState
 	}
 	return nil
 }
 
+// Only fresh setups with --config have just passed preflight. A pending
+// request or an issued session skips this step entirely, even offline.
+func (n nodeCommand) finishPreparation(ctx context.Context, state *nodeState) error {
+	if n.file == "" || !state.sessionMissing {
+		if err := state.setup.preflight(ctx); err != nil {
+			return err
+		}
+	}
+	if !state.sessionMissing {
+		return nil
+	}
+	raw, err := marshalNodeFile(state.session)
+	if err != nil || !n.fresh() || installOnce(n.path("session.json"), raw) != nil {
+		return errNodeState
+	}
+	state.sessionMissing = false
+	return nil
+}
+
 func (n nodeCommand) fresh() bool {
-	for _, name := range []string{"session.json", "node.pem", "agent.env", enrollmentStateFile, "current.json", "pending.json", "journal.db"} {
+	for _, name := range []string{"session.json", "node.pem", "agent.env", enrollmentStateFile} {
 		if exists(n.path(name)) {
 			return false
 		}
 	}
-	return true
+	return !hasNodeHistory(n.dir)
+}
+
+// A node without an issued session cannot have run a journal or returned
+// from an expired certificate, even if the primary state file is gone.
+func hasNodeHistory(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return true
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		switch name {
+		case "current.json", "pending.json", "return-request.json", "journal.db", "journal.db-wal", "journal.db-shm", "journal.db-journal":
+			return true
+		}
+		if number, ok := strings.CutPrefix(name, "node-"); ok && strings.HasSuffix(number, ".pem") {
+			if _, err := strconv.ParseUint(strings.TrimSuffix(number, ".pem"), 10, 64); err == nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func exists(path string) bool {
@@ -279,5 +353,8 @@ func (s nodeInstallConfig) environment(c sessionConfig) ([]byte, error) {
 		return nil, errNodeConfig
 	}
 	fmt.Fprintf(&env, "%s='%s'\n", runtimeConfigEnv, raw)
+	if env.Len() > nodeFileLimit {
+		return nil, errNodeConfig
+	}
 	return env.Bytes(), nil
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json/v2"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -18,6 +19,7 @@ import (
 type nodeState struct {
 	setup                nodeInstallConfig
 	session              sessionConfig
+	sessionMissing       bool
 	env                  []byte
 	configured           bool
 	request, fingerprint string
@@ -34,27 +36,69 @@ func (n nodeCommand) status() error {
 }
 
 func (n nodeCommand) show(state nodeState) error {
-	c := state.session
-	_, _ = fmt.Fprintf(n.output, "local status %s role=%s target=%s\n", state.phase(), c.Role, c.TargetID)
-	if c.valid() {
-		_, _ = fmt.Fprintf(n.output, "agent %s generation=%d certificate-expires=%s\n",
-			c.AgentID, state.generation, state.expires.UTC().Format(time.RFC3339))
-		if state.configured {
-			_, _ = fmt.Fprintf(n.output, "environment %s\n", n.path("agent.env"))
+	report := n.report(state)
+	if n.jsonStatus {
+		raw, err := json.Marshal(report)
+		if err != nil {
+			return err
 		}
-	} else if state.request != "" {
-		_, _ = fmt.Fprintf(n.output, "enrollment %s fingerprint sha256:%s request-expires=%s\n",
-			state.request, state.fingerprint, state.expires.UTC().Format(time.RFC3339))
+		_, err = n.output.Write(append(raw, '\n'))
+		return err
+	}
+	_, _ = fmt.Fprintf(n.output, "local status %s role=%s target=%s\n", report.Phase, report.Role, report.TargetID)
+	if report.Generation != 0 {
+		_, _ = fmt.Fprintf(n.output, "agent %s generation=%d certificate-expires=%s\n",
+			report.AgentID, report.Generation, report.CertificateExpiresAt.Format(time.RFC3339))
+		if report.Environment != "" {
+			_, _ = fmt.Fprintf(n.output, "environment %s\n", report.Environment)
+		} else {
+			_, _ = fmt.Fprintln(n.output, "environment missing")
+		}
+	} else if report.EnrollmentID != "" {
+		_, _ = fmt.Fprintf(n.output, "enrollment %s fingerprint %s request-expires=%s\n",
+			report.EnrollmentID, report.Fingerprint, report.RequestExpiresAt.Format(time.RFC3339))
 	}
 	return nil
 }
 
+// Both output formats use the same public fields. The receipt retained for
+// the initial sealing key is no longer a pending request after issuance.
+type nodeStatusReport struct {
+	Phase                string    `json:"phase"`
+	Role                 string    `json:"role"`
+	TargetID             work.ID   `json:"targetId"`
+	AgentID              work.ID   `json:"agentId,omitzero"`
+	Generation           uint64    `json:"generation,omitzero"`
+	CertificateExpiresAt time.Time `json:"certificateExpiresAt,omitzero"`
+	Environment          string    `json:"environment,omitempty"`
+	EnrollmentID         string    `json:"enrollmentId,omitempty"`
+	Fingerprint          string    `json:"fingerprint,omitempty"`
+	RequestExpiresAt     time.Time `json:"requestExpiresAt,omitzero"`
+}
+
+func (n nodeCommand) report(state nodeState) nodeStatusReport {
+	report := nodeStatusReport{Phase: state.phase(), Role: state.session.Role, TargetID: state.session.TargetID}
+	if state.session.valid() {
+		report.AgentID, report.Generation = state.session.AgentID, state.generation
+		report.CertificateExpiresAt = state.expires.UTC()
+		if state.configured {
+			report.Environment = n.path("agent.env")
+		}
+	} else if state.request != "" {
+		report.EnrollmentID, report.Fingerprint = state.request, "sha256:"+state.fingerprint
+		report.RequestExpiresAt = state.expires.UTC()
+	}
+	return report
+}
+
 func (s nodeState) phase() string {
 	switch {
-	case s.session.valid() && !s.configured:
-		return "configuration-missing"
+	case s.sessionMissing:
+		return "preparation-incomplete"
 	case s.session.valid() && !time.Now().Before(s.expires):
 		return "return-required"
+	case s.session.valid() && !s.configured:
+		return "configuration-missing"
 	case s.session.valid():
 		return "enrolled"
 	case s.request != "":
@@ -74,8 +118,18 @@ func (n nodeCommand) load() (nodeState, error) {
 	if ok, err := readReturnState(n.path("install.json"), &state.setup); err != nil || !ok || state.setup.CA != n.path("ca.pem") {
 		return state, errNodeState
 	}
-	if ok, err := readReturnState(n.path("session.json"), &state.session); err != nil || !ok {
+	ok, err := readReturnState(n.path("session.json"), &state.session)
+	if err != nil {
 		return state, errNodeState
+	}
+	if !ok {
+		// install.json is published after the CA and before the session.
+		// Only a writer may finish this interrupted first preparation.
+		if !n.fresh() {
+			return state, errNodeState
+		}
+		state.session = state.setup.session(n.dir)
+		state.sessionMissing = true
 	}
 	c := state.session
 	if !matchesNodeSetup(c, state.setup.session(n.dir)) || !state.setup.valid(c) {
@@ -132,7 +186,7 @@ func (s *nodeState) inspect(root *x509.Certificate) error {
 		}
 	}
 	if !c.valid() {
-		if exists(c.Journal) || exists(c.Certificate) && s.request == "" {
+		if hasNodeHistory(c.ReturnDirectory) || exists(c.Certificate) && s.request == "" {
 			return errNodeState
 		}
 		return nil

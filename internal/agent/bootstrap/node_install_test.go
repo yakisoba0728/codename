@@ -344,6 +344,13 @@ func TestNodeInstallConnectorUsesEnrollmentFile(t *testing.T) {
 	f.spec["WorkloadLogBytes"] = 65536
 	f.expect(f.args(), f.token(), 2, errNodeConfig.Error())
 	delete(f.spec, "WorkloadLogBytes")
+	routing := f.spec["Kubernetes"].(map[string]any)["routing"].(map[string]string)
+	routing["Controller"] = "example.test/can't-quote"
+	f.expect(f.args(), f.token(), 2, errNodeConfig.Error())
+	if exists(filepath.Join(f.dir, "install.json")) || f.served() != 0 {
+		t.Fatal("unusable environment pinned the configuration or spent a token")
+	}
+	routing["Controller"] = "example.test/gateway"
 	f.expect(f.args(), f.token(), 0, "local status enrolled")
 	f.env()
 	var registration runtimeRegistration
@@ -398,6 +405,7 @@ func TestNodeInstallPreservesLocalState(t *testing.T) {
 func TestNodeInstallStopsBeforeUseOfInvalidInputs(t *testing.T) {
 	f := newInstallFixture(t)
 	f.expect([]string{"install", "--help"}, nil, 0, nodeUsage)
+	f.expect(append(f.args(), "--json"), nil, 2, nodeUsage)
 	f.expect([]string{"install", "--state-dir", "relative"}, nil, 2, nodeUsage)
 	f.expect([]string{"install", "--state-dir", f.dir}, nil, 2, "requires --config FILE")
 	f.expect(append(f.args(), "--token", string(f.authority.token)), nil, 2, nodeUsage)
@@ -460,7 +468,18 @@ func TestNodeStatusFollowsCommittedReturnWithoutMaterializingIt(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.dir, "node.pem"), chain(1, time.Now().Add(-time.Second)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.status("return-required")
+	env := f.read("agent.env")
+	if err := os.Remove(filepath.Join(f.dir, "agent.env")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.status("return-required"), "environment missing") || f.statusJSON("return-required")["environment"] != nil {
+		t.Fatal("missing environment concealed an expired certificate")
+	}
+	before := f.served()
+	f.expect([]string{"install", "--state-dir", f.dir}, nil, 0, "local status return-required")
+	if !bytes.Equal(env, f.read("agent.env")) || f.served() != before {
+		t.Fatal("expired session did not recover its environment locally")
+	}
 	committed := returnedCredential{EnrollmentGeneration: 2, SealingKey: bytes.Repeat([]byte{1}, 32),
 		Certificate: chain(2, time.Now().Add(time.Hour))}
 	if err := writeReturnState(filepath.Join(f.dir, "current.json"), committed); err != nil {
@@ -472,10 +491,16 @@ func TestNodeStatusFollowsCommittedReturnWithoutMaterializingIt(t *testing.T) {
 	if !strings.Contains(f.status("enrolled"), "generation=2") || exists(filepath.Join(f.dir, "node-2.pem")) {
 		t.Fatal("status changed the returned identity or reported a stale generation")
 	}
-	before := f.served()
+	if err := os.Remove(filepath.Join(f.dir, "agent.env")); err != nil {
+		t.Fatal(err)
+	}
+	if report := f.statusJSON("configuration-missing"); report["generation"] != float64(2) {
+		t.Fatal("missing environment concealed the committed generation")
+	}
 	f.expect(f.args(), nil, 0, "generation=2")
-	if before != f.served() || exists(filepath.Join(f.dir, enrollmentStateFile)) {
-		t.Fatal("installation re-enrolled after return")
+	if before != f.served() || exists(filepath.Join(f.dir, enrollmentStateFile)) ||
+		exists(filepath.Join(f.dir, "node-2.pem")) || !bytes.Equal(env, f.read("agent.env")) {
+		t.Fatal("environment recovery re-enrolled or changed the returned identity")
 	}
 }
 

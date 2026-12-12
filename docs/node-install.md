@@ -79,8 +79,8 @@ codename-agent install --state-dir "$state" < /run/codename/enrollment-token
 ```
 
 최초 명령에서 `--prepare-only`를 빼고 토큰을 표준 입력으로 주면 한 번에 등록한다.
-준비 단계는 CP에 요청을 보내지 않는다. `install.json`, `ca.pem`, `session.json`을
-소유자 전용 파일로 저장하므로 이후에는 `--state-dir`만 지정해도 된다. 등록 명령은
+준비 단계는 CP에 요청을 보내지 않는다. `ca.pem`, `install.json`, `session.json` 순서로
+소유자 전용 파일을 저장하므로 이후에는 `--state-dir`만 지정해도 된다. 등록 명령은
 표준 입력에서만 토큰을 읽는다. 토큰은 설정·실행 인자·환경 변수에 넣지 않는다.
 
 에이전트는 기존 `node.key`가 있으면 읽고 없으면 Ed25519 키를 생성한다.
@@ -158,14 +158,37 @@ systemd에서는 [EnvironmentFile 규칙](research/sources-node-install.md#자�
 `status`는 로컬 파일을 읽어 판정한다. 실시간 CP 승인 여부나 워크로드 준비 여부는 확인하지 않는다.
 성공하면 종료 코드 0, 인자·설정 오류나 등록 실패·중단이면 2다. 출력은 표준 오류로 보낸다.
 
+자동화할 때는 `status --json`의 종료 코드가 0일 때만 출력된 JSON 객체 하나를 읽는다.
+오류 메시지는 기존 텍스트 형식을 유지한다.
+
+```sh
+if result=$(codename-agent status --state-dir "$state" --json 2>&1); then
+  printf '%s\n' "$result" | jq -r '.phase'
+else
+  printf '%s\n' "$result" >&2
+  exit 2
+fi
+```
+
+항상 `phase`, `role`, `targetId`를 제공한다. 결과를 기다리는 동안에는 `enrollmentId`,
+`fingerprint`(`sha256:` 포함), `requestExpiresAt`을 추가한다. 등록 후에는 `agentId`,
+`generation`, `certificateExpiresAt`을 제공하고 검증한 환경 파일이 있으면 `environment`에
+절대 경로를 표시한다. 만료 시각은 UTC 기준 RFC 3339 형식이다.
+
 | 로컬 상태 | 다음 동작 |
 |---|---|
+| `preparation-incomplete` | CA와 설치 설정을 저장한 뒤 세션을 쓰기 전에 중단됐다. `codename-agent install --state-dir "$state" --prepare-only`로 준비를 마친다. |
 | `prepared` | 저장된 접수증이 없다. 토큰을 표준 입력으로 넣어 `install`을 실행한다. |
 | `awaiting-result` | `codename-agent install --state-dir "$state" < /dev/null`로 같은 키와 접수증으로 결과를 조회한다. 이미 승인됐으면 인증서를 받는다. Docker가 중지돼도 조회할 수 있다. |
-| `configuration-missing` | 등록이 완료됐지만 환경 파일이 없다. 같은 명령으로 `agent.env`를 다시 만든다. |
+| `configuration-missing` | 등록이 완료됐지만 환경 파일이 없다. `codename-agent install --state-dir "$state" --prepare-only`로 `agent.env`를 다시 만든다. |
 | `enrolled` | 인증서와 실행 설정이 있다. 재실행해도 토큰을 읽거나 등록을 요청하지 않는다. |
-| `return-required` | 인증서가 만료됐다. 같은 실행 설정으로 시작해 기존 복귀 절차를 진행한다. `return-request.json`의 지문과 관리 화면의 복귀 요청을 대조한다. |
+| `return-required` | 인증서가 만료됐다. `environment missing`이 표시되거나 JSON에 `environment`가 없으면 먼저 위와 같이 환경 파일을 복구한다. 같은 실행 설정으로 시작해 `return-request.json`의 지문과 관리 화면의 복귀 요청을 대조한다. |
 
+- 최초 준비 중 `ca.pem`만 저장됐다면 원래 `--config`를 다시 지정한다. 세션이 없는데 접수증,
+  인증서, 저널 또는 복귀 기록이 남아 있으면 자동으로 세션을 만들지 않는다. 백업을 확인한다.
+- `status`는 파일을 복구하지 않는다. `install --prepare-only`는 등록 결과를 조회하지 않고
+  이미 등록된 노드에서만 누락된 환경 파일을 복구한다. 이 복구에는 토큰, Docker 연결, CP 접속이
+  필요 없다. 일반 `install`로도 복구할 수 있다. 내용이나 권한이 다른 기존 파일은 덮어쓰지 않는다.
 - 일시적인 연결 실패에는 등록 명령이 10초 간격으로 재시도한다. 결과 미확정이나 중단으로
   끝나도 기존 상태를 보존한다. CP가 거절·만료를 확정하면 접수증을 비우고 두 키는 유지한다.
   운영자가 새 토큰을 발급해 다시 진행할 수 있다.
