@@ -87,16 +87,17 @@ func (t tool) result(response apiResponse, args object, problem *jsonschema.Reso
 		if !validSchema(t.output, payload) || !sanitize(payload) {
 			return nil, internalError()
 		}
-		if t.ID == "getAppLogs" {
-			limitLogPage(payload, args)
-		}
 		limit := t.textLimit
 		if limit == 0 {
 			limit = untrustedTextBudget
 		}
 		budget := textBudget{remaining: limit}
-		if budget.project(payload) && t.ID == "getAppLogs" {
-			payload["truncated"] = true
+		if t.ID == "getAppLogs" {
+			if !budget.projectLogPage(payload, args) {
+				return nil, internalError()
+			}
+		} else {
+			budget.project(payload)
 		}
 		if !validSchema(t.output, payload) {
 			return nil, internalError()

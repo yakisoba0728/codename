@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -133,6 +134,51 @@ func TestServeStdioMissingAPI(t *testing.T) {
 	}
 }
 
+func TestServeStdioCancellationDuringStartup(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	client := &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		cancel()
+		return nil, r.Context().Err()
+	})}
+	api, err := openapi.NewClientWithResponses("http://localhost", openapi.WithHTTPClient(client))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ServeStdio(ctx, bytes.NewReader(testSpec(t)), api, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("세션 시작 중 취소: %v", err)
+	}
+}
+
+func TestToolSessionCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		input, err := document{}.compile(object{"type": "object"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		probe := tool{input: input, call: func(ctx context.Context, _ *openapi.ClientWithResponses, _ json.RawMessage) (apiResponse, error) {
+			calls++
+			cancel()
+			synctest.Wait()
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				t.Fatalf("세션 종료 후 REST 요청 상태: %v", ctx.Err())
+			}
+			return apiResponse{}, ctx.Err()
+		}}
+		// The SDK request context is independent of the stdio session.
+		handler := probe.handler(session, nil, nil, planScope{})
+		req := &mcpsdk.CallToolRequest{Params: &mcpsdk.CallToolParamsRaw{}}
+		requireRPC(t, handler, req, jsonrpc.CodeInternalError)
+		requireRPC(t, handler, req, jsonrpc.CodeInternalError)
+		if calls != 1 {
+			t.Fatalf("취소한 세션에서 추가 REST 호출 발생: %d건", calls)
+		}
+	})
+}
+
 func TestServeStdioEOF(t *testing.T) {
 	spec := testSpec(t)
 	in, out, err := os.Pipe()
@@ -181,7 +227,7 @@ func TestToolResults(t *testing.T) {
 		return apiResponse{status: 200, media: jsonMedia, body: []byte(`{"items":[],"truncated":false}`)}, nil
 	}
 	api := new(openapi.ClientWithResponses)
-	handler := logs.handler(api, problem, planScope{})
+	handler := logs.handler(t.Context(), api, problem, planScope{})
 	req := &mcpsdk.CallToolRequest{Params: &mcpsdk.CallToolParamsRaw{}}
 	requireRPC(t, handler, req, jsonrpc.CodeInvalidParams)
 	req.Params.Arguments = []byte(`{"orgId":"00000000-0000-4000-8000-000000000001","projectId":"00000000-0000-4000-8000-000000000001","environmentId":"00000000-0000-4000-8000-000000000001","appId":"00000000-0000-4000-8000-000000000001","limit":1}`)
@@ -347,6 +393,30 @@ func TestLogTextBudgetDoesNotSplitUTF8(t *testing.T) {
 	nested := object{"items": []any{object{"stream": "runtime", "entry": block}}}
 	if !budget.project(nested) || block["text"] != "가나" || block["truncated"] != true || budget.remaining != 2 {
 		t.Fatalf("UTF-8 잘림: %+v, 예산 %d", block, budget.remaining)
+	}
+}
+
+func TestLogPageResumeCursor(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, cursor string
+	}{
+		{"first rune exceeds budget", `{"items":[{"cursor":"row","entry":{"untrusted":true,"source":"build","text":"가","truncated":false}}],"truncated":false}`, "row"},
+		{"gap only", `{"items":[],"gaps":[{"cursor":"gap_1"},{"cursor":"gap_2"}],"truncated":true}`, "gap_2"},
+		{"upstream cursor", `{"items":[],"gaps":[{"cursor":"gap_1"}],"truncated":true,"cursor":"upstream"}`, "upstream"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := decodeObject([]byte(tc.body))
+			budget := textBudget{remaining: 1}
+			if !budget.projectLogPage(page, nil) || page["cursor"] != tc.cursor || page["truncated"] != true {
+				t.Fatalf("재개할 로그 페이지: %+v", page)
+			}
+			if rows := page["items"].([]any); len(rows) > 0 {
+				entry := rows[0].(object)["entry"].(object)
+				if entry["text"] != "" || entry["truncated"] != true {
+					t.Fatalf("첫 UTF-8 문자 절단: %+v", entry)
+				}
+			}
+		})
 	}
 }
 
