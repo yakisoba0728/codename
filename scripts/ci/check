@@ -213,10 +213,11 @@ test_migrations_backup() {
         phase_time test-migrations.checkpoint-rehearsal go test -tags integration -race -count=1 -timeout=6m \
             -covermode=atomic -coverpkg=./internal/adapters/postgres \
             -coverprofile="$evidence/postgres-checkpoint-rehearsal-coverage.out" \
-            -v -run '^TestBackupRehearsalVerifiesCheckpointArchiveLive$' ./internal/cp/bootstrap |
+            -v -run '^(TestBackupRehearsalVerifiesCheckpointArchiveLive|TestControlPlaneInstallLive)$' ./internal/cp/bootstrap |
         tee "$rehearsal_log"
     require_no_skips "$rehearsal_log"
     grep -Fq -- '--- PASS: TestBackupRehearsalVerifiesCheckpointArchiveLive (' "$rehearsal_log"
+    grep -Fq -- '--- PASS: TestControlPlaneInstallLive (' "$rehearsal_log"
     test -s "$evidence/postgres-checkpoint-restore-coverage.out"
 }
 

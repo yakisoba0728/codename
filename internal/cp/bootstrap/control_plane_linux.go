@@ -201,11 +201,10 @@ func installPlane(ctx context.Context, opts planeOptions, apply bool, output io.
 	if err != nil || state.Phase != current.Phase {
 		return errors.New("installation changed during checks, retry with the original options")
 	}
-	return state.advance(ctx, dir, systemPlaneSteps(opts, server, output), output)
+	return state.advance(ctx, dir, systemPlaneSteps(dir, opts, server, output), output)
 }
 
-func systemPlaneSteps(opts planeOptions, server *url.URL, output io.Writer) planeSteps {
-	const dir = keyFileDirectory
+func systemPlaneSteps(dir string, opts planeOptions, server *url.URL, output io.Writer) planeSteps {
 	return planeSteps{
 		configure: func(ctx context.Context, s *planeState) error {
 			ids, err := local.CreateAccounts(ctx)

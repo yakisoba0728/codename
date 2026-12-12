@@ -4,7 +4,7 @@
 
 알파 `codename`은 관리 API를 그대로 호출하는 사람·자동화용 CLI다. AI 클라이언트가 쓰는 로컬 서버는 [MCP 사용법](mcp.md#실행)을 본다.
 
-새 환경에서는 [첫 관리자 등록](first-admin.md)과 [노드 설치](node-install.md)를 먼저 진행한다.
+새 환경에서는 [컨트롤 플레인 설치](control-plane-install.md), [첫 관리자 등록](first-admin.md)과 [노드 설치](node-install.md)를 먼저 진행한다.
 운영 중에는 [서버 상태와 자원 관측](fleet-observability.md), [작업 목록과 디스패처 실측](research/backend-scaling.md)을 참고한다.
 [백엔드 기능 비교와 확장 순서](research/backend-capability-research.md)는 현재 기능과 후속 구현 제안을 구분한다.
 

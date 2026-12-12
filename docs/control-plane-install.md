@@ -1,6 +1,6 @@
 # 단일 호스트 컨트롤 플레인 설치
 
-`codename-server install control-plane`은 검증한 서버 바이너리에서 직접 실행한다. 새 설치의 네 역할과 전용 PostgreSQL 18 데이터베이스를 준비하고, 관리 API의 로컬 상태 조회까지 확인한다. 서버에 [역할별 배포 파일](../deploy/roles/)이 내장되므로 설치 호스트에 소스 트리나 개발용 VM 스크립트가 필요하지 않다.
+`codename-server install control-plane`은 검증한 서버 바이너리에서 직접 실행한다. 새 설치의 네 역할과 전용 PostgreSQL 18 데이터베이스를 준비하고, 관리 API의 로컬 상태 조회까지 확인한다. 서버에 [역할별 배포 파일](../deploy/roles/README.md)이 내장되므로 설치 호스트에 소스 트리나 개발용 VM 스크립트가 필요하지 않다.
 
 ## 먼저 준비할 항목
 
@@ -37,9 +37,13 @@ sudo "$server" install control-plane apply "${options[@]}"
 
 ## 설치 후 인계
 
-- 첫 관리자 설정에는 `/etc/codename/setup-token`을 사용한다. root 소유 `0600` 파일이며 첫 관리자와 MFA 설정은 별도 절차다. 상태는 `sudo -u codename-api /usr/local/bin/codename-server status --socket /run/codename/bootstrap/local.sock`으로 확인한다.
+- 첫 관리자 설정에는 `/etc/codename/setup-token`을 사용한다. root 소유 `0600` 파일이며 [첫 관리자 등록과 재개](first-admin.md) 절차로 MFA 설정을 마친다. 상태는 `sudo -u codename-api /usr/local/bin/codename-server status --socket /run/codename/bootstrap/local.sock`으로 확인한다.
 - 관리 클라이언트에 `/etc/codename/management-ca.pem`을 신뢰할 CA로 지정한다. 노드용 `/etc/codename/ca.pem`은 별도다. 작업 서명 키 ID는 `work-initial`, 공개 키는 `/etc/codename/work.pub`이다.
 - `/etc/codename/recovery-master.age`는 root 소유 `0400` 복구용 마스터 키 사본이다. 안전한 오프라인 위치에 옮기고 보관을 확인한다. 초기 DB 준비가 완료된 뒤 관리자 DSN도 런타임과 분리해 보관한다. 설정 토큰과 마스터 키 사본은 설치 재실행으로 다시 만들지 않는다.
+
+초기 설정이 끝나면 [로컬 진단](local-diagnostics.md)으로 네 역할의 파일을 확인하고
+[노드 설치](node-install.md)를 진행한다. 등록 승인 후 [서버 상태](fleet-observability.md)에서
+연결과 표본 시각을 확인한다.
 
 ## 중단 후 재실행
 
@@ -69,7 +73,7 @@ sudo "$server" init --resume --installation "$installation_id" \
 
 ## 외부 제품 동작의 근거
 
-- [systemd-sysusers](https://www.freedesktop.org/software/systemd/man/latest/systemd-sysusers.html)와 [systemd-tmpfiles](https://www.freedesktop.org/software/systemd/man/latest/systemd-tmpfiles.html)의 지정 파일 처리와 `--create --prefix` 동작을 따른다.
-- [systemctl](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)의 `daemon-reload`, 인스턴스 유닛 `enable --now`, `is-active`, `show` 동작을 기준으로 기동과 확인을 분리했다.
-- PostgreSQL 18의 [연결 URL](https://www.postgresql.org/docs/18/libpq-connect.html), [TLS 인증서 검증](https://www.postgresql.org/docs/18/libpq-ssl.html), [역할 생성 권한](https://www.postgresql.org/docs/18/sql-createrole.html)을 참조했다. 지원하는 URL 옵션과 루프백 예외는 이 설치 명령의 범위다.
-- [goose 공식 사용법](https://github.com/pressly/goose)에서 환경 파일과 `up` 실행 방식을 확인했다. 구체적인 이관 순서와 버전 검증은 저장소의 기존 이관 실행기를 사용한다.
+- [systemd-sysusers](research/sources-control-plane-install.md#자료-1)와 [systemd-tmpfiles](research/sources-control-plane-install.md#자료-2)의 지정 파일 처리와 `--create --prefix` 동작을 따른다.
+- [systemctl](research/sources-control-plane-install.md#자료-3)의 `daemon-reload`, 인스턴스 유닛 `enable --now`, `is-active`, `show` 동작을 기준으로 기동과 확인을 분리했다.
+- PostgreSQL 18의 [연결 URL](research/sources-control-plane-install.md#자료-4), [TLS 인증서 검증](research/sources-control-plane-install.md#자료-5), [역할 생성 권한](research/sources-control-plane-install.md#자료-6)을 참조했다. 지원하는 URL 옵션과 루프백 예외는 이 설치 명령의 범위다.
+- [goose 공식 사용법](research/sources-control-plane-install.md#자료-7)에서 환경 파일과 `up` 실행 방식을 확인했다. 구체적인 이관 순서와 버전 검증은 저장소의 기존 이관 실행기를 사용한다.

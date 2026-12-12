@@ -31,6 +31,10 @@ func (p PostgresRootProcess) InstallTestBinary(ctx context.Context, path string)
 	return p.node.CopyFileToContainer(ctx, executable, path, 0o700)
 }
 
+func (p PostgresRootProcess) InstallGoose(ctx context.Context, target string) error {
+	return p.node.CopyFileToContainer(ctx, os.Getenv("CN_TEST_GOOSE"), target, 0o700)
+}
+
 func (p PostgresRootProcess) InstallInput(ctx context.Context, data []byte, path string) error {
 	return p.node.CopyToContainer(ctx, data, path, 0o400)
 }

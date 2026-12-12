@@ -3,7 +3,7 @@
 새 설치에서 처음 한 번, **설치 호스트의 root 터미널**에서 실행합니다. 인증 앱을 준비하세요.
 등록은 로컬 Unix 소켓을 사용합니다. 관리 포트를 외부에 열 필요가 없습니다.
 
-[설치 DB 초기화와 설정 토큰](../deploy/roles/README.md#설치-db-초기화와-설정-토큰) 단계까지
+[컨트롤 플레인 설치](control-plane-install.md)를 완료하거나 [설치 DB 초기화와 설정 토큰](../deploy/roles/README.md#설치-db-초기화와-설정-토큰) 단계까지
 마치고 API 서비스를 시작하세요. 아래 예시는 API 서비스 계정이 `codename-api`이고
 `CODENAME_BOOTSTRAP_SOCKET`이 `/run/codename/bootstrap/local.sock`인 설치입니다.
 설치할 때 경로를 바꿨다면 아래 두 경로도 같은 값으로 바꾸세요.
