@@ -451,11 +451,15 @@ WHERE (org_id,id)=($1,$2)`, ref.Organization, ref.Operation)
 
 func (f deploymentSupplyFixture) checkPoolLock(t *testing.T, workerDSN string, job ports.SupplyJob) {
 	t.Helper()
-	store, err := postgres.OpenWorker(f.ctx, workerDSN, job.Scope.InstallationID, 3, time.Minute)
+	store, err := postgres.OpenWorker(f.ctx, workerDSN, job.Scope.InstallationID, 1, time.Minute)
 	require(t, err)
 	defer store.Close()
-	require(t, store.WithBuildPoolSlot(f.ctx, job, func() error {
-		err := store.WithBuildPoolSlot(f.ctx, job, func() error {
+	require(t, store.WithBuildPoolSlot(f.ctx, job, func(context.Context) error {
+		// The dedicated lock holder must not occupy the only pooled connection.
+		wait, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+		defer cancel()
+		require(t, store.QueuePool().Ping(wait))
+		err := store.WithBuildPoolSlot(wait, job, func(context.Context) error {
 			t.Error("second worker entered a one-slot pool")
 			return nil
 		})
@@ -464,7 +468,12 @@ func (f deploymentSupplyFixture) checkPoolLock(t *testing.T, workerDSN string, j
 		}
 		return nil
 	}))
-	require(t, store.WithBuildPoolSlot(f.ctx, job, func() error { return nil }))
+	ctx, stop := context.WithCancel(f.ctx)
+	defer stop()
+	if err := store.WithBuildPoolSlot(ctx, job, func(context.Context) error { stop(); return nil }); err != context.Canceled {
+		t.Fatalf("cancellation did not release build pool: %v", err)
+	}
+	require(t, store.WithBuildPoolSlot(f.ctx, job, func(context.Context) error { return nil }))
 }
 
 func (f deploymentSupplyFixture) seedSupplyReceipt(t *testing.T, job ports.SupplyJob, host work.ID) work.ID {

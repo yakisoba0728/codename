@@ -66,7 +66,7 @@ func NewRiver(pool *pgxpool.Pool, bind BinderFactory, config RiverConfig) (*Rive
 		config.Concurrency = 1
 	}
 	// LISTEN holds one pool connection while transactions and jobs still need another.
-	if pool == nil || pool.Config().MaxConns < 2 || bind == nil || config.JobTimeout <= 0 || config.RescueStuckJobsAfter <= config.JobTimeout ||
+	if config.BackupOnly && config.ProvidersOnly || pool == nil || pool.Config().MaxConns < 2 || bind == nil || config.JobTimeout <= 0 || config.RescueStuckJobsAfter <= config.JobTimeout ||
 		config.PollInterval < 0 || config.Concurrency < 1 {
 		return nil, errcode.REQ006
 	}
@@ -157,59 +157,70 @@ func (r *River) Consume(ctx context.Context, handler ports.DispatchHandler) erro
 }
 
 func (r *River) consumerConfig(handler ports.DispatchHandler) *river.Config {
+	// A dedicated role must never subscribe to maintenance, notifications
+	// or another role's queues just because shared dependencies are populated.
+	config := r.config
+	if config.BackupOnly || config.ProvidersOnly {
+		config.RetainWebhooks, config.ProcessWebhooks, config.PollGitHub, config.CollectRegistryImages = nil, nil, nil, nil
+		config.NotificationHandler = nil
+		config.IncludeProviders = false
+		if config.ProvidersOnly {
+			config.BackupHandler = nil
+		}
+	}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, stepWorker{
-		handle: handler, backup: r.config.BackupHandler, recordExecutorWait: r.config.RecordExecutorWait,
-		logger: r.config.Logger, classify: r.config.ClassifyFailure,
+		handle: handler, backup: config.BackupHandler, recordExecutorWait: config.RecordExecutorWait,
+		logger: config.Logger, classify: config.ClassifyFailure,
 	})
 	var periodic []*river.PeriodicJob
-	if r.config.RetainWebhooks != nil {
-		river.AddWorker(workers, periodicWorker[webhookRetention]{run: r.config.RetainWebhooks})
+	if config.RetainWebhooks != nil {
+		river.AddWorker(workers, periodicWorker[webhookRetention]{run: config.RetainWebhooks})
 		periodic = append(periodic, periodicInterval(time.Hour, webhookRetention{}))
 	}
-	if r.config.ProcessWebhooks != nil {
-		river.AddWorker(workers, periodicWorker[webhookProcess]{run: r.config.ProcessWebhooks})
+	if config.ProcessWebhooks != nil {
+		river.AddWorker(workers, periodicWorker[webhookProcess]{run: config.ProcessWebhooks})
 		periodic = append(periodic, periodicInterval(5*time.Second, webhookProcess{}))
 	}
-	if r.config.PollGitHub != nil {
-		river.AddWorker(workers, periodicWorker[gitHubPoll]{run: r.config.PollGitHub})
+	if config.PollGitHub != nil {
+		river.AddWorker(workers, periodicWorker[gitHubPoll]{run: config.PollGitHub})
 		periodic = append(periodic, periodicInterval(time.Minute, gitHubPoll{}))
 	}
-	if r.config.CollectRegistryImages != nil {
-		river.AddWorker(workers, periodicWorker[registryCollection]{run: r.config.CollectRegistryImages})
+	if config.CollectRegistryImages != nil {
+		river.AddWorker(workers, periodicWorker[registryCollection]{run: config.CollectRegistryImages})
 		periodic = append(periodic, periodicInterval(24*time.Hour, registryCollection{}))
 	}
 	queue := river.QueueDefault
-	if r.config.BackupOnly {
+	if config.BackupOnly {
 		queue = backupQueue
-	} else if r.config.ProvidersOnly {
+	} else if config.ProvidersOnly {
 		queue = providerQueue
 	}
-	queues := map[string]river.QueueConfig{queue: {MaxWorkers: r.config.Concurrency}}
+	queues := map[string]river.QueueConfig{queue: {MaxWorkers: config.Concurrency}}
 	if queue == river.QueueDefault {
 		// A build waits for the builder while holding a pool slot. Leave the
 		// regular worker free for unrelated rollouts and rollback requests.
-		queues[buildQueue] = river.QueueConfig{MaxWorkers: r.config.Concurrency}
+		queues[buildQueue] = river.QueueConfig{MaxWorkers: config.Concurrency}
 	}
 	if len(periodic) != 0 {
 		// Serialize supply maintenance without occupying the deployment worker.
 		queues[periodicQueue] = river.QueueConfig{MaxWorkers: 1}
 	}
-	if r.config.NotificationHandler != nil {
-		river.AddWorker(workers, notificationWorker{deliver: r.config.NotificationHandler})
-		queues[notificationQueue] = river.QueueConfig{MaxWorkers: r.config.Concurrency}
+	if config.NotificationHandler != nil {
+		river.AddWorker(workers, notificationWorker{deliver: config.NotificationHandler})
+		queues[notificationQueue] = river.QueueConfig{MaxWorkers: config.Concurrency}
 	}
-	if r.config.IncludeProviders {
-		queues[providerQueue] = river.QueueConfig{MaxWorkers: r.config.Concurrency}
+	if config.IncludeProviders {
+		queues[providerQueue] = river.QueueConfig{MaxWorkers: config.Concurrency}
 	}
-	if r.config.BackupHandler != nil {
-		queues[backupQueue] = river.QueueConfig{MaxWorkers: r.config.Concurrency}
+	if config.BackupHandler != nil {
+		queues[backupQueue] = river.QueueConfig{MaxWorkers: config.Concurrency}
 	}
 	return &river.Config{
-		Schema: schema, Logger: r.config.Logger, Workers: workers, PeriodicJobs: periodic,
+		Schema: schema, Logger: config.Logger, Workers: workers, PeriodicJobs: periodic,
 		Queues:     queues,
-		JobTimeout: r.config.JobTimeout, RescueStuckJobsAfter: r.config.RescueStuckJobsAfter,
-		FetchPollInterval: r.config.PollInterval,
+		JobTimeout: config.JobTimeout, RescueStuckJobsAfter: config.RescueStuckJobsAfter,
+		FetchPollInterval: config.PollInterval,
 	}
 }
 

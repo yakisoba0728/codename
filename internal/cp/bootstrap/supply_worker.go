@@ -16,7 +16,7 @@ func supplyDispatch(store *postgres.Store, principal ports.Principal, effects su
 	if build := effects.Build; build != nil {
 		effects.Build = func(ctx context.Context, job ports.SupplyJob) (work.ID, error) {
 			var evidence work.ID
-			err := store.WithBuildPoolSlot(ctx, job, func() error {
+			err := store.WithBuildPoolSlot(ctx, job, func(ctx context.Context) error {
 				var err error
 				evidence, err = build(ctx, job)
 				return err

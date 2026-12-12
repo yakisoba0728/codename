@@ -95,6 +95,6 @@ CN_TEST_GOOSE="$(scripts/ci/install-tool goose)" go test -tags=integration \
 
 [실제 River와 PostgreSQL 시험](../../test/integration/queue/build_dispatch_test.go)에서 Git 작업이 하나뿐인 풀 슬롯을 잡고 대기하는 동안 독립적인 OCI 배포와 롤백을 발행했다. 기존 워커는 5초가 지나도 다음 작업을 받지 못했다. 큐를 분리한 후 두 작업 모두 슬롯을 반환하기 전에 핸들러까지 도착했다. 빌더가 이미지를 만드는 과정은 대기 신호로 대체했다.
 
-[풀 슬롯](../../internal/adapters/postgres/build_pool.go)은 여전히 빌드 중 DB 트랜잭션과 연결 하나를 사용한다. 큐 분리는 같은 프로세스 안에서 작업 종류 사이의 대기를 줄인다. DB가 고갈되거나 한 빌드 풀에 요청이 몰릴 때의 처리량은 별도로 측정해야 한다.
+[풀 슬롯](../../internal/adapters/postgres/build_pool.go)은 빌드마다 전용 PostgreSQL 세션 하나를 사용한다. 워커 풀에서 분리한 연결로 세션 잠금을 유지하며 빌드 대기 중에는 트랜잭션을 열어 두지 않는다. 큐 분리는 같은 프로세스 안에서 작업 종류 사이의 대기를 줄인다. DB가 고갈되거나 한 빌드 풀에 요청이 몰릴 때의 처리량은 별도로 측정해야 한다.
 
 업그레이드할 때 새 일반 워커가 `git-build`와 `supply-periodic`을 소비하는지 확인한다. 롤백 전에는 새 작업 발행을 멈추고 두 큐의 실행·대기·예약·재시도 작업을 확인한다. 구버전 워커만 남으면 두 큐의 미완료 작업은 새 버전 소비자가 다시 기동할 때까지 대기한다.

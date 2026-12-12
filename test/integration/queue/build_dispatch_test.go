@@ -31,7 +31,7 @@ func TestBuildPoolWaitDoesNotBlockOtherSteps(t *testing.T) {
 	finished := make(chan ports.DispatchRef, 3)
 	startConsumer(t, f.ctx, dispatcher, func(ctx context.Context, n ports.DispatchNotice) error {
 		if n.DispatchRef == build.DispatchRef {
-			return f.worker.WithBuildPoolSlot(ctx, job, func() error {
+			return f.worker.WithBuildPoolSlot(ctx, job, func(ctx context.Context) error {
 				select {
 				case entered <- struct{}{}:
 				case <-ctx.Done():

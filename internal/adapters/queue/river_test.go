@@ -320,3 +320,20 @@ func TestRunBuildDeadlineFitsWorkerJob(t *testing.T) {
 		t.Fatalf("빌드 단계 기한 %s, River 작업 상한 %s", work.RunBuildTimeout, defaultJobTTL)
 	}
 }
+
+func TestDedicatedConsumersStayOnTheirQueueAfterRestart(t *testing.T) {
+	handler := func(context.Context, ports.DispatchNotice) error { return nil }
+	for _, name := range []string{providerQueue, backupQueue} {
+		r := River{config: RiverConfig{
+			Concurrency: 2, ProvidersOnly: name == providerQueue, BackupOnly: name == backupQueue, IncludeProviders: true,
+			BackupHandler: handler, PollGitHub: func(context.Context) error { return nil },
+			NotificationHandler: func(context.Context, ports.DispatchRef) (time.Duration, error) { return 0, nil },
+		}}
+		for range 2 {
+			config := r.consumerConfig(handler)
+			if len(config.Queues) != 1 || config.Queues[name].MaxWorkers != 2 || len(config.PeriodicJobs) != 0 {
+				t.Fatalf("dedicated worker %s subscribed to %v and %d scheduled jobs", name, config.Queues, len(config.PeriodicJobs))
+			}
+		}
+	}
+}
