@@ -104,3 +104,50 @@ func TestDemultiplexLogsNeverCommitsCutFrame(t *testing.T) {
 		t.Fatalf("cut payload error = %v", err)
 	}
 }
+
+func TestDemultiplexLogsFlushesOnlyCompleteLinesOnDisconnect(t *testing.T) {
+	const stamp = "2026-12-08T03:00:00Z "
+	var source bytes.Buffer
+	source.Write(logFrame(1, stamp+"first\n"+stamp+"unfinished"))
+	source.Write(logFrame(2, stamp+"second\n"))
+	cut := logFrame(1, " continuation\n"+stamp+"third\n")
+	source.Write(cut[:len(cut)-1])
+
+	// Read ahead into the broken frame so the earlier lines are still pending.
+	var got []LogLine
+	err := demultiplexLogs(bufio.NewReaderSize(&source, source.Len()), func(lines []LogLine) error {
+		got = append(got, lines...)
+		return nil
+	})
+	if !errors.Is(err, io.ErrUnexpectedEOF) || len(got) != 2 ||
+		got[0].Stderr || got[0].Text != "first" || !got[1].Stderr || got[1].Text != "second" {
+		t.Fatalf("complete lines before disconnect = %+v, err = %v", got, err)
+	}
+}
+
+func TestDemultiplexLogsReportsFlushFailureOnCutHeader(t *testing.T) {
+	data := append(logFrame(1, "2026-12-08T03:00:00Z first\n"), 1)
+	failed := errors.New("spool unavailable")
+	err := demultiplexLogs(bufio.NewReader(bytes.NewReader(data)), func([]LogLine) error { return failed })
+	if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, failed) {
+		t.Fatalf("expected read and emit errors, got %v", err)
+	}
+}
+
+func TestDemultiplexLogsWaitsForEndOfOversizedLine(t *testing.T) {
+	const stamp = "2026-12-08T03:00:00Z "
+	var source bytes.Buffer
+	source.Write(logFrame(1, stamp+strings.Repeat("x", maxLogLine+100)))
+	source.Write(logFrame(2, stamp+"between\n"))
+	// A timestamp in the discarded suffix must not consume another replay position.
+	source.Write(logFrame(1, stamp+"continuation\n"+stamp+"next\n"))
+	var got []LogLine
+	err := demultiplexLogs(bufio.NewReader(&source), func(lines []LogLine) error {
+		got = append(got, lines...)
+		return nil
+	})
+	if err != nil || len(got) != 3 || !got[0].Stderr || got[0].Text != "between" ||
+		got[1].Stderr || got[1].Text != strings.Repeat("x", maxLogLine) || got[2].Stderr || got[2].Text != "next" {
+		t.Fatalf("split oversized line produced %d records, err = %v", len(got), err)
+	}
+}

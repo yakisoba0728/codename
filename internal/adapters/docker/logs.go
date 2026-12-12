@@ -16,6 +16,7 @@ import (
 
 const (
 	maxLogLine   = 16 << 10
+	maxLogStamp  = 64
 	maxLogFrame  = 1 << 20
 	logBatchSize = 64
 )
@@ -86,7 +87,9 @@ func demultiplexLogs(source *bufio.Reader, emit func([]LogLine) error) error {
 			return batch.flush()
 		}
 		if err != nil {
-			return err
+			// Flush only complete lines from earlier frames. A cut payload
+			// may have already written a newline into a partial buffer.
+			return errors.Join(err, batch.flush())
 		}
 		if err := batch.lines(&partial[channel], channel == 1); err != nil {
 			return err
@@ -123,11 +126,14 @@ type logBatch struct {
 func (b *logBatch) lines(buffer *bytes.Buffer, stderr bool) error {
 	for {
 		end := bytes.IndexByte(buffer.Bytes(), '\n')
-		if end < 0 && buffer.Len() <= maxLogLine+64 {
-			return nil
-		}
 		if end < 0 {
-			end = buffer.Len()
+			// Keep the timestamp, separator and text prefix until a newline
+			// or clean EOF. A continuation must never start another record.
+			const prefix = maxLogStamp + 1 + maxLogLine
+			if buffer.Len() > prefix {
+				buffer.Truncate(prefix)
+			}
+			return nil
 		}
 		if err := b.add(buffer.Next(end), stderr); err != nil {
 			return err
@@ -157,7 +163,7 @@ func (b *logBatch) flush() error {
 
 func parseLogLine(line []byte, stderr bool) (LogLine, bool) {
 	stamp, text, ok := bytes.Cut(line, []byte(" "))
-	if !ok || len(stamp) > 64 {
+	if !ok || len(stamp) > maxLogStamp {
 		return LogLine{}, false
 	}
 	at, err := time.Parse(time.RFC3339Nano, string(stamp))
