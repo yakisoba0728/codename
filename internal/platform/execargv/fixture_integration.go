@@ -270,6 +270,20 @@ func StartProductFixtureEnrollment(ctx context.Context, binary string, env []str
 	return startProductFixtureAgent(ctx, binary, []string{"enroll"}, env, token, output)
 }
 
+// StartProductFixtureNode runs the install and status flows in an isolated node directory.
+func StartProductFixtureNode(ctx context.Context, binary, dir, config string, status bool, input io.Reader, output io.Writer) (*os.Process, func() error, error) {
+	if !filepath.IsAbs(dir) || config != "" && (!filepath.IsAbs(config) || status) {
+		return nil, nil, ErrPolicy
+	}
+	args := []string{"install", "--state-dir", dir}
+	if status {
+		args[0] = "status"
+	} else if config != "" {
+		args = append(args, "--config", config)
+	}
+	return startProductFixtureAgent(ctx, binary, args, nil, input, output)
+}
+
 func startProductFixtureAgent(ctx context.Context, binary string, args, env []string, input io.Reader, output io.Writer) (*os.Process, func() error, error) {
 	if !filepath.IsAbs(binary) || filepath.Base(binary) != "codename-agent" {
 		return nil, nil, ErrPolicy

@@ -67,7 +67,7 @@ phase_time r2.coverage.build go test -tags integration -c -o "$binary" ./test/in
 : >"$evidence/r2-process.log"
 if in_part enrollment; then
     phase_time r2.coverage.private-image-pull product_coverage '^TestR4ProductPrivateImagePull$'
-    phase_time r2.coverage.enrollment product_coverage '^TestR2(AgentEnrollmentCommand|RegistrationProcesses|SignerEnrollmentIndex)$'
+    phase_time r2.coverage.enrollment product_coverage '^TestR2(AgentEnrollmentCommand|NodeInstallation|RegistrationProcesses|SignerEnrollmentIndex)$' TestR2NodeInstallation
 fi
 if in_part product; then
     phase_time r2.coverage.product product_coverage \
