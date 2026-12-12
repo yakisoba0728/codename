@@ -1,0 +1,27 @@
+{
+  "documents": [
+    {
+      "apiVersion": "codename.example/v1alpha1",
+      "kind": "Application",
+      "metadata": {"name": "hello"},
+      "spec": {
+        "source": {"image": "registry.example.test/team/hello:workload"},
+        "services": {
+          "web": {
+            "type": "web",
+            "availability": "replicated",
+            "ports": [{"name": "http", "port": 8080, "protocol": "http"}]
+          }
+        },
+        "placements": [
+          {
+            "name": "default",
+            "service": "web",
+            "groupRef": "00000000-0000-4000-8000-000000000001",
+            "replicas": 1
+          }
+        ]
+      }
+    }
+  ]
+}

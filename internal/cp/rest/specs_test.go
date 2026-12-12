@@ -3,11 +3,40 @@ package rest
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 )
+
+func TestFirstDeploymentDocument(t *testing.T) {
+	raw, err := os.ReadFile("../../../docs/examples/application.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input server.SpecInput
+	if err := json.Unmarshal(raw, &input); err != nil {
+		t.Fatal(err)
+	}
+	docs, _, issues := reviewSpecInput(documentsPointer("validateSpec"), input.Documents)
+	if len(issues) != 0 || len(docs) != 1 || docs[0].key() != "Application/hello" {
+		t.Fatalf("first deployment example must match its creation key: %+v", issues)
+	}
+	api := newAdvisoryAPI(t)
+	for _, action := range []string{"validateSpec", "diffSpec", "planSpecApply"} {
+		api.calls = nil
+		op, _ := api.operation(action)
+		body := map[string]any{"documents": input.Documents}
+		if action == "planSpecApply" {
+			body["baseGenerations"] = map[string]int{"Application/hello": 0}
+		}
+		status, code := api.send(op.method, advisoryPath(op.path, nil), body)
+		if status != http.StatusNotFound || code != errcode.RES001 || len(api.calls) != 1 {
+			t.Fatalf("%s: example did not reach authorization: %d %s", action, status, code)
+		}
+	}
+}
 
 func TestSpecValidateGitURLRequest(t *testing.T) {
 	api := newAdvisoryAPI(t)

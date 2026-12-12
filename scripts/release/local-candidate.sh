@@ -88,13 +88,10 @@ if [[ -f docs/control-plane-install.md ]]; then
     install -m 0755 -- "$goose" "$bundle/linux-amd64/goose"
     "$syft" scan "file:$bundle/linux-amd64/goose" --quiet --source-name goose \
         --source-version "$goose_version" -o "spdx-json=$bundle/sbom/goose.spdx.json"
-    mkdir -p -- "$bundle/docs" "$bundle/tools" "$bundle/scripts/release"
-    cp -- docs/*.md "$bundle/docs/"
+    mkdir -p -- "$bundle/tools" "$bundle/scripts/release"
+    cp -R -- docs "$bundle/"
     cp -- tools/versions.lock "$bundle/tools/"
     cp -- scripts/release/{README.md,verify-local-candidate.sh} "$bundle/scripts/release/"
-    if [[ -d docs/examples ]]; then
-        cp -R -- docs/examples "$bundle/docs/"
-    fi
 fi
 cp -- "$public_key" "$bundle/cosign.pub"
 
