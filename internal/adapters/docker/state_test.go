@@ -58,6 +58,26 @@ func TestFenceSurvivesRetirement(t *testing.T) {
 	}
 }
 
+func commitStandaloneInstance(t *testing.T, e *Executor, in runtime.ResolvedPlacement, operation work.ID) runtime.AppliedResource {
+	t.Helper()
+	root, lock, err := e.lock(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close(); _ = lock.Close() }()
+	if err := e.recordFence(root, in); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.recordApplied(root, in, operationEnvelope(t, in, operation)); err != nil {
+		t.Fatal(err)
+	}
+	state, err := e.readFence(root, in.Resource.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state.Applied
+}
+
 func TestStandaloneFenceRestoresOnlyItsOwnDiscardedCandidate(t *testing.T) {
 	for _, tc := range []struct {
 		name                           string
@@ -72,33 +92,14 @@ func TestStandaloneFenceRestoresOnlyItsOwnDiscardedCandidate(t *testing.T) {
 			e := fakeExecutor(t)
 			in := testPlacement()
 			operation := work.ID{8}
-			apply := func() runtime.AppliedResource {
-				t.Helper()
-				root, lock, err := e.lock(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer func() { _ = root.Close(); _ = lock.Close() }()
-				if err := e.recordFence(root, in); err != nil {
-					t.Fatal(err)
-				}
-				if err := e.recordApplied(root, in, operationEnvelope(t, in, operation)); err != nil {
-					t.Fatal(err)
-				}
-				state, err := e.readFence(root, in.Resource.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return state.Applied
-			}
 			in.RestartOrdinal = 2
-			apply()
+			commitStandaloneInstance(t, e, in, operation)
 			in.Resource.Generation++
 			in.Resource.Fence++
 			operation = work.ID{9}
 			in.RevisionID, in.RestartOrdinal = work.ID{6}, 0
-			apply()
-			apply()
+			commitStandaloneInstance(t, e, in, operation)
+			commitStandaloneInstance(t, e, in, operation)
 			in.Resource.Fence++
 			in.Docker.Operation = runtime.DockerRetire
 			if tc.retirePrevious {
@@ -108,7 +109,7 @@ func TestStandaloneFenceRestoresOnlyItsOwnDiscardedCandidate(t *testing.T) {
 				operation = work.ID{20}
 			}
 			for range 2 {
-				got := apply()
+				got := commitStandaloneInstance(t, e, in, operation)
 				if got.RevisionID != tc.want.Revision || got.RestartOrdinal != tc.want.Ordinal || got.Generation != in.Resource.Generation {
 					t.Fatalf("applied = %+v, want instance %+v", got, tc.want)
 				}
