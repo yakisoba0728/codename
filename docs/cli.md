@@ -114,6 +114,17 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 - `Failed`에 등록된 오류 코드가 있으면 그 코드의 종료 값을 사용한다. 예를 들어 `E-BUILD-001`·`E-RUN-002`는 종료 1이다. 코드가 없거나 알 수 없으면 종료 8이며 JSON·YAML은 받은 작업을 그대로 출력한다.
 - `PartiallyApplied`·`Held`는 `E-WORK-002`, `Cancelled`는 `E-WORK-003`으로 종료한다(종료 8).
 
+### 실행 중인 앱의 복제 수 변경
+
+`codename app scale`은 대상 배치의 `placementRef`, 현재 앱의 `baseGeneration`, 원하는 총 복제 수 `replicas`로 변경을 계획한다. 서버 고정이나 볼륨 연결이 없는 `replicated` 서비스에 적용한다. 실행 중인 배치에는 현재와 다른 양수를 지정한다.
+
+| 런타임 | 지원 범위 | 적용 조건 |
+|---|---|---|
+| Docker | 최대 32개까지 증설 | 기존 호스트를 유지하고 새 복제본마다 사용 가능한 별도 호스트가 필요하다. 축소는 지원하지 않는다. |
+| Kubernetes | 1~100개로 증설 또는 축소 | 복제 수 변경을 지원하는 커넥터 하나가 연결돼 있어야 한다. 현재 리비전이 비밀을 참조하면 요청을 거절한다. |
+
+지원하지 않는 변경은 희망 상태를 저장하기 전에 거절한다. 요청이 접수된 뒤에는 반환된 작업 ID로 `codename operation wait`를 실행해 배포 결과를 확인한다.
+
 ## 비대화식 사용
 
 - 비대화식 CLI는 `--from-stdin`, `--step-up-stdin`, `--totp-stdin` 또는 명령의 별도 입력 플래그로 지정한 경우에만 stdin을 읽는다.
