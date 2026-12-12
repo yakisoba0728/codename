@@ -323,9 +323,11 @@ func (files checkpointKeyFiles) backup(ref *ports.BackupCheckpointKey, recipient
 func restoreLocalCheckpointKey(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("checkpoint key restore", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	var maxBytes int64
+	archiveSizeFlag(flags, &maxBytes)
 	digest := flags.String("from", "", "verified backup artifact digest")
 	kitPath := flags.String("recovery-kit", "", "offline recovery kit")
-	if flags.Parse(args) != nil || flags.NArg() != 0 || *digest == "" || *kitPath == "" {
+	if flags.Parse(args) != nil || flags.NArg() != 0 || *digest == "" || *kitPath == "" || maxBytes < 1 {
 		return errcode.CLI001
 	}
 	installation, err := work.ParseID(os.Getenv("CODENAME_INSTALLATION_ID"))
@@ -356,7 +358,7 @@ func restoreLocalCheckpointKey(ctx context.Context, args []string) error {
 		return errcode.REQ006
 	}
 	err = withCheckpointKeyFiles(func(files checkpointKeyFiles) error {
-		return files.restore(ctx, installation, artifact, kit, verify, root, restoreStart.openArchive)
+		return files.restore(ctx, installation, artifact, kit, verify, root, maxBytes, restoreStart.openArchive)
 	})
 	if err != nil {
 		return localKeyRestoreFailure(err)
@@ -365,7 +367,7 @@ func restoreLocalCheckpointKey(ctx context.Context, args []string) error {
 }
 
 func (files checkpointKeyFiles) restore(ctx context.Context, installation work.ID, artifact work.Digest,
-	kit restoreKit, verify, root ed25519.PublicKey,
+	kit restoreKit, verify, root ed25519.PublicKey, maxBytes int64,
 	openArchive func(restoreStart, work.ID) (*backup.Archive, work.ID, func(), error),
 ) error {
 	scratch, err := os.MkdirTemp("", "codename-checkpoint-restore-")
@@ -374,7 +376,7 @@ func (files checkpointKeyFiles) restore(ctx context.Context, installation work.I
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 	archive, organization, release, err := openArchive(restoreStart{
-		storage: os.Getenv("CODENAME_BACKUP_CREDENTIAL_FILE"), scratch: scratch,
+		storage: os.Getenv("CODENAME_BACKUP_CREDENTIAL_FILE"), scratch: scratch, maxBytes: maxBytes,
 	}, installation)
 	if err != nil {
 		return err

@@ -335,6 +335,19 @@ func (a *Archive) open(ctx context.Context, m Manifest, installation work.ID, ke
 	if target == nil {
 		return nil
 	}
+	// Preflight gets a separate read of the authenticated dump. Never
+	// hand the target a partially consumed stream or refetch remote parts.
+	if inspector, ok := target.(interface {
+		PreflightRestore(context.Context, io.Reader) error
+	}); ok {
+		inspection, err := decryptFile(file, identity)
+		if err != nil {
+			return err
+		}
+		if err := inspector.PreflightRestore(ctx, inspection); err != nil {
+			return err
+		}
+	}
 	// Authenticate the final age chunk before allowing any restore SQL to run.
 	plain, err = decryptFile(file, identity)
 	if err != nil {

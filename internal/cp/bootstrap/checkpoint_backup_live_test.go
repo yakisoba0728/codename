@@ -28,10 +28,12 @@ import (
 )
 
 func TestBackupRehearsalVerifiesCheckpointArchiveLive(t *testing.T) {
+	t.Run("migration-compatibility", testBackupMigrationCompatibility)
 	ctx, sourceDSN, node := testkit.PostgresWithRootProcess(t)
 	source, err := url.Parse(sourceDSN)
 	requireKeyTest(t, err)
-	installCheckpointBackupFixture(t, ctx, source)
+	checkpointFixtureSQL(t, ctx, source, testkit.PostgresInstallSQL(t, "../../../db", source.Path[1:]))
+	migrateCheckpointFixture(t, ctx, source, "up")
 
 	dir := t.TempDir()
 	requireKeyTest(t, os.Chmod(dir, 0700))
@@ -207,7 +209,7 @@ func TestBackupRehearsalVerifiesCheckpointArchiveLive(t *testing.T) {
 			requireKeyTest(t, err)
 			requireKeyTest(t, os.WriteFile(passfile, append(writerLine, readerLine...), 0600))
 			copiedKeys := false
-			var restore backup.RestoreTarget = checkpointBackupTool(t, dsn, passfile)
+			var restore backup.RestoreTarget = archiveRestoreTarget{checkpointBackupTool(t, dsn, passfile)}
 			changes := map[string]string{
 				"target-database-acl":    "GRANT TEMP ON DATABASE " + database + " TO PUBLIC",
 				"missing-default-select": "ALTER DEFAULT PRIVILEGES FOR ROLE codename_migrator IN SCHEMA codename REVOKE SELECT ON TABLES FROM codename_backup",
@@ -344,9 +346,8 @@ func (restore checkpointRestoreFunc) Restore(ctx context.Context, dump io.Reader
 	return restore(ctx, dump)
 }
 
-func installCheckpointBackupFixture(t *testing.T, ctx context.Context, source *url.URL) {
+func migrateCheckpointFixture(t *testing.T, ctx context.Context, source *url.URL, command ...string) {
 	t.Helper()
-	checkpointFixtureSQL(t, ctx, source, testkit.PostgresInstallSQL(t, "../../../db", source.Path[1:]))
 	target := *source
 	query := target.Query()
 	query.Set("options", "-crole=codename_migrator")
@@ -355,8 +356,8 @@ func installCheckpointBackupFixture(t *testing.T, ctx context.Context, source *u
 	requireKeyTest(t, os.WriteFile(path, []byte("GOOSE_DRIVER=postgres\nGOOSE_DBSTRING="+target.String()+"\n"), 0600))
 	migrations, err := filepath.Abs("../../../db/migrations")
 	requireKeyTest(t, err)
-	testkit.RunPostgresFixtureCommand(t, ctx, os.Getenv("CN_TEST_GOOSE"), "",
-		"-env", path, "-dir", migrations, "-table", "codename_migrations.goose_db_version", "up")
+	args := []string{"-env", path, "-dir", migrations, "-table", "codename_migrations.goose_db_version"}
+	testkit.RunPostgresFixtureCommand(t, ctx, os.Getenv("CN_TEST_GOOSE"), "", append(args, command...)...)
 }
 
 func checkpointFixtureSQL(t *testing.T, ctx context.Context, access *url.URL, statement string, variables ...string) string {

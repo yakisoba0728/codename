@@ -8,10 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/codename-dev/codename/db/migrations"
@@ -25,7 +22,7 @@ import (
 
 // ErrMigrationSchema reports a database schema outside this release's
 // embedded migrations, which the migration executor refuses before any DDL.
-var ErrMigrationSchema = errors.New("the database schema is outside this release's migrations")
+var ErrMigrationSchema = migrations.ErrSchema
 
 // runExpand is the candidate's internal "upgrade expand --version <version>",
 // which the installed tool runs with a fixed argv and an empty environment.
@@ -84,7 +81,7 @@ func expandSchema(ctx context.Context, dsn, goose string, installation work.ID) 
 	if err != nil {
 		return err
 	}
-	versions, err := embeddedVersions()
+	versions, err := migrations.Versions()
 	if err != nil {
 		return err
 	}
@@ -110,23 +107,6 @@ func expandSchema(ctx context.Context, dsn, goose string, installation work.ID) 
 	return checkSchema(ctx, lock, versions, true)
 }
 
-func embeddedVersions() ([]int64, error) {
-	names, err := fs.Glob(migrations.Files, "*.sql")
-	if err != nil || len(names) == 0 {
-		return nil, errors.Join(ErrMigrationSchema, err)
-	}
-	versions := make([]int64, 0, len(names))
-	for _, name := range names {
-		prefix, _, _ := strings.Cut(name, "_")
-		version, err := strconv.ParseInt(prefix, 10, 64)
-		if err != nil || version < 1 {
-			return nil, fmt.Errorf("%w: embedded migration %s", ErrMigrationSchema, name)
-		}
-		versions = append(versions, version)
-	}
-	return versions, nil
-}
-
 // checkSchema keeps the run inside the binary's compatibility range: every
 // applied migration is an embedded one recorded once, and after goose all of
 // them are applied.
@@ -135,16 +115,5 @@ func checkSchema(ctx context.Context, lock *postgres.Migrations, versions []int6
 	if err != nil {
 		return err
 	}
-	for version, count := range applied {
-		if !slices.Contains(versions, version) {
-			return fmt.Errorf("%w: migration %d is not part of this release", ErrMigrationSchema, version)
-		}
-		if count != 1 {
-			return fmt.Errorf("%w: migration %d is recorded %d times", ErrMigrationSchema, version, count)
-		}
-	}
-	if complete && len(applied) != len(versions) {
-		return fmt.Errorf("%w: %d of %d migrations are applied", ErrMigrationSchema, len(applied), len(versions))
-	}
-	return nil
+	return migrations.Check(versions, applied, complete)
 }

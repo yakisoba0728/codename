@@ -41,6 +41,15 @@ type restoreFunc func(context.Context, io.Reader) error
 
 func (f restoreFunc) Restore(ctx context.Context, r io.Reader) error { return f(ctx, r) }
 
+type inspectingTarget struct {
+	RestoreTarget
+	check func(context.Context, io.Reader) error
+}
+
+func (target inspectingTarget) PreflightRestore(ctx context.Context, stream io.Reader) error {
+	return target.check(ctx, stream)
+}
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -90,15 +99,22 @@ func TestArchiveVerifiesBeforeRestore(t *testing.T) {
 		}
 		return nil
 	})
-	must(t, archive.Restore(ctx, loaded, installation, key, identity, target))
+	inspect := func(_ context.Context, stream io.Reader) error {
+		_, err := io.CopyN(io.Discard, stream, 10)
+		return err
+	}
+	must(t, archive.Restore(ctx, loaded, installation, key, identity, inspectingTarget{target, inspect}))
 
 	reject := restoreFunc(func(context.Context, io.Reader) error {
 		t.Fatal("unverified backup reached restore")
 		return nil
 	})
+	interrupted := inspectingTarget{reject, func(context.Context, io.Reader) error { return context.Canceled }}
+	requireError(t, archive.Restore(ctx, loaded, installation, key, identity, interrupted), context.Canceled)
+	must(t, archive.Restore(ctx, loaded, installation, key, identity, target))
 	check := func(manifest Manifest, scope work.ID, want error) {
 		t.Helper()
-		if err := archive.Restore(ctx, manifest, scope, key, identity, reject); !errors.Is(err, want) {
+		if err := archive.Restore(ctx, manifest, scope, key, identity, interrupted); !errors.Is(err, want) {
 			t.Fatalf("restore error %v, want %v", err, want)
 		}
 	}
@@ -239,4 +255,31 @@ func TestArchiveLocalReadFailurePreservesCause(t *testing.T) {
 	plain, err = decryptArchive(bytes.NewReader(cipher.Bytes()[:16<<10]), key)
 	must(t, err)
 	requireError(t, authenticateArchive(plain), ErrIntegrity)
+}
+
+func TestArchiveSizeLimitAtRestoreBoundary(t *testing.T) {
+	const defaultLimit int64 = 32 << 30
+	objects := memoryObjects{}
+	dir := privateDir(t)
+	public, sign := newSigningKey(t)
+	recipient, identity, err := GenerateRecoveryKey()
+	must(t, err)
+	t.Cleanup(identity.Destroy)
+	key, err := age.ParseHybridRecipient(recipient)
+	must(t, err)
+	for _, size := range []int64{defaultLimit, defaultLimit + 1} {
+		m := Manifest{Installation: installation, CreatedAt: now, Size: size, Digest: work.Digest{1}}
+		m.Signature, err = sign(m.signingInput())
+		must(t, err)
+		objects[manifestKey(m.Digest)], err = sealManifest(m, key)
+		must(t, err)
+		for _, limit := range []int64{defaultLimit, 40 << 30} {
+			archive, err := NewArchive(objects, dir, limit)
+			must(t, err)
+			_, err = archive.LoadManifest(t.Context(), m.Digest, installation, public, identity)
+			if (err == nil) != (size <= limit) {
+				t.Fatalf("size %d, limit %d: %v", size, limit, err)
+			}
+		}
+	}
 }

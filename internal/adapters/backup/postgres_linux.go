@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -163,7 +164,7 @@ func (p *Postgres) DumpWithEvidence(ctx context.Context, out io.Writer) (*ports.
 }
 
 func (p *Postgres) dumpSnapshot(ctx context.Context, out io.Writer, snapshot string) error {
-	return p.run(ctx, true, snapshot, func(stream *os.File) error {
+	return p.run(ctx, true, snapshot, nil, func(stream *os.File) error {
 		_, err := io.Copy(out, stream)
 		return err
 	})
@@ -171,13 +172,59 @@ func (p *Postgres) dumpSnapshot(ctx context.Context, out io.Writer, snapshot str
 
 // Restore loads into a fresh, isolated CP database with its database roles already provisioned.
 func (p *Postgres) Restore(ctx context.Context, archive io.Reader) error {
-	return p.run(ctx, false, "", func(stream *os.File) error {
+	return p.run(ctx, false, "", nil, func(stream *os.File) error {
 		_, err := io.Copy(stream, archive)
 		return err
 	})
 }
 
-func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, copyArchive func(*os.File) error) error {
+// ArchivedMigrations extracts only goose's COPY data, without a database
+// connection. pg_restore may finish before reaching the end of the FIFO.
+func (p *Postgres) ArchivedMigrations(ctx context.Context, archive io.Reader) (map[int64]int, error) {
+	var history []byte
+	err := p.run(ctx, false, "", &history, func(stream *os.File) error {
+		_, err := io.Copy(stream, archive)
+		if errors.Is(err, syscall.EPIPE) {
+			return nil // The child must still exit successfully.
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer clear(history)
+	return migrationCounts(string(history)), nil
+}
+
+// The product uses pg_dump custom format and goose's PostgreSQL table.
+// Never execute or log pg_restore's SQL. Unknown layouts fail closed.
+func migrationCounts(sql string) map[int64]int {
+	const header = "COPY codename_migrations.goose_db_version (id, version_id, is_applied, tstamp) FROM stdin;\n"
+	_, data, ok := strings.Cut(sql, "\n"+header)
+	if !ok || strings.Contains(data, header) {
+		return nil
+	}
+	applied := make(map[int64]int)
+	for row := range strings.Lines(data) {
+		if row == "\\.\n" {
+			return applied
+		}
+		fields := strings.Split(row, "\t")
+		if len(fields) != 4 || (fields[2] != "t" && fields[2] != "f") {
+			return nil
+		}
+		version, err := strconv.ParseInt(fields[1], 10, 64)
+		if err != nil || version < 0 {
+			return nil
+		}
+		if version > 0 && fields[2] == "t" {
+			applied[version]++
+		}
+	}
+	return nil
+}
+
+func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, history *[]byte, copyArchive func(*os.File) error) error {
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 	dir, err := os.MkdirTemp(p.dir, "postgres-")
@@ -189,7 +236,7 @@ func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, copyArch
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		return &os.PathError{Op: "mkfifo", Path: fifo, Err: err}
 	}
-	executable, args, err := p.executable(dir, fifo, dump, snapshot)
+	executable, args, err := p.executable(dir, fifo, dump, snapshot, history != nil)
 	if err != nil {
 		return executableConfigurationError(err)
 	}
@@ -199,12 +246,15 @@ func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, copyArch
 	}
 	defer func() { _ = root.Close() }()
 	run := func() error {
-		_, err := executable.Run(ctx, nil, args...)
+		result, err := executable.Run(ctx, nil, args...)
 		if errors.Is(err, execargv.ErrPolicy) {
 			return executableConfigurationError(err)
 		}
 		if err != nil {
 			return ErrPostgres
+		}
+		if history != nil {
+			*history = result.Stdout
 		}
 		return nil
 	}
@@ -286,14 +336,18 @@ func waitForRestoreReader(ctx context.Context, root *os.Root, exited <-chan stru
 	}
 }
 
-func (p *Postgres) executable(dir, fifo string, dump bool, snapshot string) (execargv.ApprovedExecutable, []string, error) {
+func (p *Postgres) executable(dir, fifo string, dump bool, snapshot string, inspect bool) (execargv.ApprovedExecutable, []string, error) {
 	program := p.dump
 	args := []string{"--no-password", "--dbname=" + p.connection, "--role=codename_backup", "--format=custom", "--no-sync",
 		"--schema=codename", "--schema=codename_queue", "--schema=codename_migrations", "--file=" + fifo}
 	if snapshot != "" {
 		args = append(args, "--snapshot="+snapshot)
 	}
-	if !dump {
+	if inspect {
+		program = p.restore
+		args = []string{"--no-password", "--format=custom", "--data-only", "--schema=codename_migrations",
+			"--table=goose_db_version", "--file=-", fifo}
+	} else if !dump {
 		program = p.restore
 		args = []string{"--no-password", "--dbname=" + p.connection, "--role=codename_migrator", "--single-transaction", "--exit-on-error", "--format=custom", fifo}
 	}

@@ -132,3 +132,36 @@ func TestCheckpointSeedRejectsSymbolicLinkAsInput(t *testing.T) {
 		t.Fatalf("symbolic link returned %v, want invalid input", err)
 	}
 }
+
+func TestBackupAndRestoreShareArchiveSizeLimit(t *testing.T) {
+	common := []string{"--socket", "/socket", "--worker-uid", "1000", "--backup-credential-file", "/credential",
+		"--scratch", "/scratch", "--dsn-file", "/dsn", "--postgres-tool", "/tool"}
+	run := append([]string{"run", "--recipient", "recipient", "--signing-key-file", "/key"}, common...)
+	verify := append([]string{"verify", "--read-credential-file", "/reader", "--recovery-key-file", "/identity",
+		"--verification-key-file", "/public"}, common...)
+	restore := []string{"--from", "digest", "--recovery-kit", "/kit", "--storage-file", "/storage",
+		"--dsn-file", "/dsn", "--postgres-tool", "/tool", "--scratch", "/scratch", "--db-logins-file", "/logins"}
+	for _, tc := range []struct {
+		flag []string
+		want int64
+	}{
+		{nil, 32 << 30},
+		{[]string{"--max-bytes", "42949672960"}, 40 << 30},
+		{[]string{"--max-bytes", "0"}, 0},
+		{[]string{"--max-bytes", "-1"}, 0},
+		{[]string{"--max-bytes", "9223372036854775808"}, 0},
+	} {
+		check := func(command string, limit int64, err error) {
+			t.Helper()
+			if (err == nil) != (tc.want > 0) || limit != tc.want {
+				t.Fatalf("%s %v: got %d, %v, want %d", command, tc.flag, limit, err, tc.want)
+			}
+		}
+		for _, args := range [][]string{run, verify} {
+			input, err := parseArchiveCommand(append(args, tc.flag...))
+			check(args[0], input.maxBytes, err)
+		}
+		input, err := parseRestoreStart(append(restore, tc.flag...))
+		check("restore", input.maxBytes, err)
+	}
+}

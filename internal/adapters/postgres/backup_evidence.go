@@ -85,7 +85,14 @@ func verifyRestoredDatabaseEvidence(ctx context.Context, tx pgx.Tx, expected por
 	if rows != expected.Rows {
 		return restoreEvidenceMismatch("organization row counts")
 	}
-	return nil
+	applied, err := appliedMigrations(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := CheckBackupMigrations(applied); err != nil {
+		return errcode.New(errcode.BACKUP001, err)
+	}
+	return checkRecoverySchema(ctx, tx)
 }
 
 func checkRestoredTenantBoundaries(ctx context.Context, tx pgx.Tx) error {

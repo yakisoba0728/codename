@@ -144,3 +144,19 @@ func TestPostgresPreservesPassfileReadFailure(t *testing.T) {
 		t.Fatalf("NewPostgres returned %v, want the passfile read failure", err)
 	}
 }
+
+func TestMigrationCountsRequireCompleteGooseCopy(t *testing.T) {
+	const header = "\nCOPY codename_migrations.goose_db_version (id, version_id, is_applied, tstamp) FROM stdin;\n"
+	const row = "2\t145\tt\t2026-12-01 00:00:00\n"
+	const end = "\\.\n"
+	counts := migrationCounts(header + "1\t0\tt\tstamp\n" + row + row + "3\t150\tf\tstamp\n" + end)
+	if len(counts) != 1 || counts[145] != 2 {
+		t.Fatalf("migration counts = %v", counts)
+	}
+	for _, sql := range []string{row + end, header + row, header + row + end + header + row + end, header + "1\t145\n" + end,
+		header + "1\tbad\tt\tstamp\n" + end, header + "1\t145\t?\tstamp\n" + end} {
+		if migrationCounts(sql) != nil {
+			t.Fatal("accepted missing, partial, duplicated or malformed COPY data")
+		}
+	}
+}

@@ -177,7 +177,7 @@ func (s restoreStart) importArchive(ctx context.Context, installation work.ID, i
 		return errcode.New(errcode.REQ006, err)
 	}
 	return postgres.OnImportedBackupTarget(ctx, input.dsn, s.passfile, func(ctx context.Context) error {
-		return applyBackupArchive(ctx, archive, manifest, installation, input.public, recoveryKey, tool, &staged)
+		return applyBackupArchive(ctx, archive, manifest, installation, input.public, recoveryKey, archiveRestoreTarget{tool}, &staged)
 	}, func(ctx context.Context) error {
 		if err := validateRestoredCheckpointKey(ctx, files.admin, installation, input.kit, staged.CheckpointSigning); err != nil {
 			return err
@@ -219,7 +219,7 @@ func (s restoreStart) openArchive(installation work.ID) (*backup.Archive, work.I
 	if err != nil {
 		return nil, work.ID{}, nil, errcode.New(errcode.REQ006, err)
 	}
-	archive, err := backup.NewArchive(objects, s.scratch, 32<<30)
+	archive, err := backup.NewArchive(objects, s.scratch, s.maxBytes)
 	if err != nil {
 		release()
 		return nil, work.ID{}, nil, backupLocalInputFailure(err)
