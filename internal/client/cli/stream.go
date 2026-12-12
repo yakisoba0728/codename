@@ -21,45 +21,69 @@ type streamResult struct {
 	reason client.StreamEndReason
 }
 
-type streamMode uint8
+type streamMode struct {
+	follow    bool
+	operation client.UID
+	done      <-chan struct{}
+}
 
-const (
-	streamPage streamMode = iota
-	streamFollow
-	streamWait
-)
+var streamPage = streamMode{}
 
 func (s *session) streamLogs(ctx context.Context, api client.ClientInterface, input request, guard protector) error {
 	params, err := decode[client.GetAppLogsParams](input.params)
 	if err != nil {
 		return err
 	}
+	// --follow selects NDJSON even when the saved output is JSON or YAML.
+	s.output = "ndjson"
 	mode := streamPage
-	if params.Follow != nil && *params.Follow {
-		mode = streamFollow
-	}
-	cursor := ""
-	if params.Cursor != nil {
-		cursor = *params.Cursor
-	}
-	for {
+	mode.follow = params.Follow != nil && *params.Follow
+	_, err = s.streamPages(ctx, params.Cursor, guard, mode, func(cursor *string) (reply, error) {
+		params.Cursor = cursor
 		response, err := api.GetAppLogs(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params)
 		if err != nil {
-			return executionError(err)
+			return reply{}, executionError(err)
 		}
-		result, err := s.consumeStream(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, cursor, mode)
-		if err != nil || mode != streamFollow || !result.resume() {
-			return err
+		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+	})
+	return err
+}
+
+func (s *session) streamPages(ctx context.Context, cursor *string, guard protector, mode streamMode, open func(*string) (reply, error)) (streamResult, error) {
+	mode.done = ctx.Done()
+	var result streamResult
+	if cursor != nil {
+		result.cursor = *cursor
+	}
+	for ctx.Err() == nil {
+		previous := result.cursor
+		response, err := open(cursor)
+		if err == nil {
+			result, err = s.consumeStream(response, guard, previous, mode)
 		}
-		if cursor == result.cursor {
-			if result.reason == client.StreamEndReasonLimit || !delay(ctx, time.Second) {
-				return issue(errcode.PLATFORM002, "stream", "")
+		if ctx.Err() != nil {
+			break
+		}
+		if err != nil || !mode.follow || !result.resume() {
+			return result, err
+		}
+		if previous == result.cursor {
+			if result.reason == client.StreamEndReasonLimit {
+				return result, issue(errcode.PLATFORM002, "stream", "")
+			}
+			// An idle operation may already be held. Check its state before
+			// opening another long-lived request.
+			if nonzeroID(mode.operation) {
+				return result, nil
+			}
+			if !delay(ctx, time.Second) {
+				break
 			}
 			continue
 		}
-		cursor = result.cursor
-		params.Cursor = &cursor
+		cursor = new(result.cursor)
 	}
+	return result, issue(errcode.CLI002, "stream", "")
 }
 
 func (r streamResult) resume() bool {
@@ -70,14 +94,24 @@ func (s *session) consumeStream(response reply, guard protector, cursor string, 
 	defer func() { _ = response.body.Close() }()
 	result := streamResult{cursor: cursor}
 	if response.status != 200 {
-		return result, readProblem(response, guard)
+		err := readProblem(response, guard)
+		// A 410 on either stream always refers to the cursor.
+		if response.status == 410 && !errors.Is(err, errcode.STREAM001) {
+			err = issue(errcode.STREAM001, "", "")
+		}
+		return result, err
 	}
 	if media(response.mime) != ndjsonType {
 		return result, issue(errcode.PLATFORM001, "response", "")
 	}
-	reader := bufio.NewReaderSize(response.body, maxRecord+1)
+	reader := bufio.NewReaderSize(response.body, maxRecord)
 	for range 1000 {
 		line, err := reader.ReadSlice('\n')
+		select {
+		case <-mode.done:
+			return result, issue(errcode.CLI002, "stream", "")
+		default:
+		}
 		if err != nil {
 			if errors.Is(err, bufio.ErrBufferFull) {
 				return result, issue(errcode.PLATFORM001, "response", "")
@@ -92,56 +126,87 @@ func (s *session) consumeStream(response reply, guard protector, cursor string, 
 	return result, issue(errcode.PLATFORM002, "stream", "")
 }
 
-func (s *session) streamRecord(line []byte, result *streamResult, guard protector, mode streamMode) (bool, error) {
-	var record struct {
-		Kind   string
-		Cursor string
-		At     time.Time
-		Phase  client.OperationPhase
-	}
-	invalid := issue(errcode.PLATFORM001, "response", "")
-	if !guard.safe(line) || json.Unmarshal(line, &record) != nil || record.At.IsZero() {
-		return false, invalid
-	}
-	switch record.Kind {
-	case "log", "progress", "gap":
-		if !validCursor(record.Cursor) {
-			return false, invalid
-		}
-		result.cursor = record.Cursor
-	case "heartbeat":
-		if record.Cursor != "" {
-			return false, invalid
-		}
-	case "end":
-		var end client.StreamEnd
-		if json.Unmarshal(line, &end) != nil || !end.Reason.Valid() ||
-			(end.Cursor != nil && !validCursor(*end.Cursor)) {
-			return false, invalid
-		}
-		result.reason = end.Reason
-		if end.Problem != nil {
-			// Public diagnostics are rendered from the registry; remote free text never becomes a CLI diagnostic.
-			return true, streamFailure(end.Reason)
-		}
-		if mode == streamFollow && result.resume() {
-			// Resume only from the last record actually written to stdout.
-			return true, nil
-		}
-	default:
-		return false, invalid
-	}
-	if _, err := s.Stdout.Write(append(bytes.Clone(line), '\n')); err != nil {
-		return false, invalid
-	}
-	s.streamStarted = true
-	// Held can leave the server stream open. Re-read the operation before
-	// deciding whether to stop or to follow a resolution that already ran.
-	held := mode == streamWait && record.Kind == "progress" && record.Phase == client.OperationPhaseHeld
-	return record.Kind == "end" || held, streamFailure(result.reason)
+type streamHeader struct {
+	Kind         string
+	Cursor       *string
+	At           time.Time
+	Phase        client.OperationPhase
+	OperationRef *client.UID
+	Reason       client.StreamEndReason
+	Problem      *wireProblem
 }
 
-func streamFailure(reason client.StreamEndReason) error {
+func (h streamHeader) valid(operation client.UID) bool {
+	if h.At.IsZero() || h.Cursor != nil && !validCursor(*h.Cursor) {
+		return false
+	}
+	if nonzeroID(operation) && h.OperationRef != nil && *h.OperationRef != operation {
+		return false
+	}
+	if h.Kind != "end" && h.Problem != nil {
+		return false
+	}
+	switch h.Kind {
+	case "log", "gap":
+		return h.Cursor != nil
+	case "progress":
+		return h.Cursor != nil && h.Phase.Valid() && h.OperationRef != nil
+	case "heartbeat":
+		return h.Cursor == nil
+	case "end":
+		return h.Reason.Valid()
+	}
+	return false
+}
+
+func (s *session) streamRecord(line []byte, result *streamResult, guard protector, mode streamMode) (bool, error) {
+	var record streamHeader
+	if !guard.safe(line) || json.Unmarshal(line, &record) != nil || !record.valid(mode.operation) {
+		return false, issue(errcode.PLATFORM001, "response", "")
+	}
+	if record.Kind == "end" {
+		result.reason = record.Reason
+		if record.Problem != nil {
+			return true, record.endProblem(guard)
+		}
+		if mode.follow && result.resume() {
+			return true, nil
+		}
+	}
+	data := append(bytes.Clone(line), '\n')
+	if n, err := s.Stdout.Write(data); err != nil || n != len(data) {
+		return false, issue(errcode.PLATFORM001, "response", "")
+	}
+	s.streamStarted = true
+	// Only a complete data record commits a cursor. An end may advertise a
+	// different position and a heartbeat never advances the stream.
+	if record.Kind != "end" && record.Cursor != nil {
+		result.cursor = *record.Cursor
+	}
+	if err := streamFailure(result.reason); err != nil {
+		return true, err
+	}
+	// Held can leave the server stream open. Re-read the operation before
+	// deciding whether to stop or to follow a resolution that already ran.
+	held := nonzeroID(mode.operation) && record.Kind == "progress" && record.Phase == client.OperationPhaseHeld
+	return record.Kind == "end" || held, nil
+}
+
+func (h streamHeader) endProblem(guard protector) error {
+	// Never forward remote diagnostic text, or treat an embedded problem as
+	// a successful end or a request to resume.
+	problem := problemFailure(*h.Problem, guard)
+	if err := streamFailure(h.Reason); err != nil {
+		err.requestID = problem.requestID
+		return err
+	}
+	if entry, ok := errcode.Lookup(problem.code); !ok || entry.HTTPStatus != problem.status {
+		return issue(errcode.PLATFORM001, "response", "")
+	}
+	return problem
+}
+
+func streamFailure(reason client.StreamEndReason) *failure {
 	switch reason {
 	case client.StreamEndReasonRevoked:
 		return issue(errcode.STREAM002, "", "")
@@ -205,13 +270,17 @@ func (s *session) waitForOperation(ctx context.Context, api, streamAPI client.Cl
 }
 
 func (s *session) track(ctx context.Context, api, streamAPI client.ClientInterface, id client.UID, params client.StreamOperationParams, guard protector, emit bool) ([]byte, error) {
+	streamComplete := false
 	for {
-		cursor, err := s.readProgress(ctx, streamAPI, id, params, guard, emit)
-		if stop := canceled(ctx, id.String()); stop != nil {
-			return nil, stop
-		}
-		if err != nil && !errors.Is(err, errcode.PLATFORM002) {
-			return nil, operationError(err, id)
+		if !streamComplete {
+			result, err := s.readProgress(ctx, streamAPI, id, params, guard, emit)
+			if err != nil {
+				return nil, operationError(err, id)
+			}
+			streamComplete = emit && result.reason == client.StreamEndReasonComplete
+			if result.cursor != "" {
+				params.Cursor = &result.cursor
+			}
 		}
 		data, done, err := s.operationState(ctx, api, id, guard)
 		if stop := canceled(ctx, id.String()); stop != nil {
@@ -220,33 +289,37 @@ func (s *session) track(ctx context.Context, api, streamAPI client.ClientInterfa
 		if done || err != nil && !errors.Is(err, errcode.PLATFORM002) {
 			return data, err
 		}
-		if cursor != "" {
-			params.Cursor = &cursor
-		}
 		if !delay(ctx, time.Second) {
 			return nil, canceled(ctx, id.String())
 		}
 	}
 }
 
-func (s *session) readProgress(ctx context.Context, api client.ClientInterface, id client.UID, params client.StreamOperationParams, guard protector, emit bool) (string, error) {
-	response, err := api.StreamOperation(ctx, id, &params)
-	if err != nil {
-		return "", executionError(err)
-	}
-	cursor := ""
-	if params.Cursor != nil {
-		cursor = *params.Cursor
-	}
+func (s *session) readProgress(ctx context.Context, api client.ClientInterface, id client.UID, params client.StreamOperationParams, guard protector, emit bool) (streamResult, error) {
 	sink := *s
 	if !emit {
 		sink.Stdout = io.Discard
 	}
-	result, err := sink.consumeStream(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, cursor, streamWait)
+	mode := streamMode{operation: id, follow: emit}
+	result, err := sink.streamPages(ctx, params.Cursor, guard, mode, func(cursor *string) (reply, error) {
+		params.Cursor = cursor
+		response, err := api.StreamOperation(ctx, id, &params)
+		if err != nil {
+			return reply{}, executionError(err)
+		}
+		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+	})
 	if emit {
 		s.streamStarted = sink.streamStarted
 	}
-	return result.cursor, err
+	if stop := canceled(ctx, id.String()); stop != nil {
+		return result, stop
+	}
+	// A state lookup can recover a wait, but cannot replace lost NDJSON.
+	if !emit && errors.Is(err, errcode.PLATFORM002) {
+		return result, nil
+	}
+	return result, err
 }
 
 func (s *session) operationState(ctx context.Context, api client.ClientInterface, id client.UID, guard protector) ([]byte, bool, error) {
