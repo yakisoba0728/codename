@@ -21,9 +21,9 @@ func (s HistorySource) Next(ctx context.Context, filter Filter, after, through u
 	case entry.Phase != "":
 		return records.Progress(entry.Position, entry.Target, entry.At, entry.Phase, nil)
 	case entry.GapReason != "":
-		reason := UpstreamGap
-		if entry.GapReason == string(SpoolGap) {
-			reason = SpoolGap
+		reason := GapReason(entry.GapReason)
+		if reason != RetentionGap && reason != SpoolGap {
+			reason = UpstreamGap
 		}
 		return records.Gap(entry.Position, entry.Target, entry.At, reason)
 	default:
