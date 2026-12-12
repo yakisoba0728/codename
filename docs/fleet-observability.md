@@ -29,9 +29,9 @@ Linux 서버 에이전트는 `server-metrics-v1`을 협상한 세션에서만 10
 | `memoryBytes` | `/proc/meminfo`의 `(MemTotal - MemAvailable) × 1024`로 계산한 사용량 추정치다. 커널의 회수 가능 메모리 추정에 따라 달라진다. |
 | `diskBytes` | 에이전트에서 보이는 `/` 파일시스템의 사용량이다. `statfs`의 `(f_blocks - f_bfree) × f_frsize`를 쓰며 `f_frsize`가 0인 경우 `f_bsize`를 사용한다. 예약된 미사용 블록은 사용량에 포함하지 않는다. |
 
-CPU 분자에서 idle, iowait, steal은 제외한다. guest와 guest_nice는 이미 user와 nice에 반영된다. 첫 표본, CPU 수 변경, 누적값 감소, 시간 증가량이 없는 구간에는 CPU를 생략한다. 커널은 일부 환경에서 iowait가 감소할 수 있다고 설명한다. [Linux 커널의 proc 문서](https://docs.kernel.org/filesystems/proc.html)와 [게스트 CPU 시간 집계 코드](https://github.com/torvalds/linux/blob/master/kernel/sched/cputime.c#L130-L151)를 참고한다.
+CPU 분자에서 idle, iowait, steal은 제외한다. guest와 guest_nice는 이미 user와 nice에 반영된다. 첫 표본, CPU 수 변경, 누적값 감소, 시간 증가량이 없는 구간에는 CPU를 생략한다. 커널은 일부 환경에서 iowait가 감소할 수 있다고 설명한다. [Linux 커널의 proc 문서](research/sources-fleet-observability.md#자료-1)와 [게스트 CPU 시간 집계 코드](research/sources-fleet-observability.md#자료-2)를 참고한다.
 
-메모리 추정의 범위는 [커널의 meminfo 설명](https://docs.kernel.org/filesystems/proc.html#meminfo)에 따른다. 디스크 블록과 가용량의 차이 및 계산 단위는 [statfs(2)](https://man7.org/linux/man-pages/man2/statfs.2.html)와 [statvfs(3)](https://man7.org/linux/man-pages/man3/statvfs.3.html)에 설명되어 있다. 컨테이너에서 실행할 경우 proc과 루트 마운트가 호스트와 다른 범위를 보여줄 수 있다. 별도 마운트, 전체 물리 디스크 합계, cgroup 한도, 개별 서비스의 사용량은 이 값에서 추론할 수 없다.
+메모리 추정의 범위는 [커널의 meminfo 설명](research/sources-fleet-observability.md#자료-3)에 따른다. 디스크 블록과 가용량의 차이 및 계산 단위는 [statfs(2)](research/sources-fleet-observability.md#자료-4)와 [statvfs(3)](research/sources-fleet-observability.md#자료-5)에 설명되어 있다. 컨테이너에서 실행할 경우 proc과 루트 마운트가 호스트와 다른 범위를 보여줄 수 있다. 별도 마운트, 전체 물리 디스크 합계, cgroup 한도, 개별 서비스의 사용량은 이 값에서 추론할 수 없다.
 
 ## 운영 확인 순서
 

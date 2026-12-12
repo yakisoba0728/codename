@@ -11,9 +11,9 @@
   운영 mTLS 원본(기본 7443)에 접속할 수 있어야 한다.
 - 노드에는 검증한 `codename-agent`와 Linux Docker Engine이 필요하다. 설치 명령은 Unix 소켓에서
   버전만 조회한다. 런타임과 같은 기준으로 Linux 및 협상된 API 1.57 이상을 확인한다.
-  [Docker Engine API 버전 표](https://docs.docker.com/reference/api/engine/#api-version-matrix)와
+  [Docker Engine API 버전 표](research/sources-node-install.md#자료-1)와
   `docker version`의 서버 값을 확인한다. 예를 들어 Docker 29.10은 1.57을 지원한다.
-  [Docker의 Linux 권한 안내](https://docs.docker.com/engine/install/linux-postinstall/)에 따르면
+  [Docker의 Linux 권한 안내](research/sources-node-install.md#자료-2)에 따르면
   일반적인 root 소유 데몬의 `docker` 그룹에는 호스트 root 수준의 권한이 있다.
 - 설치와 실행에는 같은 전용 계정을 쓴다. 소켓에 접근할 수 있고 상태 디렉터리를 만들 수
   있어야 한다. 상위 경로는 미리 준비한다. 상태 디렉터리는 절대 경로의 실제 디렉터리로
@@ -140,7 +140,7 @@ Docker 환경에는 `CODENAME_GATEWAY`, `STATE_DIRECTORY`, `CODENAME_AGENT_SESSI
 프로세스가 종료되면 같은 환경으로 다시 시작한다. 관리 호스트에서는
 `codename agent show --agent-id "$AGENT_ID" -o json`으로 CP가 관측한 상태를 확인한다.
 
-systemd에서는 [EnvironmentFile 규칙](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#EnvironmentFile=)에
+systemd에서는 [EnvironmentFile 규칙](research/sources-node-install.md#자료-3)에
 따라 `EnvironmentFile=/var/lib/codename-node/agent.env`와
 `ExecStart=/usr/local/bin/codename-agent --gateway ${CODENAME_GATEWAY}`를 사용한다.
 [기존 예시 유닛](../deploy/systemd/codename-agent.service)은 `DynamicUser=yes`와 다른 환경 파일
@@ -200,7 +200,7 @@ systemd에서는 [EnvironmentFile 규칙](https://www.freedesktop.org/software/s
 
 이 명령은 Gateway 프로필의 로컬 설정을 준비하고 `enrollmentFile`로 세션을 연결한다.
 커넥터 실행 환경에는 `CODENAME_AGENT_SESSION_CONFIG`를 설정하지 않는다.
-[Pod의 ServiceAccount 사용법](https://kubernetes.io/docs/tasks/run-application/access-api-from-pod/)에 따라
+[Pod의 ServiceAccount 사용법](research/sources-node-install.md#자료-4)에 따라
 API 서버 인증서와 일치하는 주소, 해당 클러스터의 CA와 토큰 파일 경로를 지정한다. 토큰 원문은
 커넥터 안에 둔다. 설치 중에는 Kubernetes API를 호출하지 않는다. 서비스 계정 접근, RBAC,
 라우팅과 네트워크 증거는 실행 중 커넥터가 확인한다. 이 명령은 기존 Helm 설치 흐름을 변경하지 않는다.
