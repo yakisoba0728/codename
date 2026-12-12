@@ -36,6 +36,7 @@ func TestHistoryTimeBounds(t *testing.T) {
 	}{
 		{"operations", readOperationHistory},
 		{"events", readEventHistory},
+		{"audit", readAuditHistory},
 	} {
 		for _, tc := range []struct {
 			name                             string

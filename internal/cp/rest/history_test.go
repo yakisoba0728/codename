@@ -157,3 +157,51 @@ func TestEventHistoryPaginatesAcrossOrganizationTies(t *testing.T) {
 		t.Fatalf("authorized organizations %v", store.authorized)
 	}
 }
+
+func TestAuditHistoryBindsTheSameInstantAcrossTimeZones(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	store := &historyStore{}
+	s, ctx := historyServer(t, store)
+	org := server.UID{1}
+	for _, req := range []server.ListAuditRequestObject{
+		{}, {OrgId: org, Params: server.ListAuditParams{From: new(time.Time)}},
+		{OrgId: org, Params: server.ListAuditParams{Until: new(time.Time)}},
+	} {
+		if _, err := s.listAudit(ctx, req); !errors.Is(err, errcode.REQ001) {
+			t.Fatalf("audit %+v: %v", req, err)
+		}
+	}
+	store.read = func(q ports.HistoryQuery) []ports.HistoryRecord {
+		if q.Kind != "audit" || q.Scope.OrganizationID != (work.ID{1}) || q.Filter != "deploy" ||
+			q.From != at || q.Until != at.Add(time.Second) {
+			t.Fatalf("unexpected audit query %+v", q)
+		}
+		if q.Before.IsZero() {
+			return []ports.HistoryRecord{{At: at, ID: work.ID{2}}, {At: at, ID: work.ID{1}}}
+		}
+		if !q.Before.Equal(at) || q.BeforeID != (work.ID{2}) {
+			t.Fatalf("wrong audit cursor %+v", q)
+		}
+		return []ports.HistoryRecord{{At: at, ID: work.ID{1}}}
+	}
+	zone := time.FixedZone("KST", 9*60*60)
+	req := server.ListAuditRequestObject{OrgId: org, Params: server.ListAuditParams{
+		PageSize: new(1), Action: new("deploy"), From: new(at.In(zone)), Until: new(at.Add(time.Second).In(zone)),
+	}}
+	response, err := s.listAudit(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Params.PageToken = response.(server.ListAudit200JSONResponse).NextPageToken
+	if req.Params.PageToken == nil {
+		t.Fatal("missing audit cursor")
+	}
+	req.Params.From, req.Params.Until = &at, new(at.Add(time.Second))
+	if _, err := s.listAudit(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	req.Params.Until = new(at.Add(2 * time.Second))
+	if _, err := s.listAudit(ctx, req); !errors.Is(err, errcode.REQ002) {
+		t.Fatalf("changed audit time range: %v", err)
+	}
+}

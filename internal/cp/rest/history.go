@@ -137,9 +137,12 @@ func (s *strictServer) listTokens(ctx context.Context, req server.ListTokensRequ
 
 func (s *strictServer) listAudit(ctx context.Context, req server.ListAuditRequestObject) (server.ListAuditResponseObject, error) {
 	p := req.Params
-	ref := s.hierarchyRef(req.OrgId, server.UID{}, server.UID{})
-	rows, next, err := s.history(ctx, "listAudit", ports.HistoryQuery{Scope: ref, Kind: "audit", Filter: deref(p.Action),
-		From: deref(p.From), Until: deref(p.Until)}, p.PageSize, p.PageToken)
+	query, err := s.historyFilters(&req.OrgId, nil, nil, nil, nil, p.From, p.Until)
+	if err != nil {
+		return nil, err
+	}
+	query.Kind, query.Filter = "audit", deref(p.Action)
+	rows, next, err := s.history(ctx, "listAudit", query, p.PageSize, p.PageToken)
 	if err != nil {
 		return nil, err
 	}

@@ -36,7 +36,7 @@ func (s *IdentityStore) ReadHistory(ctx context.Context, input ports.HistoryQuer
 func readAuditHistory(ctx context.Context, q *sqlgen.Queries, input ports.HistoryQuery) ([]ports.HistoryRecord, error) {
 	rows, err := q.ReadAuditHistory(ctx, sqlgen.ReadAuditHistoryParams{
 		OrgID: postgresID(input.Scope.OrganizationID), ActionFilter: input.Filter,
-		FromAt: timestamp(input.From), UntilAt: timestamp(input.Until), BeforeAt: timestamp(input.Before),
+		FromAt: historyBound(input.From), UntilAt: historyBound(input.Until), BeforeAt: timestamp(input.Before),
 		BeforeID: postgresID(input.BeforeID), PageLimit: input.Limit,
 	})
 	result := make([]ports.HistoryRecord, 0, len(rows))
