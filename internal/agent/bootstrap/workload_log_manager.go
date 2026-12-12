@@ -153,10 +153,19 @@ func (m *workloadLogManager) spool(scope journal.WorkloadScope) (*spool.Spool, e
 
 func (m *workloadLogManager) follow(ctx context.Context, scope journal.WorkloadScope, queue *spool.Spool) {
 	src := docker.LogSource{Resource: scope.Resource, Revision: scope.Revision, Application: scope.Application, RestartOrdinal: scope.RestartOrdinal}
+	delay := m.config.Poll
 	for ctx.Err() == nil {
 		reader := workloadReader{queue: queue}
 		_ = m.config.Engine.FollowWorkloadLogs(ctx, src, reader.resume, reader.append)
-		timer := time.NewTimer(m.config.Poll)
+		if reader.advanced {
+			delay = m.config.Poll
+		}
+		timer := time.NewTimer(delay)
+		// A stopped, single-stream container can return its entire history
+		// and immediately close. Back off only on consecutive empty reads.
+		if !reader.advanced && delay < 30*time.Second {
+			delay = min(2*delay, 30*time.Second)
+		}
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -170,21 +179,23 @@ func (m *workloadLogManager) follow(ctx context.Context, scope journal.WorkloadS
 type workloadReader struct {
 	queue           *spool.Spool
 	current, replay [2]spool.Position
+	advanced        bool
 }
 
 func (r *workloadReader) resume(container string) (time.Time, error) {
-	var since time.Time
 	for i, name := range []string{"stdout", "stderr"} {
 		position, err := r.queue.Position(sha256.Sum256([]byte(container + "\x00" + name)))
 		if err != nil {
 			return time.Time{}, err
 		}
 		r.current[i], r.replay[i] = position, position
-		if position.Seen != 0 && (since.IsZero() || position.UnixNano < since.UnixNano()) {
-			since = time.Unix(0, position.UnixNano).UTC()
-		}
 	}
-	return since, nil
+	// Docker has one "since" for both streams. The first unread line of
+	// either stream may predate a committed line on the other stream.
+	if r.current[0].Seen == 0 || r.current[1].Seen == 0 {
+		return time.Time{}, nil
+	}
+	return time.Unix(0, min(r.current[0].UnixNano, r.current[1].UnixNano)).UTC(), nil
 }
 
 func (r *workloadReader) append(lines []docker.LogLine) error {
@@ -220,6 +231,9 @@ func (r *workloadReader) append(lines []docker.LogLine) error {
 		}
 	}
 	_, err := r.queue.AppendWithPositions(inputs, positions...)
+	if err == nil {
+		r.advanced = true
+	}
 	return err
 }
 

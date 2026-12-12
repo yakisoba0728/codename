@@ -240,3 +240,58 @@ func TestWorkloadResumeAfterAckWithInterleavedEqualTimes(t *testing.T) {
 		t.Fatalf("new ID reused cursor %v, %v", since, err)
 	}
 }
+
+func TestWorkloadResumePreservesFirstLineOfOtherStream(t *testing.T) {
+	for _, knownStderr := range []bool{false, true} {
+		name := "stdout"
+		if knownStderr {
+			name = "stderr"
+		}
+		t.Run(name, func(t *testing.T) {
+			agent, app, service := work.ID{1}, work.ID{2}, work.ID{3}
+			manager, err := openWorkloadLogManager(workloadLogConfig{
+				Agent: agent, Directory: filepath.Join(t.TempDir(), "workload-logs"), MaxBytes: spool.MinBytes,
+				Scopes: &fakeWorkloadScopes{}, Engine: &fakeWorkloadEngine{},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer manager.close()
+			q, err := manager.spool(journal.WorkloadScope{Application: app, Service: service})
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
+			known := docker.LogLine{At: base.Add(time.Second), Text: "saved", Stderr: knownStderr}
+			unread := docker.LogLine{At: base, Text: "earlier", Stderr: !knownStderr}
+			first := workloadReader{queue: q}
+			if _, err := first.resume("id"); err != nil {
+				t.Fatal(err)
+			}
+			if err := first.append([]docker.LogLine{known, known}); err != nil {
+				t.Fatal(err)
+			}
+			cursor := spool.Cursor{Epoch: work.WorkloadLogEpoch(agent, app, service), NextOffset: 2}
+			if err := q.Ack(cursor); err != nil {
+				t.Fatal(err)
+			}
+			restarted := workloadReader{queue: q}
+			if since, err := restarted.resume("id"); err != nil || !since.IsZero() {
+				t.Fatalf("한쪽만 수신한 재개 시각 = %v, %v", since, err)
+			}
+			if err := restarted.append([]docker.LogLine{known, known}); err != nil || restarted.advanced {
+				t.Fatalf("재전송만으로 재개 위치가 변경됐습니다: %v", err)
+			}
+			if err := restarted.append([]docker.LogLine{unread}); err != nil || !restarted.advanced {
+				t.Fatalf("다른 출력 경로의 첫 줄을 받지 못했습니다: %v", err)
+			}
+			page, err := q.Read(cursor, spool.MaxBatch)
+			if err != nil || len(page.Entries) != 1 || !page.Entries[0].At.Equal(base) {
+				t.Fatalf("새로 받은 로그 = %+v, %v", page, err)
+			}
+			if since, err := restarted.resume("id"); err != nil || !since.Equal(base) {
+				t.Fatalf("양쪽을 수신한 재개 시각 = %v, %v", since, err)
+			}
+		})
+	}
+}
