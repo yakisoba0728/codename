@@ -120,8 +120,12 @@ func (DeploymentStore) ResolveRestart(ctx context.Context, transaction ports.Ten
 	tx.restartGenerations = make(map[work.ID]work.Generation, len(targets))
 	for _, target := range targets {
 		kind := work.RuntimeDocker
-		if target.GRuntime == "kubernetes" {
+		switch target.GRuntime {
+		case "docker":
+		case "kubernetes":
 			kind = work.RuntimeKubernetes
+		default:
+			return nil, errcode.RUN001
 		}
 		if target.DesiredReplicas < 0 || target.PGeneration <= 0 || target.PIssuedRestartOrdinal < 0 || target.StAppliedRestartOrdinal < 0 {
 			return nil, errcode.PLATFORM001
@@ -139,6 +143,9 @@ func (DeploymentStore) ResolveRestart(ctx context.Context, transaction ports.Ten
 		return nil, err
 	}
 	if err := tx.checkRestartPull(ctx, resource.Resource.ID, tx.restartReview); err != nil {
+		return nil, err
+	}
+	if err := tx.checkRestartReplicas(ctx, app, placement, request.Service, tx.restartReview); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -188,9 +195,59 @@ INSERT INTO approved_restart_steps (org_id, plan_id, plan_digest, step_no, place
 	if err != nil {
 		return rowError("could not load restart operation", err)
 	}
-	placements := make([]pgtype.UUID, 0, len(issued))
-	for placement := range issued {
-		placements = append(placements, postgresID(placement))
+	// The route query selects each placement once with ANY. Reserve extra
+	// route step numbers beyond every target, including repeated placements.
+	placements := make([]pgtype.UUID, 0, len(review.Changes))
+	for _, change := range review.Changes {
+		placements = append(placements, postgresID(change.Placement))
 	}
 	return tx.approveDockerRouteShift(ctx, postgresID(resource.Resource.ID), op.ID, placements)
+}
+
+// A placement with no ready targets disappears from ReadRestartTargets.
+// Include it in the completeness check before issuing any ordinal.
+func (tx *tenantTx) checkRestartReplicas(ctx context.Context, app, selected pgtype.UUID, service string, review deploy.RestartReview) error {
+	changes := make(map[work.ID]deploy.RestartChange)
+	for _, change := range review.Changes {
+		if change.Replicas > 1 {
+			changes[change.Placement] = change
+		}
+	}
+	var count int
+	if err := tx.raw.QueryRow(ctx, `SELECT count(*) FROM placements p
+		JOIN services s ON (s.org_id,s.id)=(p.org_id,p.service_id)
+		WHERE (p.org_id,p.application_id)=($1,$2) AND p.desired_replicas>1
+		  AND ($3::uuid IS NULL OR p.id=$3) AND ($4::text='' OR s.name=$4)`, tx.org(), app, selected, service).Scan(&count); err != nil {
+		return databaseError("could not count replicated restart placements", err)
+	}
+	if count != len(changes) {
+		return errcode.RES002
+	}
+	for placement, change := range changes {
+		binding, err := tx.queries.ReadLiveScaleBoundary(ctx, sqlgen.ReadLiveScaleBoundaryParams{
+			OrgID: tx.org(), AppID: app, PlacementID: postgresID(placement),
+		})
+		if err != nil {
+			return unknownOperation(err)
+		}
+		if binding.Revision.Bytes != change.Revision || binding.Mounted || binding.ServerPin.Valid || binding.Availability != "replicated" {
+			return errcode.RES002
+		}
+		switch binding.Runtime {
+		case "docker":
+			if change.Replicas > maxInitialDockerReplicas || binding.ReadyTargets < int64(change.Replicas) {
+				return errcode.RUN001
+			}
+			if err := tx.requireReplicableRoutes(ctx, placement); err != nil {
+				return err
+			}
+		case "kubernetes":
+			if binding.ReadyTargets != 1 || binding.HasSecrets {
+				return errcode.RUN001
+			}
+		default:
+			return errcode.RUN001
+		}
+	}
+	return nil
 }

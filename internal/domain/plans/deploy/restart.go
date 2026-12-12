@@ -43,6 +43,7 @@ type RestartChange struct {
 	Before, After               uint64
 	Interruption                string
 	AdditionalReplicas          uint32
+	Replicas                    uint32 `json:",omitempty"`
 }
 
 type RestartReview struct {
@@ -79,6 +80,8 @@ func AnalyzeRestart(request RestartRequest, targets []RestartTarget) (RestartRev
 	}
 	review := RestartReview{Risk: model.RiskSafe}
 	seen := make(map[[2]work.ID]bool)
+	placements := make(map[work.ID]RestartTarget)
+	counts := make(map[work.ID]uint32)
 	for _, target := range targets {
 		if !request.selects(target) {
 			continue
@@ -88,8 +91,15 @@ func AnalyzeRestart(request RestartRequest, targets []RestartTarget) (RestartRev
 			return RestartReview{}, err
 		}
 		seen[key] = true
+		if first, ok := placements[target.Placement]; ok && (first.Runtime != target.Runtime ||
+			first.Replicas != target.Replicas || first.Revision != target.Revision ||
+			first.IssuedOrdinal != target.IssuedOrdinal || first.Service != target.Service) {
+			return RestartReview{}, errcode.RES002
+		}
+		placements[target.Placement] = target
+		counts[target.Placement]++
 		change := describeRestart(target)
-		if change.Interruption != "" && target.Runtime != work.RuntimeDocker {
+		if change.Interruption != "" && (target.Runtime != work.RuntimeDocker || target.Replicas > 1) {
 			return RestartReview{}, errcode.RUN001
 		}
 		if change.Interruption != "" {
@@ -103,7 +113,28 @@ func AnalyzeRestart(request RestartRequest, targets []RestartTarget) (RestartRev
 	case len(review.Changes) > 500:
 		return RestartReview{}, errcode.REQ006
 	}
+	for id, target := range placements {
+		// Docker restarts every occupied slot. A single connector rolls all Pods.
+		want := target.Replicas
+		if target.Runtime == work.RuntimeKubernetes {
+			if want > work.MaxKubernetesReplicas {
+				return RestartReview{}, errcode.REQ006
+			}
+			want = 1
+		}
+		if counts[id] != want {
+			return RestartReview{}, errcode.WithDetail(errcode.RES002, "재시작할 배치의 전체 대상이 준비되어야 합니다.")
+		}
+	}
 	slices.SortFunc(review.Changes, func(a, b RestartChange) int {
+		// A Docker Shift must be step 4n+2. Connector restarts take one
+		// command each, so put them after the four-command Docker groups.
+		if placements[a.Placement].Runtime != placements[b.Placement].Runtime {
+			if placements[a.Placement].Runtime == work.RuntimeDocker {
+				return -1
+			}
+			return 1
+		}
 		if a.Placement != b.Placement {
 			return slices.Compare(a.Placement[:], b.Placement[:])
 		}
@@ -131,6 +162,9 @@ func (t RestartTarget) validate(duplicate bool) error {
 func describeRestart(target RestartTarget) RestartChange {
 	change := RestartChange{Placement: target.Placement, Target: target.Target, Revision: target.Revision,
 		Service: target.Service, Before: target.AppliedOrdinal, After: target.IssuedOrdinal + 1}
+	if target.Replicas > 1 {
+		change.Replicas = target.Replicas
+	}
 	change.Interruption = runtime.RestartInterruption(target.Availability, target.FixedPort, target.SingleWriter)
 	if change.Interruption == "" {
 		change.AdditionalReplicas = 1

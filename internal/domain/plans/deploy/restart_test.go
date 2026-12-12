@@ -114,3 +114,47 @@ func TestRestartApplyBindsReviewedOrdinalAndRisk(t *testing.T) {
 	_, err = rows.Boundary(t.Context(), subject, RestartAction, scope, input)
 	assertError(t, err, errcode.RUN001)
 }
+
+func TestReplicatedRestartBindsEveryTargetAndConnectorCount(t *testing.T) {
+	req := RestartRequest{BaseGeneration: 1}
+	docker := RestartTarget{Placement: work.ID{9}, Target: work.ID{3}, Service: "web", Revision: work.ID{1}, Replicas: 2, Availability: "replicated", Runtime: work.RuntimeDocker, SupportsRestart: true, IssuedOrdinal: 5, AppliedOrdinal: 4}
+	second := docker
+	second.Target, second.AppliedOrdinal = work.ID{2}, 5
+	connector := docker
+	connector.Placement, connector.Target, connector.Runtime, connector.Replicas = work.ID{1}, work.ID{8}, work.RuntimeKubernetes, 7
+	review, err := AnalyzeRestart(req, []RestartTarget{connector, docker, second})
+	if err != nil || len(review.Changes) != 3 || review.Changes[0].Target != second.Target || review.Changes[1].Target != docker.Target ||
+		review.Changes[0].Before != 5 || review.Changes[1].Before != 4 || review.Changes[0].After != 6 || review.Changes[1].After != 6 ||
+		review.Changes[2].Target != connector.Target || review.Changes[2].Replicas != 7 {
+		t.Fatalf("incomplete restart review: %+v, %v", review, err)
+	}
+	first, err := review.Step(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connector.Replicas++
+	updated, err := AnalyzeRestart(req, []RestartTarget{second, connector, docker})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, err := updated.Step(3)
+	if err != nil || first.EffectDigest == last.EffectDigest {
+		t.Fatalf("connector replica change not reviewed: %v", err)
+	}
+	req.PlacementRef = &connector.Placement
+	if single, err := AnalyzeRestart(req, []RestartTarget{connector, docker}); err != nil || len(single.Changes) != 1 {
+		t.Fatalf("selected connector: %+v, %v", single, err)
+	}
+	req.PlacementRef = nil
+	otherRevision := second
+	otherRevision.Revision = work.ID{7}
+	for _, invalid := range [][]RestartTarget{{docker}, {docker, docker}, {docker, otherRevision}} {
+		if _, err := AnalyzeRestart(req, invalid); !errors.Is(err, errcode.RES002) {
+			t.Fatalf("incomplete or inconsistent group accepted: %v", err)
+		}
+	}
+	connector.Replicas = work.MaxKubernetesReplicas + 1
+	if _, err := AnalyzeRestart(req, []RestartTarget{connector}); !errors.Is(err, errcode.REQ006) {
+		t.Fatalf("oversized restart: %v", err)
+	}
+}

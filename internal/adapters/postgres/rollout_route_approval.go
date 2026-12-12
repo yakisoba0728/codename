@@ -161,7 +161,7 @@ SELECT org_id,$2,$4,id,route_generation,$5,$6,$7,$8,$9 FROM advanced`, db.org(),
 
 func (db *tenantTx) dockerShiftSteps(ctx context.Context, app, operation pgtype.UUID, placements []pgtype.UUID) (map[pgtype.UUID]int32, error) {
 	rows, err := db.raw.Query(ctx, `
-SELECT selected.id, (selected.first_step + $4)::integer
+SELECT selected.id, (min(selected.first_step) + $4)::integer
 FROM operations AS o
 JOIN change_plans AS p ON (p.org_id,p.id,p.plan_digest)=(o.org_id,o.plan_id,o.plan_digest)
 LEFT JOIN operations AS parent ON o.action='planResolveHeldOperation' AND o.subject_kind='Operation'
@@ -174,7 +174,8 @@ CROSS JOIN LATERAL (`+rolloutPlacementRanges+`
     `+restartTargetRanges(plannedRestartTargets)+`
 ) selected
 WHERE (o.org_id,o.id)=($1,$5) AND selected.docker
-  AND ((o.subject_kind='Application' AND o.subject_id=$2) OR parent.subject_id=$2)`, db.org(), app, placements, int32(StageShift), operation)
+  AND ((o.subject_kind='Application' AND o.subject_id=$2) OR parent.subject_id=$2)
+GROUP BY selected.id`, db.org(), app, placements, int32(StageShift), operation)
 	if err != nil {
 		return nil, databaseError("could not number approved Docker route shifts", err)
 	}
