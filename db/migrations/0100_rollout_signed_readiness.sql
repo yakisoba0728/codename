@@ -2,7 +2,9 @@
 SET LOCAL search_path = codename, pg_catalog;
 
 -- A row kept only the digest of the latest report. A rollout in flight collects its window again from signed reports.
-DELETE FROM rollout_workload_evidence;
+-- The migrator has no tenant context. Clear this disposable table in the
+-- DDL transaction without changing policies or cascading to other tables.
+TRUNCATE TABLE ONLY rollout_workload_evidence;
 ALTER TABLE rollout_workload_evidence
     DROP CONSTRAINT rollout_workload_evidence_pkey,
     ADD COLUMN report_signing_bytes bytea NOT NULL CHECK (octet_length(report_signing_bytes) BETWEEN 1 AND 8192),
@@ -23,7 +25,8 @@ REVOKE SELECT (name) ON placements FROM codename_signer;
 REVOKE SELECT ON rollout_workload_evidence FROM codename_signer;
 ALTER POLICY tenant_scope ON rollout_workload_evidence TO codename_worker;
 DROP INDEX rollout_workload_evidence_window;
-DELETE FROM rollout_workload_evidence;
+-- Multiple signed samples per step cannot share the old primary key.
+TRUNCATE TABLE ONLY rollout_workload_evidence;
 ALTER TABLE rollout_workload_evidence
     DROP CONSTRAINT rollout_workload_evidence_pkey,
     DROP CONSTRAINT rollout_workload_evidence_report_digest,
