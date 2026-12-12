@@ -93,13 +93,17 @@ func (store *Store) releaseUnacceptedRuntimeDeliveries(ctx context.Context, org 
 	err := store.inWorkerTx(ctx, org, func(tx pgx.Tx, _ *sqlgen.Queries) error {
 		rows, err := tx.Query(ctx, `
 SELECT o.id,o.trust_generation::bigint,s.step_no FROM operations o
+JOIN organizations org ON org.id=o.org_id
+JOIN installations inst ON inst.id=org.installation_id AND inst.trust_generation=o.trust_generation
 JOIN operation_steps s ON (s.org_id,s.operation_id)=(o.org_id,o.id)
 JOIN step_signing_intents i ON (i.org_id,i.operation_id,i.step_no,i.attempt,i.lease_fence)=(s.org_id,s.operation_id,s.step_no,s.attempt,s.lease_fence)
 JOIN signed_envelopes e ON (e.org_id,e.operation_id,e.step_no,e.sequence_no)=(i.org_id,i.operation_id,i.step_no,i.sequence_no)
-WHERE o.org_id=$1 AND o.phase='Held' AND o.reason='result-unknown' AND o.finished_at IS NULL AND o.cancel_requested_at IS NULL
+WHERE o.org_id=$1 AND inst.id=$2 AND o.phase='Held' AND o.reason='result-unknown' AND o.finished_at IS NULL AND o.cancel_requested_at IS NULL
+  AND NOT (inst.issuance_locked OR inst.restore_locked OR inst.upgrade_failed_locked)
+  AND NOT EXISTS (SELECT FROM recovery_states recovery WHERE recovery.installation_id=inst.id AND recovery.stage<>'unlocked')
   AND s.completed_at IS NULL AND i.authorized_action='DeliverSecret' AND i.delivery_purpose IN ('runtime','registry-pull')
   AND (`+provedUnacceptedIntent+`)
-ORDER BY o.id,s.step_no LIMIT 16`, postgresID(org))
+ORDER BY o.id,s.step_no LIMIT 16`, postgresID(org), postgresID(store.installation))
 		if err != nil {
 			return databaseError("could not find unaccepted runtime deliveries", err)
 		}
@@ -132,14 +136,21 @@ func (store *Store) releaseUnacceptedRuntimeDelivery(ctx context.Context, key po
 		}
 	}
 	return store.inWorkerTx(ctx, key.OrganizationID, func(tx pgx.Tx, q *sqlgen.Queries) error {
-		if _, err := store.lockOperation(ctx, q, key); err != nil {
+		state, err := store.lockOperation(ctx, q, key)
+		if err != nil {
 			return err
 		}
-		if err := settleSupersededRuntimeDelivery(ctx, tx, key, false); err != nil {
+		// Another worker or an operator may have resolved or cancelled the
+		// operation since the candidate scan released its transaction.
+		if !awaitingDeliveryConfirmation(state) {
+			return nil
+		}
+		changed, err := settleSupersededRuntimeDelivery(ctx, tx, key, false)
+		if err != nil || !changed {
 			return err
 		}
 		var confirmed bool
-		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM operations parent
+		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM operations parent
 WHERE (parent.org_id,parent.id)=($1,$2) AND parent.phase='Held' AND parent.reason='result-unknown' AND (`+confirmableHeldResult+`))`,
 			postgresID(key.OrganizationID), postgresID(work.ID(key.OperationID))).Scan(&confirmed)
 		if err != nil || !confirmed {
@@ -147,4 +158,9 @@ WHERE (parent.org_id,parent.id)=($1,$2) AND parent.phase='Held' AND parent.reaso
 		}
 		return settleStep(ctx, q, key, sqlgen.OperationPhasePrepare, "")
 	})
+}
+
+func awaitingDeliveryConfirmation(state sqlgen.LockStepOperationRow) bool {
+	return state.Phase == sqlgen.OperationPhaseHeld && state.Reason.Valid && state.Reason.String == string(model.ReasonResultUnknown) &&
+		!state.CancelRequestedAt.Valid && !state.FinishedAt.Valid
 }

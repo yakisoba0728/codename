@@ -227,15 +227,20 @@ func (store *Store) SettleSupersededRuntimeDelivery(ctx context.Context, key por
 		return errcode.WORK001
 	}
 	return store.inWorkerTx(ctx, key.OrganizationID, func(tx pgx.Tx, q *sqlgen.Queries) error {
-		if _, err := store.lockOperation(ctx, q, key); err != nil {
+		state, err := store.lockOperation(ctx, q, key)
+		if err != nil {
 			return err
 		}
-		return settleSupersededRuntimeDelivery(ctx, tx, key, endedSession)
+		if err := runnableOperation(state); err != nil {
+			return err
+		}
+		_, err = settleSupersededRuntimeDelivery(ctx, tx, key, endedSession)
+		return err
 	})
 }
 
-func settleSupersededRuntimeDelivery(ctx context.Context, tx pgx.Tx, key ports.StepKey, endedSession bool) error {
-	_, err := tx.Exec(ctx, `
+func settleSupersededRuntimeDelivery(ctx context.Context, tx pgx.Tx, key ports.StepKey, endedSession bool) (bool, error) {
+	result, err := tx.Exec(ctx, `
 UPDATE operation_steps s SET completed_at=clock_timestamp(), lease_holder=NULL, lease_expires_at=NULL
 FROM step_signing_intents i JOIN signed_envelopes e USING (org_id,operation_id,step_no,sequence_no)
 WHERE (s.org_id,s.operation_id,s.step_no)=($1,$2,$3) AND s.completed_at IS NULL
@@ -247,5 +252,5 @@ WHERE (s.org_id,s.operation_id,s.step_no)=($1,$2,$3) AND s.completed_at IS NULL
           WHERE (r.org_id,r.operation_id,r.step_no,r.sequence_no)=(i.org_id,i.operation_id,i.step_no,i.sequence_no)))
        OR (`+provedUnacceptedIntent+`))`,
 		postgresID(key.OrganizationID), postgresID(work.ID(key.OperationID)), signedStepNumber(uint32(key.Step)), endedSession)
-	return databaseError("could not settle a superseded runtime delivery", err)
+	return result.RowsAffected() == 1, databaseError("could not settle a superseded runtime delivery", err)
 }
