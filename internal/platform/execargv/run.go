@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -328,6 +329,15 @@ func (executable ApprovedExecutable) checkUnchanged() error {
 }
 
 type failure struct{ error }
+
+// ExitStatus omits signal numbers and start failures, which have no exit code.
+func ExitStatus(err error) string {
+	var exit interface{ ExitCode() int }
+	if errors.As(err, &exit) && exit.ExitCode() > 0 && exit.ExitCode() <= 255 {
+		return strconv.Itoa(exit.ExitCode())
+	}
+	return "unknown"
+}
 
 func (failure) Error() string                         { return ErrRun.Error() }
 func (err failure) Unwrap() error                     { return err.error }

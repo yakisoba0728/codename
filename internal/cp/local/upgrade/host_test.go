@@ -122,6 +122,10 @@ func fakeCandidate(root string, args []string) int {
 			return ExitMigrationBusy
 		}
 	}
+	if report, err := readIn(root, "report"); err == nil {
+		_, _ = os.Stderr.Write(report)
+		return 1
+	}
 	step := "expand " + args[3]
 	if kill, _ := readIn(root, "kill"); strings.TrimPrefix(string(kill), "hangup:") == step {
 		if appendLine(root, "candidate.pid", strconv.Itoa(os.Getpid())) != 0 {
@@ -632,6 +636,21 @@ func TestUPF11CandidateExpand(t *testing.T) {
 			t.Fatalf("failed executor: %v", err)
 		}
 	})
+	t.Run("migration-report", func(t *testing.T) {
+		message := "goose migration=0157 exit=1 reason=55P03 " + migrationAdvice("55P03")
+		report := "upgrade expand " + nextVersion + ": " + message + "\n"
+		_, err := expand(t, t.Context(), map[string]string{"report": report}, nil, time.Millisecond)
+		var failure migrationFailure
+		if !errors.Is(err, execargv.ErrRun) || !errors.As(err, &failure) || err.Error() != message {
+			t.Fatalf("lost the migration report: %v", err)
+		}
+		for _, raw := range []string{report + "private", strings.Replace(report, nextVersion, priorVersion, 1),
+			strings.Replace(report, "55P03", "arbitrary", 1), "private"} {
+			if got := candidateFailure(failure.cause, nextVersion, []byte(raw)); got.Error() != execargv.ErrRun.Error() {
+				t.Fatalf("accepted unknown report: %v", got)
+			}
+		}
+	})
 	t.Run("swapped-before-expand", func(t *testing.T) {
 		dir := fixture(t, exe)
 		instruct(t, dir, map[string]string{"swap": "backup " + nextVersion})
@@ -1119,5 +1138,25 @@ func (scenario sigkill) check(t *testing.T, exe string, until time.Time) {
 	}
 	if state := inspect(t, dir); state.binary != nextVersion || state.locked || state.open || state.progress || len(state.temps) != 0 {
 		t.Fatalf("installation did not converge: %+v", state)
+	}
+}
+
+func TestGooseFailureReportsOnlyKnownStates(t *testing.T) {
+	for _, c := range []struct {
+		cause          error
+		detail, reason string
+	}{
+		{execargv.ErrRun, "ERROR: private rows (SQLSTATE 23505)\n", "23505"},
+		{execargv.ErrRun, "private query (SQLSTATE 55P03) (SQLSTATE 55000)", "55000"},
+		{execargv.ErrRun, "private query (SQLSTATE 55P03) another failure", "unknown"},
+		{execargv.ErrRun, "private (SQLSTATE XX123)", "unknown"},
+		{context.Canceled, "private", "cancelled"},
+		{context.DeadlineExceeded, "private", "deadline"},
+	} {
+		line := "goose run: ERROR 0157_signing_route_history.sql: failed to run SQL migration: " + c.detail
+		err := gooseFailure(c.cause, []byte(line))
+		if !errors.Is(err, c.cause) || strings.Contains(err.Error(), "private") || !strings.Contains(err.Error(), "reason="+c.reason+" ") {
+			t.Fatalf("wrong report for %s: %v", c.reason, err)
+		}
 	}
 }
