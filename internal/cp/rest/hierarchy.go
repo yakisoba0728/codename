@@ -257,11 +257,15 @@ func environmentView(ref model.ScopeRef, row ports.HierarchyRecord) (server.Envi
 
 func applicationView(ref model.ScopeRef, row ports.HierarchyRecord) (server.Application, error) {
 	md := metadata(row)
+	phase := server.ApplicationStatusPhase(row.Phase)
+	if !phase.Valid() {
+		phase = server.ApplicationStatusPhaseUnknown
+	}
 	body := server.Application{ApiVersion: server.CodenameExamplev1alpha1, Kind: "Application",
 		Metadata: server.EnvironmentMetadata{Uid: md.Uid, Org: server.UID(ref.OrganizationID), Project: server.UID(ref.ProjectID),
 			Environment: server.UID(ref.EnvironmentID), Name: md.Name, Generation: md.Generation, ResourceVersion: md.ResourceVersion,
 			CreatedAt: md.CreatedAt, UpdatedAt: md.UpdatedAt},
-		Status: &server.ApplicationStatus{Phase: "Unknown", Conditions: []server.Condition{}}}
+		Status: &server.ApplicationStatus{Phase: phase, ObservedGeneration: int(row.ObservedGeneration), Conditions: []server.Condition{}}}
 	err := json.Unmarshal(row.Spec, &body.Spec)
 	return body, err
 }

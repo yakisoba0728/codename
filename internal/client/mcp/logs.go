@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"encoding/json"
-	"time"
 
 	openapi "github.com/codename-dev/codename/internal/gen/openapi/client"
 )
@@ -10,20 +9,14 @@ import (
 const (
 	defaultLogLimit = 100
 	maxLogLimit     = 200
-	logWindow       = 15 * time.Minute
 )
 
 func logDefaults(params *openapi.GetAppLogsParams) *openapi.GetAppLogsParams {
 	if params.Limit == nil {
 		params.Limit = new(defaultLogLimit)
 	}
-	if params.From == nil && params.Cursor == nil {
-		end := time.Now().UTC()
-		if params.Until != nil {
-			end = *params.Until
-		}
-		params.From = new(end.Add(-logWindow))
-	}
+	// The server anchors its default time window in the cursor. Supplying a
+	// client timestamp only on page one changes the binding on resume.
 	return params
 }
 

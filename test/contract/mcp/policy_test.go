@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 	"unicode/utf8"
 )
 
@@ -179,9 +178,8 @@ func requireLogDefaults(t *testing.T, r *http.Request) {
 		r.Header.Get("Accept") != "application/json" {
 		t.Errorf("로그 기본 쿼리: %s %s", r.Method, r.URL)
 	}
-	from, err := time.Parse(time.RFC3339, query.Get("from"))
-	if err != nil || time.Since(from) < 14*time.Minute || time.Since(from) > 16*time.Minute {
-		t.Errorf("15분 시작점이 없음: %q", query.Get("from"))
+	if query.Has("from") {
+		t.Errorf("기본 시작점은 서버 커서에 고정해야 함: %q", query.Get("from"))
 	}
 }
 
@@ -354,5 +352,33 @@ func requireStructuredEqual(t *testing.T, result toolResult, example json.RawMes
 	if result.IsError || len(result.Content) != 0 ||
 		!bytes.Equal(encode(t, actual), encode(t, expected)) {
 		t.Fatal("REST 예제와 structuredContent 불일치")
+	}
+}
+
+func TestLogResumePreservesDefaultWindow(t *testing.T) {
+	var requests atomic.Int32
+	api := newAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		requireLogDefaults(t, r)
+		n := requests.Add(1)
+		want, next := "", "first"
+		if n == 2 {
+			want, next = "first", "second"
+		}
+		if r.URL.Query().Get("cursor") != want || n > 2 {
+			t.Errorf("page %d: %s", n, r.URL)
+		}
+		writeREST(t, w, 200, "application/json", object{"items": []object{logRecord(next, next)}, "cursor": next, "truncated": n == 1})
+	})
+	session := start(t, specJSON(t), api, nil)
+	session.startSession()
+	args := logArgs()
+	for _, want := range []string{"first", "second"} {
+		var page struct{ Cursor string }
+		result := session.call("app_logs", args).toolResult(t)
+		result.structured(t, &page)
+		if result.IsError || page.Cursor != want {
+			t.Fatalf("페이지 커서 %q, 기대한 값 %q", page.Cursor, want)
+		}
+		args["cursor"] = page.Cursor
 	}
 }
