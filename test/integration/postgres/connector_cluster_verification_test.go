@@ -23,9 +23,15 @@ func TestConnectorVerificationRejectsPreviousSession(t *testing.T) {
 			require(t, tx.SaveCheckpoint(lab.ctx, postgres.AgentIdentityRow{Trust: 1, Enrollment: 2},
 				postgres.AgentCheckpointRow{Instance: old, Session: session}))
 			require(t, tx.ConfirmClusterBinding(lab.ctx, session, "cluster-verification-fixture"))
-			require(t, tx.ConfirmWorkloadCapabilities(lab.ctx, session, false, true, false))
+			require(t, tx.ConfirmWorkloadCapabilities(lab.ctx, session, false, true, false, session == old))
 			return tx.RecordWorkloadLease(lab.ctx, session, started.Add(time.Minute))
 		}))
+		var capable bool
+		require(t, lab.admin.QueryRow(lab.ctx, `SELECT kubernetes_replicas_capable FROM codename.agent_progress_checkpoints
+WHERE agent_id=$1 AND active_session_id=$2`, scope.Agent, session).Scan(&capable))
+		if capable != (session == old) {
+			t.Fatal("커넥터의 복제 수 변경 지원 상태가 세션과 일치하지 않습니다")
+		}
 	}
 	report := func(session work.ID, sequence uint64, verified bool) error {
 		return lab.signer.InAgentTx(lab.ctx, scope, false, func(tx *postgres.AgentTx) error {

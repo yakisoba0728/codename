@@ -58,6 +58,13 @@ WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='do
 	return databaseError("could not record approved Docker placement members", err)
 }
 
+const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ?| ARRAY['volumes','resources','probes']),false)
+       AND (` + dockerReservationEnvironmentPredicate + `)
+       AND NOT EXISTS (
+           SELECT FROM jsonb_array_elements(revision.immutable_spec->'placements') declared
+           WHERE declared->>'name'=placement.name::text AND declared->'scheduling' ? 'require'
+       )`
+
 type initialDockerPlacement struct {
 	id, pin   work.ID
 	replicas  int32
@@ -70,8 +77,9 @@ const maxInitialDockerReplicas = 32
 
 // EnsureDockerRolloutReservations reserves missing slots before loading rollout
 // targets. A placement without slots reserves all of its replicas at once, one
-// distinct approved workload host per slot. Existing assignments stay put across
-// deploy, rollback and restart.
+// distinct approved workload host per slot. A scaled-up placement keeps its
+// active slots and places each new slot on a host that holds none (D-012).
+// Existing assignments stay put across deploy, rollback and restart.
 func (s *Store) EnsureDockerRolloutReservations(ctx context.Context, scope model.TenantScope, app work.ID, operation model.OperationID) error {
 	var missing []initialDockerPlacement
 	err := s.InTenantTx(ctx, scope, ports.ReadOnly, func(ctx context.Context, raw ports.TenantTx) error {
@@ -127,28 +135,24 @@ func (db *tenantTx) missingDockerPlacements(ctx context.Context, app work.ID, op
 		return nil, errcode.PLAN003
 	}
 	rows, err := db.raw.Query(ctx, `
-SELECT p.id,p.server_pin,p.desired_replicas,
-       coalesce(NOT (r.immutable_spec->'services'->s.name::text ?| ARRAY['volumes','resources','probes']),false)
-       AND (`+dockerReservationEnvironmentPredicate+`)
-       AND NOT EXISTS (
-           SELECT FROM jsonb_array_elements(r.immutable_spec->'placements') declared
-           WHERE declared->>'name'=p.name::text AND declared->'scheduling' ? 'require'
-       )
+SELECT placement.id,placement.server_pin,placement.desired_replicas,
+       `+dockerReservationSupported+`
        -- Extra route work has no slot, so a replicated placement allows none.
-       AND (p.desired_replicas = 1 OR NOT EXISTS (
+       AND (placement.desired_replicas = 1 OR NOT EXISTS (
            SELECT FROM approved_docker_route_shifts extra
-           WHERE (extra.org_id,extra.operation_id,extra.placement_id)=(rp.org_id,$3,p.id)
+           WHERE (extra.org_id,extra.operation_id,extra.placement_id)=(rp.org_id,$3,placement.id)
              AND extra.extra_step_no IS NOT NULL
        )) AS supported
 FROM release_placements rp
 JOIN releases rls ON (rls.org_id,rls.id)=(rp.org_id,rp.release_id)
-JOIN revisions r ON (r.org_id,r.id)=(rls.org_id,rls.revision_id)
-JOIN placements p ON (p.org_id,p.id)=(rp.org_id,rp.placement_id)
-JOIN placement_groups g ON (g.org_id,g.id)=(p.org_id,p.group_id)
-JOIN services s ON (s.org_id,s.id)=(p.org_id,p.service_id)
+JOIN revisions revision ON (revision.org_id,revision.id)=(rls.org_id,rls.revision_id)
+JOIN placements placement ON (placement.org_id,placement.id)=(rp.org_id,rp.placement_id)
+JOIN placement_groups g ON (g.org_id,g.id)=(placement.org_id,placement.group_id)
+JOIN services service ON (service.org_id,service.id)=(placement.org_id,placement.service_id)
 WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker'
-  AND NOT EXISTS (SELECT FROM assignments a WHERE (a.org_id,a.placement_id)=(p.org_id,p.id) AND a.retired_at IS NULL)
-ORDER BY p.id`, db.org(), row.ReleaseID, operation)
+  -- A scale-up keeps the active slots and reserves only the missing ones.
+  AND (SELECT count(*) FROM assignments a WHERE (a.org_id,a.placement_id)=(placement.org_id,placement.id) AND a.retired_at IS NULL) < placement.desired_replicas
+ORDER BY placement.id`, db.org(), row.ReleaseID, operation)
 	if err != nil {
 		return nil, databaseError("could not read unassigned Docker placements", err)
 	}

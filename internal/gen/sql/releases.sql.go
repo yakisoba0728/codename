@@ -50,7 +50,7 @@ FROM operations op JOIN organizations org ON org.id = op.org_id
 LEFT JOIN releases r ON (r.org_id,r.id)=(op.org_id,op.release_id) AND op.action='planResolveHeldOperation'
 WHERE op.org_id = $1 AND op.id = $2 AND org.installation_id = $3 AND op.trust_generation = $4::bigint
   AND op.scope_kind = 'environment'
-  AND ((op.action IN ('planAppDeploy', 'planReleaseRollback') AND op.release_id IS NOT NULL)
+  AND ((op.action IN ('planAppDeploy', 'planReleaseRollback', 'planAppScale') AND op.release_id IS NOT NULL)
        OR (op.action = 'planAppRestart' AND op.release_id IS NULL) OR r.id IS NOT NULL)
 `
 

@@ -48,6 +48,7 @@ func TestHierarchyREST(t *testing.T) {
 	checkRegistry(t, ctx, admin)
 	testAPIProcessWith(t, ctx, admin, root, dsns, false, func(f *apiFixture, installation, otherOrg work.ID, key []byte) {
 		fixture := newHierarchyFixture(t, f, admin, installation, otherOrg, dsns["api"], key)
+		fixture.signerDSN, fixture.gatewayDSN = dsns["signer"], dsns["gateway"]
 		fixture.test(t)
 	})
 	migrate("down-to", "10")
@@ -61,6 +62,7 @@ func TestHierarchyREST(t *testing.T) {
 }
 
 type hierarchyFixture struct {
+	signerDSN, gatewayDSN string
 	*apiFixture
 	admin                                                   *pgx.Conn
 	ref                                                     model.ScopeRef

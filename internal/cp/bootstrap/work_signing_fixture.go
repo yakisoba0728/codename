@@ -38,3 +38,12 @@ func SubmitDockerFixture(ctx context.Context, store *postgres.Store, sign cpipc.
 	}
 	return dispatch.Submit(context.WithValue(ctx, releaseDispatchNotice{}, notice), app, cmd)
 }
+
+// RunRolloutFixture uses the production dispatch, continuation and receipt
+// handlers with an in-process signer in place of the Unix socket.
+func RunRolloutFixture(ctx context.Context, config WorkerConfig, stepSigner cpipc.StepSigner) error {
+	return RunWorker(ctx, config, WorkerDependencies{
+		productRollouts: true, Signer: stepSigner,
+		Dispatch: dockerDispatch(config.Installation, work.ID(config.Principal)),
+	})
+}

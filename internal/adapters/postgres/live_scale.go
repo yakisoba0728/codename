@@ -6,6 +6,7 @@ import (
 	"github.com/codename-dev/codename/internal/domain/plans/deploy"
 	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
 	"github.com/codename-dev/codename/internal/model"
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 )
@@ -24,8 +25,11 @@ func prepareLiveScale(ctx context.Context, tx *tenantTx, evaluation *PlanEvaluat
 	if err != nil {
 		return unknownOperation(err)
 	}
-	if !canRollLiveScale(placement, replicas, input.Replicas) {
-		return nil
+	if err := validateLiveScale(placement, replicas, input.Replicas); err != nil {
+		return err
+	}
+	if err := tx.checkScaleRevision(ctx, placement); err != nil {
+		return err
 	}
 	snapshot, err := tx.resolveRevisionRollout(ctx, app, placement.Revision.Bytes, []work.ID{input.Placement}, &input.Replicas)
 	if err != nil {
@@ -45,21 +49,73 @@ func prepareLiveScale(ctx context.Context, tx *tenantTx, evaluation *PlanEvaluat
 	return nil
 }
 
-func canRollLiveScale(binding sqlgen.ReadLiveScaleBoundaryRow, before, after int32) bool {
-	if binding.Revision.Bytes == (work.ID{}) || binding.Availability != "replicated" || after <= 0 || before == after {
-		return false
+func validateLiveScale(binding sqlgen.ReadLiveScaleBoundaryRow, before, after int32) error {
+	switch {
+	case binding.Revision.Bytes == (work.ID{}):
+		return errcode.WithDetail(errcode.REQ006, "현재 서비스 중인 리비전이 없는 배치입니다.")
+	case binding.Availability != "replicated" || binding.Mounted || binding.ServerPin.Valid:
+		return errcode.WithDetail(errcode.REQ006, "서버 고정이나 볼륨 연결이 없는 replicated 서비스만 실행 중에 복제 수를 변경할 수 있습니다.")
+	case after <= 0 || before == after:
+		return errcode.WithDetail(errcode.REQ006, "실행 중인 배치의 복제 수는 현재와 다른 양수여야 합니다.")
 	}
 	switch binding.Runtime {
 	case "docker":
-		// One replica per host. Removing serving Docker slots also requires
-		// evidence of route withdrawal and drain for the specific slot.
-		return after > before && int64(after) <= binding.ReadyTargets
+		// Removing a serving slot also needs route withdrawal and drain evidence.
+		switch {
+		case after < before:
+			return errcode.WithDetail(errcode.REQ006, "실행 중인 Docker 배치는 증설만 지원합니다.")
+		case after > maxInitialDockerReplicas:
+			return errcode.WithDetail(errcode.REQ006, "Docker 배치는 복제본을 32개까지 지원합니다.")
+		case int64(after) > binding.ReadyTargets:
+			return errcode.WithDetail(errcode.REQ006, "복제본마다 사용 가능한 별도 워크로드 호스트가 필요합니다.")
+		}
 	case "kubernetes":
-		return binding.ReadyTargets == 1
+		if after > work.MaxKubernetesReplicas || binding.HasSecrets || binding.ReadyTargets != 1 {
+			return errcode.WithDetail(errcode.REQ006, "Kubernetes 스케일에는 복제 수 변경을 지원하는 연결된 커넥터 하나와 비밀 참조가 없는 리비전이 필요합니다.")
+		}
 	default:
-		return false
+		return errcode.RUN001
 	}
+	return nil
 }
+
+// Reuse the worker's image, port and placement checks before accepting a live
+// change. An older revision can predate the currently supported runtime shape.
+func (tx *tenantTx) checkScaleRevision(ctx context.Context, binding sqlgen.ReadLiveScaleBoundaryRow) error {
+	var supported bool
+	err := tx.raw.QueryRow(ctx, `
+SELECT count(*) = 1 AND coalesce(bool_and(backend.number BETWEEN 1 AND 65535), false)
+FROM placements placement
+JOIN services service ON (service.org_id,service.id)=(placement.org_id,placement.service_id)
+JOIN revisions revision ON (revision.org_id,revision.application_id,revision.id)=(placement.org_id,placement.application_id,$3)
+JOIN revision_artifacts ra ON (ra.org_id,ra.revision_id)=(revision.org_id,revision.id)
+JOIN artifact_submissions artifact ON (artifact.org_id,artifact.id)=(ra.org_id,ra.artifact_id)
+JOIN registry_accounts registry ON (registry.org_id,registry.id)=(artifact.org_id,artifact.registry_id)
+`+revisionImageJoin+`
+WHERE (placement.org_id,placement.id)=($1,$2)`+matchesRevisionImage+`
+  AND ($4::text <> 'docker' OR (`+dockerReservationSupported+`))`, tx.org(), binding.ID, binding.Revision, binding.Runtime).Scan(&supported)
+	if err != nil {
+		return databaseError("could not check the serving revision for scale", err)
+	}
+	if !supported {
+		return errcode.WithDetail(errcode.REQ006, "현재 리비전의 이미지, 서비스 포트 또는 배치 설정으로는 복제 수를 변경할 수 없습니다.")
+	}
+	return nil
+}
+
+// Both the worker and the signer bind a live change to its applied plan. The
+// accepted release fixes the revision, while the plan names the placement and
+// count. A spec-only change has no release and authorizes no runtime work.
+const liveScaleRuntimeApproval = `
+  (o.action='planAppScale' AND p.action=o.action AND p.subject_id=o.subject_id
+    AND release.id=o.id AND release.revision_id=revision.id AND release.generation - 1=p.base_generation
+    AND placement.id::text=p.typed_input->>'placementRef'
+    AND placement.desired_replicas::text=p.typed_input->>'replicas'
+    AND service.availability='replicated' AND placement.server_pin IS NULL
+    AND EXISTS (
+        SELECT FROM release_placements approved
+        WHERE (approved.org_id,approved.release_id,approved.placement_id)=(o.org_id,release.id,placement.id)
+    ))`
 
 func acceptLiveScale(ctx context.Context, tx *tenantTx, app work.ID, plan model.ChangePlan, spec []byte, digest work.Digest) error {
 	if err := hierarchyWrite(tx.queries.SaveLiveScaleSpec(ctx, sqlgen.SaveLiveScaleSpecParams{

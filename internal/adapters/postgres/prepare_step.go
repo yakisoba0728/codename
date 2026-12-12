@@ -242,7 +242,7 @@ JOIN revisions AS revision ON (revision.org_id, revision.application_id) = (appl
            OR (p.typed_input ? 'oci' AND (revision.origin_operation_id = o.id AND revision.origin_plan_id = p.id
                OR revision.id = release.revision_id))
            OR (` + approvedGitRevision + `)))
-       OR (o.action IN ('planReleaseRollback','planResolveHeldOperation') AND revision.id = release.revision_id))
+       OR (o.action IN ('planReleaseRollback','planResolveHeldOperation','planAppScale') AND revision.id = release.revision_id))
 LEFT JOIN release_placement_states AS serving ON (serving.org_id, serving.placement_id) = (placement.org_id, placement.id)
 JOIN revision_artifacts AS ra ON (ra.org_id, ra.revision_id) = (revision.org_id, revision.id)
 JOIN artifact_submissions AS artifact ON (artifact.org_id, artifact.id) = (ra.org_id, ra.artifact_id)
@@ -254,7 +254,7 @@ LEFT JOIN agent_sealing_keys seal
 ` + rolloutLimitsJoin + revisionImageJoin + dockerRouteShiftJoin + `
 WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $3
   AND (o.authority = 'managed' OR (o.authority = 'github-trigger' AND p.actor_kind = 'trigger' AND (` + approvedGitArtifact + `)))
-  AND o.action IN ('planAppDeploy', 'planAppRestart', 'planReleaseRollback','planResolveHeldOperation') AND o.scope_kind = 'environment' AND p.phase = 'Applied'
+  AND o.action IN ('planAppDeploy', 'planAppRestart', 'planReleaseRollback','planResolveHeldOperation','planAppScale') AND o.scope_kind = 'environment' AND p.phase = 'Applied'
 ` + dockerRevisionImage + approvedRolloutGeneration + registryPullApprovalPredicate + `
   AND (o.release_id IS NULL OR revision.id = release.revision_id)
   AND (
@@ -269,6 +269,7 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $3
     OR (o.action = 'planReleaseRollback' AND o.release_id IS NOT NULL
       AND p.typed_input->>'placementRef' = placement.id::text
       AND coalesce(p.typed_input->>'revisionRef', revision.id::text) = revision.id::text)
+    OR ` + liveScaleRuntimeApproval + `
     OR ` + heldRollbackRuntimeApproval + `
     OR ` + heldChangedShiftRuntimeApproval + `
   )

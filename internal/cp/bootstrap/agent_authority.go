@@ -407,9 +407,10 @@ func (a agentAuthorityTx) confirmWritable(ctx context.Context, state postgres.Ag
 	}
 	docker := slices.Equal(a.row.RoleNames, []string{"workload"}) && slices.Contains(capabilities, work.DockerRevisionCapability)
 	restart := (docker || a.isConnector()) && slices.Contains(capabilities, work.CapabilityRestart)
-	if docker || restart {
+	replicas := a.isConnector() && slices.Contains(capabilities, work.CapabilityKubernetesReplicas)
+	if docker || restart || replicas {
 		return a.tx.ConfirmWorkloadCapabilities(ctx, state.Session, docker, restart,
-			docker && slices.Contains(capabilities, agentwire.DockerServingCapability))
+			docker && slices.Contains(capabilities, agentwire.DockerServingCapability), replicas)
 	}
 	return nil
 }

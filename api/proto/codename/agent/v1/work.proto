@@ -108,6 +108,8 @@ message EnsureRevision {
   string expected_active_revision_id = 12;
   // 같은 리비전에서 다른 순번은 새 인스턴스 교체를 뜻한다. 기본 순번은 0이다.
   uint64 restart_ordinal = 13;
+  // Kubernetes 복제 수 2~100은 협상한 커넥터에만 전달한다. 생략하면 기존 1개다.
+  uint32 kubernetes_replicas = 14;
 }
 
 enum KubernetesRevisionStage {

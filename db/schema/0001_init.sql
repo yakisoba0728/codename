@@ -4049,6 +4049,10 @@ DROP INDEX signing_edge_route_history;
 ALTER TABLE approved_docker_placement_members
     ADD COLUMN restart_ordinal seq_no NOT NULL DEFAULT 0;
 
+-- 0159 · Kubernetes 복제 수를 확인한 세션
+ALTER TABLE agent_progress_checkpoints ADD COLUMN kubernetes_replicas_capable boolean NOT NULL DEFAULT false;
+GRANT SELECT (kubernetes_replicas_capable) ON agent_progress_checkpoints TO codename_api;
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;

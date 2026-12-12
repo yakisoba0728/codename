@@ -96,6 +96,7 @@ func (e *Executor) servingPods(ctx context.Context, service *core.Service, targe
 	}
 	if deployment.UID != target.UID || deployment.Generation != target.Generation || deployment.DeletionTimestamp != nil ||
 		deployment.Annotations[revisionKey] != revision.String() || !deploymentReady(deployment) ||
+		*deployment.Spec.Replicas != target.Replicas ||
 		!labels.SelectorFromSet(service.Spec.Selector).Matches(labels.Set(deployment.Spec.Template.Labels)) {
 		return nil, nil
 	}

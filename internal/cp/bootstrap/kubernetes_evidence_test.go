@@ -74,7 +74,7 @@ func newConnectorLab(t *testing.T) *connectorLab {
 		Project: restartEvidenceID(2), Environment: restartEvidenceID(3), Resource: restartEvidenceID(5), Service: restartEvidenceID(5),
 		Application: restartEvidenceID(13), Placement: restartEvidenceID(6), Revision: restartEvidenceID(0x72),
 		Target: restartEvidenceID(8), Agent: restartEvidenceID(9), Repository: "registry.example.com/example/app",
-		ImageDigest: work.Digest{1}, Port: 8080, Generation: 1, Enrollment: 2, Fence: 100,
+		ImageDigest: work.Digest{1}, Port: 8080, Replicas: 1, Generation: 1, Enrollment: 2, Fence: 100,
 		Limits: releases.Limits{DrainTimeout: 4 * time.Second},
 		Lease: ports.LeaseFence{Key: ports.StepKey{OrganizationID: restartEvidenceID(10), TrustGeneration: 1,
 			OperationID: ports.OperationID(restartEvidenceID(0x20)), Step: 2}},
@@ -92,7 +92,7 @@ func (lab *connectorLab) add(w connectorWork) *postgres.ConnectorIntent {
 		w.agent = lab.step.Agent
 	}
 	key := ports.StepKey{OrganizationID: lab.step.Lease.Key.OrganizationID, OperationID: ports.OperationID(w.operation), Step: work.StepNumber(w.step)}
-	source := postgres.KubernetesStep{Project: lab.step.Project, Environment: lab.step.Environment, Service: lab.step.Service,
+	source := postgres.KubernetesStep{Replicas: lab.step.Replicas, Project: lab.step.Project, Environment: lab.step.Environment, Service: lab.step.Service,
 		Revision: w.revision, Target: lab.step.Target, Agent: w.agent, Namespace: lab.step.Namespace,
 		Repository: lab.step.Repository, ImageDigest: lab.step.ImageDigest, Port: 8080, Generation: 1}
 	input, digest, err := prepareKubernetesInput(lab.installation, key, source, work.ActionEnsureRevision, w.stage, w.expected, w.ordinal)
@@ -461,7 +461,7 @@ func TestConnectorStageFollowsOwnCompletedWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := postgres.KubernetesStep{Project: lab.step.Project, Environment: lab.step.Environment, Service: lab.step.Service,
+	source := postgres.KubernetesStep{Replicas: lab.step.Replicas, Project: lab.step.Project, Environment: lab.step.Environment, Service: lab.step.Service,
 		Revision: second, Target: lab.step.Target, Agent: lab.step.Agent, Namespace: lab.step.Namespace,
 		Repository: lab.step.Repository, ImageDigest: lab.step.ImageDigest, Port: 8080, Generation: 1}
 	for _, proposal := range []struct {
@@ -570,7 +570,7 @@ func (lab *connectorLab) proposal(approved []byte, labels []runtime.KubernetesNo
 	if err != nil {
 		lab.t.Fatal(err)
 	}
-	source := postgres.KubernetesStep{Project: lab.step.Project, Environment: lab.step.Environment, Service: lab.step.Service,
+	source := postgres.KubernetesStep{Replicas: lab.step.Replicas, Project: lab.step.Project, Environment: lab.step.Environment, Service: lab.step.Service,
 		Revision: lab.step.Revision, Target: lab.step.Target, Agent: lab.step.Agent, Namespace: lab.step.Namespace,
 		Repository: lab.step.Repository, ImageDigest: lab.step.ImageDigest, Port: 8080, Generation: 1, RequiredNodeLabels: labels}
 	raw, _, err := prepareKubernetesInput(lab.installation, lab.step.Lease.Key, source, work.ActionEnsureRevision,
@@ -683,7 +683,7 @@ func TestConnectorRestorationReturnsToTheReplacedRevision(t *testing.T) {
 	}
 	// The worker proposes the same input from the revision it returns to, and
 	// only from that one.
-	source := postgres.KubernetesStep{Project: lab.step.Project, Environment: lab.step.Environment, Service: lab.step.Service,
+	source := postgres.KubernetesStep{Replicas: lab.step.Replicas, Project: lab.step.Project, Environment: lab.step.Environment, Service: lab.step.Service,
 		Revision: first, Target: lab.step.Target, Agent: lab.step.Agent, Namespace: lab.step.Namespace,
 		Repository: previous.Repository, ImageDigest: previous.ImageDigest, Port: previous.Port, Generation: 1,
 		RequiredNodeLabels: previous.RequiredNodeLabels}

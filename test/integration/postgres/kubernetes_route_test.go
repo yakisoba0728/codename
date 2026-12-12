@@ -116,7 +116,7 @@ func (lab *kubernetesRouteLab) admit(routes bool, capability string) {
 		if err := tx.ConfirmEdgeRouteBinding(lab.ctx, lab.session, routes); err != nil {
 			return err
 		}
-		if err := tx.ConfirmWorkloadCapabilities(lab.ctx, lab.session, false, true, false); err != nil {
+		if err := tx.ConfirmWorkloadCapabilities(lab.ctx, lab.session, false, true, false, false); err != nil {
 			return err
 		}
 		if err := tx.RecordWorkloadLease(lab.ctx, lab.session, time.Now().Add(time.Hour)); err != nil {

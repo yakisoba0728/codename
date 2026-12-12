@@ -51,7 +51,7 @@ func (b DockerRevisionBinder) revision(wire *workcodec.SignedEnvelope, key work.
 	legacy := b.LegacyApplicationResource && input.GetApplicationId() == resource
 	if input == nil || (input.GetServiceId() != resource && !legacy) || len(ports) != 1 ||
 		len(image.GetDigest()) != len(work.Digest{}) ||
-		input.GetKubernetesStage() != workcodec.KubernetesStageUnspecified || input.GetExpectedActiveRevisionId() != "" ||
+		input.GetKubernetesReplicas() != 0 || input.GetKubernetesStage() != workcodec.KubernetesStageUnspecified || input.GetExpectedActiveRevisionId() != "" ||
 		len(input.GetVolumes()) != 0 || unsupportedDockerSettings(wire) {
 		return runtime.DockerAction{}, workcodec.ErrWorkDenied
 	}

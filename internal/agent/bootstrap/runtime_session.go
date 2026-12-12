@@ -128,7 +128,7 @@ func (s runtimeSessionConfig) bindRuntimeExecutor(runner *session.Session, confi
 		runner.Actions[work.ActionApplyRoute] = workcodec.EdgeRouteRequirement()
 	}
 	if config.Role == work.RoleClusterConnector {
-		runner.Compatibility.Capabilities = append(runner.Compatibility.Capabilities, work.CapabilityRestart)
+		runner.Compatibility.Capabilities = append(runner.Compatibility.Capabilities, work.CapabilityRestart, work.CapabilityKubernetesReplicas)
 		if config.Kubernetes != nil && kubernetesGatewayRoutes(config.Kubernetes.Routing).Accepts() {
 			runner.Compatibility.Capabilities = append(runner.Compatibility.Capabilities, workcodec.KubernetesGatewayRouteCapability,
 				workcodec.RouteServingCertificateCapability)

@@ -96,7 +96,8 @@ func (b KubernetesRevisionBinder) retirement(wire *workcodec.SignedEnvelope) (ru
 func (b KubernetesRevisionBinder) revision(wire *workcodec.SignedEnvelope) (runtime.KubernetesRevision, error) {
 	input := wire.Input.GetEnsureRevision()
 	settings, image := input.GetSettings(), input.GetImage()
-	if input == nil || settings.GetNamespace() != b.Namespace || len(image.GetDigest()) != len(work.Digest{}) ||
+	replicas := input.GetKubernetesReplicas()
+	if replicas > work.MaxKubernetesReplicas || input == nil || settings.GetNamespace() != b.Namespace || len(image.GetDigest()) != len(work.Digest{}) ||
 		len(input.GetVolumes()) != 0 || len(input.GetSecrets()) != 0 || image.GetCredentialVersionId() != "" ||
 		unsupportedKubernetesSettings(wire) || input.GetServiceId() != wire.ResourceId {
 		return runtime.KubernetesRevision{}, workcodec.ErrWorkDenied
@@ -108,7 +109,7 @@ func (b KubernetesRevisionBinder) revision(wire *workcodec.SignedEnvelope) (runt
 	}
 	spec := runtime.KubernetesRevisionSpec{
 		Ref:        work.ResourceRef{ID: resourceID, Generation: work.Generation(wire.ResourceGeneration), Fence: work.ResourceFence(wire.ResourceFence)},
-		RevisionID: revisionID, Repository: image.GetRepository(), Digest: work.Digest(image.GetDigest()), Replicas: 1, RestartOrdinal: input.GetRestartOrdinal(),
+		RevisionID: revisionID, Repository: image.GetRepository(), Digest: work.Digest(image.GetDigest()), Replicas: int32(max(1, replicas)), RestartOrdinal: input.GetRestartOrdinal(),
 	}
 	switch input.GetKubernetesStage() {
 	case workcodec.KubernetesStageUnspecified:

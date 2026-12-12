@@ -85,14 +85,14 @@ func newConnectorEvidence(tx *postgres.SigningStepTx, step postgres.KubernetesSt
 // connectorRevisionSpec is the one revision shape the product signs for a
 // connector. The worker proposes it and the signer derives it again, each with
 // the node labels the API approved for the placement.
-func connectorRevisionSpec(service, revision work.ID, repository string, digest work.Digest, port uint32,
+func connectorRevisionSpec(service, revision work.ID, repository string, digest work.Digest, port, replicas uint32,
 	labels []runtime.KubernetesNodeLabel, stage runtime.KubernetesRevisionStage, expected work.ID) (runtime.KubernetesRevisionSpec, error) {
-	if port == 0 || port > 65535 {
+	if port == 0 || port > 65535 || replicas == 0 || replicas > work.MaxKubernetesReplicas {
 		return runtime.KubernetesRevisionSpec{}, errcode.WORK001
 	}
 	return runtime.KubernetesRevisionSpec{
 		Stage: stage, ExpectedActiveRevisionID: expected, Ref: work.ResourceRef{ID: service}, RevisionID: revision,
-		Repository: repository, Digest: digest, Port: uint16(port), Replicas: 1, RequiredNodeLabels: labels,
+		Repository: repository, Digest: digest, Port: uint16(port), Replicas: int32(replicas), RequiredNodeLabels: labels,
 	}, nil
 }
 
@@ -174,7 +174,7 @@ func (h connectorHistory) approvedInput() (agentwire.SignerInput, []byte, error)
 			return agentwire.SignerInput{}, nil, err
 		}
 	}
-	spec, err := connectorRevisionSpec(step.Service, selected.ID, selected.Repository, selected.ImageDigest, selected.Port,
+	spec, err := connectorRevisionSpec(step.Service, selected.ID, selected.Repository, selected.ImageDigest, selected.Port, step.Replicas,
 		selected.RequiredNodeLabels, stage, expected)
 	if err != nil {
 		return agentwire.SignerInput{}, nil, trust.ErrDenied
@@ -265,7 +265,7 @@ func (h connectorHistory) approvedRestart() (agentwire.SignerInput, []byte, erro
 		return agentwire.SignerInput{}, nil, err
 	}
 	spec, err := connectorRevisionSpec(step.Service, step.Revision, step.Repository, step.ImageDigest,
-		checkedEvidencePort(step.Port), step.RequiredNodeLabels, runtime.KubernetesRestart, active)
+		checkedEvidencePort(step.Port), step.Replicas, step.RequiredNodeLabels, runtime.KubernetesRestart, active)
 	if err != nil {
 		return agentwire.SignerInput{}, nil, err
 	}

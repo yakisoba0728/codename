@@ -1,15 +1,47 @@
 -- name: ReadLiveScaleBoundary :one
-SELECT p.id, g.runtime::text AS runtime, s.availability,
+WITH members AS (
+    SELECT t.id, t.server_id,
+           a.trust_generation = i.trust_generation AND c.docker_workload_lease_until > statement_timestamp()
+           AND ((t.runtime='docker' AND a.approved_roles=ARRAY['workload']::agent_role[] AND c.docker_workload_capable
+                AND host.decommissioned_at IS NULL AND NOT host.isolation_degraded AND 'workload'=ANY(host.roles))
+             OR (t.runtime='kubernetes' AND a.approved_roles=ARRAY['cluster-connector']::agent_role[]
+                AND c.kubernetes_replicas_capable AND cluster.decommissioned_at IS NULL AND EXISTS (
+                  SELECT FROM cluster_bindings b WHERE (b.org_id,b.project_id,b.environment_id,b.cluster_id)
+                    =(selected.org_id,selected.project_id,selected.environment_id,t.cluster_id)
+                ))) AS ready
+    FROM placements selected
+    JOIN organizations org ON org.id=selected.org_id
+    JOIN installations i ON i.id=org.installation_id
+    JOIN placement_group_targets gt ON (gt.org_id,gt.group_id)=(selected.org_id,selected.group_id)
+    JOIN targets t ON (t.org_id,t.id)=(gt.org_id,gt.target_id)
+    JOIN agents a ON (a.org_id,a.target_id)=(t.org_id,t.id) AND a.revoked_at IS NULL AND a.approved_at IS NOT NULL
+    LEFT JOIN agent_progress_checkpoints c ON (c.org_id,c.agent_id,c.enrollment_generation,c.trust_generation)
+      = (a.org_id,a.id,a.enrollment_generation,a.trust_generation)
+    LEFT JOIN servers host ON (host.org_id,host.id)=(t.org_id,t.server_id)
+    LEFT JOIN clusters cluster ON (cluster.org_id,cluster.id)=(t.org_id,t.cluster_id)
+    WHERE (selected.org_id,selected.id)=(sqlc.arg(org_id),sqlc.arg(placement_id))
+)
+SELECT p.id, g.runtime::text AS runtime, s.availability, p.server_pin,
+    EXISTS (SELECT FROM service_volume_mounts v WHERE (v.org_id,v.service_id)=(p.org_id,s.id)) AS mounted,
+    EXISTS (SELECT FROM revision_secrets rs WHERE (rs.org_id,rs.revision_id)=(p.org_id,st.active_revision_id)) AS has_secrets,
     COALESCE(st.active_revision_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS revision,
-    (SELECT count(DISTINCT t.id) FROM placement_group_targets gt
-      JOIN targets t ON t.org_id = gt.org_id AND t.id = gt.target_id
-      JOIN agents a ON a.org_id = t.org_id AND a.target_id = t.id
-      WHERE gt.org_id = p.org_id AND gt.group_id = p.group_id
-        AND a.revoked_at IS NULL AND a.approved_at IS NOT NULL)::bigint AS ready_targets
+    -- Keep each serving Docker slot on its host. An offline occupied host
+    -- cannot be replaced by an extra idle one in the candidate count.
+    (SELECT CASE
+        WHEN count(*) <> count(DISTINCT m.id) THEN 0
+        WHEN g.runtime='kubernetes' AND count(*) = 1 THEN count(*) FILTER (WHERE m.ready)
+        WHEN g.runtime='docker' AND NOT EXISTS (
+            SELECT FROM assignments slot
+            WHERE (slot.org_id,slot.placement_id)=(p.org_id,p.id) AND slot.retired_at IS NULL
+              AND NOT EXISTS (SELECT FROM members active WHERE active.id=slot.target_id AND active.ready)
+        ) THEN count(DISTINCT m.server_id) FILTER (WHERE m.ready)
+        ELSE 0 END FROM members m)::bigint AS ready_targets
 FROM placements p
 JOIN placement_groups g ON g.org_id = p.org_id AND g.id = p.group_id
 JOIN services s ON s.org_id = p.org_id AND s.id = p.service_id
 LEFT JOIN release_placement_states st ON st.org_id = p.org_id AND st.placement_id = p.id
+JOIN placement_group_grants grant_row ON (grant_row.org_id,grant_row.project_id,grant_row.environment_id,grant_row.group_id)
+    = (p.org_id,p.project_id,p.environment_id,p.group_id)
 WHERE p.org_id = sqlc.arg(org_id) AND p.application_id = sqlc.arg(app_id) AND p.id = sqlc.arg(placement_id);
 
 -- name: SaveLiveScaleSpec :execrows

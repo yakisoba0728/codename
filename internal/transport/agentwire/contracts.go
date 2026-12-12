@@ -98,6 +98,7 @@ func AllowsRestartInput(w *SignedEnvelope, capabilities []string) bool {
 	return workcodec.AllowsRestartInput(w, capabilities)
 }
 
+var AllowsKubernetesReplicas = workcodec.AllowsKubernetesReplicas
 var DecodeEnvelopeInput = workcodec.DecodeEnvelopeInput
 var DecodeSignerInput = workcodec.DecodeSignerInput
 
