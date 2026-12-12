@@ -233,3 +233,17 @@ fi
 API 서버 인증서와 일치하는 주소, 해당 클러스터의 CA와 토큰 파일 경로를 지정한다. 토큰 원문은
 커넥터 안에 둔다. 설치 중에는 Kubernetes API를 호출하지 않는다. 서비스 계정 접근, RBAC,
 라우팅과 네트워크 증거는 실행 중 커넥터가 확인한다. 이 명령은 기존 Helm 설치 흐름을 변경하지 않는다.
+
+## 로컬 실행 설정 제거와 복구
+
+서비스 관리자가 에이전트를 다시 시작하지 않도록 설정하고 실행 중인 에이전트를 중지한다. 설치 때 사용한 계정과 상태 디렉터리로 계획을 확인한다.
+
+```sh
+codename-agent uninstall --state-dir "$STATE_DIRECTORY"
+codename-agent uninstall --state-dir "$STATE_DIRECTORY" --apply
+codename-agent status --state-dir "$STATE_DIRECTORY" --json
+```
+
+`--apply`는 설치 기록에서 다시 생성한 내용과 일치하는 `agent.env`만 제거한다. 실행 중이거나 설치가 진행 중인 디렉터리, 운영자가 수정한 파일에서는 중단한다. 새 잠금을 쓰지 않는 구버전 에이전트는 반드시 먼저 중지한다.
+
+서버 등록, 인증서, 키, 저널, 로그, Docker 컨테이너·이미지·볼륨 및 Kubernetes 리소스는 유지된다. 서비스 유닛과 바이너리도 유지한다. 인증서가 유효하다면 상태가 `configuration-missing`으로 바뀐다. 같은 노드에서 `codename-agent install --state-dir "$STATE_DIRECTORY" --prepare-only`로 실행 설정을 복구할 수 있다. 영구 폐기는 CP에서 배치 이전과 등록 해제를 별도로 진행한다.

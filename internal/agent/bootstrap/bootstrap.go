@@ -34,7 +34,7 @@ func Run(ctx context.Context, args []string, output io.Writer) int {
 			return 0
 		case enrollCommand:
 			return runEnrollment(ctx, args[1:], os.Stdin, output)
-		case "install", "status":
+		case "install", "status", "uninstall":
 			return runNodeCommand(ctx, args, os.Stdin, output)
 		case "upgrade":
 			return runAgentUpgrade(ctx, args[1:], output)
@@ -79,6 +79,15 @@ func runAgent(ctx context.Context, args []string, output io.Writer) int {
 	} else if err != nil {
 		_, _ = fmt.Fprintln(output, err)
 		return 2
+	}
+
+	node, err := lockRunningNode()
+	if err != nil {
+		_, _ = fmt.Fprintln(output, err)
+		return 2
+	}
+	if node != nil {
+		defer func() { _ = node.Close() }()
 	}
 
 	runtime, err := openConfiguredRuntime(ctx)

@@ -26,7 +26,8 @@ import (
 )
 
 const nodeUsage = `usage: codename-agent install --state-dir DIR [--config FILE] [--prepare-only] < ENROLLMENT_TOKEN
-       codename-agent status --state-dir DIR [--json]`
+       codename-agent status --state-dir DIR [--json]
+       codename-agent uninstall --state-dir DIR [--apply]`
 
 // Generated files must fit the same limit on the next config.ReadPrivate.
 const nodeFileLimit = 64 << 10
@@ -57,6 +58,7 @@ type nodeCommand struct {
 	dir, file   string
 	prepareOnly bool
 	jsonStatus  bool
+	apply       bool
 	output      io.Writer
 }
 
@@ -65,11 +67,17 @@ func runNodeCommand(ctx context.Context, args []string, stdin io.Reader, output 
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&n.dir, "state-dir", "", "private node directory")
-	if args[0] == "install" {
+	switch args[0] {
+	case "install":
 		flags.StringVar(&n.file, "config", "", "public node configuration")
 		flags.BoolVar(&n.prepareOnly, "prepare-only", false, "prepare without enrollment")
-	} else {
+	case "status":
 		flags.BoolVar(&n.jsonStatus, "json", false, "print local status as JSON")
+	case "uninstall":
+		flags.BoolVar(&n.apply, "apply", false, "remove the verified environment after stopping the agent")
+	default:
+		_, _ = fmt.Fprintln(output, nodeUsage)
+		return 2
 	}
 	err := flags.Parse(args[1:])
 	if errors.Is(err, flag.ErrHelp) {
@@ -80,10 +88,13 @@ func runNodeCommand(ctx context.Context, args []string, stdin io.Reader, output 
 		_, _ = fmt.Fprintln(output, nodeUsage)
 		return 2
 	}
-	if args[0] == "status" {
-		err = n.status()
-	} else {
+	switch args[0] {
+	case "install":
 		err = n.install(ctx, stdin)
+	case "status":
+		err = n.status()
+	case "uninstall":
+		err = n.uninstall(ctx)
 	}
 	if err != nil {
 		_, _ = fmt.Fprintln(output, err)
