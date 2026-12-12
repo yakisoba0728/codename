@@ -38,6 +38,10 @@ func startR6Installation(t *testing.T, release bool) *r6Installation {
 
 func startR6Profile(t *testing.T, release bool, isolation string) *r6Installation {
 	t.Helper()
+	// Leave the disabled stack to testkit.Postgres's usual skip, without touching Docker.
+	if release && os.Getenv("CODENAME_TEST_POSTGRES") == "1" {
+		requireR6BuilderHost(t, t.Context())
+	}
 	r := &r6Installation{}
 	r.fullStack = startStackProfile(t, isolation, func(s *fullStack) {
 		r.peers = startR6PeersWithPull(s.ctx, s.lab, release)

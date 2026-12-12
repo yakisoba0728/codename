@@ -203,7 +203,7 @@ CODENAME_E2E_K3S_ROUTES=1 CN_TEST_GOOSE="$(scripts/ci/install-tool goose)" \
 | 실행 입력 | 적용 |
 |---|---|
 | `CODENAME_E2E_K3S_ROUTES=1` | 별도 k3s의 Ingress·Gateway 및 TLS 런타임 시험과 E2E-11 D/K 혼합 여정 |
-| `tools/versions.lock`의 `buildkit`, `docker` 이미지 | 전용 빌더 네임스페이스에 미리 적재하는 E2E-03·06 픽스처 |
+| `tools/versions.lock`의 `buildkit`, `docker` 이미지 | 호스트 Docker에서 전용 빌더로 복사하는 E2E-03·06 픽스처 |
 | PostgreSQL 18의 `pg_dump`와 `pg_restore` | 격리 PostgreSQL 백업·복원 및 이력 역행 관측 |
 | `CODENAME_E2E_VM=1`, `CODENAME_E2E_VM_INSTALL_DRIVER` | 참조 VM 설치 측정 |
 | `CODENAME_E2E_CLOUDFLARE=1`, `CODENAME_E2E_TAILSCALE=1`, `CODENAME_E2E_VM=1` | E2E-24의 필수 옵트인. 현재는 공급자 계약과 로컬 Traefik 경계까지 관측 가능 |
@@ -211,6 +211,24 @@ CODENAME_E2E_K3S_ROUTES=1 CN_TEST_GOOSE="$(scripts/ci/install-tool goose)" \
 VM 설치 드라이버는 격리 인프라 러너 관리자가 제공하는 실행 파일의 절대 경로다. 고정 argv는 `<실행 ID> <standard|evaluation> <prepare|install-and-verify|cleanup>`이다. `prepare`는 실행 ID 전용 새 VM을 준비한 뒤 `{"fresh_vm":true}`를 반환한다. `install-and-verify`는 설치 명령을 실행하고 실제 첫 관리자 세션과 공개 관리 포트를 확인한 뒤 관리 세션과 외부 경로 관측에 필요한 접속 정보를 반환한다. `cleanup`은 부분 준비 실패 뒤에도 그 실행 ID의 리소스를 정리하고 `{"removed":true}`를 반환한다. 준비·정리 시간을 제외하고 프로필별 10건의 nearest-rank p90을 잰다. 시험 실행 ID와 요약 증거만 아카이브한다.
 
 `dist/ci/run.*/`에는 시나리오 상태·커밋·정리 결과, Go 시험 이벤트, 라우트의 세대와 응답 리비전, 20 RPS 원시 요청, 장애 주입과 연속 20개 정상 응답, 설치 사전 검사와 선택 VM 설치 측정치를 남긴다. 로컬 Traefik 측정은 외부 HTTPS 출시 SLO의 일부인 라우트 적용과 관측을 다룬다. CP 작업과 Docker 배치의 준비·드레인은 기존 DinD 롤아웃 시험으로 실행한다. RC 권고 원장의 상태는 권고별 필수 지원 셀의 후보 증거가 있어야 합격으로 판정할 수 있다.
+
+### 빌더 이미지 사전 점검
+
+E2E-03·06을 실행하기 전에 저장소 루트에서 아래 명령으로 호스트 Docker(`unix:///var/run/docker.sock`)에 rootless BuildKit과 DinD가 있는지 확인한다. 이 명령은 `tools/versions.lock`의 태그와 인덱스 digest를 합친 두 참조를 `docker image inspect`로만 조회한다. Go 빌드, goose, 증거 디렉터리가 필요 없고 이미지를 받지 않는다. 둘 다 있으면 참조를 출력하고 0으로 종료한다.
+
+```sh
+python3 -E -B test/e2e/run.py --check-builder-images
+```
+
+누락이나 조회 오류가 있으면 0이 아닌 코드로 종료한다. 조회 오류는 데몬 상태와 소켓 접근 권한을 먼저 확인한다. 누락이면 표시된 참조를 같은 호스트 엔진에 미리 적재한다. 같은 태그만 있거나 다른 Docker 컨텍스트에 있는 경우에는 사용할 수 없다. 다운로드가 허용된 환경에서만 다음 준비 명령으로 두 이미지를 직접 받고 다시 점검한다.
+
+```sh
+env -u DOCKER_CONTEXT -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH DOCKER_HOST=unix:///var/run/docker.sock \
+  scripts/ci/prepare-runner images buildkit docker
+python3 -E -B test/e2e/run.py --check-builder-images
+```
+
+`run.py`의 역할 여정은 이미지 누락을 `skipped`로 기록하고 `e2e-results.json`의 해당 점검 `observations.missing_images`와 `scenario-status.tsv`의 사유에 누락된 참조를 남긴다. 조회 오류는 `failed`다. 두 여정 모두 필수이므로 어느 경우든 `roles` 게이트는 실패한다. Go 시험을 직접 실행하면 빌더를 쓰는 스택은 PostgreSQL을 시작하기 전에 누락이나 조회 오류로 실패한다. 사전 점검을 통과해도 전용 빌더로 복사한 뒤의 digest 조회와 실제 빌드 검증은 그대로 실행한다.
 
 ### 성능 타깃
 

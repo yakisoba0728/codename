@@ -15,6 +15,7 @@ import uuid
 
 from candidate import checkout
 from chaos import backup_storage as chaos_backup, github_intake as chaos_github, postgres_faults as chaos_postgres
+from docker_cli import LOCAL_DOCKER, image_present
 from parity import journey as parity_journey
 from performance import docker, nearest_rank, run as edge_load
 from process import Wire, check, lifecycle, output, process
@@ -37,6 +38,18 @@ class CheckSkipped(RuntimeError):
     def __init__(self, reason, observations):
         super().__init__(reason)
         self.observations = observations
+
+
+def check_builder_images(env):
+    images = locked_images("image")
+    references = ["@".join(images[name]) for name in ("buildkit", "docker")]
+    missing = [ref for ref in references if not image_present(ref, env)]
+    if missing:
+        raise CheckSkipped(f"호스트 Docker({LOCAL_DOCKER})에 고정 빌더 이미지 누락: {', '.join(missing)}. "
+                           "tools/versions.lock 기준으로 미리 적재하세요 "
+                           "(로컬 Docker에서 수동 준비: scripts/ci/prepare-runner images buildkit docker)",
+                           {"missing_images": missing})
+    return references
 
 
 def write(path, value):
@@ -289,18 +302,7 @@ class Suite:
         if name == "e2e-04":
             return self.issued_routes(env)
         if name in ("e2e-03", "e2e-06"):
-            images = locked_images("image")
-            unavailable = []
-            for image in ("buildkit", "docker"):
-                reference = "@".join(images[image])
-                result = subprocess.run(["docker", "image", "inspect", reference], env=self.env, timeout=15,
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, check=False)
-                if result.returncode and ("No such image" in result.stderr or "not found" in result.stderr):
-                    unavailable.append(reference)
-                else:
-                    check(result.returncode == 0, f"빌더 픽스처 이미지 확인 실패 ({image})")
-            if unavailable:
-                raise CheckSkipped("전용 빌더에 미리 적재할 고정 이미지 없음 " + ", ".join(unavailable), {})
+            check_builder_images(self.env)
             env["CODENAME_TEST_BUILDKIT"] = "1"
         return self.go(name, ("TestE2E" + name.removeprefix("e2e-"),), "./test/e2e", tags="deploy,integration",
                        timeout=900, extra_env=env, journey=True)
@@ -571,6 +573,10 @@ def main(evidence, only=frozenset(), require_role_pass=False):
 
 if __name__ == "__main__":
     try:
+        if sys.argv[1:2] == ["--check-builder-images"]:
+            check(len(sys.argv) == 2, "사용법: python3 -E -B test/e2e/run.py --check-builder-images")
+            print(f"호스트 Docker({LOCAL_DOCKER}) 고정 빌더 이미지 확인", *check_builder_images(os.environ), sep="\n")
+            sys.exit(0)
         # "roles" runs the role gate. A list runs individual diagnostics.
         mode = sys.argv[2] if len(sys.argv) > 2 else ""
         selected = frozenset() if mode == "roles" else frozenset(filter(None, mode.split(",")))

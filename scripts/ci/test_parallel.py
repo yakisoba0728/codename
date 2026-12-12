@@ -22,6 +22,7 @@ class RoleGateTest(unittest.TestCase):
         with mock.patch.object(sys, "path", [str(e2e), *sys.path]):
             runner = runpy.run_path(str(e2e / "run.py"))
         self.main = runner["main"]
+        self.suite = runner["Suite"]
         self.evidence = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.log = self.enterContext(redirect_stdout(io.StringIO()))
         self.enterContext(mock.patch.dict(os.environ, {"CN_TEST_GOOSE": sys.executable}))
@@ -65,6 +66,72 @@ class RoleGateTest(unittest.TestCase):
     def test_role_gate_rejects_failed_cleanup(self):
         self.results["cleanup"] = {"status": "failed"}
         self.assertEqual(self.main(self.evidence, require_role_pass=True), 1)
+
+    def test_builder_preflight_only_inspects_local_pins(self):
+        script = Path("test/e2e/run.py").resolve()
+        pins = runpy.run_path("scripts/ci/lab_resources.py")["pins"]()
+        refs = ["@".join(pins["image", name][:2]) for name in ("buildkit", "docker")]
+        overrides = {"DOCKER_HOST": "tcp://remote.invalid", "DOCKER_CONTEXT": "other",
+                     "DOCKER_TLS_VERIFY": "1", "DOCKER_CERT_PATH": "/other"}
+        for code in (0, 1):
+            with self.subTest(code=code):
+                result = SimpleNamespace(returncode=code, stderr="No such image" if code else "")
+                with (mock.patch.dict(os.environ, overrides, CN_TEST_GOOSE=""),
+                      mock.patch.object(sys, "path", [str(script.parent), *sys.path]),
+                      mock.patch.object(sys, "argv", [str(script), "--check-builder-images"]),
+                      mock.patch("subprocess.run", return_value=result) as inspect,
+                      self.assertRaises(SystemExit) as exit_status):
+                    runpy.run_path(str(script), run_name="__main__")
+                self.assertEqual(exit_status.exception.code == 0, code == 0)
+                self.assertEqual([call.args[0] for call in inspect.call_args_list],
+                                 [["docker", "--host=unix:///var/run/docker.sock", "image", "inspect", ref] for ref in refs])
+                for call, ref in zip(inspect.call_args_list, refs):
+                    self.assertTrue(overrides.keys().isdisjoint(call.kwargs["env"]))
+                    self.assertIn(ref, str(exit_status.exception.code) if code else self.log.getvalue())
+
+    def test_missing_builder_images_keep_required_journeys_skipped_and_gate_failed(self):
+        suite = self.suite(self.evidence, self.evidence)
+        missing = SimpleNamespace(returncode=1, stderr="Error response from daemon: No such image")
+        ready = SimpleNamespace(returncode=0)
+        with (mock.patch("subprocess.run", side_effect=[missing, ready, missing, missing]) as inspect,
+              mock.patch.object(suite, "go") as go):
+            for name in ("e2e-03", "e2e-06"):
+                suite.observe(name, lambda: suite.role_journey(name))
+            go.assert_not_called()
+        self.results.update(suite.results)
+        with self.assertRaisesRegex(RuntimeError, "E2E-03=skipped, E2E-06=skipped"):
+            self.main(self.evidence, require_role_pass=True)
+        report = json.loads((self.evidence / "e2e-results.json").read_text())
+        table = (self.evidence / "scenario-status.tsv").read_text()
+        refs = [call.args[0][-1] for call in inspect.call_args_list[:2]]
+        for key, absent in (("E2E-03", refs[:1]), ("E2E-06", refs)):
+            record = report["checks"][key.lower()]
+            self.assertEqual(record["observations"]["missing_images"], absent)
+            self.assertIn("scripts/ci/prepare-runner images buildkit docker", record["reason"])
+            self.assertIn(record["reason"], table)
+
+    def test_ready_builder_images_still_require_the_go_journey(self):
+        suite = self.suite(self.evidence, self.evidence)
+        with (mock.patch("subprocess.run", return_value=SimpleNamespace(returncode=0)) as inspect,
+              mock.patch.object(suite, "go", side_effect=RuntimeError("빌더 여정 실패")) as go):
+            suite.observe("e2e-03", lambda: suite.role_journey("e2e-03"))
+        self.assertEqual(inspect.call_count, 2)
+        go.assert_called_once()
+        self.assertEqual(go.call_args.args[1], ("TestE2E03",))
+        self.assertEqual(go.call_args.kwargs["extra_env"]["CODENAME_TEST_BUILDKIT"], "1")
+        self.assertEqual(suite.results["e2e-03"], {"status": "failed", "reason": "빌더 여정 실패"})
+
+    def test_builder_inspect_error_fails_without_suggesting_a_pull(self):
+        suite = self.suite(self.evidence, self.evidence)
+        denied = SimpleNamespace(returncode=1, stderr="permission denied, private daemon details")
+        with mock.patch("subprocess.run", return_value=denied), mock.patch.object(suite, "go") as go:
+            suite.observe("e2e-03", lambda: suite.role_journey("e2e-03"))
+            go.assert_not_called()
+        record = suite.results["e2e-03"]
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("이미지 조회 실패", record["reason"])
+        self.assertNotIn("prepare-runner", record["reason"])
+        self.assertNotIn(denied.stderr, record["reason"])
 
     def test_single_prerequisite_is_not_split_into_characters(self):
         scenario = runpy.run_path("test/e2e/scenarios.py")["scenario"]
