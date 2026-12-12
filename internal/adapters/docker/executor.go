@@ -50,6 +50,19 @@ type Options struct {
 var _ runtime.RuntimeExecutor = (*Executor)(nil)
 
 func OpenUnixSocket(path string, installation work.ID, target work.TargetRef, options ...Options) (*Executor, error) {
+	engine, err := unixClient(path)
+	if err != nil {
+		return nil, err
+	}
+	executor, err := New(engine, installation, target, options...)
+	if err != nil {
+		_ = engine.Close()
+		return nil, err
+	}
+	return executor, nil
+}
+
+func unixClient(path string) (*client.Client, error) {
 	if !filepath.IsAbs(path) {
 		return nil, policy()
 	}
@@ -60,16 +73,25 @@ func OpenUnixSocket(path string, installation work.ID, target work.TargetRef, op
 	if info.Mode()&os.ModeSocket == 0 {
 		return nil, policy()
 	}
-	engine, err := client.New(client.WithHost("unix://" + path))
+	return client.New(client.WithHost("unix://" + path))
+}
+
+// CheckEngine runs the same read-only compatibility check as startup before
+// a new node has an agent ID. No executor or runtime state is created.
+func CheckEngine(ctx context.Context, path string) error {
+	engine, err := unixClient(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	executor, err := New(engine, installation, target, options...)
+	defer func() { _ = engine.Close() }()
+	caps, err := engineCapabilities(ctx, engine)
 	if err != nil {
-		_ = engine.Close()
-		return nil, err
+		return err
 	}
-	return executor, nil
+	if len(caps.Diagnostics) != 0 {
+		return errcode.RUN001
+	}
+	return nil
 }
 
 func (e *Executor) Close() error { return e.engine.Close() }
@@ -104,11 +126,15 @@ func (e *Executor) Capabilities(ctx context.Context, target work.TargetRef) (run
 	if err := e.checkTarget(target); err != nil {
 		return runtime.CapabilitySet{}, err
 	}
-	version, err := e.engine.ServerVersion(ctx, client.ServerVersionOptions{})
+	return engineCapabilities(ctx, e.engine)
+}
+
+func engineCapabilities(ctx context.Context, engine *client.Client) (runtime.CapabilitySet, error) {
+	version, err := engine.ServerVersion(ctx, client.ServerVersionOptions{})
 	if err != nil {
 		return runtime.CapabilitySet{}, unknown(ctx)
 	}
-	caps := runtime.CapabilitySet{Runtime: work.RuntimeDocker, Version: version.Version, APIVersion: e.engine.ClientVersion()}
+	caps := runtime.CapabilitySet{Runtime: work.RuntimeDocker, Version: version.Version, APIVersion: engine.ClientVersion()}
 	if version.Os != "linux" || !supportedAPI(caps.APIVersion) || !supportedAPI(version.APIVersion) {
 		caps.Diagnostics = runtime.Diagnostics{{Code: string(errcode.RUN001), Field: "engine"}}
 	} else {

@@ -49,6 +49,9 @@ API 서비스는 `/etc/codename/api/environment`에 `CODENAME_INSTALLATION_ID`, 
 관리 출처와 접근 프로필은 설치 행에서 읽는다. 로컬 TLS를 쓰면 `CODENAME_MANAGEMENT_CERT_FILE`과
 `CODENAME_MANAGEMENT_KEY_FILE`을 지정한다.
 
+새 Docker 워크로드 노드와 Kubernetes 커넥터는 [노드 설치와 재접속](../../docs/node-install.md)의
+`codename-agent install`로 등록하고 `codename-agent status`로 로컬 상태를 확인한다.
+
 등록된 Docker 에이전트에는 기존 `CODENAME_AGENT_RUNTIME_CONFIG_JSON`과 함께 `CODENAME_AGENT_SESSION_CONFIG`로
 세션 설정 파일의 절대 경로를 지정한다. 세션 JSON에는 `Identity`, `Certificate`, `CA`, `CAFingerprint`, `Journal`,
 `InstallationID`, `OrganizationID`, `AgentID`, `TargetID`, `EnrollmentGeneration`, `TrustGeneration`,

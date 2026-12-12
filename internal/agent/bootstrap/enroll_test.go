@@ -111,10 +111,14 @@ func (a *enrollmentAuthority) begin(request *agentwire.EnrollmentChallengeReques
 
 func (a *enrollmentAuthority) accept(request *agentwire.EnrollmentRequest) (*agentwire.EnrollResponse, error) {
 	a.accepts++
+	kind := agentwire.ServerTarget
+	if a.role == agentwire.ClusterConnector {
+		kind = agentwire.ClusterTarget
+	}
 	if a.used || a.challenge == nil || !bytes.Equal(request.EnrollmentToken, a.token) || !bytes.Equal(request.CsrDer, a.csr) ||
 		request.SealingChallengeId != a.challenge.ChallengeId || request.InstallationId != enrollInstallation ||
 		request.OrgId != enrollOrganization || request.TargetId != enrollTarget || request.TrustGeneration != 1 ||
-		request.TargetKind != agentwire.ServerTarget || len(request.Roles) != 1 || request.Roles[0] != cmp.Or(a.role, agentwire.WorkloadRole) ||
+		request.TargetKind != kind || len(request.Roles) != 1 || request.Roles[0] != cmp.Or(a.role, agentwire.WorkloadRole) ||
 		len(request.DeliveryPublicKey) != 32 {
 		return nil, errors.New("denied")
 	}

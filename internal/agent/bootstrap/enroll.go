@@ -66,6 +66,10 @@ type enrollment struct {
 	retry, window, slack time.Duration
 }
 
+func newEnrollment(path string, output io.Writer) enrollment {
+	return enrollment{path: path, output: output, retry: enrollmentRetry, window: enrollmentWindow, slack: enrollmentClockError}
+}
+
 func runEnrollment(ctx context.Context, args []string, stdin io.Reader, output io.Writer) int {
 	flags := flag.NewFlagSet(enrollCommand, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -74,8 +78,7 @@ func runEnrollment(ctx context.Context, args []string, stdin io.Reader, output i
 		_, _ = fmt.Fprintln(output, enrollUsage)
 		return 2
 	}
-	e := enrollment{path: os.Getenv(sessionConfigEnv),
-		output: output, retry: enrollmentRetry, window: enrollmentWindow, slack: enrollmentClockError}
+	e := newEnrollment(os.Getenv(sessionConfigEnv), output)
 	if *template != "" && prepareEnrollmentConfig(e.path, *template) != nil {
 		_, _ = fmt.Fprintln(output, errcode.AGENT001)
 		return 2
@@ -201,6 +204,10 @@ func enrollmentIdentity(path string) (ed25519.PrivateKey, error) {
 		defer clear(body)
 		return key, installFile(path, body, os.Link)
 	}
+	return readEnrollmentIdentity(path)
+}
+
+func readEnrollmentIdentity(path string) (ed25519.PrivateKey, error) {
 	body, err := config.ReadPrivate(path)
 	if err != nil {
 		return nil, err
@@ -220,6 +227,19 @@ func enrollmentIdentity(path string) (ed25519.PrivateKey, error) {
 		return nil, errcode.AGENT001
 	}
 	return key, nil
+}
+
+// A crash can leave a published file before the next commit. Accept the
+// identical private file on replay, but never replace a different one.
+func installOnce(path string, body []byte) error {
+	if err := installFile(path, body, os.Link); !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	saved, err := config.ReadPrivate(path)
+	if err != nil || !bytes.Equal(saved, body) {
+		return config.ErrFile
+	}
+	return nil
 }
 
 // readEnrollmentToken takes the token from standard input only, so it reaches neither argv nor the environment.
@@ -384,7 +404,7 @@ func (e enrollment) commit(result *agentwire.EnrollmentResult, root []byte, key 
 	if err != nil {
 		return errcode.New(errcode.AGENT001, err)
 	}
-	if err := installCertificate(c.Certificate, chain); err != nil {
+	if err := installOnce(c.Certificate, chain); err != nil {
 		return errcode.New(errcode.AGENT001, err)
 	}
 	raw, err := config.ReadPrivate(e.path)

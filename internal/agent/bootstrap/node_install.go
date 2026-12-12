@@ -1,0 +1,277 @@
+package bootstrap
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"encoding/pem"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	dockerexec "github.com/codename-dev/codename/internal/adapters/docker"
+	"github.com/codename-dev/codename/internal/platform/config"
+	"github.com/codename-dev/codename/internal/platform/errcode"
+	"github.com/codename-dev/codename/internal/platform/update"
+	"github.com/codename-dev/codename/internal/platform/work"
+)
+
+const nodeUsage = `usage: codename-agent install --state-dir DIR [--config FILE] [--prepare-only] < ENROLLMENT_TOKEN
+       codename-agent status --state-dir DIR`
+
+var (
+	errNodeConfig = errors.New("invalid node configuration, runtime or trust pins")
+	errNodeState  = errors.New("incomplete or conflicting node state; check the private state directory")
+	errNodeLock   = errors.New("cannot lock the private node directory; check permissions and other installers")
+	errNodeSocket = errors.New("cannot query Docker Engine on the configured Unix socket")
+	errNodeEngine = errors.New("unsupported Docker Engine; require Linux and API 1.57 or later")
+)
+
+// nodeInstallConfig carries public inputs only. The installer owns every local
+// path, and only enrollment can supply an agent ID and enrollment generation.
+type nodeInstallConfig struct {
+	Role                                     string
+	InstallationID, OrganizationID, TargetID work.ID
+	TrustGeneration                          uint64
+	SigningKeyID, SigningPublicKey           string
+	CA, CAFingerprint                        string
+	EnrollmentAddress, Gateway               string
+	DockerSocket                             string         `json:",omitempty"`
+	Kubernetes                               jsontext.Value `json:",omitempty"`
+}
+
+type nodeCommand struct {
+	dir, file   string
+	prepareOnly bool
+	output      io.Writer
+}
+
+func runNodeCommand(ctx context.Context, args []string, stdin io.Reader, output io.Writer) int {
+	n := nodeCommand{output: output}
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&n.dir, "state-dir", "", "private node directory")
+	if args[0] == "install" {
+		flags.StringVar(&n.file, "config", "", "public node configuration")
+		flags.BoolVar(&n.prepareOnly, "prepare-only", false, "prepare without enrollment")
+	}
+	err := flags.Parse(args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		_, _ = fmt.Fprintln(output, nodeUsage)
+		return 0
+	}
+	if err != nil || flags.NArg() != 0 || !nodePath(n.dir) || n.file != "" && !nodePath(n.file) {
+		_, _ = fmt.Fprintln(output, nodeUsage)
+		return 2
+	}
+	if args[0] == "status" {
+		err = n.status()
+	} else {
+		err = n.install(ctx, stdin)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(output, err)
+		return 2
+	}
+	return 0
+}
+
+func nodePath(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path && path != "/" && !strings.ContainsAny(path, "'\r\n\x00")
+}
+
+func (n nodeCommand) path(name string) string { return filepath.Join(n.dir, name) }
+
+func (n nodeCommand) install(ctx context.Context, stdin io.Reader) error {
+	if n.file == "" && !exists(n.path("install.json")) {
+		return errors.New("first installation requires --config FILE")
+	}
+	unlock, err := update.Lock(n.dir)
+	if err != nil {
+		return errNodeLock
+	}
+	defer unlock()
+	existing := exists(n.path("session.json"))
+	if n.file != "" {
+		if err := n.prepare(ctx); err != nil {
+			return err
+		}
+	}
+	state, err := n.load()
+	if err != nil {
+		return err
+	}
+	// A new setup was checked before writing it. Existing requests must be
+	// able to collect their result even when the engine is offline.
+	if existing && !state.session.valid() && state.request == "" {
+		if err := state.setup.preflight(ctx); err != nil {
+			return err
+		}
+	}
+	if n.prepareOnly {
+		return n.show(state)
+	}
+
+	if !state.session.valid() {
+		e := newEnrollment(n.path("session.json"), n.output)
+		if err := e.run(ctx, stdin); err != nil {
+			return err
+		}
+		state, err = n.load()
+		if err != nil {
+			return err
+		}
+	}
+	if !state.session.valid() || !state.configured && installOnce(n.path("agent.env"), state.env) != nil {
+		return errNodeState
+	}
+	state.configured = true
+	return n.show(state)
+}
+
+func (s nodeInstallConfig) preflight(ctx context.Context) error {
+	if s.Role == "workload" {
+		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := dockerexec.CheckEngine(bounded, s.DockerSocket); errors.Is(err, errcode.RUN001) {
+			return errNodeEngine
+		} else if err != nil {
+			return errNodeSocket
+		}
+	}
+	return nil
+}
+
+// prepare never adopts an orphaned certificate, journal, or unfinished request.
+// A valid existing identity key may be provisioned before first installation.
+func (n nodeCommand) prepare(ctx context.Context) error {
+	raw, err := config.ReadPublic(n.file)
+	if err != nil {
+		return errNodeConfig
+	}
+	var setup nodeInstallConfig
+	if json.Unmarshal(raw, &setup, json.RejectUnknownMembers(true)) != nil {
+		return errNodeConfig
+	}
+	setup.CAFingerprint = strings.TrimPrefix(setup.CAFingerprint, "sha256:")
+	setup.Gateway = strings.TrimSuffix(setup.Gateway, "/")
+	setup.EnrollmentAddress = strings.TrimSuffix(setup.EnrollmentAddress, "/")
+	if setup.Role == "" {
+		setup.Role = "workload"
+	}
+	if setup.Role == "workload" && setup.DockerSocket == "" {
+		setup.DockerSocket = "/var/run/docker.sock"
+	}
+	session := setup.session(n.dir)
+	root, pin, err := session.pinnedCA()
+	if err != nil || !root.IsCA || sha256.Sum256(root.Raw) != pin || !setup.valid(session) {
+		return errNodeConfig
+	}
+	setup.CA = n.path("ca.pem")
+	session.CA = setup.CA
+	snapshot, err := json.Marshal(setup)
+	if err != nil {
+		return errNodeConfig
+	}
+	path := n.path("install.json")
+	if saved, err := config.ReadPrivate(path); err == nil {
+		if !bytes.Equal(saved, snapshot) {
+			return errNodeState
+		}
+		if exists(n.path("session.json")) {
+			return nil
+		}
+	} else if !n.fresh() {
+		return errNodeState
+	}
+	if err := setup.preflight(ctx); err != nil {
+		return err
+	}
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root.Raw})
+	if installOnce(setup.CA, ca) != nil || installOnce(path, snapshot) != nil {
+		return errNodeState
+	}
+	raw, err = json.Marshal(session)
+	if err != nil || !n.fresh() || installOnce(n.path("session.json"), raw) != nil {
+		return errNodeState
+	}
+	return nil
+}
+
+func (n nodeCommand) fresh() bool {
+	for _, name := range []string{"session.json", "node.pem", "agent.env", enrollmentStateFile, "current.json", "pending.json", "journal.db"} {
+		if exists(n.path(name)) {
+			return false
+		}
+	}
+	return true
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+func (s nodeInstallConfig) session(dir string) sessionConfig {
+	return sessionConfig{
+		Role: s.Role, InstallationID: s.InstallationID, OrganizationID: s.OrganizationID, TargetID: s.TargetID,
+		SigningKeyID: s.SigningKeyID, SigningPublicKey: s.SigningPublicKey, TrustGeneration: s.TrustGeneration,
+		CA: s.CA, CAFingerprint: s.CAFingerprint, EnrollmentAddress: s.EnrollmentAddress,
+		ReturnDirectory: dir, Identity: filepath.Join(dir, "node.key"), Certificate: filepath.Join(dir, "node.pem"),
+		Journal: filepath.Join(dir, "journal.db"),
+	}
+}
+
+func (s nodeInstallConfig) valid(c sessionConfig) bool {
+	if !c.scoped() || !nodeOrigin(s.Gateway) || !nodeOrigin(s.EnrollmentAddress) || s.Gateway == s.EnrollmentAddress {
+		return false
+	}
+	switch s.Role {
+	case "workload":
+		return nodePath(s.DockerSocket) && len(s.Kubernetes) == 0
+	case clusterConnector:
+		var kube KubernetesRuntimeConfig
+		if s.DockerSocket != "" || json.Unmarshal(s.Kubernetes, &kube, json.RejectUnknownMembers(true)) != nil {
+			return false
+		}
+		account := kube.ServiceAccount
+		return nodeOrigin(account.Server) && nodePath(account.CAFile) && nodePath(account.TokenFile) &&
+			kube.Routing.Namespace != "" && kube.Routing.Controller != "" && kube.Routing.Class != "" &&
+			kube.Routing.TLSSecret != "" && kubernetesGatewayRoutes(kube.Routing).Accepts()
+	default:
+		return false
+	}
+}
+
+func nodeOrigin(value string) bool {
+	_, err := gatewayConfiguration([]string{"--gateway", value})
+	return err == nil && !strings.HasSuffix(value, "/") && !strings.ContainsAny(value, "'\r\n\x00")
+}
+
+// The existing workload startup reads a session path from the environment.
+// The connector instead reads enrollmentFile and forbids a second session.
+func (s nodeInstallConfig) environment(c sessionConfig) ([]byte, error) {
+	session := filepath.Join(c.ReturnDirectory, "session.json")
+	registration := map[string]any{"role": c.Role, "installationId": c.InstallationID, "targetId": c.TargetID}
+	var env bytes.Buffer
+	fmt.Fprintf(&env, "CODENAME_GATEWAY='%s'\nSTATE_DIRECTORY='%s'\n", s.Gateway, c.ReturnDirectory)
+	if c.workloadRole() {
+		registration["runtime"], registration["agentId"], registration["dockerSocket"] = "docker", c.AgentID, s.DockerSocket
+		fmt.Fprintf(&env, "%s='%s'\n", sessionConfigEnv, session)
+	} else {
+		registration["runtime"], registration["enrollmentFile"], registration["kubernetes"] = "kubernetes", session, s.Kubernetes
+	}
+	raw, err := json.Marshal(registration, json.Deterministic(true))
+	if err != nil || bytes.ContainsAny(raw, "'\r\n\x00") {
+		return nil, errNodeConfig
+	}
+	fmt.Fprintf(&env, "%s='%s'\n", runtimeConfigEnv, raw)
+	return env.Bytes(), nil
+}
