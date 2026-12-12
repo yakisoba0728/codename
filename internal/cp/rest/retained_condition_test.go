@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 )
@@ -41,5 +42,30 @@ func TestApplicationShowsRetainedCandidates(t *testing.T) {
 	if message := *long[0].Message; utf8.RuneCountInString(message) > retainedConditionMessage || !strings.Contains(message, " 외 ") ||
 		!long[0].LastTransitionTime.Equal(at) {
 		t.Fatalf("long message = %d runes %q", utf8.RuneCountInString(message), message)
+	}
+}
+
+func TestApplicationVersionIncludesObservedState(t *testing.T) {
+	row := ports.HierarchyRecord{Spec: []byte("{}"), Phase: "Ready", Generation: 8, ObservedGeneration: 7, Version: 2}
+	version := func() string {
+		t.Helper()
+		app, err := applicationView(model.ScopeRef{}, row)
+		if err != nil || app.Metadata.ResourceVersion == "" || app.Metadata.Generation != 8 {
+			t.Fatalf("application view: %+v, %v", app.Metadata, err)
+		}
+		return app.Metadata.ResourceVersion
+	}
+	ready := version()
+	row.Phase = "Degraded"
+	degraded := version()
+	row.Retained = []ports.RetainedInstance{{Revision: work.ID{1}, Operation: work.ID{2}}}
+	retained := version()
+	row.ObservedGeneration++
+	if ready == degraded || degraded == retained || retained == version() {
+		t.Fatal("status changed without changing the application version")
+	}
+	row.ObservedGeneration--
+	if version() != retained {
+		t.Fatal("the same application status returned a different version")
 	}
 }

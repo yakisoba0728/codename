@@ -55,16 +55,36 @@ func checkRetainedInstancesView(t *testing.T, ctx context.Context, admin *pgx.Co
 		Run: &releases.Run{Plan: releases.Plan{OperationID: candidate.Operation}, Status: releases.Unsuccessful,
 			Progress: []releases.TargetProgress{{ObservedAt: observed}}},
 	}
-	payload, err := json.Marshal(state)
-	require(t, err)
-	_, err = admin.Exec(ctx, `INSERT INTO codename.domain_events (org_id,id,project_id,environment_id,event_type,source,occurred_at,payload)
+	appendCheckpoint := func(state releases.State, at time.Time) {
+		t.Helper()
+		payload, err := json.Marshal(state)
+		require(t, err)
+		_, err = admin.Exec(ctx, `INSERT INTO codename.domain_events (org_id,id,project_id,environment_id,event_type,source,occurred_at,payload)
 VALUES ($1,$2,$3,$4,'example.codename.release.checkpoint',$5,$6,$7)`, ref.OrganizationID, newFixtureID(t), ref.ProjectID,
-		ref.EnvironmentID, "application/"+source.Application.String(), observed, payload)
-	require(t, err)
+			ref.EnvironmentID, "application/"+source.Application.String(), at, payload)
+		require(t, err)
+	}
+	appendCheckpoint(state, observed)
 
 	after := read()
 	want := ports.RetainedInstance{Revision: source.Revision, Operation: candidate.Operation, Ordinal: 4, HasOrdinal: true}
 	if len(after.Retained) != 1 || after.Retained[0] != want || !after.RetainedAt.Equal(observed) {
 		t.Fatalf("API 역할의 잔여 후보 조회 = %+v at %v, want %+v at %v", after.Retained, after.RetainedAt, want, observed)
+	}
+	rows, err := identity.ReadHierarchy(ctx, ports.HierarchyQuery{Scope: ref, Kind: "Application", Limit: 100})
+	require(t, err)
+	var listed bool
+	for _, row := range rows {
+		if row.ID == source.Application {
+			listed = len(row.Retained) == 1 && row.Retained[0] == want && row.RetainedAt.Equal(observed)
+		}
+	}
+	if !listed {
+		t.Fatal("application list did not match the single retained candidate")
+	}
+	delete(state.Placements, source.Placement)
+	appendCheckpoint(state, observed.Add(time.Second))
+	if got := read(); len(got.Retained) != 0 || !got.RetainedAt.IsZero() {
+		t.Fatalf("clean checkpoint exposed an older candidate: %+v", got.Retained)
 	}
 }

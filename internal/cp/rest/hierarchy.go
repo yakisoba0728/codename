@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/codename-dev/codename/internal/cp/rest/internal/representation"
 	"github.com/codename-dev/codename/internal/domain/identity"
 	"github.com/codename-dev/codename/internal/domain/policy"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
@@ -268,7 +269,12 @@ func applicationView(ref model.ScopeRef, row ports.HierarchyRecord) (server.Appl
 			Environment: server.UID(ref.EnvironmentID), Name: md.Name, Generation: md.Generation, ResourceVersion: md.ResourceVersion,
 			CreatedAt: md.CreatedAt, UpdatedAt: md.UpdatedAt},
 		Status: &server.ApplicationStatus{Phase: phase, ObservedGeneration: int(row.ObservedGeneration), Conditions: retainedConditions(row)}}
-	err := json.Unmarshal(row.Spec, &body.Spec)
+	if err := json.Unmarshal(row.Spec, &body.Spec); err != nil {
+		return server.Application{}, err
+	}
+	// Rollout status can change without a new application spec version.
+	version, err := representation.Version(body)
+	body.Metadata.ResourceVersion = version
 	return body, err
 }
 
