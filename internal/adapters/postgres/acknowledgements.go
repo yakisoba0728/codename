@@ -82,7 +82,10 @@ func holdExpiredAcknowledgement(ctx context.Context, q *sqlgen.Queries, key port
 }
 
 func (store *Store) holdExpiredEdgeSteps(ctx context.Context, tx pgx.Tx, q *sqlgen.Queries, org ports.ID) error {
+	// Another generation's attempt is skipped after locking, so it must not take the batch.
 	rows, err := tx.Query(ctx, `SELECT o.id,o.trust_generation::bigint,s.step_no FROM operations o
+		JOIN organizations org ON org.id=o.org_id
+		JOIN installations inst ON inst.id=org.installation_id AND inst.trust_generation=o.trust_generation
 		JOIN operation_steps s ON (s.org_id,s.operation_id)=(o.org_id,o.id)
 		JOIN step_signing_intents p ON (p.org_id,p.operation_id,p.step_no,p.attempt,p.lease_fence)=(s.org_id,s.operation_id,s.step_no,s.attempt,s.lease_fence)
 		WHERE o.org_id=$1 AND o.action IN ('planRouteSet','planRouteDelete') AND o.phase IN ('Queued','Prepare')

@@ -77,6 +77,8 @@ func (q *Queries) ExecutorWaitInFlight(ctx context.Context, arg ExecutorWaitInFl
 const expiredAcknowledgements = `-- name: ExpiredAcknowledgements :many
 SELECT o.id, o.trust_generation::bigint AS trust_generation, s.step_no, s.attempt, s.work_digest::bytea AS work_digest
 FROM operations AS o
+JOIN organizations AS org ON org.id = o.org_id
+JOIN installations AS inst ON inst.id = org.installation_id AND inst.trust_generation = o.trust_generation
 JOIN operation_steps AS s ON (s.org_id, s.operation_id) = (o.org_id, o.id)
 JOIN step_signing_intents AS i ON (i.org_id, i.operation_id, i.step_no, i.attempt, i.lease_fence)
     = (s.org_id, s.operation_id, s.step_no, s.attempt, s.lease_fence)
@@ -86,8 +88,10 @@ WHERE o.org_id = $1 AND ($2::uuid IS NULL OR o.id = $2::uuid)
     AND s.completed_at IS NULL AND e.signed_at <= clock_timestamp() - interval '60 seconds'
     AND NOT EXISTS (SELECT FROM work_receipts AS r
         WHERE (r.org_id, r.operation_id, r.step_no, r.sequence_no) = (e.org_id, e.operation_id, e.step_no, e.sequence_no)
-          AND (r.phase <> 'Accepted' OR clock_timestamp() < i.expires_at + CASE WHEN i.authorized_action = 'RunBuild'
-            THEN interval '20 minutes 5 seconds' ELSE interval '35 seconds' END))
+          AND CASE WHEN r.phase = 'Accepted'
+              THEN clock_timestamp() < i.expires_at + CASE WHEN i.authorized_action = 'RunBuild'
+                  THEN interval '20 minutes 5 seconds' ELSE interval '35 seconds' END
+              ELSE coalesce(s.lease_expires_at > clock_timestamp(), true) END)
 ORDER BY o.id, s.step_no LIMIT 16
 `
 
@@ -104,6 +108,11 @@ type ExpiredAcknowledgementsRow struct {
 	WorkDigest      []byte
 }
 
+// Only operations of the current trust generation are due. The caller skips
+// the rest after locking, so they must not take the batch from current work.
+// A final report settles its step and clears the lease in the same
+// transaction. One stored while the lease had already expired did not settle
+// the step, so it does not keep the step from its hold.
 func (q *Queries) ExpiredAcknowledgements(ctx context.Context, arg ExpiredAcknowledgementsParams) ([]ExpiredAcknowledgementsRow, error) {
 	rows, err := q.db.Query(ctx, expiredAcknowledgements, arg.OrgID, arg.OperationID)
 	if err != nil {

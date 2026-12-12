@@ -2,6 +2,7 @@ package releases
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -192,6 +193,51 @@ func TestStopSettledPreservesConfirmedEffects(t *testing.T) {
 		t.Fatalf("stopping an already settled rollout returned %v", err)
 	}
 	start(t, &state, plan(8, revision(2)))
+}
+
+// A selector change confirmed while the operation is cancelling is recorded
+// before the stop, so the stopped run keeps the new revision as the serving
+// one and the next release starts from it.
+func TestStopSettledAfterConfirmedShiftKeepsNewServing(t *testing.T) {
+	var state State
+	kubernetes := func(n byte) Plan {
+		p := plan(n, revision(n))
+		p.Deployments = p.Deployments[1:]
+		return p
+	}
+	start(t, &state, kubernetes(1))
+	complete(t, &state)
+	start(t, &state, kubernetes(2))
+	step(t, &state, Prepare, Succeeded)
+	step(t, &state, Verify, Succeeded)
+	shift, ok, err := state.Next(work.ID{2})
+	if err != nil || !ok || shift.Token.Phase != Shift || shift.Previous != revision(1) {
+		t.Fatalf("shift command = %+v, %v, %v", shift, ok, err)
+	}
+	result := Result{Token: shift.Token, Effect: Succeeded, ObservedAt: time.Now()}
+	if err := state.Record(result); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.StopSettled(work.ID{2}, true); err != nil {
+		t.Fatal(err)
+	}
+	served := state.Placements[shift.PlacementID].Targets[shift.Token.Target.TargetID]
+	if state.Run.Status != PartiallyApplied || state.Run.Current != nil || served.Serving != revision(2) {
+		t.Fatalf("stopped run status %v, current %+v, serving %+v", state.Run.Status, state.Run.Current, served.Serving)
+	}
+	if !slices.ContainsFunc(served.Retained, func(r RetainedInstance) bool { return r.Revision == revision(1) }) {
+		t.Fatalf("the instance that served before the shift lost its protection: %+v", served.Retained)
+	}
+	if err := state.Record(result); err != nil {
+		t.Fatalf("the same confirmed shift delivered again returned %v", err)
+	}
+	start(t, &state, kubernetes(3))
+	prepare := step(t, &state, Prepare, Succeeded)
+	step(t, &state, Verify, Succeeded)
+	next, ok, err := state.Next(work.ID{3})
+	if err != nil || !ok || prepare.Previous != revision(2) || next.Token.Phase != Shift || next.Previous != revision(2) {
+		t.Fatalf("the next release started from prepare %+v and shift %+v (%v, %v)", prepare.Previous, next, ok, err)
+	}
 }
 
 func TestStartRejectsStaleOrUnsupportedPlans(t *testing.T) {
