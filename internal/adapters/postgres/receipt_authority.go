@@ -15,6 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// An upgrade holds writes without invalidating receipt evidence. Verify the
+// frame under the shared trust lock, then let recordNodeReceipt's operation
+// lock return ErrWritesLocked so the worker retries it on the next scan.
 const liveReceiptAuthority = `
 SELECT i.resource_id, i.resource_generation::bigint, i.resource_fence::bigint,
        c.certificate_chain_der, a.public_key_fingerprint::bytea,
@@ -44,7 +47,7 @@ WHERE i.org_id = $1 AND i.operation_id = $2 AND i.step_no = $3 AND i.sequence_no
   AND c.trust_generation = i.trust_generation AND c.enrollment_generation = i.enrollment_generation
   AND c.revoked_at IS NULL AND c.issued_at <= statement_timestamp() AND c.expires_at > statement_timestamp()
   AND installation.id = $15 AND installation.trust_generation = i.trust_generation
-  AND NOT (installation.restore_locked OR installation.upgrade_failed_locked)
+  AND NOT installation.restore_locked
   AND (NOT installation.issuance_locked OR installation.issuance_lock_reason = 'cp-history-regressed')
   AND (
     EXISTS (
