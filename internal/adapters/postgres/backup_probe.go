@@ -34,12 +34,13 @@ func (s *Store) ProbeBackupDestination(ctx context.Context, probe ports.BackupPr
 	}
 	var result ports.BackupProbeResult
 	err := s.inWorkerTx(ctx, probe.Organization, func(tx pgx.Tx, q *sqlgen.Queries) error {
-		// Use the same transaction lock as API credential and destination updates.
-		if err := q.LockPlanKey(ctx, "api-tenant/"+probe.Organization.String()); err != nil {
-			return databaseError("could not fence backup destination probe", err)
-		}
+		// Match lockTenantWrites: never hold the organization lock while waiting
+		// for an API writer to release its shared installation lock.
 		if err := lockInstallationTrust(ctx, tx, s.installation); err != nil {
 			return err
+		}
+		if err := q.LockPlanKey(ctx, "api-tenant/"+probe.Organization.String()); err != nil {
+			return databaseError("could not fence backup destination probe", err)
 		}
 		if err := checkBackupWritable(ctx, q, s.installation); err != nil {
 			return err
@@ -50,11 +51,14 @@ func (s *Store) ProbeBackupDestination(ctx context.Context, probe ports.BackupPr
 		if err != nil {
 			return err
 		}
-		err = verify(ctx, grant)
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		result = ports.BackupProbeResult{CheckedAt: time.Now().UTC(), Reachable: err == nil}
+		verifyErr := verify(ctx, grant)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		result = ports.BackupProbeResult{CheckedAt: time.Now().UTC(), Reachable: verifyErr == nil}
 		outcome := "failed"
 		if result.Reachable {
 			at, err := q.RecordBackupDestinationProbe(ctx, sqlgen.RecordBackupDestinationProbeParams(binding))
