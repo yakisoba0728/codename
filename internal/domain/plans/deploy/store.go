@@ -104,6 +104,11 @@ func (r *rows) Boundary(ctx context.Context, subject ports.Principal, action mod
 	if _, err := policy.Evaluate(base.Access, subject, action, base.Resource, base.Policy, false); err != nil {
 		return plans.Boundary{}, err
 	}
+	if input == nil && action != Action {
+		// Plan creation always carries an input object; only the replay of an applied resolution or restart omits
+		// it, and that replay needs the caller's live authority rather than a fresh review of the moved target.
+		return base, nil
+	}
 	switch string(action) {
 	case string(Action):
 		return r.deploymentBoundary(ctx, base, input)

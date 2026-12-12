@@ -211,7 +211,8 @@ WHERE (change_plans.org_id,change_plans.id)=(o.org_id,o.plan_id) AND (o.org_id,o
 	}
 	seedAdoptedTransition(t, f.ctx, admin, ref.OrganizationID, blocker, newFixtureID(t), 2, true)
 	var accepted server.Operation
-	f.callHeaders(t, false, "POST", applyPath, token, map[string]string{}, applyTag(rolling), 202, &accepted)
+	acceptance := applyTag(rolling)
+	f.callHeaders(t, false, "POST", applyPath, token, map[string]string{}, acceptance, 202, &accepted)
 	requireAdoptionHold(t, f.ctx, admin, ref.OrganizationID, blocker)
 	_, err = admin.Exec(f.ctx, `UPDATE codename.operations SET phase='PartiallyApplied',reason=NULL,finished_at=clock_timestamp()
 WHERE (org_id,id)=($1,$2)`, ref.OrganizationID, blocker)
@@ -239,7 +240,43 @@ FROM codename.placements p WHERE p.org_id=$1 AND p.id=$2`, ref.OrganizationID.St
 	f.callHeaders(t, false, "POST", "/api/v1/change-plans/"+work.ID(plan.Metadata.Uid).String()+"/apply", token, map[string]string{},
 		map[string]string{"If-Match": `"` + plan.Status.Digest + `"`, "Idempotency-Key": rand.Text()}, 403, nil)
 	finishFixtureRelease(t, f.ctx, admin, ref.OrganizationID, work.ID(accepted.Metadata.Uid), model.OperationSucceeded)
+	f.checkRestartReplayAndStale(t, admin, ref, app, applyPath, token, acceptance, accepted, newPlan)
 	t.Log("REST restart: rolling plan safe, singleton plan requires approval, unapproved apply rejected")
+}
+
+// checkRestartReplayAndStale moves the application generation past the reviewed restarts. The applied restart's
+// same request still returns its operation without reserving another ordinal, while an unapplied restart reviewed
+// at the old generation is refused once and then reads as Stale.
+func (f *apiFixture) checkRestartReplayAndStale(t *testing.T, admin *pgx.Conn, ref model.ScopeRef, app work.ID, applyPath, token string,
+	acceptance map[string]string, accepted server.Operation, newPlan func() server.ChangePlan) {
+	t.Helper()
+	org := ref.OrganizationID.String()
+	ordinals := func() (total int64) {
+		require(t, admin.QueryRow(f.ctx, `SELECT coalesce(sum(issued_restart_ordinal),0) FROM codename.placements
+WHERE org_id=$1 AND application_id=$2`, org, app.String()).Scan(&total))
+		return total
+	}
+	pending := newPlan()
+	issued := ordinals()
+	_, err := admin.Exec(f.ctx, "UPDATE codename.applications SET generation=generation+1 WHERE org_id=$1 AND id=$2", org, app.String())
+	require(t, err)
+	var replay server.Operation
+	f.callHeaders(t, false, "POST", applyPath, token, map[string]string{}, acceptance, 202, &replay)
+	if replay.Metadata.Uid != accepted.Metadata.Uid || ordinals() != issued {
+		t.Fatalf("restart replay returned %s and issued %d ordinals, want %s and %d", replay.Metadata.Uid, ordinals(), accepted.Metadata.Uid, issued)
+	}
+	pendingPath := "/api/v1/change-plans/" + work.ID(pending.Metadata.Uid).String()
+	var problem server.Problem
+	f.callHeaders(t, false, "POST", pendingPath+"/apply", token, map[string]string{},
+		map[string]string{"If-Match": `"` + pending.Status.Digest + `"`, "Idempotency-Key": rand.Text()}, 409, &problem)
+	var stale server.ChangePlan
+	f.call(t, false, "GET", pendingPath, token, nil, 200, &stale)
+	if problem.Code != "E-PLAN-003" || stale.Status == nil || stale.Status.Phase != server.ChangePlanStatusPhaseStale {
+		t.Fatalf("restart reviewed at an old generation answered %s and reads %+v", problem.Code, stale.Status)
+	}
+	// Later held-resolution checks review the application at its fixture generation.
+	_, err = admin.Exec(f.ctx, "UPDATE codename.applications SET generation=generation-1 WHERE org_id=$1 AND id=$2", org, app.String())
+	require(t, err)
 }
 
 func (f *apiFixture) checkMixedProjection(t *testing.T, admin *pgx.Conn, ref model.ScopeRef, app, revision, operation work.ID, application, bearer string) {
