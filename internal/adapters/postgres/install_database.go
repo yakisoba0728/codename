@@ -4,12 +4,60 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/codename-dev/codename/db"
 	"github.com/jackc/pgx/v5"
 )
 
 var errInstallDatabase = errors.New("database preparation requires an empty dedicated database or its original installation logins")
+
+// CheckInstallTarget inspects the catalog without creating a probe role. An
+// interrupted installation may already have committed its login inventory.
+func CheckInstallTarget(ctx context.Context, dsn string, logins []LoginReplacement) error {
+	if len(logins) != 0 {
+		if err := validateLoginReplacement(logins); err != nil {
+			return err
+		}
+	}
+	return checkExternalDatabase(ctx, dsn, func(ctx context.Context, conn *pgx.Conn) error {
+		if err := checkRestorePreparation(ctx, conn); err != nil {
+			return err
+		}
+		return pgx.BeginTxFunc(ctx, conn, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			return checkInstallCatalog(ctx, tx, logins)
+		})
+	})
+}
+
+func checkInstallCatalog(ctx context.Context, tx pgx.Tx, logins []LoginReplacement) error {
+	var now time.Time
+	var canProvision, provisioned bool
+	err := tx.QueryRow(ctx, `SELECT clock_timestamp(), rolsuper OR (rolcreaterole AND rolbypassrls),
+		EXISTS (SELECT FROM pg_roles WHERE rolname=ANY($1::text[]))
+		FROM pg_roles WHERE rolname=session_user`, runtimeRoles[:]).
+		Scan(&now, &canProvision, &provisioned)
+	if err != nil {
+		return databaseError("could not inspect the installation database", err)
+	}
+	if time.Since(now).Abs() > time.Minute {
+		return errors.New("synchronize the host and PostgreSQL clocks (more than one minute apart)")
+	}
+	if provisioned {
+		if len(logins) == 0 {
+			return errors.New("existing Codename roles, use a fresh PostgreSQL 18 cluster or resume with the original installation directory")
+		}
+		expected := loginInventory(logins, true)
+		if err := checkDatabaseMemberships(ctx, tx, expected, false); err != nil {
+			return err
+		}
+		return checkLoginConnectACL(ctx, tx, expected)
+	}
+	if !canProvision {
+		return ErrBackupRole
+	}
+	return checkEmptyInstallationDatabase(ctx, tx)
+}
 
 // PrepareInstallationDatabase sets up the database and its SET-only logins
 // before the migrator connects. A repeated call verifies the same inventory.

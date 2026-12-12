@@ -37,6 +37,7 @@ var (
 
 type initialSetup struct {
 	resume                       bool
+	retryInitial                 bool
 	dsnFile, identityFile, token string
 	publicKeyFile                string
 	installation                 postgres.InitialInstallation
@@ -205,7 +206,11 @@ func (cfg initialSetup) initialize(ctx context.Context, store *postgres.Store) e
 		return errors.New("initial setup requires a 32-byte Ed25519 public key file")
 	}
 	cfg.installation.WorkPublicKey = ed25519.PublicKey(body)
-	if err := store.InitializeInstallation(ctx, cfg.installation); err != nil {
+	initialize := store.InitializeInstallation
+	if cfg.retryInitial {
+		initialize = store.EnsureInitialInstallation
+	}
+	if err := initialize(ctx, cfg.installation); err != nil {
 		return errors.New("could not create the installation and register its work signing key")
 	}
 	return nil

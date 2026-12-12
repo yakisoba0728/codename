@@ -37,6 +37,8 @@ components:
     in:
     - internal/cp/local
     - internal/cp/local/**
+  role-files:
+    in: deploy/roles
   agent-wiring:
     in: internal/agent/bootstrap
   agent-session:
@@ -521,6 +523,7 @@ deps:
     - sigstore-signature
   cp-local:
     mayDependOn:
+    - role-files
     - release-update
     - model
     - ports

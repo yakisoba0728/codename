@@ -10,7 +10,7 @@ import (
 	"github.com/codename-dev/codename/internal/adapters/postgres"
 )
 
-const installUsage = "usage: codename-server install preflight [--external-dsn-file /absolute/path [--db-logins-file /absolute/path]] [--restore-dsn-file /absolute/path [--dba-prepared]]\n" + installDatabaseUsage + "\n" + rotateKeyConfirmUsage + "\n" + rotateKeyUsage
+const installUsage = controlPlaneUsage + "\nusage: codename-server install preflight [--external-dsn-file /absolute/path [--db-logins-file /absolute/path]] [--restore-dsn-file /absolute/path [--dba-prepared]]\n" + installDatabaseUsage + "\n" + rotateKeyConfirmUsage + "\n" + rotateKeyUsage
 
 func runInstall(ctx context.Context, args []string, stdout, output io.Writer) int {
 	if len(args) == 0 {
@@ -18,6 +18,8 @@ func runInstall(ctx context.Context, args []string, stdout, output io.Writer) in
 		return 2
 	}
 	switch args[0] {
+	case "control-plane":
+		return runControlPlane(ctx, args[1:], stdout, output)
 	case "preflight":
 		return runInstallPreflight(ctx, args[1:], output)
 	case "database":

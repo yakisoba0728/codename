@@ -55,6 +55,10 @@ func PrepareInstallDatabase(ctx context.Context, configuration, goose string, in
 	if err != nil {
 		return "", err
 	}
+	return prepareInstallDatabase(ctx, config, address, goose, installation, output)
+}
+
+func prepareInstallDatabase(ctx context.Context, config recoveryDatabaseConfig, address *url.URL, goose string, installation work.ID, output io.Writer) (string, error) {
 	if installation == (work.ID{}) || !setupPath(goose) {
 		return "", errInstallDatabaseConfig
 	}
