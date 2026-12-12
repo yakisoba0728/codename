@@ -413,9 +413,13 @@ func (s DeploymentStore) AcceptDeployment(ctx context.Context, tx ports.TenantTx
 				return err
 			}
 		}
-		return db.checkApplicationPlanIdle(ctx, resource.Resource.ID, plan.ID, true)
+		if err := db.checkApplicationPlanIdle(ctx, resource.Resource.ID, plan.ID, true); err != nil {
+			return err
+		}
+	} else if err := db.insertRelease(ctx, plan, resource.Resource.ID, stored.Intent); err != nil {
+		return err
 	}
-	return db.insertRelease(ctx, plan, resource.Resource.ID, stored.Intent)
+	return db.supersedeDeferredGitHubBuildForPlan(ctx, resource.Resource.ID, plan)
 }
 
 func sameDeploymentIntent(a, b deploymentIntent) bool {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
+	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
@@ -39,10 +40,29 @@ RETURNING transition_no`, tx.org(), row.observation, row.app, row.blocker).Scan(
 }
 
 func (tx *tenantTx) supersedeDeferredGitHubBuild(ctx context.Context, app work.ID) error {
-	row := deferredGitHubBuild{app: postgresID(app)}
-	err := tx.raw.QueryRow(ctx, `DELETE FROM deferred_github_triggers WHERE org_id=$1 AND application_id=$2
-RETURNING observation_id, blocking_operation_id, transition_no`, tx.org(), row.app).
-		Scan(&row.observation, &row.blocker, &row.transition)
+	return tx.auditSupersededGitHubBuild(ctx, tx.raw.QueryRow(ctx, `
+DELETE FROM deferred_github_triggers WHERE org_id=$1 AND application_id=$2
+RETURNING application_id, observation_id, blocking_operation_id, transition_no`, tx.org(), postgresID(app)))
+}
+
+// Apply and GitHub admission hold the same organization and application locks.
+// Retire only the transition present at acceptance. A source build may attach
+// its release later, after another push has already been deferred.
+func (tx *tenantTx) supersedeDeferredGitHubBuildForPlan(ctx context.Context, app work.ID, plan model.ChangePlan) error {
+	return tx.auditSupersededGitHubBuild(ctx, tx.raw.QueryRow(ctx, `
+DELETE FROM deferred_github_triggers d USING change_plans p
+WHERE (d.org_id,d.application_id)=($1,$2)
+  AND (p.org_id,p.id,p.plan_digest)=(d.org_id,$3,$4)
+  AND p.phase='Applied' AND p.actor_kind IN ('human','ai')
+  AND (p.action IN ('planAppDeploy','planReleaseRollback')
+       OR (p.action='planResolveHeldOperation' AND p.typed_input->>'resolution'='rollback'))
+RETURNING d.application_id, d.observation_id, d.blocking_operation_id, d.transition_no`,
+		tx.org(), postgresID(app), postgresID(work.ID(plan.ID)), plan.Digest[:]))
+}
+
+func (tx *tenantTx) auditSupersededGitHubBuild(ctx context.Context, deleted pgx.Row) error {
+	var row deferredGitHubBuild
+	err := deleted.Scan(&row.app, &row.observation, &row.blocker, &row.transition)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -121,6 +141,9 @@ func (tx *tenantTx) retryDeferredGitHubBuild(ctx context.Context, ids ports.IDSo
 		}
 		return err
 	}
+	// Older API versions left deferred rows in place on acceptance. Keep the
+	// historical check for those rows during upgrades. New approvals retire the
+	// row in Apply even when their transaction began before deferred_at.
 	var overridden bool
 	err = tx.raw.QueryRow(ctx, `
 SELECT EXISTS (

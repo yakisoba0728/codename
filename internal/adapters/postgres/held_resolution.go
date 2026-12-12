@@ -96,7 +96,10 @@ func (db *tenantTx) acceptHeldRollback(ctx context.Context, plan model.ChangePla
 		return errcode.PLAN003
 	}
 	plan.BaseGeneration = rollback.Generation
-	return db.insertReleaseForSubject(ctx, plan, work.ID(snapshot.Operation.ID), rollback.Application, rollback.Deployment.Intent)
+	if err := db.insertReleaseForSubject(ctx, plan, work.ID(snapshot.Operation.ID), rollback.Application, rollback.Deployment.Intent); err != nil {
+		return err
+	}
+	return db.supersedeDeferredGitHubBuildForPlan(ctx, rollback.Application, plan)
 }
 
 // DispatchHeldResolution applies a skip and closes a rollback's parent before
