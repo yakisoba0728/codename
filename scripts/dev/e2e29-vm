@@ -98,7 +98,9 @@ candidate() {
     tar -cf "$staging/candidate.tar" -C "$bundle" .
     git -C "$source_dir" archive --format=tar --prefix=src/ "$sha" > "$staging/src.tar"
     cp -- "$(cd "$source_dir" && scripts/ci/install-tool cosign | tail -1)" "$staging/cosign"
-    cp -- "$(cd "$source_dir" && scripts/ci/install-tool goose | tail -1)" "$staging/goose"
+    if [[ ! -f $bundle/linux-amd64/goose ]]; then
+        cp -- "$(cd "$source_dir" && scripts/ci/install-tool goose | tail -1)" "$staging/goose"
+    fi
     cp -- "$trusted" "$staging/trusted.pub"
     git -C "$source_dir" show "$sha:scripts/release/verify-local-candidate.sh" > "$staging/verify"
     cp -- "$source_dir/scripts/dev/e2e29-install-guest" "$staging/install-guest"
@@ -119,6 +121,9 @@ tar -xf "$work/candidate.tar" -C "$work/candidate" && rm "$work/candidate.tar"
 tar -xf "$work/src.tar" -C "$work" && rm "$work/src.tar"
 chmod 0700 "$work/cosign"
 bash "$work/verify" "$work/candidate" "$1" "$work/cosign" "$work/trusted.pub" 2>&1 | tee "$work/verify.log"
+if [[ -f $work/candidate/linux-amd64/goose ]]; then
+    install -m 0755 "$work/candidate/linux-amd64/goose" "$work/goose"
+fi
 install -d -m 0755 "$work/bin"
 for binary in codename codename-agent codename-server; do
     install -m 0755 "$work/candidate/linux-amd64/$binary" "$work/bin/$binary"

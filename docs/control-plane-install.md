@@ -13,6 +13,15 @@
 
 ## 설치 순서
 
+로컬 출시 후보를 사용한다면 [후보 검증](../scripts/release/README.md)을 마친 디렉터리를 `BUNDLE`로 지정하고 다음과 같이 설치한다. 새 후보에는 잠금 파일과 같은 버전의 goose가 들어 있다.
+
+```bash
+sudo install -d -m 0755 /usr/local/libexec/codename
+sudo install -m 0755 "$BUNDLE/linux-amd64/goose" /usr/local/libexec/codename/goose
+sudo install -m 0755 "$BUNDLE/linux-amd64/codename-server" /usr/local/bin/codename-server
+sudo install -m 0755 "$BUNDLE/linux-amd64/codename" /usr/local/bin/codename
+```
+
 설치 UUID는 한 번만 생성해 기록한다. 예시의 주소는 실제 사설 IP로 바꾸거나, 같은 호스트에서만 평가할 때는 `--gateway-ip`를 생략한다. 아래는 Bash 예시다.
 
 ```bash

@@ -79,6 +79,23 @@ GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -mod=readonly -trimpath -buildvcs=fa
 printf '%s\n' "$sha" > "$bundle/SOURCE_COMMIT"
 cp -- RELEASE tools/versions.lock "$bundle/"
 cp -R -- deploy "$bundle/"
+# Older candidate revisions predate the control-plane installer.
+if [[ -f docs/control-plane-install.md ]]; then
+    goose=$(scripts/ci/install-tool goose)
+    goose_version=$(awk -F '|' '$1 == "tool" && $2 == "goose" {print $4}' tools/versions.lock)
+    [[ -n $goose_version && $("$goose" -version 2>&1) == "goose version: $goose_version" ]] ||
+        fail '잠금 파일에 맞는 goose 실행 파일이 필요합니다.'
+    install -m 0755 -- "$goose" "$bundle/linux-amd64/goose"
+    "$syft" scan "file:$bundle/linux-amd64/goose" --quiet --source-name goose \
+        --source-version "$goose_version" -o "spdx-json=$bundle/sbom/goose.spdx.json"
+    mkdir -p -- "$bundle/docs" "$bundle/tools" "$bundle/scripts/release"
+    cp -- docs/*.md "$bundle/docs/"
+    cp -- tools/versions.lock "$bundle/tools/"
+    cp -- scripts/release/{README.md,verify-local-candidate.sh} "$bundle/scripts/release/"
+    if [[ -d docs/examples ]]; then
+        cp -R -- docs/examples "$bundle/docs/"
+    fi
+fi
 cp -- "$public_key" "$bundle/cosign.pub"
 
 image_pin() {
