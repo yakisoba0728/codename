@@ -46,6 +46,7 @@ type adminProgress struct {
 	ExpiresAt         *time.Time `json:"expiresAt,omitempty"`
 	PendingFile       string     `json:"pendingFile,omitempty"`
 	RecoveryCodesFile string     `json:"recoveryCodesFile,omitempty"`
+	cleanupPending    bool
 }
 
 // The setup credential is consumed at begin but also binds complete. Keep
@@ -79,20 +80,28 @@ func runFirstAdmin(ctx context.Context, args []string, stdout, stderr io.Writer)
 		_, _ = fmt.Fprintf(stderr, "%s.\n", err)
 		return 1
 	}
+	return progress.write(stdout, stderr)
+}
+
+func (progress adminProgress) write(stdout, stderr io.Writer) int {
 	if json.NewEncoder(stdout).Encode(progress) != nil {
+		_, _ = fmt.Fprintln(stderr, "등록 결과를 출력하지 못했습니다. init --first-admin --status로 현재 상태를 확인하세요.")
 		return 1
 	}
 	switch progress.Next {
 	case "begin":
 		_, _ = fmt.Fprintln(stderr, "첫 관리자 등록 전입니다. --account로 계정 이름을 지정하세요.")
 	case "verify":
-		_, _ = fmt.Fprintln(stderr, "인증 앱 등록을 기다립니다. init --first-admin --resume으로 이어가세요.")
+		_, _ = fmt.Fprintln(stderr, "인증 앱 등록을 기다립니다. init --first-admin --resume으로 이어가세요. 파일 입력에는 --totp-file을 함께 지정하세요.")
 	case "renew":
 		_, _ = fmt.Fprintf(stderr, "%s.\n", errRenewSetup)
 	case "done":
 		_, _ = fmt.Fprintln(stderr, "첫 관리자 등록이 완료됐습니다.")
+		if progress.cleanupPending {
+			_, _ = fmt.Fprintln(stderr, "임시 등록 파일 정리가 필요합니다. init --first-admin --resume을 실행하세요. 인증 번호는 필요하지 않습니다.")
+		}
 		if progress.RecoveryCodesFile == "" {
-			_, _ = fmt.Fprintln(stderr, "이 경로에서 복구 코드 파일을 확인하지 못했습니다. 완료된 등록의 코드는 다시 발급되지 않습니다.")
+			_, _ = fmt.Fprintln(stderr, "이 경로에서 복구 코드 10개가 담긴 파일을 확인하지 못했습니다. 기존 보관 장소를 확인하세요. 완료된 등록의 코드는 다시 발급되지 않습니다.")
 		} else {
 			_, _ = fmt.Fprintln(stderr, "복구 코드를 설치 호스트 밖에 안전하게 보관하세요.")
 		}
@@ -114,7 +123,14 @@ func (cfg *firstAdmin) parse(args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || cfg.apiUID <= 0 || uint64(cfg.apiUID) >= 1<<32-1 || !setupPath(cfg.socket) || !setupPath(cfg.tokenFile) {
+	// An empty file argument from an installer must never start a terminal prompt.
+	empty := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Value.String() == "" {
+			empty = true
+		}
+	})
+	if empty || flags.NArg() != 0 || cfg.apiUID <= 0 || uint64(cfg.apiUID) >= 1<<32-1 || !setupPath(cfg.socket) || !setupPath(cfg.tokenFile) {
 		return errInitialSetup
 	}
 	for _, path := range []string{cfg.passwordFile, cfg.totpFile} {
@@ -280,7 +296,7 @@ func (cfg firstAdmin) begin(ctx context.Context, files adminFiles, token string)
 		if err != nil {
 			return secretvalue.Value{}, err
 		}
-		if reply.Challenge == nil || !validAdminChallenge(*reply.Challenge) {
+		if reply.Challenge == nil || !validAdminChallenge(*reply.Challenge) || !reply.Challenge.ExpiresAt.After(time.Now()) {
 			return secretvalue.Value{}, errRenewSetup
 		}
 		pending = adminPending{LocalChallenge: *reply.Challenge, Token: token, Socket: cfg.socket, APIUID: cfg.apiUID, Account: cfg.account}
@@ -289,6 +305,11 @@ func (cfg firstAdmin) begin(ctx context.Context, files adminFiles, token string)
 		return secretvalue.New(data), err
 	})
 	if err != nil {
+		// A successful begin consumed the token even if publishing the
+		// pending record failed. Do not offer another begin with it.
+		if pending.Token != "" {
+			err = fmt.Errorf("임시 등록 파일을 저장하지 못했습니다. 디스크 공간과 폴더 권한을 확인하세요. %w", errRenewSetup)
+		}
 		if errors.Is(err, errRenewSetup) {
 			return nil, errors.Join(err, files.remove(files.token))
 		}
@@ -301,6 +322,9 @@ func (cfg firstAdmin) begin(ctx context.Context, files adminFiles, token string)
 }
 
 func (cfg firstAdmin) complete(ctx context.Context, files adminFiles, pending *adminPending) (adminProgress, error) {
+	if err := files.checkRecoveryDestination(); err != nil {
+		return adminProgress{}, err
+	}
 	promptCtx, cancel := context.WithDeadline(ctx, pending.ExpiresAt)
 	defer cancel()
 	code, err := adminTOTP(promptCtx, cfg.totpFile, pending)
@@ -311,29 +335,35 @@ func (cfg firstAdmin) complete(ctx context.Context, files adminFiles, pending *a
 	if err != nil {
 		return adminProgress{}, err
 	}
-	if _, err := files.dir.Lstat(files.token + ".recovery-codes"); !errors.Is(err, os.ErrNotExist) {
-		return adminProgress{}, errors.New("기존 복구 코드 파일은 덮어쓰지 않습니다. 다른 안전한 위치로 옮기세요")
+	// The file may have appeared while the operator was enrolling the key.
+	if err := files.checkRecoveryDestination(); err != nil {
+		return adminProgress{}, err
 	}
+	completed := false
 	err = saveSetupToken(files.dir, files.token+".recovery-codes", func() (secretvalue.Value, error) {
 		reply, err := cfg.submit(ctx, rest.LocalSetupRequest{Token: pending.Token, ChallengeID: work.ID(pending.ChallengeId), TOTP: string(code)})
 		if err != nil {
 			return secretvalue.Value{}, err
 		}
-		if reply.Result == nil || reply.Result.SubjectRef == [16]byte{} || len(reply.Result.RecoveryCodes) != 10 {
+		if reply.Result == nil || reply.Result.SubjectRef == [16]byte{} || len(reply.Result.RecoveryCodes) != adminRecoveryCount {
 			return secretvalue.Value{}, errAdminFile
 		}
 		var output bytes.Buffer
 		defer func() { clear(output.Bytes()) }()
 		for _, value := range reply.Result.RecoveryCodes {
-			if len(value) < 16 || len(value) > 128 || strings.ContainsAny(value, "\r\n") {
+			if !validAdminRecoveryCode([]byte(value)) {
 				return secretvalue.Value{}, errAdminFile
 			}
 			output.WriteString(value + "\n")
 		}
+		completed = true
 		return secretvalue.New(output.Bytes()), nil
 	})
 	if err != nil {
-		if ready, _ := cfg.ready(ctx); ready {
+		if !completed {
+			completed, _ = cfg.ready(ctx)
+		}
+		if completed {
 			_, cleanupErr := cfg.done(files)
 			return adminProgress{}, errors.Join(errors.New("첫 관리자 등록은 완료됐지만 복구 코드 저장을 확인하지 못했습니다. 같은 등록으로 코드를 다시 받을 수 없습니다"), cleanupErr)
 		}

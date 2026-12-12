@@ -25,6 +25,9 @@ func TestFirstAdminCommandSelection(t *testing.T) {
 	for _, args := range [][]string{
 		{"--account", "owner", "--password", "private-value"},
 		{"--account", "owner", "--password-file", "relative"},
+		{"--account", "owner", "--password-file", ""},
+		{"--resume", "--totp-file="},
+		{"--status", "--account="},
 		{"--resume", "--account", "owner"},
 		{"--status", "--resume"},
 		{"--status", "--password-file", "/private"},
@@ -146,6 +149,26 @@ func (f *adminFixture) resume() firstAdmin {
 	return cfg
 }
 
+func (f *adminFixture) statusCommand() firstAdmin {
+	cfg := f.firstAdmin
+	cfg.account, cfg.passwordFile, cfg.status = "", "", true
+	return cfg
+}
+
+func (f *adminFixture) replyWithCodes() string {
+	f.t.Helper()
+	codes := make([]string, 10)
+	for i := range codes {
+		codes[i] = "cdn_recovery_" + strings.Repeat("A", 16+i)
+	}
+	data, err := json.Marshal(codes)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.reply = `{"Result":{"subjectRef":"00000000-0000-4000-8000-000000000001","recoveryCodes":` + string(data) + `}}`
+	return strings.Join(codes, "\n") + "\n"
+}
+
 func TestFirstAdminRetryKeepsPendingChallenge(t *testing.T) {
 	f := newAdminFixture(t)
 	status := f.start()
@@ -175,8 +198,11 @@ func TestFirstAdminRetryKeepsPendingChallenge(t *testing.T) {
 		t.Fatal("retry changed pending state")
 	}
 	f.write(f.tokenFile+".recovery-codes", "already saved")
-	if _, err := cfg.run(t.Context()); err == nil || len(f.writes) != 2 {
-		t.Fatal("sent complete without a new destination for recovery codes")
+	if err := os.Remove(cfg.totpFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.run(t.Context()); err == nil || !strings.Contains(err.Error(), "복구 코드") || len(f.writes) != 2 {
+		t.Fatal("must check the recovery destination before asking for a new code")
 	}
 }
 
@@ -197,6 +223,31 @@ func TestFirstAdminLostCompleteResponse(t *testing.T) {
 	}
 }
 
+func TestFirstAdminConfirmedCompletionWithFailedSave(t *testing.T) {
+	f := newAdminFixture(t)
+	pending := f.start()
+	cfg := f.resume()
+	f.replyWithCodes()
+	cfg.runAs = func(ctx context.Context, uid int, args []string, input []byte) ([]byte, error) {
+		if len(f.writes) == 2 {
+			t.Fatal("a validated completion response does not require a second status request")
+		}
+		data, err := f.request(ctx, uid, args, input)
+		if len(input) != 0 {
+			if err := os.Mkdir(f.tokenFile+".recovery-codes", 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return data, err
+	}
+	if _, err := cfg.run(t.Context()); err == nil || !strings.Contains(err.Error(), "등록은 완료") || !strings.Contains(err.Error(), "복구 코드") {
+		t.Fatal("a local save failure must preserve the confirmed registration outcome")
+	}
+	if _, err := os.Stat(pending.PendingFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("confirmed completion left a pending file")
+	}
+}
+
 func TestFirstAdminExpiredAndReissued(t *testing.T) {
 	f := newAdminFixture(t)
 	status := f.start()
@@ -214,6 +265,12 @@ func TestFirstAdminExpiredAndReissued(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.write(status.PendingFile, string(data))
+	if result, err := f.statusCommand().run(t.Context()); err != nil || result.Next != "renew" || result.PendingFile != "" || result.ExpiresAt != nil {
+		t.Fatal("status advertised an expired challenge")
+	}
+	if after, err := os.ReadFile(status.PendingFile); err != nil || !bytes.Equal(data, after) {
+		t.Fatal("status changed the expired pending record")
+	}
 	cfg := f.resume()
 	if _, err := cfg.run(t.Context()); !errors.Is(err, errRenewSetup) || len(f.writes) != 1 {
 		t.Fatal("expired challenge should require local reissue")
@@ -237,8 +294,7 @@ func TestFirstAdminReadOnlyAndInputValidation(t *testing.T) {
 	if _, err := f.run(t.Context()); err == nil || len(f.writes) != 0 {
 		t.Fatal("invalid input consumed the setup token")
 	}
-	cfg := f.firstAdmin
-	cfg.account, cfg.passwordFile, cfg.status = "", "", true
+	cfg := f.statusCommand()
 	if result, err := cfg.run(t.Context()); err != nil || result.Next != "begin" || len(f.writes) != 0 {
 		t.Fatal("status should report pending without starting a challenge")
 	}
@@ -249,5 +305,135 @@ func TestFirstAdminReadOnlyAndInputValidation(t *testing.T) {
 	}
 	if result, err := cfg.run(t.Context()); err != nil || result.Next != "renew" || len(f.writes) != 1 {
 		t.Fatal("invalid token should not be used again")
+	}
+}
+
+func TestFirstAdminBeginWithoutUsableChallenge(t *testing.T) {
+	for _, failure := range []string{"expired", "publish", "no response"} {
+		t.Run(failure, func(t *testing.T) {
+			f := newAdminFixture(t)
+			cfg := f.firstAdmin
+			cfg.runAs = func(ctx context.Context, uid int, args []string, input []byte) ([]byte, error) {
+				data, err := f.request(ctx, uid, args, input)
+				if len(input) == 0 {
+					return data, err
+				}
+				switch failure {
+				case "expired":
+					var reply rest.LocalSetupReply
+					if err := json.Unmarshal(data, &reply); err != nil || reply.Challenge == nil {
+						t.Fatal("invalid fixture challenge")
+					}
+					reply.Challenge.ExpiresAt = time.Now().Add(-time.Minute)
+					return json.Marshal(reply)
+				case "publish":
+					// Block the rename after the API accepted begin.
+					if err := os.Mkdir(f.tokenFile+".pending", 0o700); err != nil {
+						t.Fatal(err)
+					}
+				case "no response":
+					return nil, io.ErrUnexpectedEOF
+				}
+				return data, err
+			}
+			_, err := cfg.run(t.Context())
+			if err == nil || len(f.writes) != 1 {
+				t.Fatal("expected one failed begin")
+			}
+			if failure == "no response" {
+				if data, readErr := os.ReadFile(f.tokenFile); readErr != nil || string(data) != f.token || !strings.Contains(err.Error(), "--status") {
+					t.Fatal("an ambiguous begin must preserve the token and suggest status")
+				}
+				return
+			}
+			if !errors.Is(err, errRenewSetup) {
+				t.Fatal("expected guidance to issue a new token")
+			}
+			if failure == "publish" {
+				if err := os.Remove(f.tokenFile + ".pending"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if result, err := f.statusCommand().run(t.Context()); err != nil || result.Next != "renew" {
+				t.Fatal("status offered a consumed token or expired challenge")
+			}
+		})
+	}
+}
+
+func TestFirstAdminReadyAfterInterruption(t *testing.T) {
+	f := newAdminFixture(t)
+	pending := f.start()
+	status := f.statusCommand()
+	f.ready = true
+	result, err := status.run(t.Context())
+	if err != nil || result.Phase != "Ready" || result.Next != "done" || result.RecoveryCodesFile != "" {
+		t.Fatal("status did not distinguish server completion from missing local codes")
+	}
+	var out, stderr bytes.Buffer
+	if result.write(&out, &stderr) != 0 || out.String() != "{\"phase\":\"Ready\",\"next\":\"done\"}\n" ||
+		!strings.Contains(stderr.String(), "--resume") || !strings.Contains(stderr.String(), "다시 발급되지 않습니다") {
+		t.Fatal("expected cleanup and recovery guidance only on stderr")
+	}
+	if _, err := os.Stat(pending.PendingFile); err != nil {
+		t.Fatal("status removed the pending record")
+	}
+	cfg := status
+	cfg.status, cfg.resume = false, true
+	if result, err := cfg.run(t.Context()); err != nil || result.Next != "done" || len(f.writes) != 1 {
+		t.Fatal("resuming after completion must only clean up")
+	}
+	if _, err := os.Stat(pending.PendingFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("resume left the pending record")
+	}
+	f.write(pending.PendingFile, "damaged")
+	if _, err := cfg.run(t.Context()); err == nil || !strings.Contains(err.Error(), "등록은 완료") {
+		t.Fatal("cleanup failure must acknowledge server completion")
+	}
+	if data, err := os.ReadFile(pending.PendingFile); err != nil || string(data) != "damaged" {
+		t.Fatal("cleanup changed an unrecognized file")
+	}
+}
+
+func TestFirstAdminRecoveryCodeStatus(t *testing.T) {
+	f := newAdminFixture(t)
+	progress := f.start()
+	var out, stderr bytes.Buffer
+	if progress.write(&out, &stderr) != 0 || !strings.Contains(stderr.String(), "--totp-file") ||
+		strings.Contains(out.String()+stderr.String(), f.token) || strings.Contains(out.String()+stderr.String(), "otpauth:") {
+		t.Fatal("expected noninteractive verification guidance without registration secrets")
+	}
+	saved := f.replyWithCodes()
+	result, err := f.resume().run(t.Context())
+	path := f.tokenFile + ".recovery-codes"
+	if err != nil || result.Next != "done" || result.RecoveryCodesFile != path {
+		t.Fatal("successful completion did not advertise the saved file")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != saved {
+		t.Fatal("recovery codes did not round trip")
+	}
+	out.Reset()
+	stderr.Reset()
+	if result.write(&out, &stderr) != 0 || !json.Valid(out.Bytes()) || strings.Contains(out.String()+stderr.String(), "cdn_recovery_") {
+		t.Fatal("completion output must not contain recovery codes")
+	}
+	f.ready = true
+	status := f.statusCommand()
+	for _, content := range []string{saved, "truncated", strings.TrimSuffix(saved, "\n"), saved + "extra\n", strings.Repeat("short\n", 10)} {
+		f.write(path, content)
+		result, err := status.run(t.Context())
+		if err != nil || result.Next != "done" || (result.RecoveryCodesFile != "") != (content == saved) || len(f.writes) != 2 {
+			t.Fatal("ready status must only advertise a complete recovery code file")
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != content {
+			t.Fatal("status modified the recovery code file")
+		}
+	}
+	reader, writer := io.Pipe()
+	_ = reader.Close()
+	defer func() { _ = writer.Close() }()
+	stderr.Reset()
+	if result.write(writer, &stderr) != 1 || !strings.Contains(stderr.String(), "--status") {
+		t.Fatal("failed output must direct the caller to check status")
 	}
 }

@@ -103,15 +103,61 @@ func (cfg firstAdmin) load(files adminFiles) (string, *adminPending, error) {
 	return "", pending, nil
 }
 
+func (files adminFiles) checkRecoveryDestination() error {
+	_, err := files.dir.Lstat(files.token + ".recovery-codes")
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
+		return errAdminFile
+	default:
+		return errors.New("기존 복구 코드 파일은 덮어쓰지 않습니다. 다른 안전한 위치로 옮기고 init --first-admin --resume으로 이어가세요")
+	}
+}
+
+const (
+	adminRecoveryCount = 10
+	adminRecoveryMax   = 128
+)
+
+func validAdminRecoveryCode(code []byte) bool {
+	return len(code) >= 16 && len(code) <= adminRecoveryMax && !bytes.ContainsAny(code, "\r\n")
+}
+
+// Check the same line format written by complete. This cannot establish
+// whether the server still accepts any particular code.
+func (files adminFiles) hasRecoveryCodes() bool {
+	data, err := readSetupFile(files.dir, files.token+".recovery-codes", adminRecoveryCount*(adminRecoveryMax+1))
+	defer clear(data)
+	if err != nil {
+		return false
+	}
+	for range adminRecoveryCount {
+		line, rest, ok := bytes.Cut(data, []byte("\n"))
+		if !ok || !validAdminRecoveryCode(line) {
+			return false
+		}
+		data = rest
+	}
+	return len(data) == 0
+}
+
 func (cfg firstAdmin) done(files adminFiles) (adminProgress, error) {
 	status := adminProgress{Phase: "Ready", Next: "done"}
-	if info, err := files.dir.Lstat(files.token + ".recovery-codes"); err == nil && validSetupFile(info) && info.Size() > 0 {
+	if files.hasRecoveryCodes() {
 		status.RecoveryCodesFile = cfg.tokenFile + ".recovery-codes"
 	}
-	if !cfg.status {
-		if pending, err := cfg.pending(files); err == nil && pending != nil && files.remove(files.token+".pending") != nil {
-			return status, errors.New("첫 관리자 등록은 완료됐지만 임시 등록 파일을 지우지 못했습니다. 파일 권한을 확인하고 다시 실행하세요")
-		}
+	if cfg.status {
+		_, err := files.dir.Lstat(files.token + ".pending")
+		status.cleanupPending = !errors.Is(err, os.ErrNotExist)
+		return status, nil
+	}
+	pending, err := cfg.pending(files)
+	if err != nil {
+		return status, errors.New("첫 관리자 등록은 완료됐지만 임시 등록 파일을 확인하지 못했습니다. 파일 권한과 --api-uid, --socket을 확인하세요")
+	}
+	if pending != nil && files.remove(files.token+".pending") != nil {
+		return status, errors.New("첫 관리자 등록은 완료됐지만 임시 등록 파일을 지우지 못했습니다. 파일 권한을 확인하고 다시 실행하세요")
 	}
 	return status, nil
 }
@@ -128,7 +174,11 @@ func adminPassword(ctx context.Context, path string) ([]byte, error) {
 	if path == "" {
 		again, err := readAdminInput(ctx, "", "비밀번호 확인", 1024)
 		defer clear(again)
-		if err != nil || !bytes.Equal(value, again) {
+		if err != nil {
+			clear(value)
+			return nil, err
+		}
+		if !bytes.Equal(value, again) {
 			clear(value)
 			return nil, errors.New("비밀번호를 두 번 똑같이 입력하세요")
 		}
