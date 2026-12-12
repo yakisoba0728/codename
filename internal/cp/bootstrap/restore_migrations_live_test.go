@@ -52,6 +52,8 @@ func testBackupMigrationCompatibility(t *testing.T) {
 		return m
 	}
 	old := create()
+	migrateCheckpointFixture(t, ctx, source, "up-to", "157")
+	beforeOrdinals := create()
 	migrateCheckpointFixture(t, ctx, source, "up")
 	current := create()
 	checkpointFixtureSQL(t, ctx, source, "INSERT INTO codename_migrations.goose_db_version(version_id,is_applied) VALUES (9999,true);")
@@ -96,7 +98,7 @@ func testBackupMigrationCompatibility(t *testing.T) {
 	for _, tc := range []struct {
 		version  string
 		manifest backup.Manifest
-	}{{"0145", old}, {"9999", newer}} {
+	}{{"0145", old}, {"0157", beforeOrdinals}, {"9999", newer}} {
 		m := tc.manifest
 		_, err := verify.execute(ctx, ports.BackupArchiveRequest{Installation: installation, Organization: org,
 			Artifact: m.Digest, Manifest: m.EncryptedDigest})
