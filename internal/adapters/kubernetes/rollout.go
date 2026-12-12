@@ -145,7 +145,9 @@ func (e *Executor) bindFirstRevision(ctx context.Context, active *core.Service, 
 	if err != nil {
 		return err
 	}
-	if err := e.waitServing(ctx, active, switchAction{Ref: action.Ref, RevisionID: action.RevisionID}, target); err != nil {
+	verify, stop := context.WithTimeout(ctx, e.verificationTimeout(ctx))
+	defer stop()
+	if err := e.waitServing(verify, active, switchAction{Ref: action.Ref, RevisionID: action.RevisionID}, target); err != nil {
 		return e.parkFirstBinding(ctx, active, stamp, action.RevisionID, err)
 	}
 	delete(active.Annotations, initialBindingKey)
@@ -155,13 +157,10 @@ func (e *Executor) bindFirstRevision(ctx context.Context, active *core.Service, 
 	return nil
 }
 
-// releaseUnboundService keeps a failed revision rejected and removes any other
-// candidate that an earlier first binding left unconfirmed.
+// A failed first binding rejects a replay of the same work. A later work
+// can prepare the same revision again and reuse the parked Service.
 func (e *Executor) releaseUnboundService(ctx context.Context, active *core.Service, stamp meta.ObjectMeta, revision runtime.ID) error {
-	if active.Annotations[failedSwitchKey] == revision.String() {
-		if !matchesStamp(active, stamp) {
-			return errcode.RUN002
-		}
+	if active.Annotations[failedSwitchKey] == revision.String() && matchesStamp(active, stamp) {
 		return e.finishFirstBindingRollback(ctx, active, stamp, revision)
 	}
 	pending := active.Annotations[initialBindingKey]
@@ -198,7 +197,7 @@ func (e *Executor) claimFirstBinding(ctx context.Context, active *core.Service, 
 // parkFirstBinding withdraws the unconfirmed endpoints without deleting the
 // Service, then removes the failed candidate.
 func (e *Executor) parkFirstBinding(caller context.Context, active *core.Service, stamp meta.ObjectMeta, revision runtime.ID, cause error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(caller), e.rolloutTimeout())
+	ctx, cancel := cleanupContext(caller, e.rolloutTimeout())
 	defer cancel()
 	parked := active.DeepCopy()
 	parked.Spec.Selector[revisionKey] = unboundRevision
@@ -241,11 +240,16 @@ func (e *Executor) verifySelectedRevision(ctx context.Context, active *core.Serv
 
 func (e *Executor) switchRevision(ctx context.Context, active *core.Service, stamp meta.ObjectMeta, action switchAction, replicas int32) error {
 	revision := action.RevisionID.String()
-	if active.Annotations[failedSwitchKey] == revision && active.Annotations[switchKey] != "" {
-		return e.finishRollback(ctx, active, stamp, action)
-	}
 	if active.Annotations[failedSwitchKey] == revision {
-		return errcode.RUN002
+		if active.Annotations[switchKey] != "" {
+			if !matchesStamp(active, stamp) {
+				return errcode.WORK002
+			}
+			return e.finishRollback(ctx, active, stamp, action)
+		}
+		if matchesStamp(active, stamp) {
+			return errcode.RUN002
+		}
 	}
 	for _, route := range action.routes {
 		if !e.routeOnService(ctx, active, route) {
@@ -339,7 +343,7 @@ func (e *Executor) selectCandidate(ctx context.Context, active *core.Service, ca
 		}
 	}
 	previous.Candidate = deploymentTarget(candidate, replicas)
-	previous.VerifyBy = time.Now().Add(e.rolloutTimeout()).UTC()
+	previous.VerifyBy = time.Now().Add(e.verificationTimeout(ctx)).UTC()
 	if err := encodeAnnotation(next, switchKey, previous); err != nil {
 		return nil, err
 	}
@@ -401,7 +405,7 @@ func (e *Executor) commitSwitch(ctx context.Context, active *core.Service) error
 }
 
 func (e *Executor) rollbackSwitch(active *core.Service, stamp meta.ObjectMeta, action switchAction, caller context.Context) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(caller), e.rolloutTimeout()+5*time.Second)
+	ctx, cancel := cleanupContext(caller, e.rolloutTimeout()+5*time.Second)
 	defer cancel()
 	var previous previousService
 	if err := decodeAnnotation(active, switchKey, &previous); err != nil {
@@ -500,6 +504,25 @@ func (e *Executor) rolloutTimeout() time.Duration {
 		return e.config.RolloutTimeout
 	}
 	return 45 * time.Second
+}
+
+// Reserve part of the agent lease for rollback and recording the outcome.
+func (e *Executor) verificationTimeout(ctx context.Context) time.Duration {
+	timeout := e.rolloutTimeout()
+	if deadline, ok := ctx.Deadline(); ok {
+		left := max(time.Until(deadline), 0)
+		timeout = min(timeout, left-min(left/5, 5*time.Second))
+	}
+	return timeout
+}
+
+// A lost connection should not strand a selector, but cleanup must still
+// finish within the original work deadline.
+func cleanupContext(caller context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if deadline, ok := caller.Deadline(); ok {
+		timeout = min(timeout, time.Until(deadline))
+	}
+	return context.WithTimeout(context.WithoutCancel(caller), timeout)
 }
 
 func (e *Executor) waitRollout(ctx context.Context, check wait.ConditionWithContextFunc) error {

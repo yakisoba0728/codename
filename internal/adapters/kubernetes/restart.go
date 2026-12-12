@@ -5,10 +5,12 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	apps "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/wait"
 
@@ -86,7 +88,11 @@ func (e *Executor) validRestart(backend *core.Service, current, desired *apps.De
 
 func (e *Executor) waitRestart(ctx context.Context, expected *apps.Deployment, selector, ordinal string) error {
 	ns := e.config.Namespace
-	err := e.waitRollout(ctx, func(ctx context.Context) (bool, error) {
+	verify, cancel := context.WithTimeout(ctx, e.verificationTimeout(ctx))
+	defer cancel()
+	observed := false
+	err := wait.PollUntilContextCancel(verify, 200*time.Millisecond, true, func(ctx context.Context) (bool, error) {
+		observed = false
 		current, err := e.kube.AppsV1().Deployments(ns).Get(ctx, expected.Name, meta.GetOptions{})
 		if err != nil {
 			return false, err
@@ -95,32 +101,43 @@ func (e *Executor) waitRestart(ctx context.Context, expected *apps.Deployment, s
 			return false, ErrStaleResource
 		}
 		if !deploymentReady(current) {
+			observed = true
 			return false, nil
+		}
+		controllers, err := e.deploymentControllers(ctx, ns, deploymentTarget(current, *expected.Spec.Replicas))
+		if err != nil {
+			return false, err
 		}
 		pods, err := e.kube.CoreV1().Pods(ns).List(ctx, meta.ListOptions{LabelSelector: selector})
 		if err != nil {
 			return false, err
 		}
-		return restartPodsReady(pods.Items, *expected.Spec.Replicas, ordinal), nil
+		observed = true
+		return restartPodsReady(pods.Items, *expected.Spec.Replicas, ordinal, controllers), nil
 	})
-	if ctx.Err() == nil && wait.Interrupted(err) {
+	// Only a successful observation of non-convergence is a known failure.
+	// A lost API response or an external cancellation leaves the effect unknown.
+	if observed && ctx.Err() == nil && verify.Err() == context.DeadlineExceeded && wait.Interrupted(err) {
 		return errcode.New(errcode.RUN002, err)
 	}
 	return err
 }
 
-func restartPodsReady(pods []core.Pod, replicas int32, ordinal string) bool {
-	if len(pods) != int(replicas) {
-		return false
-	}
-	for _, pod := range pods {
+func restartPodsReady(pods []core.Pod, replicas int32, ordinal string, controllers map[types.UID]string) bool {
+	live := 0
+	for i := range pods {
+		pod := &pods[i]
+		if pod.Status.Phase == core.PodFailed || pod.Status.Phase == core.PodSucceeded {
+			continue
+		}
+		live++
 		instance := pod.Labels[instanceKey]
 		if instance == "" {
 			instance = "0"
 		}
-		if instance != ordinal || pod.DeletionTimestamp != nil {
+		if instance != ordinal || !readyControlledPod(pod, controllers) {
 			return false
 		}
 	}
-	return true
+	return live == int(replicas)
 }

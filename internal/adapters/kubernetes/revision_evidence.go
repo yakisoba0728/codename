@@ -113,7 +113,7 @@ func (e *Executor) servingPods(ctx context.Context, service *core.Service, targe
 	return pods, nil
 }
 
-func (e *Executor) readyDeploymentPods(ctx context.Context, namespace string, target servingTarget) (map[types.UID]*core.Pod, error) {
+func (e *Executor) deploymentControllers(ctx context.Context, namespace string, target servingTarget) (map[types.UID]string, error) {
 	sets, err := e.kube.AppsV1().ReplicaSets(namespace).List(ctx, meta.ListOptions{})
 	if err != nil {
 		return nil, err
@@ -124,6 +124,20 @@ func (e *Executor) readyDeploymentPods(ctx context.Context, namespace string, ta
 			controllers[set.UID] = set.Name
 		}
 	}
+	return controllers, nil
+}
+
+func readyControlledPod(pod *core.Pod, controllers map[types.UID]string) bool {
+	owner := meta.GetControllerOfNoCopy(pod)
+	return owner != nil && controllers[owner.UID] != "" &&
+		controlledBy(pod, apps.SchemeGroupVersion.String(), "ReplicaSet", controllers[owner.UID], owner.UID) && readyPod(pod)
+}
+
+func (e *Executor) readyDeploymentPods(ctx context.Context, namespace string, target servingTarget) (map[types.UID]*core.Pod, error) {
+	controllers, err := e.deploymentControllers(ctx, namespace, target)
+	if err != nil {
+		return nil, err
+	}
 	pods, err := e.kube.CoreV1().Pods(namespace).List(ctx, meta.ListOptions{})
 	if err != nil {
 		return nil, err
@@ -131,9 +145,7 @@ func (e *Executor) readyDeploymentPods(ctx context.Context, namespace string, ta
 	ready := make(map[types.UID]*core.Pod)
 	for i := range pods.Items {
 		pod := &pods.Items[i]
-		owner := meta.GetControllerOfNoCopy(pod)
-		if owner != nil && controllers[owner.UID] != "" &&
-			controlledBy(pod, apps.SchemeGroupVersion.String(), "ReplicaSet", controllers[owner.UID], owner.UID) && readyPod(pod) {
+		if readyControlledPod(pod, controllers) {
 			ready[pod.UID] = pod
 		}
 	}

@@ -301,3 +301,34 @@ func TestServingRejectsPodsReplacedDuringProbe(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedSwitchRejectsReplayButAllowsNewWorkForSameRevision(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		c, _, shift, candidate := switchFixture(t, 200*time.Millisecond)
+		if first {
+			c = newShiftCluster(t, 200*time.Millisecond)
+			shift.ExpectedActiveRevisionID = work.ID{}
+			candidate = c.addRevision(shift)
+		}
+		c.withheld[shift.RevisionID.String()] = true
+		for attempt := range 2 {
+			if err := c.executor.applyRevision(t.Context(), shift); !errors.Is(err, errcode.RUN002) || c.exists(candidate) {
+				t.Fatalf("first=%t attempt=%d: %v", first, attempt, err)
+			}
+		}
+		shift.Ref.Generation++
+		shift.Ref.Fence++
+		stamp := c.executor.metadata(shift.Ref)
+		candidate.Annotations[generationKey] = stamp.Annotations[generationKey]
+		candidate.Annotations[fenceKey] = stamp.Annotations[fenceKey]
+		c.add(candidate)
+		delete(c.withheld, shift.RevisionID.String())
+		if err := c.executor.applyRevision(t.Context(), shift); err != nil {
+			t.Fatalf("first=%t new work: %v", first, err)
+		}
+		live := c.service(stamp.Name)
+		if live.Annotations[failedSwitchKey] != "" || live.Spec.Selector[revisionKey] != shift.RevisionID.String() {
+			t.Fatalf("first=%t active=%+v", first, live)
+		}
+	}
+}
