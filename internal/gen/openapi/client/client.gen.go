@@ -4037,16 +4037,21 @@ type NamedPlan struct {
 
 // NotificationPlan defines model for NotificationPlan.
 type NotificationPlan struct {
-	BaseGeneration int      `json:"baseGeneration"`
-	CredentialRef  *UID     `json:"credentialRef,omitempty"`
-	Endpoint       HTTPSURL `json:"endpoint"`
-	EventTypes     []string `json:"eventTypes"`
-	Name           Name     `json:"name"`
+	BaseGeneration int  `json:"baseGeneration"`
+	CredentialRef  *UID `json:"credentialRef,omitempty"`
+
+	// Enabled 새 채널은 기본적으로 활성화된다. 기존 채널은 생략하면 현재 상태를 유지한다.
+	Enabled    *bool    `json:"enabled,omitempty"`
+	Endpoint   HTTPSURL `json:"endpoint"`
+	EventTypes []string `json:"eventTypes"`
+	Name       Name     `json:"name"`
 }
 
 // NotificationSummary defines model for NotificationSummary.
 type NotificationSummary struct {
+	Enabled            *bool                                  `json:"enabled,omitempty"`
 	EventTypes         []string                               `json:"eventTypes"`
+	Generation         *int64                                 `json:"generation,omitempty"`
 	LastDeliveryAt     *Timestamp                             `json:"lastDeliveryAt,omitempty"`
 	LastDeliveryStatus *NotificationSummaryLastDeliveryStatus `json:"lastDeliveryStatus,omitempty"`
 	Name               Name                                   `json:"name"`

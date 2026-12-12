@@ -29,6 +29,7 @@ type RiverConfig struct {
 	ProvidersOnly         bool
 	IncludeProviders      bool
 	BackupHandler         ports.DispatchHandler
+	NotificationHandler   NotificationHandler
 	JobTimeout            time.Duration
 	RescueStuckJobsAfter  time.Duration
 	PollInterval          time.Duration
@@ -103,6 +104,9 @@ const backupQueue = "backup"
 const providerQueue = "edge-provider"
 
 func (r *River) Enqueue(ctx context.Context, tx pgx.Tx, n ports.DispatchNotice) error {
+	if n.NotificationJob {
+		return r.enqueueNotification(ctx, tx, n.DispatchRef)
+	}
 	queue := river.QueueDefault
 	if n.BackupJob {
 		queue = backupQueue
@@ -174,6 +178,10 @@ func (r *River) consumerConfig(handler ports.DispatchHandler) *river.Config {
 		queue = providerQueue
 	}
 	queues := map[string]river.QueueConfig{queue: {MaxWorkers: r.config.Concurrency}}
+	if r.config.NotificationHandler != nil {
+		river.AddWorker(workers, notificationWorker{deliver: r.config.NotificationHandler})
+		queues[notificationQueue] = river.QueueConfig{MaxWorkers: r.config.Concurrency}
+	}
 	if r.config.IncludeProviders {
 		queues[providerQueue] = river.QueueConfig{MaxWorkers: r.config.Concurrency}
 	}

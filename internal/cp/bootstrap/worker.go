@@ -143,6 +143,8 @@ func runWorkerSession(ctx context.Context, config WorkerConfig, deps WorkerDepen
 			return err
 		}
 	}
+	notifications := OperationNotifications{Store: store, Installation: config.Installation, Egress: egress.New(), Keys: keys.current.Load}
+	riverConfig.NotificationHandler = notifications.Deliver
 	dispatcher, err := queue.NewRiver(store.QueuePool(), store.DispatchBinder, riverConfig)
 	if err != nil {
 		return err
@@ -155,7 +157,8 @@ func runWorkerSession(ctx context.Context, config WorkerConfig, deps WorkerDepen
 		return err
 	}
 	handle = (NotificationTests{Store: store, Holder: ports.ID(config.Principal),
-		Egress: egress.New(), Credential: deps.NotificationCredential, Next: handle}).Handle
+		Egress: notifications.Egress, Credential: deps.NotificationCredential, Next: handle,
+		Installation: config.Installation, Keys: keys.current.Load}).Handle
 	processor := operations.ReceiptProcessor{Inbox: store, Verifier: deps.Verifier, Inventory: ProcessRuntimeReportFrame}
 	if deps.Verifier == nil {
 		processor.VerifyInTx = verifyNodeReceipt

@@ -12477,6 +12477,9 @@ components:
             maxLength: 128
           minItems: 1
           maxItems: 32
+        enabled:
+          type: boolean
+          description: 새 채널은 기본적으로 활성화된다. 기존 채널은 생략하면 현재 상태를 유지한다.
         credentialRef:
           $ref: '#/components/schemas/UID'
         baseGeneration:
@@ -12501,6 +12504,12 @@ components:
             maxLength: 128
           minItems: 0
           maxItems: 32
+        enabled:
+          type: boolean
+        generation:
+          type: integer
+          format: int64
+          minimum: 1
         lastDeliveryAt:
           $ref: '#/components/schemas/Timestamp'
         lastDeliveryStatus:

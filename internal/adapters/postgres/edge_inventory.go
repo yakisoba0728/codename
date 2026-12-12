@@ -212,7 +212,7 @@ func (s *PlanStore) Notifications(ctx context.Context, query ports.EdgeQuery) ([
 		for _, row := range rows {
 			result = append(result, ports.EdgeNotification{
 				EdgeMetadata: edgeMetadata(row.ID, row.CName, row.CGeneration, row.CreatedAt, row.CreatedAt),
-				EventTypes:   row.EventTypes, LastDelivery: edgeTime(row.DeliveryAt), Outcome: row.Outcome,
+				EventTypes:   row.EventTypes, Enabled: row.Enabled, LastDelivery: edgeTime(row.DeliveryAt), Outcome: row.Outcome,
 			})
 		}
 		return result, nil

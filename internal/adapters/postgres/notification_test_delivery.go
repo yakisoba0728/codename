@@ -14,10 +14,8 @@ import (
 )
 
 type NotificationTestDelivery struct {
-	Channel    ports.ID
-	At         time.Time
-	Endpoint   string
-	Credential ports.SecretVersionRef
+	NotificationTarget
+	At time.Time
 }
 
 func (store *Store) NotificationTestStep(ctx context.Context, key ports.StepKey) (ports.Digest, bool, error) {
@@ -88,8 +86,11 @@ func (store *Store) BeginNotificationTest(ctx context.Context, lease ports.Lease
 		if count == 0 {
 			return settleStep(ctx, q, key, sqlgen.OperationPhaseHeld, "result-unknown")
 		}
-		delivery = NotificationTestDelivery{Channel: row.SubjectID.Bytes, Endpoint: row.Endpoint, At: row.CreatedAt.Time}
+		delivery = NotificationTestDelivery{At: row.CreatedAt.Time, NotificationTarget: NotificationTarget{
+			Channel: row.SubjectID.Bytes, Endpoint: row.Endpoint,
+		}}
 		if row.CredentialVersionID.Valid {
+			delivery.Payload = ports.StorageCiphertext{KeyID: row.KeyID.String, Data: row.Ciphertext}
 			delivery.Credential = ports.SecretVersionRef{
 				SecretID: row.SecretID.Bytes, VersionID: row.CredentialVersionID.Bytes, Purpose: "notification",
 			}

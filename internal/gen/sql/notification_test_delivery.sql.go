@@ -53,7 +53,7 @@ func (q *Queries) FinishNotificationTestDelivery(ctx context.Context, arg Finish
 const loadNotificationTest = `-- name: LoadNotificationTest :one
 SELECT o.plan_digest::bytea, o.phase, o.finished_at, o.subject_id, o.created_at, auth.principal_user_id, auth.principal_token_id,
     p.base_generation::bigint, coalesce(c.generation::bigint,0)::bigint AS current_generation,
-    coalesce(c.endpoint,'')::text AS endpoint, c.credential_version_id, r.id AS secret_id,
+    coalesce(c.endpoint,'')::text AS endpoint, c.credential_version_id, r.id AS secret_id, sp.key_id, sp.ciphertext,
     (auth.principal_user_id IS NOT NULL AND EXISTS (
         SELECT FROM memberships m WHERE (m.org_id,m.user_id)=(o.org_id,auth.principal_user_id)
           AND m.role='admin' AND m.revoked_at IS NULL
@@ -70,10 +70,12 @@ FROM operations o
 JOIN change_plans p ON (p.org_id,p.id,p.plan_digest)=(o.org_id,o.plan_id,o.plan_digest)
 JOIN organizations z ON z.id=o.org_id
 LEFT JOIN operation_authorizations auth ON (auth.org_id,auth.operation_id)=(o.org_id,o.id)
-LEFT JOIN notification_channels c ON (c.org_id,c.id)=(o.org_id,o.subject_id)
+LEFT JOIN notification_channels c ON (c.org_id,c.id)=(o.org_id,o.subject_id) AND c.enabled
 LEFT JOIN secret_versions v ON (v.org_id,v.id)=(c.org_id,c.credential_version_id)
     AND v.purpose='notification' AND v.revoked_at IS NULL
 LEFT JOIN secret_refs r ON (r.org_id,r.id)=(v.org_id,v.secret_id) AND r.archived_at IS NULL AND NOT r.needs_review
+    AND r.project_id IS NULL AND r.environment_id IS NULL
+LEFT JOIN secret_payloads sp ON (sp.org_id,sp.version_id,sp.purpose)=(v.org_id,v.id,v.purpose)
 WHERE o.org_id=$1 AND o.id=$2 AND o.action='planNotificationTest' AND p.phase='Applied'
 `
 
@@ -95,6 +97,8 @@ type LoadNotificationTestRow struct {
 	Endpoint            string
 	CredentialVersionID pgtype.UUID
 	SecretID            pgtype.UUID
+	KeyID               pgtype.Text
+	Ciphertext          []byte
 	PrincipalValid      bool
 	PolicyCurrent       bool
 }
@@ -115,6 +119,8 @@ func (q *Queries) LoadNotificationTest(ctx context.Context, arg LoadNotification
 		&i.Endpoint,
 		&i.CredentialVersionID,
 		&i.SecretID,
+		&i.KeyID,
+		&i.Ciphertext,
 		&i.PrincipalValid,
 		&i.PolicyCurrent,
 	)

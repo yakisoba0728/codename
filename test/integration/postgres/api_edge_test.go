@@ -243,8 +243,35 @@ func (f *apiFixture) checkEdgeConfigurationPlans(t *testing.T, credential work.I
 			}
 			headers["Idempotency-Key"] = rand.Text()
 			f.callHeaders(t, false, "POST", org+change.path, human, change.input, headers, 409, nil)
+			if change.name == "notification" {
+				f.checkNotificationEnabled(t, human, org+change.path, target, change.input)
+			}
 		})
 	}
+}
+
+func (f *apiFixture) checkNotificationEnabled(t *testing.T, human, path, target string, input map[string]any) {
+	t.Helper()
+	check := func(want bool, generation int64) {
+		t.Helper()
+		var channel server.NotificationSummary
+		f.call(t, false, "GET", target, human, nil, 200, &channel)
+		if channel.Enabled == nil || *channel.Enabled != want || channel.Generation == nil || *channel.Generation != generation {
+			t.Fatalf("expected enabled=%t at generation %d", want, generation)
+		}
+	}
+	check(true, 1)
+	input["enabled"] = false
+	for generation := 1; generation <= 2; generation++ {
+		input["baseGeneration"] = generation
+		var plan server.ChangePlan
+		f.callHeaders(t, false, "POST", path, human, input, newPlanKey(), 201, &plan)
+		f.callHeaders(t, false, "POST", "/api/v1/change-plans/"+plan.Metadata.Uid.String()+"/apply",
+			human, map[string]any{}, applyTag(plan), 202, nil)
+		check(false, int64(generation+1))
+		delete(input, "enabled") // A later edit must not implicitly enable the channel.
+	}
+	f.callHeaders(t, false, "POST", target+"/test/plan", human, map[string]int{"baseGeneration": 3}, newPlanKey(), 404, nil)
 }
 
 func (f *apiFixture) checkSpecConfigurationPlans(t *testing.T, path, human, limited string) {

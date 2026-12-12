@@ -86,7 +86,7 @@ WITH failed AS (
     WHERE op.org_id=sqlc.arg(target_org_id) AND op.id=sqlc.arg(operation_id) AND op.phase IN ('Queued','Resolve','Build','Publish','RetryWait')
     RETURNING op.org_id,op.id,op.project_id,op.environment_id,op.finished_at
 ), event AS (
-    SELECT *,gen_random_uuid() AS event_id,'/api/v1/operations/' || id::text AS source,
+    SELECT *,md5(org_id::text || '/' || id::text || '/failed')::uuid AS event_id,'/api/v1/operations/' || id::text AS source,
            'example.codename.operation.failed'::text AS event_type
     FROM failed WHERE sqlc.arg(code)::text <> ''
 )

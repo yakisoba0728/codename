@@ -445,7 +445,7 @@ WITH failed AS (
     WHERE op.org_id=$3 AND op.id=$4 AND op.phase IN ('Queued','Resolve','Build','Publish','RetryWait')
     RETURNING op.org_id,op.id,op.project_id,op.environment_id,op.finished_at
 ), event AS (
-    SELECT org_id, id, project_id, environment_id, finished_at,gen_random_uuid() AS event_id,'/api/v1/operations/' || id::text AS source,
+    SELECT org_id, id, project_id, environment_id, finished_at,md5(org_id::text || '/' || id::text || '/failed')::uuid AS event_id,'/api/v1/operations/' || id::text AS source,
            'example.codename.operation.failed'::text AS event_type
     FROM failed WHERE $1::text <> ''
 )

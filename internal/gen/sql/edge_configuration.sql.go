@@ -105,7 +105,7 @@ func (q *Queries) ProviderAccountPlanSubject(ctx context.Context, arg ProviderAc
 }
 
 const readNotificationPlanTarget = `-- name: ReadNotificationPlanTarget :one
-SELECT name::text, generation::bigint FROM notification_channels WHERE org_id=$1 AND id=$2
+SELECT name::text, generation::bigint FROM notification_channels WHERE org_id=$1 AND id=$2 AND enabled
 `
 
 type ReadNotificationPlanTargetParams struct {
@@ -147,12 +147,13 @@ func (q *Queries) ScopedConfigurationCredential(ctx context.Context, arg ScopedC
 }
 
 const setNotificationChannel = `-- name: SetNotificationChannel :execrows
-INSERT INTO notification_channels (org_id,id,name,endpoint,event_types,credential_version_id)
-VALUES ($1,$2,$3,$4,$5,$6)
+INSERT INTO notification_channels (org_id,id,name,endpoint,event_types,credential_version_id,enabled)
+VALUES ($1,$2,$3,$4,$5,$6,
+       coalesce($7::boolean,true))
 ON CONFLICT (org_id,name) DO UPDATE SET
     endpoint=excluded.endpoint, event_types=excluded.event_types, credential_version_id=excluded.credential_version_id,
-    generation=notification_channels.generation+1
-WHERE notification_channels.generation=$7::bigint
+    enabled=coalesce($7::boolean,notification_channels.enabled), generation=notification_channels.generation+1
+WHERE notification_channels.generation=$8::bigint
 `
 
 type SetNotificationChannelParams struct {
@@ -162,6 +163,7 @@ type SetNotificationChannelParams struct {
 	Endpoint            string
 	EventTypes          []string
 	CredentialVersionID pgtype.UUID
+	Enabled             pgtype.Bool
 	BaseGeneration      int64
 }
 
@@ -173,6 +175,7 @@ func (q *Queries) SetNotificationChannel(ctx context.Context, arg SetNotificatio
 		arg.Endpoint,
 		arg.EventTypes,
 		arg.CredentialVersionID,
+		arg.Enabled,
 		arg.BaseGeneration,
 	)
 	if err != nil {

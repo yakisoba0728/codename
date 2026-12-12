@@ -38,7 +38,8 @@ func (s *strictServer) listNotification(ctx context.Context, req server.ListNoti
 
 func notificationView(row ports.EdgeNotification) (server.NotificationSummary, error) {
 	body := server.NotificationSummary{
-		Uid: server.UID(row.ID), Name: row.Name, EventTypes: row.EventTypes, LastDeliveryAt: row.LastDelivery,
+		Uid: server.UID(row.ID), Name: row.Name, EventTypes: row.EventTypes,
+		Enabled: &row.Enabled, Generation: &row.Generation, LastDeliveryAt: row.LastDelivery,
 	}
 	if row.Outcome != "" {
 		body.LastDeliveryStatus = new(server.NotificationSummaryLastDeliveryStatus(row.Outcome))

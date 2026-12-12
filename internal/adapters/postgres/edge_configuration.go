@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/codename-dev/codename/internal/domain/plans"
 	"github.com/codename-dev/codename/internal/domain/policy"
@@ -49,6 +50,7 @@ type notificationConfiguration struct {
 	Name           string
 	Endpoint       string
 	EventTypes     []string
+	Enabled        *bool
 	CredentialRef  *work.ID
 	BaseGeneration int64
 }
@@ -340,9 +342,13 @@ func (s EdgeConfiguration) setNotification(ctx context.Context, tx ports.TenantT
 	if req.CredentialRef != nil {
 		credential = *req.CredentialRef
 	}
+	var enabled pgtype.Bool
+	if req.Enabled != nil {
+		enabled = pgtype.Bool{Bool: *req.Enabled, Valid: true}
+	}
 	count, err := db.queries.SetNotificationChannel(ctx, sqlgen.SetNotificationChannelParams{
 		OrgID: db.org(), ID: postgresID(meta.Resource.Resource.ID), Name: req.Name, Endpoint: req.Endpoint,
-		EventTypes: req.EventTypes, CredentialVersionID: postgresID(credential), BaseGeneration: req.BaseGeneration,
+		EventTypes: req.EventTypes, Enabled: enabled, CredentialVersionID: postgresID(credential), BaseGeneration: req.BaseGeneration,
 	})
 	return configurationWrite(count, err)
 }

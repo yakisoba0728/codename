@@ -12,7 +12,7 @@ import (
 )
 
 const readNotificationChannels = `-- name: ReadNotificationChannels :many
-SELECT c.id, c.name::text, c.created_at, c.generation::bigint, c.event_types,
+SELECT c.id, c.name::text, c.created_at, c.generation::bigint, c.event_types, c.enabled,
     d.created_at AS delivery_at, coalesce(d.outcome,'')::text AS outcome
 FROM notification_channels c
 LEFT JOIN LATERAL (
@@ -40,6 +40,7 @@ type ReadNotificationChannelsRow struct {
 	CreatedAt   pgtype.Timestamptz
 	CGeneration int64
 	EventTypes  []string
+	Enabled     bool
 	DeliveryAt  pgtype.Timestamptz
 	Outcome     string
 }
@@ -66,6 +67,7 @@ func (q *Queries) ReadNotificationChannels(ctx context.Context, arg ReadNotifica
 			&i.CreatedAt,
 			&i.CGeneration,
 			&i.EventTypes,
+			&i.Enabled,
 			&i.DeliveryAt,
 			&i.Outcome,
 		); err != nil {

@@ -2,6 +2,7 @@ package observability
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/codename-dev/codename/internal/model"
@@ -46,6 +47,33 @@ var operationEvents = map[model.OperationPhase]EventType{
 	model.OperationSucceeded: OperationSucceeded,
 	model.OperationFailed:    OperationFailed,
 	model.OperationCancelled: OperationCancelled,
+}
+
+// ForAction accepts only lifecycle types produced by the operation's action.
+// A channel subscribed to both receives the more specific type.
+func (e OperationEvent) ForAction(action model.Action, requested EventType) (OperationEvent, bool) {
+	if e.kind == "" || action == "planNotificationSet" || action == "planNotificationTest" {
+		return OperationEvent{}, false
+	}
+	if requested == e.kind {
+		return e, true
+	}
+	var family string
+	switch action {
+	case "planAppDeploy", "planReleaseRollback":
+		family = "deployment"
+	case "planBackupCreate", "planBackupVerify":
+		family = "backup"
+	default:
+		return OperationEvent{}, false
+	}
+	specific := EventType(strings.Replace(string(e.kind), ".operation.", "."+family+".", 1))
+	recovery := e.kind == OperationSucceeded && requested == EventType("example.codename."+family+".recovered")
+	if requested != specific && !recovery {
+		return OperationEvent{}, false
+	}
+	e.kind = requested
+	return e, true
 }
 
 type Subscription struct {
