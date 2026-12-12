@@ -888,7 +888,7 @@ func (s *surfaces) restStream(t *testing.T, operation, until, cursor string) ([]
 
 func (s *surfaces) cliStream(t *testing.T, operation, until, cursor string) ([]map[string]any, []string) {
 	t.Helper()
-	args := []string{"operation", "wait", "--operation-id", operation, "--until", until, "--timeout", "30s", "-o", "json"}
+	args := []string{"operation", "wait", "--operation-id", operation, "--until", until, "--timeout", "30s", "-o", "ndjson"}
 	if cursor != "" {
 		args = append(args, "--cursor", cursor)
 	}

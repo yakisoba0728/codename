@@ -110,7 +110,9 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 - `--wait`(기본)는 작업이 끝날 때까지 기다리고 최종 `Operation`을 출력한다. `--no-wait`는 접수된 `Operation`을 바로 출력한다.
 - `--timeout`(기본 10분)을 넘기면 `E-CLI-002`(종료 6)와 작업 ID를 남긴다. `codename operation wait <작업 ID>`로 이어서 추적한다.
-- 작업이 `Failed`·`PartiallyApplied`·`Held`로 끝나면 `E-WORK-002`, `Cancelled`면 `E-WORK-003`이다(둘 다 종료 8).
+- `operation wait -o ndjson`은 진행 기록을 한 줄씩 출력한다. `-o json`과 `-o yaml`은 성공 시 최종 작업 한 건을 출력한다. 보류 이벤트가 오면 작업을 다시 조회해 현재 상태를 확인한다.
+- `Failed`에 등록된 오류 코드가 있으면 그 코드의 종료 값을 사용한다. 예를 들어 `E-BUILD-001`·`E-RUN-002`는 종료 1이다. 코드가 없거나 알 수 없으면 종료 8이며 JSON·YAML은 받은 작업을 그대로 출력한다.
+- `PartiallyApplied`·`Held`는 `E-WORK-002`, `Cancelled`는 `E-WORK-003`으로 종료한다(종료 8).
 
 ## 비대화식 사용
 
@@ -132,6 +134,7 @@ $ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:a
 
 - `-o json`·`yaml`·`table`은 `items`·`cursor`·`truncated`가 있는 한 페이지다. 다음 페이지는 `cursor` 값을 `--cursor`에 넣는다.
 - `-o ndjson`이나 `--follow`는 한 줄에 레코드 하나인 NDJSON 스트림이다. `kind`는 `log`, `gap`, `progress`, `heartbeat`, `end` 중 하나다.
+- `--follow`는 서버의 건수 상한이나 연결 기한에 도달하면 마지막으로 출력한 레코드의 커서와 같은 조회 조건으로 이어서 읽는다. 연결 사이의 `limit`·`deadline` 종료 레코드는 출력하지 않는다.
 - `end`의 `reason`이 `revoked`면 `E-STREAM-002`(종료 3), `unavailable`이거나 레코드가 줄 중간에서 끊기면 `E-PLATFORM-002`(종료 9)다.
 - 로그 본문은 앱이 쓴 비신뢰 텍스트이며 `untrusted: true`인 `entry` 블록에 담긴다.
 

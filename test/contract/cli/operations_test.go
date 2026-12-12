@@ -95,7 +95,12 @@ func TestWaitReturnsRegisteredFailureCode(t *testing.T) {
 			}, map[string]string{})
 			result := invoke(t, options, "operation", "wait", appID, "-o", "json")
 			requireStatus(t, result, tc.exit)
-			if !strings.Contains(result.errout, tc.want) || !strings.Contains(result.errout, appID) {
+			if tc.code == "" || tc.code == "E-UNKNOWN-001" {
+				if !json.Valid([]byte(result.out)) || !strings.Contains(result.out, "Failed") ||
+					!strings.Contains(result.out, tc.code) || !strings.Contains(result.out, appID) || result.errout != "" {
+					t.Fatalf("terminal operation = %+v", result)
+				}
+			} else if !json.Valid([]byte(result.out)) || !strings.Contains(result.out, tc.want) || !strings.Contains(result.out, appID) {
 				t.Fatalf("wait result = %+v", result)
 			}
 		})
