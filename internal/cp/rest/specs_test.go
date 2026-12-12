@@ -78,3 +78,25 @@ func TestApplicationDeclarationGitURL(t *testing.T) {
 		})
 	}
 }
+
+func TestSpecInputIssuesMatchAcrossValidationDiffAndApply(t *testing.T) {
+	for _, field := range []string{"labels", "annotations"} {
+		body := advisoryBody(t, "planSpecApply")
+		put(t, body, "documents.0.metadata."+field, map[string]string{"stage": "demo"})
+		raw, err := json.Marshal(body["documents"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var input []server.Declaration
+		if err := json.Unmarshal(raw, &input); err != nil {
+			t.Fatal(err)
+		}
+		for _, action := range []string{"validateSpec", "diffSpec", "planSpecApply", "planImportBundle"} {
+			pointer := documentsPointer(action)
+			_, _, issues := reviewSpecInput(pointer, input)
+			if len(issues) == 0 || issues[0].Path != pointer+"0/metadata/"+field {
+				t.Fatalf("%s lost unsupported metadata: %+v", action, issues)
+			}
+		}
+	}
+}

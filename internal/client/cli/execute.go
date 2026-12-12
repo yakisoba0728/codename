@@ -532,7 +532,10 @@ func diffExit(cmd *cobra.Command, op operation, data []byte) error {
 	exit, _ := cmd.Flags().GetBool("exit-code")
 	if op.ID == "diffSpec" && exit {
 		var diff client.SpecDifference
-		if json.Unmarshal(data, &diff) == nil && len(diff.Diff) != 0 {
+		if json.Unmarshal(data, &diff) != nil || diff.BaseGenerations == nil || diff.Diff == nil {
+			return issue(errcode.PLATFORM001, "response", "")
+		}
+		if len(diff.Diff) != 0 {
 			return exitStatus(10)
 		}
 	}

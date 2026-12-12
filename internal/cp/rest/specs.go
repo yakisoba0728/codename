@@ -76,6 +76,17 @@ func (doc declaration) key() string {
 	return (plans.SpecificationDocument{Kind: doc.Kind, Name: doc.Metadata.Name, Spec: doc.Spec}).Key()
 }
 
+// Validation and diff must report unsupported inputs before a caller relies
+// on a clean diff. Live source and registry lookups remain part of Apply.
+func reviewSpecInput(pointer string, input []server.Declaration) ([]declaration, []declaredGitBinding, []server.FieldIssue) {
+	docs, issues := reviewDeclarations(pointer, input)
+	if len(issues) != 0 {
+		return docs, nil, issues
+	}
+	git, issues := declaredGitBindings(pointer, docs)
+	return docs, git, issues
+}
+
 func reviewDeclarations(pointer string, input []server.Declaration) ([]declaration, []server.FieldIssue) {
 	result := make([]declaration, 0, len(input))
 	issues := []server.FieldIssue{}
@@ -100,6 +111,12 @@ func reviewDeclarations(pointer string, input []server.Declaration) ([]declarati
 }
 
 func invalidDeclaration(doc declaration) string {
+	if doc.Metadata.Labels != nil && len(*doc.Metadata.Labels) != 0 {
+		return "/metadata/labels"
+	}
+	if doc.Metadata.Annotations != nil && len(*doc.Metadata.Annotations) != 0 {
+		return "/metadata/annotations"
+	}
 	switch doc.Kind {
 	case "Application":
 		var spec server.ApplicationSpec
@@ -241,7 +258,7 @@ func (s *strictServer) validateSpec(ctx context.Context, req server.ValidateSpec
 	if _, err := s.deps.Edge.Specs.EnvironmentDeclarations(ctx, scope, "validateSpec", nil); err != nil {
 		return nil, err
 	}
-	_, issues := reviewDeclarations(documentsPointer("validateSpec"), req.Body.Documents)
+	_, _, issues := reviewSpecInput(documentsPointer("validateSpec"), req.Body.Documents)
 	return server.ValidateSpec200JSONResponse{Valid: len(issues) == 0, Errors: issues}, nil
 }
 
@@ -250,7 +267,7 @@ func (s *strictServer) diffSpec(ctx context.Context, req server.DiffSpecRequestO
 	if err != nil {
 		return nil, err
 	}
-	docs, issues := reviewDeclarations(documentsPointer("diffSpec"), req.Body.Documents)
+	docs, _, issues := reviewSpecInput(documentsPointer("diffSpec"), req.Body.Documents)
 	keys := make([]string, 0, len(docs))
 	for _, doc := range docs {
 		keys = append(keys, doc.key())
@@ -260,7 +277,7 @@ func (s *strictServer) diffSpec(ctx context.Context, req server.DiffSpecRequestO
 		return nil, err
 	}
 	if len(issues) != 0 {
-		return nil, errcode.REQ006
+		return nil, rejectedFields(issues)
 	}
 	result, err := specDifference(docs, current)
 	return server.DiffSpec200JSONResponse(result), err
