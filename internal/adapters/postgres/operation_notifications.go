@@ -38,8 +38,6 @@ func operationNotificationEvent(scope model.ScopeRef, row sqlgen.LockOperationNo
 	// Queueing is immutable even if the operation has since finished.
 	if strings.HasSuffix(row.EventType, ".queued") {
 		phase = model.OperationQueued
-	} else if phase == model.OperationPartiallyApplied {
-		phase = model.OperationFailed
 	}
 	eventScope := scope
 	eventScope.ProjectID, eventScope.EnvironmentID = row.ProjectID.Bytes, row.EnvironmentID.Bytes
@@ -67,6 +65,11 @@ func (s *Store) BeginOperationNotification(ctx context.Context, ref ports.Dispat
 	err := s.inWorkerTx(ctx, ref.OrganizationID, func(_ pgx.Tx, q *sqlgen.Queries) error {
 		key := sqlgen.LockOperationNotificationParams{OrgID: postgresID(ref.OrganizationID),
 			OutboxID: postgresID(ref.OutboxID), InstallationID: postgresID(s.installation)}
+		// Recovery must not change the trust generation between reading the
+		// installation and committing the claim. Never hold this lock over HTTP.
+		if err := q.ShareTrustLock(ctx, key.InstallationID); err != nil {
+			return databaseError("could not lock installation trust", err)
+		}
 		row, err := q.LockOperationNotification(ctx, key)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -74,38 +77,26 @@ func (s *Store) BeginOperationNotification(ctx context.Context, ref ports.Dispat
 		if err != nil {
 			return databaseError("could not lock operation notification", err)
 		}
-		last := sqlgen.LastOperationNotificationParams{OrgID: key.OrgID, ChannelID: row.ChannelID, EventID: row.EventID}
-		var attempt int32
-		attempt, delay, err = nextNotificationAttempt(ctx, q, last)
-		if err != nil || attempt == 0 || !row.Active {
+		next, err := prepareNotificationAttempt(ctx, q, ref.OrganizationID, row)
+		if err != nil || next.attempt == 0 {
+			delay = next.delay
 			return err
-		}
-		if row.Locked {
-			delay = time.Minute
-			return nil
 		}
 		scope := model.ScopeRef{InstallationID: s.installation, OrganizationID: ref.OrganizationID}
 		notice, ok := operationNotificationEvent(scope, row)
 		if !ok {
 			return nil
 		}
-		data, err := json.Marshal(notice.Payload.Data)
-		if err != nil {
+		if err := recordNotificationEvent(ctx, q, ref.OrganizationID, row, notice.Payload); err != nil {
 			return err
 		}
-		if err := q.RecordNotificationEvent(ctx, sqlgen.RecordNotificationEventParams{
-			OrgID: key.OrgID, ID: row.EventID, ProjectID: row.ProjectID, EnvironmentID: row.EnvironmentID,
-			EventType: row.EventType, Source: notice.Payload.Source, OccurredAt: row.OccurredAt, Payload: data,
-		}); err != nil {
-			return databaseError("could not record notification event", err)
-		}
 		claim, err := q.ClaimOperationNotification(ctx, sqlgen.ClaimOperationNotificationParams{
-			OrgID: key.OrgID, ChannelID: row.ChannelID, EventID: row.EventID, Attempt: attempt,
+			OrgID: key.OrgID, ChannelID: row.ChannelID, EventID: row.EventID, Attempt: next.attempt,
 		})
 		if err != nil {
 			return databaseError("could not claim operation notification", err)
 		}
-		result = OperationNotification{Organization: ref.OrganizationID, Delivery: claim.ID.Bytes, Attempt: attempt,
+		result = OperationNotification{Organization: ref.OrganizationID, Delivery: claim.ID.Bytes, Attempt: next.attempt,
 			ExpiresAt: claim.RetryAt.Time, Event: notice.Payload,
 			NotificationTarget: NotificationTarget{Channel: notice.Destination, Endpoint: row.Endpoint}}
 		if row.CredentialVersionID.Valid {
@@ -120,31 +111,61 @@ func (s *Store) BeginOperationNotification(ctx context.Context, ref ports.Dispat
 	return result, delay, nil
 }
 
-func nextNotificationAttempt(ctx context.Context, q *sqlgen.Queries, key sqlgen.LastOperationNotificationParams) (int32, time.Duration, error) {
-	last, err := q.LastOperationNotification(ctx, key)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 1, 0, nil
-	}
+func recordNotificationEvent(ctx context.Context, q *sqlgen.Queries, org ports.ID, row sqlgen.LockOperationNotificationRow, event observability.CloudEvent) error {
+	data, err := json.Marshal(event.Data)
 	if err != nil {
-		return 0, 0, databaseError("could not read notification attempt", err)
+		return err
 	}
-	if last.Outcome == "delivered" || !last.RetryAt.Valid {
-		return 0, 0, nil
+	return databaseError("could not record notification event", q.RecordNotificationEvent(ctx, sqlgen.RecordNotificationEventParams{
+		OrgID: postgresID(org), ID: row.EventID, ProjectID: row.ProjectID, EnvironmentID: row.EnvironmentID,
+		EventType: row.EventType, Source: event.Source, OccurredAt: row.OccurredAt, Payload: data,
+	}))
+}
+
+type notificationAttempt struct {
+	attempt int32
+	delay   time.Duration
+	expire  bool
+}
+
+func prepareNotificationAttempt(ctx context.Context, q *sqlgen.Queries, org ports.ID, row sqlgen.LockOperationNotificationRow) (notificationAttempt, error) {
+	key := sqlgen.LastOperationNotificationParams{OrgID: postgresID(org), ChannelID: row.ChannelID, EventID: row.EventID}
+	last, err := q.LastOperationNotification(ctx, key)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return notificationAttempt{}, databaseError("could not read notification attempt", err)
 	}
-	if delay := last.RetryAt.Time.Sub(last.DbNow.Time); delay > 0 {
-		return 0, delay, nil
-	}
-	if last.Outcome == "pending" {
+	next := nextNotificationAttempt(last, row.Active, row.Locked)
+	if next.expire {
 		if err := requireWrite(q.ExpireOperationNotification(ctx, sqlgen.ExpireOperationNotificationParams{
 			OrgID: key.OrgID, ID: last.ID,
 		})); err != nil {
-			return 0, 0, err
+			return notificationAttempt{}, err
 		}
 	}
-	if last.Attempt >= maxNotificationAttempts {
-		return 0, 0, nil
+	return next, nil
+}
+
+// A zero last row means this channel has never claimed the event.
+func nextNotificationAttempt(last sqlgen.LastOperationNotificationRow, active, locked bool) notificationAttempt {
+	pending := last.Outcome == "pending"
+	if last.Attempt != 0 {
+		if last.Outcome == "delivered" || !last.RetryAt.Valid {
+			return notificationAttempt{}
+		}
+		// A live claim can still be acknowledged even after the channel changes.
+		if delay := last.RetryAt.Time.Sub(last.DbNow.Time); delay > 0 && (pending || active) {
+			return notificationAttempt{delay: delay}
+		}
 	}
-	return last.Attempt + 1, 0, nil
+	if !active || last.Attempt >= maxNotificationAttempts {
+		return notificationAttempt{expire: pending}
+	}
+	if locked {
+		// Expiry clears retry_at. With attempts left, only expire the old
+		// claim in the transaction that can also claim its successor.
+		return notificationAttempt{delay: time.Minute}
+	}
+	return notificationAttempt{attempt: last.Attempt + 1, expire: pending}
 }
 
 // FinishOperationNotification fences late acknowledgements by attempt ID and

@@ -43,10 +43,11 @@ func (e OperationEvent) At() time.Time         { return e.at }
 func (e OperationEvent) Operation() work.ID    { return e.operation }
 
 var operationEvents = map[model.OperationPhase]EventType{
-	model.OperationQueued:    OperationQueued,
-	model.OperationSucceeded: OperationSucceeded,
-	model.OperationFailed:    OperationFailed,
-	model.OperationCancelled: OperationCancelled,
+	model.OperationQueued:           OperationQueued,
+	model.OperationSucceeded:        OperationSucceeded,
+	model.OperationFailed:           OperationFailed,
+	model.OperationPartiallyApplied: OperationFailed,
+	model.OperationCancelled:        OperationCancelled,
 }
 
 var notificationFamilies = map[model.Action]string{
@@ -56,8 +57,9 @@ var notificationFamilies = map[model.Action]string{
 	"planBackupVerify":    "backup",
 }
 
-// ForAction accepts only lifecycle types produced by the operation's action.
-// A channel subscribed to both receives the more specific type.
+// ForAction validates the type selected for this channel at commit time.
+// Recovery belongs to the successful operation recorded in the outbox,
+// even if a later operation has finished before delivery.
 func (e OperationEvent) ForAction(action model.Action, requested EventType) (OperationEvent, bool) {
 	if e.kind == "" || action == "planNotificationSet" || action == "planNotificationTest" {
 		return OperationEvent{}, false

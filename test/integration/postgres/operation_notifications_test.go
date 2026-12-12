@@ -222,6 +222,12 @@ func checkNotificationAttempts(t *testing.T, ctx context.Context, admin *pgx.Con
 	receiver.status.Store(503)
 	deliver("retry", 10*time.Second)
 	body := receiver.receive(t, op, failed)
+	// The same event can be in backoff on two channels independently.
+	receiver.status.Store(429)
+	deliver("limit", 10*time.Second)
+	if !bytes.Equal(body, receiver.receive(t, op, failed)) {
+		t.Fatal("channel changed the identity of a shared event")
+	}
 	if delay, err := handler.Deliver(ctx, refs["retry"]); err != nil || delay <= 0 || delay > 10*time.Second {
 		t.Fatalf("early retry = %v %v", delay, err)
 	}
@@ -233,10 +239,10 @@ func checkNotificationAttempts(t *testing.T, ctx context.Context, admin *pgx.Con
 	}
 	deliver("retry", 0)
 	receiver.status.Store(429)
-	for _, wait := range []time.Duration{10 * time.Second, time.Minute, 0} {
+	for _, wait := range []time.Duration{time.Minute, 0} {
+		expire("limit")
 		deliver("limit", wait)
 		receiver.receive(t, op, failed)
-		expire("limit")
 	}
 	deliver("limit", 0)
 	receiver.status.Store(400)
@@ -259,25 +265,46 @@ func checkNotificationAttempts(t *testing.T, ctx context.Context, admin *pgx.Con
 		t.Fatalf("live claim ignored: %v %v", delay, err)
 	}
 	expire("crash")
+	_, err = admin.Exec(ctx, "UPDATE codename.installations SET restore_locked=true")
+	require(t, err)
+	deliver("crash", time.Minute)
+	deliver("crash", time.Minute)
+	if _, err := worker.FinishOperationNotification(ctx, claim, true, false); !errors.Is(err, postgres.ErrFenceLost) {
+		t.Fatalf("accepted expired acknowledgement while waiting for unlock: %v", err)
+	}
+	deliver("retry", 0)
+	deliver("limit", 0)
+	if len(receiver.bodies) != 0 {
+		t.Fatal("sent a notification during restore")
+	}
+	_, err = admin.Exec(ctx, "UPDATE codename.installations SET restore_locked=false")
+	require(t, err)
 	deliver("crash", 0)
-	receiver.receive(t, op, failed)
+	if !bytes.Equal(body, receiver.receive(t, op, failed)) {
+		t.Fatal("rescue changed the event")
+	}
 	if _, err := worker.FinishOperationNotification(ctx, claim, true, false); !errors.Is(err, postgres.ErrFenceLost) {
 		t.Fatalf("expired claim accepted: %v", err)
 	}
+	checkConcurrentNotification(t, ctx, handler, receiver, refs["race"], op, failed)
+}
+
+func checkConcurrentNotification(t *testing.T, ctx context.Context, handler bootstrap.OperationNotifications,
+	receiver *localNotifications, ref ports.DispatchRef, op work.ID, kind string) {
+	t.Helper()
 	var group sync.WaitGroup
 	for range 8 {
 		group.Go(func() {
-			if _, err := handler.Deliver(ctx, refs["race"]); err != nil {
+			if _, err := handler.Deliver(ctx, ref); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	group.Wait()
-	receiver.receive(t, op, failed)
+	receiver.receive(t, op, kind)
 	if len(receiver.bodies) != 0 {
 		t.Fatal("concurrent workers sent duplicate requests")
 	}
-
 }
 
 func checkBackupFailureNotification(t *testing.T, ctx context.Context, admin *pgx.Conn, store *postgres.Store,
@@ -321,7 +348,7 @@ func TestOperationNotificationRecovery(t *testing.T) {
 	require(t, err)
 
 	// The API can insert an already-terminal operation in one transaction.
-	insert := func(action, phase string) work.ID {
+	insert := func(subject work.ID, action, phase string) work.ID {
 		t.Helper()
 		op := newFixtureID(t)
 		tx, err := admin.Begin(ctx)
@@ -335,22 +362,28 @@ func TestOperationNotificationRecovery(t *testing.T) {
 			INSERT INTO change_plans (org_id,id,project_id,environment_id,actor_id,actor_kind,action,subject_kind,subject_id,
 				input_digest,diff_digest,plan_digest,typed_input,sanitized_diff,base_generation,base_policy_generation,
 				trust_generation,risk_level,impact,change_count,phase,expires_at)
-			SELECT org_id,gen_random_uuid(),project_id,environment_id,actor_id,actor_kind,$1,subject_kind,subject_id,
+			SELECT org_id,gen_random_uuid(),project_id,environment_id,actor_id,actor_kind,$1,
+				CASE $1::text WHEN 'planBackupCreate' THEN 'BackupPolicy' WHEN 'planBackupVerify' THEN 'Backup'
+					ELSE 'Application' END,$4,
 				input_digest,diff_digest,plan_digest,typed_input,sanitized_diff,base_generation,base_policy_generation,
 				trust_generation,risk_level,impact,change_count,'Applied',expires_at FROM change_plans LIMIT 1
 			RETURNING *)
 			INSERT INTO operations (org_id,id,project_id,environment_id,plan_id,plan_digest,actor_id,subject_kind,subject_id,
 				action,scope_kind,authority,authority_ref,trust_generation,policy_generation,phase,finished_at)
 			SELECT org_id,$2,project_id,environment_id,id,plan_digest,actor_id,subject_kind,subject_id,action,
-				'environment','managed',actor_id,trust_generation,base_policy_generation,$3,clock_timestamp() FROM plan`, action, op, phase)
+				'environment','managed',actor_id,trust_generation,base_policy_generation,$3,clock_timestamp() FROM plan`, action, op, phase, subject)
 		require(t, err)
 		require(t, tx.Commit(ctx))
 		return op
 	}
-	insert("planAppDeploy", "Succeeded")
-	insert("planAppDeploy", "Failed")
-	recovered := insert("planReleaseRollback", "Succeeded")
-	insert("planAppDeploy", "Succeeded")
+	app := newFixtureID(t)
+	insert(app, "planAppDeploy", "Succeeded")
+	insert(app, "planAppDeploy", "Failed")
+	insert(newFixtureID(t), "planAppDeploy", "Succeeded")
+	insert(app, "planAppDeploy", "Cancelled")
+	recovered := insert(app, "planReleaseRollback", "Succeeded")
+	insert(app, "planAppDeploy", "Succeeded")
+	insert(app, "planAppDeploy", "Failed")
 	_, batch, err := store.NextDispatchBatch(ctx, time.Second)
 	require(t, err)
 	if len(batch) != 1 {
@@ -370,11 +403,35 @@ func TestOperationNotificationRecovery(t *testing.T) {
 	require(t, err)
 	receiver.receive(t, recovered, "example.codename.deployment.recovered")
 
+	// Even with the same UUID, verification cannot recover archive creation.
+	// A later success on another policy must not consume the recovery either.
+	_, err = admin.Exec(ctx, `INSERT INTO codename.notification_channels (org_id,id,name,endpoint,event_types)
+		VALUES ($1,gen_random_uuid(),'backup',$2,ARRAY['example.codename.backup.recovered'])`, work.ID(org), notificationURL)
+	require(t, err)
+	policy := newFixtureID(t)
+	insert(policy, "planBackupCreate", "PartiallyApplied")
+	insert(policy, "planBackupVerify", "Succeeded")
+	insert(newFixtureID(t), "planBackupCreate", "Succeeded")
+	archive := insert(policy, "planBackupCreate", "Succeeded")
+	insert(policy, "planBackupCreate", "Succeeded")
+	var backupOutbox stringID
+	var count int
+	require(t, admin.QueryRow(ctx, `SELECT count(*) OVER (), id::text FROM codename.outbox
+		WHERE event_kind='operation.notification' AND payload->>'type'='example.codename.backup.recovered'`).Scan(&count, &backupOutbox))
+	if count != 1 {
+		t.Fatalf("expected one backup recovery, got %d", count)
+	}
+	backupRef := ports.DispatchRef{OrganizationID: work.ID(org), OutboxID: work.ID(backupOutbox)}
+	require(t, dispatcher.Dispatch(ctx, backupRef))
+	_, err = handler.Deliver(ctx, backupRef)
+	require(t, err)
+	receiver.receive(t, archive, "example.codename.backup.recovered")
+
 	_, err = admin.Exec(ctx, `INSERT INTO codename.notification_channels (org_id,id,name,endpoint,event_types)
 		VALUES ($1,gen_random_uuid(),'lifecycle',$2,ARRAY['example.codename.operation.queued',
 			'example.codename.deployment.cancelled','example.codename.operation.cancelled'])`, work.ID(org), notificationURL)
 	require(t, err)
-	cancelled := insert("planAppDeploy", "Cancelled")
+	cancelled := insert(app, "planAppDeploy", "Cancelled")
 	// A queued fact is still deliverable after its terminal fact.
 	for _, kind := range []string{"example.codename.deployment.cancelled", "example.codename.operation.queued"} {
 		var id stringID
@@ -382,8 +439,13 @@ func TestOperationNotificationRecovery(t *testing.T) {
 			AND event_kind='operation.notification' AND payload->>'type'=$2`, cancelled, kind).Scan(&id))
 		ref := ports.DispatchRef{OrganizationID: work.ID(org), OutboxID: work.ID(id)}
 		require(t, dispatcher.Dispatch(ctx, ref))
-		_, err = handler.Deliver(ctx, ref)
-		require(t, err)
+		for range 2 {
+			_, err = handler.Deliver(ctx, ref)
+			require(t, err)
+		}
 		receiver.receive(t, cancelled, kind)
+		if len(receiver.bodies) != 0 {
+			t.Fatalf("duplicate lifecycle event %s", kind)
+		}
 	}
 }
