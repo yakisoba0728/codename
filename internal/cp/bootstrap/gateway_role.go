@@ -226,8 +226,7 @@ func (c gatewaySessionClient) AwaitAck(ctx context.Context, peer gateway.Peer, s
 			return nil, err
 		}
 		if !out.Pending {
-			ack := new(agentwire.ReceiptAck)
-			return ack, agentwire.Decode(out.Frame, ack)
+			return decodeReceiptAck(out.Frame, scope, sequence)
 		}
 		select {
 		case <-tick.C:

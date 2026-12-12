@@ -23,6 +23,7 @@ const (
 	reasonSuperseded           = "superseded"
 	reasonInboxDenied          = "inbox-denied"
 	reasonInboxUnavailable     = "inbox-unavailable"
+	reasonInboxFrameTooLarge   = "inbox-frame-too-large"
 )
 
 // sessionEnd is the error the gateway ends a session with, labelled by the
@@ -80,7 +81,7 @@ func undecidedFailure(err error) bool {
 // error) ends the session and refuses its reconnect instead of keeping a
 // revoked node connecting again (TestIdleRevocationClosesStream).
 func deniedByAuthority(err error) bool {
-	return err != nil && !undecidedFailure(err)
+	return err != nil && (errors.Is(err, cpipc.ErrDenied) || agentwire.IsDenied(err) || !undecidedFailure(err))
 }
 
 // authorityEnd is how a signer call's failure ends the session: a failure
@@ -101,6 +102,18 @@ const (
 	checkRetryMax = time.Second
 )
 
+// retryAuthority is for repeatable signer calls only. A refusal is final,
+// even when a transport error accompanied it.
+func retryAuthority(ctx context.Context, reason string, call func(context.Context) error) error {
+	return retryCheck(ctx, reason, func(ctx context.Context) error {
+		err := call(ctx)
+		if deniedByAuthority(err) {
+			return ended(reasonAuthorityDenied, agentwire.Denied())
+		}
+		return err
+	})
+}
+
 // retryCheck runs one session check until it passes, the authority refuses
 // it (a sessionEnd), or ctx ends. A failure without a decision, such as a
 // signer IPC call that was dropped or a database error, is asked again
@@ -109,7 +122,7 @@ const (
 // The check never passes without the authority's answer.
 func retryCheck(ctx context.Context, reason string, check func(context.Context) error) error {
 	delay := checkRetry
-	for {
+	for ctx.Err() == nil {
 		err := check(ctx)
 		var end sessionEnd
 		if err == nil || errors.As(err, &end) {
@@ -124,4 +137,5 @@ func retryCheck(ctx context.Context, reason string, check func(context.Context) 
 		}
 		delay = min(2*delay, checkRetryMax)
 	}
+	return ended(reason, agentwire.Unavailable())
 }

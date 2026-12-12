@@ -107,6 +107,38 @@ func TestHelloMustMatchAuthenticatedIdentity(t *testing.T) {
 	}
 }
 
+func TestInterruptedHandshakeAllowsReconnect(t *testing.T) {
+	peer := testPeer()
+	g := &Gateway{Authority: &scriptedAuthority{}}
+	for _, tc := range []struct {
+		name  string
+		frame agentwire.Message
+		want  string
+	}{
+		{"stream ended", nil, "unavailable"},
+		{"wrong frame", &agentwire.Heartbeat{}, "permission_denied"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, wire := testStream()
+			if tc.frame != nil {
+				wire.in = append(wire.in, tc.frame, tc.frame)
+			}
+			_, hello := readHello(s, peer)
+			_, proof := g.handshake(t.Context(), s, peer, peer.Identity)
+			for step, err := range map[string]error{"hello": hello, "proof": proof} {
+				if got := agentwire.StreamEndCode(err); got != tc.want {
+					t.Errorf("%s ended as %s, want %s", step, got, tc.want)
+				}
+			}
+		})
+	}
+	for _, err := range []error{context.DeadlineExceeded, context.Canceled, io.ErrUnexpectedEOF, agentwire.Unavailable()} {
+		if !agentwire.IsUnavailable(handshakeReadEnd(err)) {
+			t.Errorf("handshake read failure %v stopped reconnects", err)
+		}
+	}
+}
+
 type receiptInbox struct {
 	calls int
 	left  time.Duration
