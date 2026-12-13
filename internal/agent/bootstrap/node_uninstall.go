@@ -9,13 +9,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/codename-dev/codename/internal/platform/execargv"
+	"github.com/codename-dev/codename/internal/platform/update"
 	"github.com/codename-dev/codename/internal/platform/validate"
 )
 
-var errNodeInUse = errors.New("노드 상태 디렉터리를 잠글 수 없습니다. 에이전트 서비스와 자동 재시작을 중지하고 다시 시도하세요.")
+var errNodeInUse = errors.New("노드 상태 디렉터리를 잠글 수 없습니다. 에이전트 서비스와 자동 재시작을 중지하고 다시 시도하세요")
 
 // Both installed roles name session.json, even when the service manager
 // overrides STATE_DIRECTORY. Manual sessions do not have an install snapshot.
@@ -34,11 +34,11 @@ func lockRunningNode() (*os.File, error) {
 	if !nodePath(path) || filepath.Base(path) != "session.json" || !exists(filepath.Join(dir, "install.json")) {
 		return nil, nil
 	}
-	handle, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	handle, err := update.OpenStateDirectory(dir)
 	if err != nil {
 		return nil, errNodeState
 	}
-	if syscall.Flock(int(handle.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil {
+	if update.TrySharedLock(handle) != nil {
 		_ = handle.Close()
 		return nil, errNodeInUse
 	}
@@ -69,7 +69,7 @@ func (n nodeCommand) uninstall(ctx context.Context) error {
 		return errNodeState
 	}
 	if n.apply {
-		if syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		if update.TryExclusiveLock(dir) != nil {
 			return errNodeInUse
 		}
 		// Take the installer's update.Lock without creating a directory or lock file.
@@ -78,7 +78,7 @@ func (n nodeCommand) uninstall(ctx context.Context) error {
 			return errNodeLock
 		}
 		defer func() { _ = lock.Close() }()
-		if meta.Mode() != 0o600 || !validate.OwnedByUser(meta) || syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		if meta.Mode() != 0o600 || !validate.OwnedByUser(meta) || update.TryExclusiveLock(lock) != nil {
 			return errNodeLock
 		}
 	}
@@ -124,7 +124,7 @@ func (n nodeCommand) uninstallEnvironment(ctx context.Context, root *os.Root, di
 		return err
 	}
 	if root.Remove(name) != nil || dir.Sync() != nil {
-		return errors.New("실행 환경 제거를 확인할 수 없습니다. status로 상태를 다시 확인하세요.")
+		return errors.New("실행 환경 제거를 확인할 수 없습니다. status로 상태를 다시 확인하세요")
 	}
 	return nil
 }
