@@ -176,23 +176,35 @@ func drainEvidence(installation work.ID, step postgres.ManagedStepEvidence, publ
 		if done.Operation == candidate.Operation {
 			return retiredInstance{}, readyCandidate{}, trust.ErrDenied
 		}
-		if gone := done.Input.GetRetireRevision(); gone != nil {
-			id, err := work.ParseID(gone.GetRevisionId())
-			if err != nil || id == target.Revision && gone.GetRestartOrdinal() == target.Ordinal {
-				return retiredInstance{}, readyCandidate{}, trust.ErrDenied
-			}
-			continue
+		found, err := matchesRetiredInstance(done, target, step)
+		if err != nil {
+			return retiredInstance{}, readyCandidate{}, err
 		}
-		started := done.Input.GetEnsureRevision()
-		if started.GetRevisionId() != target.Revision.String() || started.GetRestartOrdinal() != target.Ordinal {
-			continue
+		if found {
+			return target, candidate, nil
 		}
-		if started.GetApplicationId() != step.Application.String() || started.GetServiceId() != step.Service.String() {
-			return retiredInstance{}, readyCandidate{}, trust.ErrDenied
-		}
-		return target, candidate, nil
 	}
 	return retiredInstance{}, readyCandidate{}, trust.ErrDenied
+}
+
+// Receipts are newest first. A retirement of the requested instance
+// invalidates any earlier creation of that instance.
+func matchesRetiredInstance(done priorWork, target retiredInstance, step postgres.ManagedStepEvidence) (bool, error) {
+	if gone := done.Input.GetRetireRevision(); gone != nil {
+		id, err := work.ParseID(gone.GetRevisionId())
+		if err != nil || id == target.Revision && gone.GetRestartOrdinal() == target.Ordinal {
+			return false, trust.ErrDenied
+		}
+		return false, nil
+	}
+	started := done.Input.GetEnsureRevision()
+	if started.GetRevisionId() != target.Revision.String() || started.GetRestartOrdinal() != target.Ordinal {
+		return false, nil
+	}
+	if started.GetApplicationId() != step.Application.String() || started.GetServiceId() != step.Service.String() {
+		return false, trust.ErrDenied
+	}
+	return true, nil
 }
 
 func preparedDrainCandidate(done priorWork, step postgres.ManagedStepEvidence) (readyCandidate, error) {
