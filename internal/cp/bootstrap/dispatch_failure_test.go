@@ -25,18 +25,18 @@ func TestDrainIssueWaitsOnlyOnFirstLeaseDenial(t *testing.T) {
 		t.Fatalf("drain did not wait for fresh readiness: %v", err)
 	}
 	for _, unchanged := range []error{nil, errcode.WORK003, cpipc.ErrUnavailable, context.Canceled} {
-		if got := drainIssueResult(drain, first, unchanged); got != unchanged {
+		if got := drainIssueResult(drain, first, unchanged); !errors.Is(got, unchanged) {
 			t.Errorf("drain returned %v, want %v", got, unchanged)
 		}
 	}
 	discard := drain
 	discard.Discard = true
 	for _, other := range []releases.Command{discard, {Token: releases.Token{Phase: releases.Prepare}}} {
-		if got := drainIssueResult(other, first, denied); got != denied {
+		if got := drainIssueResult(other, first, denied); !errors.Is(got, denied) {
 			t.Errorf("unrelated refusal changed to %v", got)
 		}
 	}
-	if got := drainIssueResult(drain, ports.LeaseFence{Attempt: 2}, denied); got != denied {
+	if got := drainIssueResult(drain, ports.LeaseFence{Attempt: 2}, denied); !errors.Is(got, denied) {
 		t.Errorf("later attempt lost the normal retry limit: %v", got)
 	}
 }
