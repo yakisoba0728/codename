@@ -400,25 +400,87 @@ func (r *deployTenant) followMarkers(t *testing.T, before markerView) {
 	if end.Reason != "complete" || len(records) < 5 {
 		t.Fatalf("follow returned %d records, end %s", len(records), end.Reason)
 	}
+	before.assertFollowRecords(t, records[:len(records)-1], start, until)
+}
+
+// REST separates gaps from log lines. The CLI interleaves them, including
+// gaps caused by filling the spool before the first grant.
+func (before markerView) assertFollowRecords(t *testing.T, records [][]byte, start, until time.Time) {
+	t.Helper()
+	var lines []server.LogRecord
+	var gaps []server.GapRecord
+	for i, raw := range records {
+		var item server.LogRecord
+		require(t, json.Unmarshal(raw, &item))
+		if item.Cursor == "" || item.At.Before(start) || !item.At.Before(until) {
+			t.Fatalf("CLI record %d has no cursor or lies outside the requested window", i)
+		}
+		switch item.Kind {
+		case "log":
+			lines = append(lines, item)
+		case "gap":
+			var gap server.GapRecord
+			require(t, json.Unmarshal(raw, &gap))
+			gaps = append(gaps, gap)
+		default:
+			t.Fatalf("unexpected CLI record kind %q", item.Kind)
+		}
+	}
+	var expected []server.GapRecord
+	for _, gap := range before.gaps {
+		if !gap.At.Before(start) && gap.At.Before(until) {
+			expected = append(expected, gap)
+		}
+	}
+	if !slices.EqualFunc(gaps, expected, func(a, b server.GapRecord) bool {
+		return a.At.Equal(b.At) && a.Reason == b.Reason
+	}) {
+		t.Fatalf("CLI gaps differ from the REST history (CLI %d, REST %d)", len(gaps), len(expected))
+	}
+	before.assertFollowLines(t, lines, start, until)
+}
+
+func (before markerView) assertFollowLines(t *testing.T, lines []server.LogRecord, start, until time.Time) {
+	t.Helper()
 	index := 0
 	for _, m := range before.lines {
 		if m.at.Before(start) || !m.at.Before(until) {
 			continue
 		}
-		if index >= len(records)-1 {
+		if index >= len(lines) {
 			t.Fatal("CLI omitted a log line")
 		}
-		var item server.LogRecord
-		require(t, json.Unmarshal(records[index], &item))
+		item := lines[index]
 		want := fmt.Sprintf("[%s] codename-marker %s %s %d %s", m.stream, m.variant, m.host, m.seq, m.stream)
-		if item.Entry.Text != want || !item.At.Equal(m.at) || item.Cursor == "" {
+		if item.Entry.Text != want || !item.At.Equal(m.at) {
 			t.Fatalf("CLI record %d does not match the REST history", index)
 		}
 		index++
 	}
-	if index != len(records)-1 {
-		t.Fatalf("CLI returned %d records for %d markers", len(records)-1, index)
+	if index != len(lines) {
+		t.Fatalf("CLI returned %d lines for %d markers", len(lines), index)
 	}
+}
+
+func TestFollowMarkersIncludesWindowGaps(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	until := start.Add(2 * time.Second)
+	view := markerView{
+		lines: []marker{
+			{variant: "marker", host: "a", stream: "stdout", seq: 1, at: start},
+			{variant: "marker", host: "a", stream: "stdout", seq: 3, at: start.Add(time.Second)},
+		},
+		gaps: []server.GapRecord{
+			{At: start.Add(-time.Second), Reason: "retention"},
+			{At: start, Reason: "spool-limit"},
+			{At: until, Reason: "spool-limit"},
+		},
+	}
+	view.assertFollowRecords(t, [][]byte{
+		[]byte(`{"kind":"log","at":"2026-01-01T00:00:00Z","cursor":"a","entry":{"text":"[stdout] codename-marker marker a 1 stdout"}}`),
+		[]byte(`{"kind":"gap","at":"2026-01-01T00:00:00Z","cursor":"b","reason":"spool-limit"}`),
+		[]byte(`{"kind":"log","at":"2026-01-01T00:00:01Z","cursor":"c","entry":{"text":"[stdout] codename-marker marker a 3 stdout"}}`),
+	}, start, until)
 }
 
 // marker is one numbered line of the marker fixture, as the logs API returned it.
