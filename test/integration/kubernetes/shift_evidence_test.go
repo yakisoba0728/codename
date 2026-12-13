@@ -180,9 +180,11 @@ func testRecreatedPodsDuringShift(t *testing.T, limited *rest.Config, admin clie
 		}}
 		executor, err := adapter.New(sliceReadConfig(limited, read), config)
 		check(t, err)
+		// Both signed actions must request the two Pods used to interleave slices.
+		settings := *candidate.Kubernetes
+		settings.Replicas = 2
+		candidate.Kubernetes = &settings
 		plan := stage(t, executor, config, candidate)
-		deployment := candidateDeploymentName(t, admin, config.Namespace, candidate.RevisionID)
-		scaleFixture(t, admin, config.Namespace, deployment, 2)
 		waitForCandidatePods(t, admin, config.Namespace, candidate.RevisionID)
 		shift := plan.Actions[1].(runtime.KubernetesRevision).Spec()
 		receipt, err := executor.Apply(t.Context(), signedRevision(t, config, shift))
