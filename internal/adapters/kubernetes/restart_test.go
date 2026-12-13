@@ -47,6 +47,11 @@ func TestRestartRequiresLiveReadyPodsFromDeployment(t *testing.T) {
 		if !restartPodsReady([]core.Pod{old, ready}, 1, "2", controllers) || restartPodsReady([]core.Pod{old}, 1, "2", controllers) {
 			t.Fatalf("terminal pod %s affected restart readiness", phase)
 		}
+		now := meta.Now()
+		old.DeletionTimestamp = &now
+		if restartPodsReady([]core.Pod{old, ready}, 1, "2", controllers) {
+			t.Fatalf("restart completed before deletion of %s pod", phase)
+		}
 	}
 	for name, change := range map[string]func(*core.Pod){
 		"wrong ordinal": func(p *core.Pod) { p.Labels[instanceKey] = "1" },

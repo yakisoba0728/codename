@@ -133,6 +133,11 @@ func restartPodsReady(pods []core.Pod, replicas int32, ordinal string, controlle
 	live := 0
 	for i := range pods {
 		pod := &pods[i]
+		// A terminating Pod can enter a terminal phase while its deletion
+		// is still pending. Only ignore retained, non-terminating history.
+		if pod.DeletionTimestamp != nil {
+			return false
+		}
 		if pod.Status.Phase == core.PodFailed || pod.Status.Phase == core.PodSucceeded {
 			continue
 		}
