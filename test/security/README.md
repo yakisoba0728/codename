@@ -15,13 +15,17 @@ go test -count=1 -run '^TestSecurity_' ./internal/transport/egress ./internal/pl
 
 ### Critical 권고 회귀 시험
 
-공개 권고(GHSA)별 공격 요청과 정상 대조군은 `test/e2e`에 있고, 실환경 suite로 실행한다(`docs/ci.md`).
+공개 권고(GHSA)별 공격 요청과 정상 대조군은 `test/e2e`와 `test/integration/docker`에 있고, 실환경 suite로 실행한다(`docs/ci.md`).
 
 | suite | 시험 | 범위 |
 | --- | --- | --- |
-| `e2e-cp` | `TestCriticalAdvisories` | 컨트롤 플레인 (PostgreSQL) |
+| `e2e-cp` | `TestCriticalAdvisories`, `TestAdvisoryProductContracts` | 컨트롤 플레인 (PostgreSQL), 제품 계약(CT-POL·VOL·EDGE·SEC) |
 | `e2e-advisories` | `TestRuntimeAdvisories` | 워커·게이트웨이·서명자·에이전트 런타임 |
 | `e2e-deploy` | `TestDeployAdvisories` | 배포 경로 (개인 레지스트리 포함) |
+| `e2e-builder` | `TestBuilderAdvisories` | 등록된 출시 빌더의 RunBuild·웹훅·AI 빌드 (BuildKit, 호스트 Docker에 고정 빌더 이미지) |
+| `docker` | `TestDockerRouteAdvisories`, `TestDockerAdvisoryPlacements` | Docker 런타임의 경로·배치 권고 (DinD) |
+
+`e2e-cp`의 정상 대조군(`spec/validate`)은 승인된 GitHub 소스 연결(`sourceRef`)과 레지스트리 계정(`build.registryRef`)을 가진 Git 애플리케이션이다. `.git`으로 끝나는 URL이나 이 참조가 빠진 문서는 제품이 거부하므로 대조군이 될 수 없다.
 
 하위 시험 이름은 `<시험>/<시나리오>/<권고 ID>/<셀>`이므로 `RUN`으로 권고 하나만 고를 수 있다.
 

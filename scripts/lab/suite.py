@@ -59,8 +59,8 @@ SUITES = {
     # Docker
     "docker": {"path": "test/integration/docker", "labs": ["dind"], "fixtures": ["docker"],
                "run": tests("TestDinD", "TestDinDDisruptions", "TestR3VDinD", "TestR3VDisconnect",
-                            "TestDockerPrivateImagePull"),
-               "timeout": "20m", "about": "Docker 런타임 적합성·단절"},
+                            "TestDockerPrivateImagePull", "TestDockerRouteAdvisories", "TestDockerAdvisoryPlacements"),
+               "timeout": "20m", "about": "Docker 런타임 적합성·단절·권고 회귀"},
     "docker-r2": {"path": "test/integration/docker", "labs": ["postgres", "dind"],
                   "env": {"CODENAME_TEST_R2_PRODUCT": "1", "CODENAME_TEST_R4_WORKER": "1"},
                   "run": r"^Test(R2|S3ProductDirectDocker|S3ProductDocker)", "timeout": "40m",
@@ -113,8 +113,12 @@ SUITES = {
     "e2e-deploy": {"path": "test/e2e", "labs": ["postgres", "dind", "registry"], "fixtures": ["goose"],
                    "tags": "deploy,integration", "run": tests("TestDeployAdvisories"), "timeout": "18m",
                    "about": "보안 권고 회귀 (배포)"},
+    "e2e-builder": {"path": "test/e2e", "labs": ["postgres", "dind", "buildkit"],
+                    "fixtures": ["goose", "host-builder-images"],
+                    "run": tests("TestBuilderAdvisories"), "timeout": "18m", "about": "보안 권고 회귀 (빌더)"},
     "e2e-cp": {"path": "test/e2e", "labs": ["postgres"], "tags": "e2e,integration",
-               "run": tests("TestCriticalAdvisories"), "timeout": "15m", "about": "보안 권고 회귀 (컨트롤 플레인)"},
+               "run": tests("TestCriticalAdvisories", "TestAdvisoryProductContracts"), "timeout": "15m",
+               "about": "보안 권고 회귀 (컨트롤 플레인)"},
     "e2e": {"e2e": "", "labs": [], "about": "E2E 여정 전체 (test/e2e/run.py)"},
     "e2e-roles": {"e2e": "roles", "labs": [], "about": "역할별 E2E 여정"},
 }
@@ -125,7 +129,7 @@ GROUPS = {
     "docker": ["docker", "docker-r2", "docker-r4", "rollout", "edge"],
     "k3s": ["k3s-gateway", "k3s-ingress", "k3s-product", "k3s-enrollment"],
     "build": ["supply", "runbuild", "agentupgrade", "bootstrap"],
-    "e2e": ["e2e-stack", "e2e-advisories", "e2e-deploy", "e2e-cp", "e2e"],
+    "e2e": ["e2e-stack", "e2e-advisories", "e2e-deploy", "e2e-builder", "e2e-cp", "e2e"],
 }
 
 
@@ -167,6 +171,9 @@ def fixtures(names, scratch):
             images = scratch / "builder-images"
             run("scripts/lab/prepare-runner", "dind-images", images, "docker", "buildkit", timeout=300)
             env["CN_TEST_DIND_BUILDER_IMAGE_DIR"] = str(images)
+        elif name == "host-builder-images":
+            # The builder lab loads its pinned BuildKit and DinD images from the host daemon into its own.
+            run("scripts/lab/prepare-runner", "images", "buildkit", "docker", timeout=600)
         elif name.startswith("k3s-go:"):
             prebuilt = scratch / "k3s-tests"
             prebuilt.mkdir()
