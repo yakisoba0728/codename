@@ -37,7 +37,9 @@ func TestPostgresMigrations(t *testing.T) {
 		testWorkerWithoutSecretFiles(t, ctx, admin, root, dsns)
 	})
 
-	ctx, adminDSN := testkit.Postgres(t)
+	// This fixture runs the full adapter test binary between the schema
+	// round trip and the lifecycle and restore assertions.
+	ctx, adminDSN := testkit.PostgresWithTimeout(t, 8*time.Minute)
 	admin := connect(t, ctx, adminDSN)
 	dsns := provision(t, ctx, admin, adminDSN)
 	checkRoundTrip(t, ctx, admin, root, dsns)
@@ -282,7 +284,13 @@ func runAdapter(t *testing.T, ctx context.Context, dsns map[string]string, admin
 	t.Helper()
 	config := adapterRoleFile(t, dsns, adminDSN)
 	args := append([]string{"-test.v", "-postgres-fixture=" + config}, options...)
-	run(t, ctx, os.Getenv("CN_TEST_PG_ADAPTER_BINARY"), args...)
+	// The adapter runs over a hundred live tests in one process. Retain the
+	// single-command deadline for focused runs and migration commands.
+	timeout := 5 * time.Minute
+	if slices.ContainsFunc(options, func(arg string) bool { return strings.HasPrefix(arg, "-test.run=") }) {
+		timeout = time.Minute
+	}
+	require(t, runCommandWithin(t, ctx, timeout, os.Getenv("CN_TEST_PG_ADAPTER_BINARY"), args...))
 }
 
 func adapterRoleFile(t *testing.T, dsns map[string]string, adminDSN string) string {
@@ -348,8 +356,13 @@ func run(t *testing.T, ctx context.Context, program string, args ...string) {
 
 func runCommand(t *testing.T, ctx context.Context, program string, args ...string) error {
 	t.Helper()
+	return runCommandWithin(t, ctx, time.Minute, program, args...)
+}
+
+func runCommandWithin(t *testing.T, ctx context.Context, timeout time.Duration, program string, args ...string) error {
+	t.Helper()
 	binary, err := execargv.Approve(execargv.Policy{
-		Path: program, Directory: filepath.Dir(program), Timeout: time.Minute, MaxOutput: 1 << 20,
+		Path: program, Directory: filepath.Dir(program), Timeout: timeout, MaxOutput: 1 << 20,
 		AllowArgs: func(candidate []string) bool { return slices.Equal(candidate, args) },
 	})
 	require(t, err)
