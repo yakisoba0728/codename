@@ -95,9 +95,8 @@ type fullStack struct {
 	workloadLogBytes   int
 	checkStartupLogins bool
 	// address carries every listener of this installation.
-	address   net.IP
-	vmGateway net.IP
-	admin     *pgx.Conn
+	address net.IP
+	admin   *pgx.Conn
 	// server is the database server's address with its connection options, without a login: the role DSNs and the
 	// databases the local root prepares name it.
 	server url.URL
@@ -177,12 +176,6 @@ func startStackProfile(t *testing.T, isolation string, prepare ...func(*fullStac
 	t.Cleanup(s.leftovers)
 	s.dir = s.directory()
 	s.address = s.reserveAddress()
-	if vmGateway := os.Getenv("CN_TEST_VM_GATEWAY"); vmGateway != "" {
-		s.vmGateway = net.ParseIP(vmGateway)
-		if s.vmGateway.To4() == nil || !s.vmGateway.IsPrivate() || s.vmGateway.IsLoopback() {
-			t.Fatal("CN_TEST_VM_GATEWAY must be the CP VM's private IPv4 address")
-		}
-	}
 	s.lab = s.startLab()
 	s.build()
 	s.database(adminDSN)
@@ -211,16 +204,9 @@ func (s *fullStack) origin() string {
 }
 
 // Gateway is the address nodes hold their session with and Enrollment the one they enroll at.
-func (s *fullStack) gateway() string { return net.JoinHostPort(s.gatewayIP().String(), gatewayPort) }
+func (s *fullStack) gateway() string { return net.JoinHostPort(s.address.String(), gatewayPort) }
 func (s *fullStack) enrollment() string {
-	return net.JoinHostPort(s.gatewayIP().String(), enrollmentPort)
-}
-
-func (s *fullStack) gatewayIP() net.IP {
-	if s.vmGateway != nil {
-		return s.vmGateway
-	}
-	return s.address
+	return net.JoinHostPort(s.address.String(), enrollmentPort)
 }
 
 // Binary is the path of a shipped binary: codename-server, codename-agent or codename.
@@ -491,7 +477,7 @@ func (s *fullStack) trust() {
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
 	require(s.t, err)
 	template := &x509.Certificate{SerialNumber: serial, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour),
-		IPAddresses: []net.IP{s.gatewayIP()}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses: []net.IP{s.address}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		KeyUsage: x509.KeyUsageDigitalSignature}
 	certificate, err := x509.CreateCertificate(rand.Reader, template, root, serverPublic, rootKey)
 	require(s.t, err)
