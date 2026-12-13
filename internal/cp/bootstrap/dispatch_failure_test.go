@@ -6,12 +6,40 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/codename-dev/codename/internal/adapters/postgres"
+	"github.com/codename-dev/codename/internal/domain/releases"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/codename-dev/codename/internal/transport/cpipc"
 )
+
+func TestDrainIssueWaitsOnlyOnFirstLeaseDenial(t *testing.T) {
+	drain := releases.Command{Token: releases.Token{Phase: releases.Drain}}
+	denied := signingFailure{cpipc.ErrDenied, "signer-denied"}
+	first := ports.LeaseFence{Attempt: 1}
+	var pending stagePending
+	err := drainIssueResult(drain, first, denied)
+	if !errors.As(err, &pending) || pending.RetryAfter() != 2*time.Second {
+		t.Fatalf("drain did not wait for fresh readiness: %v", err)
+	}
+	for _, unchanged := range []error{nil, errcode.WORK003, cpipc.ErrUnavailable, context.Canceled} {
+		if got := drainIssueResult(drain, first, unchanged); got != unchanged {
+			t.Errorf("drain returned %v, want %v", got, unchanged)
+		}
+	}
+	discard := drain
+	discard.Discard = true
+	for _, other := range []releases.Command{discard, {Token: releases.Token{Phase: releases.Prepare}}} {
+		if got := drainIssueResult(other, first, denied); got != denied {
+			t.Errorf("unrelated refusal changed to %v", got)
+		}
+	}
+	if got := drainIssueResult(drain, ports.LeaseFence{Attempt: 2}, denied); got != denied {
+		t.Errorf("later attempt lost the normal retry limit: %v", got)
+	}
+}
 
 type dispatchSignFunc func(context.Context, ports.ApprovedStepRef) (ports.SignedEnvelope, error)
 
