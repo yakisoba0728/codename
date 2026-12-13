@@ -384,6 +384,14 @@ class ParallelTest(unittest.TestCase):
             self.assertTrue(runners, workflow)
             self.assertEqual(set(runners), {"ubuntu-24.04"}, workflow)
 
+    def test_product_go_timeouts_leave_time_for_fixture_cleanup(self):
+        jobs = [job for job in CI["definitions"]("pr", 0) if "product" in job]
+        self.assertTrue(jobs)
+        for job in jobs:
+            limit = job["product"].get("test_timeout_minutes", 12)
+            self.assertGreater(limit, 0, job["id"])
+            self.assertLess(limit, job.get("timeout", 15), job["id"])
+
     def test_presubmit_includes_isolated_product_jobs(self):
         jobs = {job["id"]: job for job in CI["definitions"]("pr", 0) if "product" in job}
         expected = {

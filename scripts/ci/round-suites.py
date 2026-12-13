@@ -404,7 +404,8 @@ def run_product(evidence, name):
     selection = product_selection(required)
     cover = suite.get("cover")
     profile = (evidence / f"{name}-coverage.out").resolve() if cover else None
-    command = product_test(path, selection, profile=profile, packages=cover)
+    command = product_test(path, selection, profile=profile, packages=cover,
+                           timeout=f"{suite.get('test_timeout_minutes', 12)}m")
     env = dict(suite.get("env", {}))
     profiles = ()
     runner = suite.get("runner")
