@@ -16,6 +16,7 @@ func TestRestoredCancellationsDoNotReissueWork(t *testing.T) {
 	ctx, worker := openWorkFixture(t)
 	_, api := openFixture(t, API)
 	admin := connectFixtureAdmin(t, ctx)
+	preserveDispatchSchedule(t, ctx, admin, scopeA.Ref().OrganizationID)
 	install := scopeA.Ref().InstallationID
 	old := createOperationFixture(t, ctx, api, 244, false, false)
 	signed := createOperationFixture(t, ctx, api, 245, false, false)

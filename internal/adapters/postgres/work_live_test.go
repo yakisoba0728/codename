@@ -122,6 +122,30 @@ func wantError(t *testing.T, err, want error) {
 	}
 }
 
+// Even a cancellation with no new outbox entries makes the organization due.
+// Restore the prior cursor so subsequent tests can observe an idle dispatcher.
+func preserveDispatchSchedule(t *testing.T, ctx context.Context, admin *pgx.Conn, org work.ID) {
+	t.Helper()
+	var previous time.Time
+	err := admin.QueryRow(ctx, `SELECT next_check_at FROM codename.dispatch_organizations WHERE org_id=$1`, postgresID(org)).Scan(&previous)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		requireOK(t, err)
+	}
+	hadSchedule := err == nil
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if hadSchedule {
+			_, err := admin.Exec(ctx, `UPDATE codename.dispatch_organizations SET next_check_at=$2 WHERE org_id=$1`,
+				postgresID(org), previous)
+			requireOK(t, err)
+			return
+		}
+		_, err := admin.Exec(ctx, `DELETE FROM codename.dispatch_organizations WHERE org_id=$1`, postgresID(org))
+		requireOK(t, err)
+	})
+}
+
 func TestWorkStorePublishesAndFences(t *testing.T) {
 	ctx, store := openWorkFixture(t)
 	requireOK(t, store.HoldUnacknowledged(ctx, scopeA.Ref().OrganizationID))
@@ -775,6 +799,7 @@ func TestWorkStoreUnknownEffect(t *testing.T) {
 
 func TestCancelledNodeStepWaitsOnlyForUnconfirmedEffect(t *testing.T) {
 	ctx, worker := openWorkFixture(t)
+	preserveDispatchSchedule(t, ctx, connectFixtureAdmin(t, ctx), scopeA.Ref().OrganizationID)
 	_, api := openFixture(t, API)
 	for i, tc := range []struct {
 		name             string
