@@ -92,7 +92,8 @@ type fullStack struct {
 	dir          string
 	installation work.ID
 	// workloadLogBytes, when set, is the runtime log spool bound the nodes registered afterwards configure.
-	workloadLogBytes int
+	workloadLogBytes   int
+	checkStartupLogins bool
 	// address carries every listener of this installation.
 	address   net.IP
 	vmGateway net.IP
@@ -748,6 +749,13 @@ func (s *fullStack) runRole(role string, uid int, options ...string) {
 	s.commands[role] = append(args, "--entrypoint", "/codename-server", testkit.OCIImage, "--role", role)
 	s.removeOnCleanup(role)
 	s.docker(s.commands[role]...)
+	if s.checkStartupLogins {
+		// Observe each pool's actual login while the role is starting.
+		// Idle connections can close before owner setup finishes.
+		s.wait("the database login prepared for "+role, role, func() bool {
+			return s.sessions(role) > 0
+		})
+	}
 }
 
 // removeOnCleanup stops and removes a container of the stack when the test ends, after showing its log when the test
@@ -950,14 +958,11 @@ func (s *fullStack) apply(t *testing.T, plan apiReply) apiReply {
 // Every container and network of the stack carries the stack's label and the runner's, by which the stack's cleanup
 // and the runner's residue check find what is left.
 func TestStackServesTheOwner(t *testing.T) {
-	s := startFullStack(t)
+	s := startFullStack(t, func(s *fullStack) { s.checkStartupLogins = true })
 	roles := []string{"signer", "worker", "gateway", "api"}
 	for _, role := range roles {
 		if !s.running(role) {
 			t.Errorf("the %s role is not running", role)
-		}
-		if s.sessions(role) == 0 {
-			t.Errorf("the %s role holds no session of the database login prepared for it", role)
 		}
 	}
 	containers, networks, err := s.resources(s.ctx)
