@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -366,9 +367,37 @@ func runCommandWithin(t *testing.T, ctx context.Context, timeout time.Duration, 
 		AllowArgs: func(candidate []string) bool { return slices.Equal(candidate, args) },
 	})
 	require(t, err)
-	output, err := binary.Run(ctx, nil, args...)
+	output, err := binary.RunWithOutput(ctx, nil, args...)
+	if err != nil {
+		// A failing child can print connection details or fixture values.
+		// Report only the top-level Go test names, never its raw output.
+		if program == os.Getenv("CN_TEST_PG_ADAPTER_BINARY") {
+			for _, name := range failedAdapterTests(output.Stdout) {
+				t.Logf("PostgreSQL adapter test failed: %s", name)
+			}
+		}
+		return err
+	}
 	t.Log(strings.TrimSpace(string(output.Stdout) + string(output.Stderr)))
-	return err
+	return nil
+}
+
+func failedAdapterTests(output []byte) []string {
+	verdict := regexp.MustCompile(`(?m)^--- FAIL: (Test[A-Za-z0-9_]{1,128}) \([0-9]+(\.[0-9]+)?s\)\r?$`)
+	var names []string
+	for _, match := range verdict.FindAllSubmatch(output, 16) {
+		names = append(names, string(match[1]))
+	}
+	return names
+}
+
+func TestFailedAdapterTests(t *testing.T) {
+	output := []byte("    --- FAIL: TestFirst/private-subcase (0.00s)\n" +
+		"--- FAIL: TestFirst (0.01s)\n--- PASS: TestOther (0.01s)\n" +
+		"--- FAIL: TestExtra (3s) unexpected output\n--- FAIL: TestLast_2 (3s)\r\n")
+	if got := failedAdapterTests(output); !slices.Equal(got, []string{"TestFirst", "TestLast_2"}) {
+		t.Fatalf("failed adapter tests = %q", got)
+	}
 }
 
 func require(t *testing.T, err error) {
