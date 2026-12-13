@@ -30,7 +30,7 @@ type declaredGitBinding struct {
 
 func declaredGitBindings(pointer string, docs []declaration) ([]declaredGitBinding, []server.FieldIssue) {
 	var bindings []declaredGitBinding
-	var issues []server.FieldIssue
+	issues := []server.FieldIssue{}
 	for i, doc := range docs {
 		var spec server.ApplicationSpec
 		if doc.Kind != "Application" || json.Unmarshal(doc.Spec, &spec) != nil {

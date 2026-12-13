@@ -20,6 +20,9 @@ func TestFirstDeploymentDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs, _, issues := reviewSpecInput(documentsPointer("validateSpec"), input.Documents)
+	if issues == nil {
+		t.Fatal("validateSpec must encode errors as an empty array on success")
+	}
 	if len(issues) != 0 || len(docs) != 1 || docs[0].key() != "Application/hello" {
 		t.Fatalf("first deployment example must match its creation key: %+v", issues)
 	}
