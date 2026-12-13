@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# GitHub-hosted 일회용 VM에 핀된 실습 환경을 준비한다.
+# GitHub-hosted 일회용 VM에 핀된 실습 환경을 준비한 뒤 인자로 받은 명령을 실행한다.
+# CI_LAB_SCOPE: docker|isolated|host|reference, CI_SUITE: scripts/lab/suite.py의 suite 이름
 set -euo pipefail
 umask 022
 
-ir=${1:?회차를 지정하세요.}
-shift
 lab_scope=${CI_LAB_SCOPE:-reference}
 case "$lab_scope" in docker|isolated|host|reference) ;; *) exit 2 ;; esac
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_ACTIONS:-} == true ]]
@@ -124,12 +123,12 @@ if [[ $actual != "$docker_version" || $image_store != overlayfs ]]; then
 fi
 
 export CODENAME_CI_DIND_NATIVE=1
-case "${CI_JOB:-}" in
-    ir6-e2e|ir6-e2e-roles) scripts/ci/prepare-runner rc-images "$CI_JOB" ;;
+case "${CI_SUITE:-}" in
+    e2e|e2e-roles) scripts/lab/prepare-runner e2e-images "$CI_SUITE" ;;
 esac
 
 if [[ $lab_scope == docker ]]; then
-    python3 -I scripts/ci/live-labs.py --preflight docker
+    python3 -I scripts/lab/live-labs.py --preflight docker
     "$@"
     exit
 fi
@@ -140,16 +139,16 @@ if [[ $lab_scope == isolated ]]; then
     docker cp -L "$kubectl_source_id:/bin/k3s" "$tmp/bin/kubectl"
     export CODENAME_K3S_SNAPSHOTTER=overlayfs
     if [[ -n ${CODENAME_K3S_IMAGE_ARCHIVE_DIR:-} ]]; then
-        scripts/ci/prepare-runner verify-k3s-images "$CODENAME_K3S_IMAGE_ARCHIVE_DIR"
+        scripts/lab/prepare-runner verify-k3s-images "$CODENAME_K3S_IMAGE_ARCHIVE_DIR"
     else
         archives=${CI_K3S_ARCHIVES_CACHE_DIR:-$HOME/.cache/codename-k3s-images}
-        scripts/ci/prepare-runner k3s-images "$archives"
+        scripts/lab/prepare-runner k3s-images "$archives"
         CODENAME_K3S_IMAGE_ARCHIVE_DIR=$(realpath -e "$archives")
     fi
     export CODENAME_K3S_IMAGE_ARCHIVE_DIR
 elif [[ ! -e $kubeconfig && ! -L $kubeconfig ]]; then
     host_ports=(-p 127.0.0.1::6443)
-    if [[ ${CI_JOB:-} == ir4-mixed ]]; then
+    if [[ ${CI_SUITE:-} == mixed ]]; then
         host_ports+=(-p 127.0.0.1::30443)
     fi
     k3s_id=$(docker create --privileged --name "cn-ci-k3s-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
@@ -179,7 +178,7 @@ elif [[ ! -e $kubeconfig && ! -L $kubeconfig ]]; then
     "${sudo_cmd[@]}" install -d "$(dirname -- "$kubeconfig")"
     "${sudo_cmd[@]}" install -m 0600 -o "$(id -u)" -- "$config" "$kubeconfig"
     installed_config=1
-    if [[ ${CI_JOB:-} == ir4-mixed ]]; then
+    if [[ ${CI_SUITE:-} == mixed ]]; then
         R3B_CI_HOST_HTTPS_ADDRESS=$(docker port "$k3s_id" 30443/tcp)
         export R3B_CI_HOST_HTTPS_ADDRESS
     fi
@@ -188,9 +187,9 @@ if [[ $lab_scope == reference || $lab_scope == host ]]; then
     export KUBECONFIG=$kubeconfig K3S_SNAPSHOTTER=native
     export CODENAME_HOST_KUBECONFIG=$kubeconfig
     kubectl wait node --all --for=condition=Ready --timeout=90s
-    python3 -I scripts/ci/live-labs.py --preflight docker k3s
+    python3 -I scripts/lab/live-labs.py --preflight docker k3s
 else
-    python3 -I scripts/ci/live-labs.py --preflight docker
+    python3 -I scripts/lab/live-labs.py --preflight docker
 fi
 
 if (( ir >= 3 )); then
@@ -220,14 +219,14 @@ if (( ir >= 3 )); then
     fi
 fi
 
-if [[ ${CI_JOB:-} == ir6-e2e ]]; then
+if [[ ${CI_SUITE:-} == e2e ]]; then
     # The E2E namespace smoke uses the host cluster. Its route profiles and the ledger own disposable clusters.
     CODENAME_K3S_IMAGE_ARCHIVE_DIR=$(realpath -e -- "${CI_K3S_ARCHIVES_CACHE_DIR:?k3s 이미지 아카이브가 필요합니다.}")
-    scripts/ci/prepare-runner k3s-images "$CODENAME_K3S_IMAGE_ARCHIVE_DIR"
+    scripts/lab/prepare-runner k3s-images "$CODENAME_K3S_IMAGE_ARCHIVE_DIR"
     export CODENAME_K3S_IMAGE_ARCHIVE_DIR CODENAME_K3S_SNAPSHOTTER=overlayfs
 fi
 
-if [[ ${CI_JOB:-} == ir6-e2e-roles ]]; then
+if [[ ${CI_SUITE:-} == e2e-roles ]]; then
     export CODENAME_E2E_K3S_ROUTES=1
 fi
 

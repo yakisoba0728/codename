@@ -1,0 +1,44 @@
+# CI와 시험 실행
+
+CI는 세 단계로 나뉜다. PR마다 도는 검사는 빠르게 끝나는 것만 두고, 실제 PostgreSQL·Docker·k3s가 필요한 시험은 필요할 때와 출시 전에 실행한다.
+
+| 단계 | 언제 | 무엇 | 워크플로 |
+| --- | --- | --- | --- |
+| PR 검사 | 모든 PR, main push | gofmt·golangci-lint·vet, 아키텍처 의존 검사, 빌드, 생성물 일치, 단위 시험(`-race`, 2샤드) | `.github/workflows/ci.yml` |
+| 실환경 시험 | 수동 실행, `v*` 태그 | `scripts/lab/suite.py`의 suite를 잡 하나씩 병렬 실행 | `.github/workflows/integration.yml` |
+| 보안 스캔 | 매주 월요일, 수동 | govulncheck. PR을 막지 않는다. 의존성 갱신은 Dependabot이 PR로 연다 | `.github/workflows/security.yml`, `.github/dependabot.yml` |
+
+브랜치 보호에는 `ci.yml`의 `ci-ok` 잡 하나만 필수로 등록한다. 문서(`*.md`, `docs/`)만 바뀐 PR은 Go 검사를 건너뛴다.
+
+## 로컬에서
+
+```sh
+make check          # PR 검사 전체: lint vet build test arch-lint check-generated
+make help           # 타깃과 실환경 suite 목록
+```
+
+실환경 시험은 로컬 Docker(default context)가 필요하다. k3s suite는 Docker 안에 일회용 k3s를 띄우고, `mixed`만 호스트 k3s(`/etc/rancher/k3s/k3s.yaml`)를 쓴다.
+
+```sh
+make test-suite SUITE=pg                      # suite 하나
+make test-suite SUITE=docker-r4 RUN='^TestR4ProductDockerLifecycle$'   # 시험 하나
+make test-postgres                            # 그룹 하나 (postgres, docker, k3s, build, e2e)
+make test-release                             # 출시 전 전체
+python3 -I scripts/lab/suite.py --list        # suite 설명
+```
+
+각 suite는 필요한 `CODENAME_TEST_*` 스위치를 켜고, goose·어댑터 바이너리·DinD 이미지 같은 픽스처를 준비한 뒤 `go test`나 해당 하니스 스크립트를 실행한다. 종료 코드는 시험 결과 그대로다. 실행 ID 라벨(`codename.example/ir0-gate`)이 붙은 컨테이너·네트워크·볼륨은 끝날 때 지운다. 실행 중 `-race`가 필요하면 `python3 -I scripts/lab/suite.py <suite> --race`를 쓴다.
+
+한 시험은 한 suite에만 속한다. 예전 CI는 같은 시험을 여러 잡에서 다시 돌렸는데(예: PostgreSQL 통합 시험을 세 번), 지금은 suite 표(`scripts/lab/suite.py`의 `SUITES`)가 유일한 목록이다. 새 통합 시험 패키지를 추가하면 이 표에 등록한다.
+
+## 그 밖의 검사
+
+| 명령 | 내용 |
+| --- | --- |
+| `make check-contracts` | OpenAPI·protobuf 호환성과 계약 대조 (API를 바꿀 때 수동 실행) |
+| `make test-migrations-equivalence` | 고정 초기 DDL과 전체 Goose 이관 결과 비교 (실환경 워크플로 `all`에 포함) |
+| `make vuln` | govulncheck |
+| `make test-perf-<profile>` | 성능 측정 (`test/e2e/README.md`) |
+| `make release-local-candidate CANDIDATE_SHA=<sha>` | 로컬 서명 후보 빌드 (`scripts/release/README.md`) |
+
+도구 버전은 `tools/versions.lock`에 고정하고 `scripts/lab/install-tool <이름>`으로 설치한다.

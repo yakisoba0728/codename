@@ -2,7 +2,7 @@ package postgres
 
 // R1V adversarial checks (IR-1 independent verification). They run inside the
 // disposable PostgreSQL 18.7 fixture that test/integration/postgres provisions
-// (make test-migrations) and skip without -postgres-fixture.
+// (make test-suite SUITE=pg) and skip without -postgres-fixture.
 
 import (
 	"context"

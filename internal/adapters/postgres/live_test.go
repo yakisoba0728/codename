@@ -236,7 +236,7 @@ func openFixture(t *testing.T, role Role) (context.Context, *Store) {
 func fixtureDSN(t *testing.T, role Role) string {
 	t.Helper()
 	if *fixturePath == "" {
-		t.Skip("run make test-migrations for the disposable PostgreSQL fixture")
+		t.Skip("run make test-suite SUITE=pg for the disposable PostgreSQL fixture")
 	}
 	raw, err := os.ReadFile(*fixturePath)
 	requireOK(t, err)

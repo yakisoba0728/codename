@@ -134,7 +134,7 @@ func TestUPF09KeylessVerifierArgv(t *testing.T) {
 }
 
 // TestUPF09RealCosign runs the production argv against the pinned cosign
-// (scripts/ci/install-tool cosign) with the public Sigstore bundle of the
+// (scripts/lab/install-tool cosign) with the public Sigstore bundle of the
 // cosign v3.1.6 release checksums and the Sigstore public-good trusted root.
 func TestUPF09RealCosign(t *testing.T) {
 	source := os.Getenv("CODENAME_TEST_COSIGN")

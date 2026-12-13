@@ -71,8 +71,8 @@ func effectLine(before, after any, note string) string {
 const commonBoundary = "(나) 공통 경계 — "
 
 // TestRuntimeAdvisories binds the v0.1 runtime cells. The subtest path TestRuntimeAdvisories/<suite>/<advisory>/v0.1_런타임
-// is the test value in cases.json. cases.json registers these cells with the integration tag alone, so the RC evidence
-// runs them in a test binary of their own, apart from the control-plane cells of TestCriticalAdvisories. E2E-13 runs
+// names each cell. These cells build with the integration tag alone, so they run in a test binary of their own
+// (make test-suite SUITE=e2e-advisories), apart from the control-plane cells of TestCriticalAdvisories. E2E-13 runs
 // last: its preparation, the owner's backup journey, takes the most time, and the cells before it need the victim's
 // enrollment while it waits.
 func TestRuntimeAdvisories(t *testing.T) {

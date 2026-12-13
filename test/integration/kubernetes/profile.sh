@@ -208,7 +208,7 @@ if [[ ${CODENAME_TEST_MIXED:-} == 1 || ${CN_PERF_K3S:-} == 1 ]]; then
 else
   if [[ -z "${R3B_SHARED_CERT_MANAGER:-}" ]]; then
     cert="$ns-cert"
-    python3 -I scripts/ci/k3s-prerequisites.py cert "$cert" "$edge_ns"
+    python3 -I scripts/lab/k3s-prerequisites.py cert "$cert" "$edge_ns"
   fi
   operator create secret tls r3b-ca --cert="$tmp/ca.pem" --key="$tmp/ca.key"
   operator create -f "$fixtures/tls.yaml"

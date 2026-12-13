@@ -8,8 +8,8 @@ descriptor=test/contract/testdata/agent-v1.binpb
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
-oasdiff=$(./scripts/ci/install-tool oasdiff)
-buf=$(./scripts/ci/install-tool buf)
+oasdiff=$(./scripts/lab/install-tool oasdiff)
+buf=$(./scripts/lab/install-tool buf)
 git show "$frozen:api/openapi/oasdiff-severity.txt" > "$stage/severity.txt"
 git show "$frozen:$descriptor" > "$stage/agent-v1.binpb"
 "$buf" lint api/proto

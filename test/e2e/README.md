@@ -1,6 +1,6 @@
 # 종단 간 하네스
 
-`make test-e2e`는 Linux 비루트 러너에서 CP 네 역할, CLI, 에이전트, stdio MCP를 빌드하고 실행한다. PostgreSQL, DinD, 호스트 k3s는 기존 통합 하네스를 사용한다. 이 패키지의 Go 조립기는 `integration` 태그로 빌드되고(`run.py`는 `integration,e2e`를 준다), 제품의 REST와 Traefik 구현을 독립 프로세스에서 구동한다. Docker는 로컬 소켓, 관리 리스너는 loopback, k3s 관측은 단기 ServiceAccount를 사용한다.
+`make test-suite SUITE=e2e`는 Linux 비루트 러너에서 CP 네 역할, CLI, 에이전트, stdio MCP를 빌드하고 실행한다. PostgreSQL, DinD, 호스트 k3s는 기존 통합 하네스를 사용한다. 이 패키지의 Go 조립기는 `integration` 태그로 빌드되고(`run.py`는 `integration,e2e`를 준다), 제품의 REST와 Traefik 구현을 독립 프로세스에서 구동한다. Docker는 로컬 소켓, 관리 리스너는 loopback, k3s 관측은 단기 ServiceAccount를 사용한다.
 
 API 프로세스 시험은 기존 PostgreSQL 게이트를 재사용해 로컬 일회 승인, MFA, 작업 조회 권한과 감사 트랜잭션을 관측한다. 조립형 REST 경계는 인증 입력에 시험용 판단을 주입해 CLI 상태 응답과 미개방 조직 목록의 REST·CLI·MCP 오류 및 요청 ID를 비교한다. 실환경 부속 시험의 통과와 전체 여정의 통과는 별도 필드로 기록한다.
 
@@ -62,7 +62,7 @@ AI 쓰기 중지(`disableAI`·`enableAI`)는 사람 세션의 REST 요청이고,
 - 랩 네트워크(`lab_test.go`)는 공개 대역 192.52.193.0/24의 /29 하나를 쓰는 internal 브리지이고, 게이트웨이를 격리 모드(`com.docker.network.bridge.gateway_mode_ipv4=isolated`)로 둔다. 호스트에서 랩 IP로는 접속되지 않는다. 역할은 `--add-host`로 랩 이름을 받고 `SSL_CERT_FILE`로 랩 CA를 신뢰한다.
   - 스택마다 `checkLabEgress`가 역할 네트워크 안의 probe 컨테이너에서 확인한다: 랩 서비스와 TLS 검증 접속이 되고 랩 이름이 풀린다. 공개 주소, 랩 블록의 다른 /29, 호스트의 IPv4 주소로는 경로가 없고 공개 이름은 풀리지 않는다. 네 역할이 모두 그 네임스페이스에 있다.
 - 설치 프로그램 몫은 설치 문서(`deploy/roles/README.md`)의 출시 명령으로 한다. 둘 다 설치 호스트의 root처럼 root 컨테이너에서 돌리고, 입력은 root 소유 파일로 둔다.
-  - DB 준비: `codename-server install database`가 기반 역할, 역할별 로그인(`cn_<역할>_…`), River 스키마와 설치별 접근 정책, 이관을 만든다. 이관에는 고정 goose를 쓴다. 시험은 `CN_TEST_GOOSE`가 가리키는 goose(`scripts/ci/install-tool goose`)를 컨테이너의 기본 경로 `/usr/local/libexec/codename/goose`에 root 소유로 복사한다. 이 변수가 없으면 픽스처는 바로 실패한다. CI의 `make test-e2e`는 이 변수를 넘긴다. `run.py`나 `evidence.py`를 직접 돌릴 때는 `CODENAME_TEST_POSTGRES` 등과 함께 직접 넘긴다.
+  - DB 준비: `codename-server install database`가 기반 역할, 역할별 로그인(`cn_<역할>_…`), River 스키마와 설치별 접근 정책, 이관을 만든다. 이관에는 고정 goose를 쓴다. 시험은 `CN_TEST_GOOSE`가 가리키는 goose(`scripts/lab/install-tool goose`)를 컨테이너의 기본 경로 `/usr/local/libexec/codename/goose`에 root 소유로 복사한다. 이 변수가 없으면 픽스처는 바로 실패한다. CI의 `make test-e2e`는 이 변수를 넘긴다. `run.py`나 `evidence.py`를 직접 돌릴 때는 `CODENAME_TEST_POSTGRES` 등과 함께 직접 넘긴다.
   - 자격 디렉터리: 각 역할은 명령이 만든 `/etc/codename/db/initial/<역할>.dsn`을 읽는다. 스택의 `db/`를 모든 역할 컨테이너의 같은 경로에 읽기 전용으로 붙인다.
   - 설치 행, 작업 서명 신뢰 키, 설정 토큰: `codename-server init --access local`을 실행한다. 복구 DSN은 `db/initial/recovery.dsn`을 쓴다.
   - 그 뒤의 변경은 소유자 세션의 계획·적용 요청(`plan`, `apply`)으로만 한다. `admin` 연결은 관측에만 쓴다.
@@ -102,7 +102,7 @@ AI 쓰기 중지(`disableAI`·`enableAI`)는 사람 세션의 REST 요청이고,
 - `TestStackServesTheOwner`: 네 역할이 DB 준비가 각자에게 만든 로그인으로 도는지, 소유자가 REST로 프로젝트를 만들 수 있는지, 역할 로그에 소유자 자격이 없는지 확인한다.
 - `TestStackEnrollsANode`: 노드 하나가 제품 경로로 등록·승인되는지 확인한다. 인증서와 세션 설정, 에이전트 1·인증서 1인 발급 수, 세션 유지, 자격 비노출을 본다.
 
-CI(`scripts/ci/jobs.json`의 `product-runtime-e2e`)는 이 두 시험과 런타임 셀에 더해 하네스 자체의 단언 두 개를 필수로 돌린다.
+`make test-suite SUITE=e2e-stack`은 이 두 시험과 하네스 자체의 단언들을 함께 실행한다.
 
 - `TestHarnessWithholdsCredentials`: 모조 자격을 심은 자식 시험을 네트워크 없는 별도 컨테이너에서 돌린다.
   - 보고 경로 9개는 실패해야 한다.
@@ -115,7 +115,7 @@ CI(`scripts/ci/jobs.json`의 `product-runtime-e2e`)는 이 두 시험과 런타�
 
 ## RC 권고 바인딩
 
-`TestCriticalAdvisories`(`advisory_*_test.go`)는 RC 보안 원장(`test/security/rc`)이 E2E·CH 시나리오에 건 Critical 권고의 v0.1 CP 셀을 하위 시험 하나씩으로 재현한다. 하위 시험 경로 `TestCriticalAdvisories/<시나리오>/<권고>/v0.1_CP`가 `cases.json`의 `test` 값이다.
+`TestCriticalAdvisories`(`advisory_*_test.go`)는 E2E·CH 시나리오에 속한 Critical 권고의 v0.1 CP 셀을 하위 시험 하나씩으로 재현한다(`make test-suite SUITE=e2e-cp`). 하위 시험 경로는 `TestCriticalAdvisories/<시나리오>/<권고>/v0.1_CP`다.
 
 - 한 설치에 두 조직을 시드한다. 공격 조직의 관리자 MFA 세션, 프로젝트 범위 AI 토큰, 조회 PAT로 피해 조직의 자원과 범위 밖 자원을 겨냥한다.
 - 하위 시험은 같은 요청 형태의 정상 대조를 먼저 통과시킨 뒤, 공격 형태마다 정확한 상태와 문제 코드를 단언한다. 다른 조직의 자원을 가리킨 요청은 없는 자원을 가리킨 쌍 요청과 같은 응답이어야 한다.
@@ -195,7 +195,7 @@ E2E-02·03·04·05·06·09·10·11·14·15·23·29는 전체 스택 픽스처를
 ```sh
 evidence=$(mktemp -d)
 scripts/dev/preflight-heavy
-CODENAME_E2E_K3S_ROUTES=1 CN_TEST_GOOSE="$(scripts/ci/install-tool goose)" \
+CODENAME_E2E_K3S_ROUTES=1 CN_TEST_GOOSE="$(scripts/lab/install-tool goose)" \
   scripts/dev/heavy --weight 3 python3 -E -B test/e2e/run.py "$evidence" \
   e2e-02,e2e-03,e2e-04,e2e-05,e2e-06,e2e-09,e2e-10,e2e-11,e2e-14,e2e-15,e2e-23,e2e-29
 ```
@@ -224,7 +224,7 @@ python3 -E -B test/e2e/run.py --check-builder-images
 
 ```sh
 env -u DOCKER_CONTEXT -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH DOCKER_HOST=unix:///var/run/docker.sock \
-  scripts/ci/prepare-runner images buildkit docker
+  scripts/lab/prepare-runner images buildkit docker
 python3 -E -B test/e2e/run.py --check-builder-images
 ```
 
@@ -241,8 +241,8 @@ python3 -E -B test/e2e/run.py --check-builder-images
 | `make test-perf-revocation` | 작업·스트림 폐기 회귀 및 열린 스트림 60초 이내 차단 (QR-14 일부) |
 | `make test-perf-k3s-gateway` / `make test-perf-k3s-ingress` | 기존 일회용 클러스터에 핀 이미지 적재. HTTPS 응답의 인스턴스를 Service 소유 EndpointSlice와 Deployment가 소유한 준비 Pod의 실제 digest로 검증 |
 | `make test-perf-mixed` | DinD+k3s 및 인메모리 상태 전이 진단. QR-12의 참조 VM·합성 제어면 스트레스는 미측정 |
-| `make nightly-perf-onboarding` | 새 참조 VM에서 프로필별 10회, 설치 p90 ≤ 300초, 첫 외부 HTTPS 배포 p90 ≤ 900초 |
-| `make nightly-perf-outage` | CP 업무·관리 중단 상태에서 외부 HTTPS 30분, 기존 앱 가용성 ≥ 99.9% |
+| `make test-perf-onboarding` | 새 참조 VM에서 프로필별 10회, 설치 p90 ≤ 300초, 첫 외부 HTTPS 배포 p90 ≤ 900초 |
+| `make test-perf-outage` | CP 업무·관리 중단 상태에서 외부 HTTPS 30분, 기존 앱 가용성 ≥ 99.9% |
 
 빌드 ID별 OCI manifest digest는 `tools/versions.lock`의 `fixture-image`에 고정한다.
 `python3 -B test/e2e/revision_image.py <기존 출력 디렉터리>`로 빌드하면 고정 도구 체인과 정규 OCI 아카이브를 사용하고 digest 불일치 시 중단한다.
@@ -264,7 +264,7 @@ VM 관리 상태 관측에는 신뢰 가능한 `url`, 선택적 `ca_file`, 실�
 
 성능 결과는 `component`(랩 구성요소 통과), `lab`(진단 기준 충족), `vm-candidate`(후보 VM 관측), `failed`(적격 실행에서 단언 실패), `unmeasured`(미측정)를 구분한다. 준비 실패는 실행 상태와 원인에 별도로 기록한다. 출시 판정은 동일 SHA 서명 아티팩트 digest와 VM 증거를 대조하는 RC 단계에서 수행한다. QR-04의 k3s 전환 1회는 달성 19.8 RPS를 검사하고 전환 지표를 남긴다. QR-04 판정은 미측정이다. 이전 후보의 QR-08 결과는 가짜 설치 호스트 구성요소 시험이었다. E2E-18은 업그레이드 조립과 참조 VM이 제공될 때까지 `skipped`다.
 
-`make ci-performance PERF_PROFILE=<profile>`은 Runquill에서 성능 프로필 한 건을 실행한다. `make ci-performance-nightly`는 DinD 전용이며 격리 기간에도 실행한다. 두 대상은 Python 종료 코드 0을 통과로, 1을 실패·무효·격리·건너뜀으로 전달한다. Make는 실패를 2로 반환한다. `test-perf-*`와 `nightly-perf-*`의 직접 실행은 로컬 진단이다.
+`python3 -E -B test/e2e/run_performance.py --ci <profile>`은 Runquill에서 성능 프로필 한 건을 이전 실행 원장과 함께 판정한다. Python 종료 코드 0은 통과, 1은 실패·무효·격리·건너뜀이다. `make test-perf-<profile>`은 로컬 진단이다.
 
 Runquill은 후보 SHA와 프로필을 키로 실행을 직렬화하고 이전 증거를 보존한다. 최초 실행만 `CN_PERF_ATTEMPT=1`과 `CN_PERF_PREVIOUS_SHA256=first`로 시작한다. 이후에는 키별 연속 실행 번호 `CN_PERF_ATTEMPT`, 이전 `performance-receipt.json`의 경로 `CN_PERF_PREVIOUS_RECEIPT`, 같은 파일의 SHA-256 `CN_PERF_PREVIOUS_SHA256`을 전달한다. digest와 실행 번호는 CI가 보존한 메타데이터에서 가져온다. 원장이 없거나 바뀌면 측정을 시작하지 않고 실패한다. 성공·실패와 관계없이 `CI_EVIDENCE_ROOT/perf-*/`를 산출물로 올리고, 승인된 원장 digest와 함께 보존한다. 원장은 후보 SHA·프로필·실행 번호·`performance.json`의 digest·최초 단언 실패를 담는다.
 

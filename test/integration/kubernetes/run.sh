@@ -16,7 +16,7 @@ case "${1:-}" in
       exit 2
     fi
     cd ../../..
-    exec python3 -I scripts/ci/k3s-prerequisites.py host "$CODENAME_INTEGRATION_RUN_ID" \
+    exec python3 -I scripts/lab/k3s-prerequisites.py host "$CODENAME_INTEGRATION_RUN_ID" \
       ./test/integration/kubernetes/profile.sh gateway
     ;;
   isolated)
@@ -39,7 +39,7 @@ case "${1:-}" in
         if [[ "$2" != inventory && -z ${CODENAME_K3S_IMAGE_ARCHIVE_DIR:-} &&
               -n ${CODENAME_K3S_IMAGE_CACHE_DIR:-} ]]; then
           export CODENAME_K3S_IMAGE_ARCHIVE_DIR="$CODENAME_K3S_IMAGE_CACHE_DIR"
-          "$repo_root/scripts/ci/prepare-runner" k3s-images "$CODENAME_K3S_IMAGE_ARCHIVE_DIR"
+          "$repo_root/scripts/lab/prepare-runner" k3s-images "$CODENAME_K3S_IMAGE_ARCHIVE_DIR"
         fi
         exec timeout --signal=TERM --kill-after=20s "$budget" "$script_dir/run.sh" isolated-job "$2"
         ;;
@@ -83,7 +83,7 @@ if [[ -n ${CODENAME_K3S_IMAGE_ARCHIVE_DIR:-} && "$profile" != inventory ]]; then
     fi
   fi
   if [[ ${CN_PERF_K3S:-} != 1 ]]; then
-    "$repo_root/scripts/ci/prepare-runner" verify-k3s-images "$archives"
+    "$repo_root/scripts/lab/prepare-runner" verify-k3s-images "$archives"
   fi
   archive_mount=(--mount "type=bind,src=$archives,dst=$archive_path,readonly")
 fi

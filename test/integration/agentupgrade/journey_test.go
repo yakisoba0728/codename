@@ -34,7 +34,7 @@ const (
 	// The public key the candidate's release build signed its SHA256SUMS with, given apart from the bundle; the bundle's
 	// own cosign.pub cannot vouch for it.
 	candidateKeyEnv = "CODENAME_TEST_RC_CANDIDATE_PUBLIC_KEY"
-	cosignEnv       = "CODENAME_TEST_COSIGN" // the pinned cosign (scripts/ci/install-tool cosign)
+	cosignEnv       = "CODENAME_TEST_COSIGN" // the pinned cosign (scripts/lab/install-tool cosign)
 	hostImageDir    = "host"
 	stateDir        = "/var/lib/codename-agent-upgrade"
 	policyFile      = "/etc/codename/agent-upgrade.json"

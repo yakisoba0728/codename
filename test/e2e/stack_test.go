@@ -345,7 +345,7 @@ func (s *fullStack) database(adminDSN string) {
 	s.server = *server
 	goose := os.Getenv("CN_TEST_GOOSE")
 	if info, err := os.Stat(goose); goose == "" || err != nil || !info.Mode().IsRegular() {
-		s.t.Fatal("CN_TEST_GOOSE must name the pinned goose (scripts/ci/install-tool goose): the installation's " +
+		s.t.Fatal("CN_TEST_GOOSE must name the pinned goose (scripts/lab/install-tool goose): the installation's " +
 			"database preparation runs it")
 	}
 	roles := map[string]map[string]int{}

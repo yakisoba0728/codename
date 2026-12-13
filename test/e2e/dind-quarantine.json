@@ -58,7 +58,7 @@
     "log_sha256": "a0a3d76f3db62ea3824a6032c493d388c5dc003380336bd6e515d0f95ca858d3"
   },
   "reproduction": "CODENAME_DIND_COMPARE_EXEC=1 make test-perf-dind",
-  "nightly": "make nightly-perf-dind",
+  "nightly": "make test-perf-dind",
   "alternate_observation": "Traefik 랩 20 RPS 10회와 DinD 상주 릴레이의 에지·백엔드 타이밍을 별도로 관측한다.",
   "reason": "최초 2세대 전환의 시간 초과 6건에는 Docker exec 단계와 백엔드 HTTP의 구분 자료가 없어 원인을 단정할 수 없다."
 }

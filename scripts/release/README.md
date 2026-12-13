@@ -1,6 +1,6 @@
 # D-035 로컬 출시 후보
 
-Ubuntu Linux amd64 호스트에서 실행한다. `SHA`는 이 저장소에 있는 40자리 커밋이다. `scripts/ci/install-tool`이 해당 커밋의 잠금 파일에 맞춰 Go 보조 도구를 준비한다. 로컬 cosign 개인 키와 공개 키는 작업트리 밖에 둔다. cosign에 키 암호를 입력하거나 호출 환경에서 `COSIGN_PASSWORD`를 전달한다.
+Ubuntu Linux amd64 호스트에서 실행한다. `SHA`는 이 저장소에 있는 40자리 커밋이다. `scripts/lab/install-tool`이 해당 커밋의 잠금 파일에 맞춰 Go 보조 도구를 준비한다. 로컬 cosign 개인 키와 공개 키는 작업트리 밖에 둔다. cosign에 키 암호를 입력하거나 호출 환경에서 `COSIGN_PASSWORD`를 전달한다.
 
 ```sh
 CANDIDATE_SHA="$SHA" CANDIDATE_KEY="$KEY" CANDIDATE_PUBLIC_KEY="$PUB" make release-local-candidate

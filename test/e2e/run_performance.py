@@ -120,7 +120,7 @@ def measure(profile, suite, result):
         go_report(suite, "dind", ("TestDinDRollout",), "./test/integration/rollout", result)
     elif profile == "cp":
         result.update(log="rss.test.jsonl", scope="cp-idle-rss")
-        goose = output(["./scripts/ci/install-tool", "goose"], timeout=120).stdout.decode().strip()
+        goose = output(["./scripts/lab/install-tool", "goose"], timeout=120).stdout.decode().strip()
         installed = suite.scratch / "goose"
         shutil.copyfile(goose, installed)
         installed.chmod(0o700)

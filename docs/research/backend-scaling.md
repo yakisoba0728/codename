@@ -67,7 +67,7 @@ for source in "$before" "$PWD"; do
     go -C "$source" test -tags=integration -run '^$' -bench '^BenchmarkBackendScaling$' \
         -benchtime=24x -count=3 ./internal/adapters/postgres
 done
-CN_TEST_GOOSE="$(scripts/ci/install-tool goose)" go test -tags=integration \
+CN_TEST_GOOSE="$(scripts/lab/install-tool goose)" go test -tags=integration \
     -run '^TestBackendScaling$' -v -count=1 ./test/integration/postgres
 ```
 

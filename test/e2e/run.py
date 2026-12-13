@@ -47,7 +47,7 @@ def check_builder_images(env):
     if missing:
         raise CheckSkipped(f"호스트 Docker({LOCAL_DOCKER})에 고정 빌더 이미지 누락: {', '.join(missing)}. "
                            "tools/versions.lock 기준으로 미리 적재하세요 "
-                           "(로컬 Docker에서 수동 준비: scripts/ci/prepare-runner images buildkit docker)",
+                           "(로컬 Docker에서 수동 준비: scripts/lab/prepare-runner images buildkit docker)",
                            {"missing_images": missing})
     return references
 
@@ -110,7 +110,7 @@ class Suite:
         if name == "docker":
             images = self.box("dind-images")
             image_log = self.evidence / "dind-images.log"
-            check(command(["scripts/ci/prepare-runner", "dind-images", images], env, image_log, timeout=180) == 0,
+            check(command(["scripts/lab/prepare-runner", "dind-images", images], env, image_log, timeout=180) == 0,
                   f"DinD 이미지 준비 실패 ({image_log.name})")
             env = dict(env, CN_TEST_UPLINK_AGENT=str(self.binaries / "codename-agent"), CN_TEST_DIND_IMAGE_DIR=str(images))
         with shared:
@@ -182,17 +182,16 @@ class Suite:
 
     def api_process(self):
         log = self.evidence / "api-process.log"
-        # The database gate assembles the deployed API with scoped PostgreSQL logins and checks its audit effects.
-        nested = os.path.relpath(self.evidence / "api-process-evidence")
-        env = dict(self.env, CI_JOB_EVIDENCE_DIR="", CI_EVIDENCE_ROOT=nested)
-        # The nested suite has a 40 minute timeout in scripts/ci/check.
-        code = command(["scripts/ci/check", "test-migrations-database"], env, log, timeout=42 * 60)
+        # The PostgreSQL suite assembles the deployed API with scoped PostgreSQL logins and checks its audit effects.
+        selection = "^TestPostgresMigrations$/^(APIProcessWithoutSecretFiles|WorkerProcessWithoutSecretFiles)$"
+        code = command([sys.executable, "-I", "scripts/lab/suite.py", "pg", "--run", selection],
+                       self.env, log, timeout=30 * 60)
         text = log.read_text()
         check(not code and "--- PASS: TestPostgresMigrations/APIProcessWithoutSecretFiles (" in text,
               "실제 API 프로세스의 초기 승인·신원·작업·감사 검증 실패")
         check("--- PASS: TestPostgresMigrations/WorkerProcessWithoutSecretFiles (" in text,
               "키 파일 없이 기동한 worker 프로세스의 검증 실패")
-        return {"log": log.name, "db_evidence": nested}
+        return {"log": log.name}
 
     def box(self, name):
         path = self.scratch / name
@@ -546,7 +545,7 @@ def main(evidence, only=frozenset(), require_role_pass=False):
     if not only or only.intersection((*ROLE_CHECKS, "e2e-25")):
         goose = os.getenv("CN_TEST_GOOSE", "")
         check(goose and Path(goose).is_file() and os.access(goose, os.X_OK),
-              "출시 스택 여정에는 실행 가능한 CN_TEST_GOOSE가 필요합니다 (scripts/ci/install-tool goose)")
+              "출시 스택 여정에는 실행 가능한 CN_TEST_GOOSE가 필요합니다 (scripts/lab/install-tool goose)")
     sha, dirty = checkout()
     with tempfile.TemporaryDirectory(prefix="cn-r6c-", dir="/tmp") as directory:
         suite = Suite(evidence, Path(directory), only)

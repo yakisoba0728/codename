@@ -1,6 +1,6 @@
 # IR-5 공급자 통합 시험
 
-`make test-providers`는 `PROVIDER_MODE=mock`에서 실행한다. 로컬 Docker 기본 컨텍스트가 필요하다. 시험은 임시 HTTPS 리스너, 고정 PostgreSQL 이미지, 내부 Docker 네트워크에 띄운 고정 Pebble과 Traefik을 사용한다. 실제 공급자 자격이나 계정은 필요 없다.
+`make test-suite SUITE=providers`는 `PROVIDER_MODE=mock`에서 실행한다. 로컬 Docker 기본 컨텍스트가 필요하다. 시험은 임시 HTTPS 리스너, 고정 PostgreSQL 이미지, 내부 Docker 네트워크에 띄운 고정 Pebble과 Traefik을 사용한다. 실제 공급자 자격이나 계정은 필요 없다.
 
 | 경로 | 확인하는 동작 |
 |---|---|
@@ -15,7 +15,4 @@
 
 ```sh
 go test -tags=integration -race -count=1 ./test/integration/providers
-python3 -I test/integration/providers/mutations.py --database
 ```
-
-변이 실행기는 Go 오버레이 파일로 보호 장치 하나를 바꿔 지정한 검사가 실패하는지 확인한다. 작업 트리와 실제 자격은 사용하지 않으며 빌드 실패는 변이 검출로 집계하지 않는다.

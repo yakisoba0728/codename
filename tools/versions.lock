@@ -3,7 +3,6 @@ tool|golangci-lint|github.com/golangci/golangci-lint/v2/cmd/golangci-lint|v2.15.
 tool|go-arch-lint|github.com/fe3dback/go-arch-lint|v1.19.3
 tool|staticcheck|honnef.co/go/tools/cmd/staticcheck|v0.8.2
 tool|govulncheck|golang.org/x/vuln/cmd/govulncheck|v1.10.0
-tool|gosec|github.com/securego/gosec/v2/cmd/gosec|v2.30.0
 tool|syft|github.com/anchore/syft/cmd/syft|v1.57.2
 tool|oapi-codegen|github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen|v2.9.0
 tool|oasdiff|github.com/oasdiff/oasdiff|v1.41.0

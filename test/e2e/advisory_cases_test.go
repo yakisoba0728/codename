@@ -15,10 +15,9 @@ const v01ControlPlane = "v0.1 CP"
 
 type step = func(t *testing.T, h *advisoryHarness)
 
-// advisorySuites lists the control-plane cells of the Critical advisories the RC ledger binds to E2E and CH suites.
-// The subtest path TestCriticalAdvisories/<suite>/<advisory>/v0.1_CP is the registration key in
-// test/security/rc/cases.json. The runtime cells of the same advisories need the worker, gateway, signer and agent
-// loops and are not bound here.
+// advisorySuites lists the control-plane cells of the Critical advisories, grouped by E2E and CH suite. Each runs as
+// the subtest TestCriticalAdvisories/<suite>/<advisory>/v0.1_CP. The runtime cells of the same advisories need the
+// worker, gateway, signer and agent loops and are not bound here.
 func advisorySuites() []advisorySuite {
 	return []advisorySuite{
 		{"E2E-25", v01ControlPlane, tenantCases()},

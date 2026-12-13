@@ -51,7 +51,7 @@ func checkR6BuilderImages(inspect func(string) error) error {
 	}
 	if len(missing) != 0 {
 		failures = append(failures, fmt.Errorf("호스트 Docker(%s)에 고정 빌더 이미지 누락: %s. "+
-			"tools/versions.lock 기준으로 미리 적재하세요 (로컬 Docker에서 수동 준비: scripts/ci/prepare-runner images buildkit docker)",
+			"tools/versions.lock 기준으로 미리 적재하세요 (로컬 Docker에서 수동 준비: scripts/lab/prepare-runner images buildkit docker)",
 			r6DockerHost, strings.Join(missing, ", ")))
 	}
 	return errors.Join(failures...)
@@ -92,7 +92,7 @@ func TestR6BuilderImagePreflight(t *testing.T) {
 			if errors.Is(err, errdefs.ErrPermissionDenied) != errors.Is(tc.build, errdefs.ErrPermissionDenied) {
 				t.Fatalf("unexpected daemon error: %v", err)
 			}
-			if strings.Contains(err.Error(), "scripts/ci/prepare-runner images buildkit docker") != (len(tc.missing) > 0) {
+			if strings.Contains(err.Error(), "scripts/lab/prepare-runner images buildkit docker") != (len(tc.missing) > 0) {
 				t.Fatalf("unexpected preparation hint: %v", err)
 			}
 			if len(tc.missing) != 0 && !strings.Contains(err.Error(), "이미지 누락: "+strings.Join(tc.missing, ", ")+".") {

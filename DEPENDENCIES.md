@@ -42,19 +42,17 @@ Go 직접 모듈은 `go.mod`와 함께 갱신한다. 데이터베이스·Docker�
 
 전이 모듈의 해결 버전과 체크섬은 `go.mod`와 `go.sum`이 기록한다. 실제 제품에서 사용하는 범위와 라이선스는 바이너리별 SBOM으로 판정하고, 통합 시험 전용 라이브러리의 합류는 배포 의존 경계에서 검사한다. Go 도구와 Redocly는 개발 도구 BOM에 속한다.
 
-go-tuf와 sigstore가 끌어오는 전이 모듈 `github.com/sigstore/protobuf-specs`, `google.golang.org/genproto/googleapis/api`, `github.com/youmark/pkcs8`, `github.com/secure-systems-lab/go-securesystemslib`, `github.com/cenkalti/backoff/v5`는 표에 올리지 않고 SBOM·라이선스 게이트로 대조한다. `tools/versions.lock`의 `module` 행은 `go.mod`의 같은 모듈 버전과 같아야 하며 `scripts/ci/check`가 `tools/quality/dependencies.py`로 대조한다.
+go-tuf와 sigstore가 끌어오는 전이 모듈 `github.com/sigstore/protobuf-specs`, `google.golang.org/genproto/googleapis/api`, `github.com/youmark/pkcs8`, `github.com/secure-systems-lab/go-securesystemslib`, `github.com/cenkalti/backoff/v5`는 표에 올리지 않는다. 버전은 `go.mod`가 기준이고 Dependabot이 주간 갱신 PR을 연다.
 
 | 도구 | 버전 | 유지보수 | 용도와 선택 근거 | 라이선스 |
 |---|---|---|---|---|
-| golangci-lint | v2.15.0 | golangci | 한 구성으로 dupl, gocognit와 보안 분석기를 실행한다. 개별 실행 설정의 불일치를 줄인다. | GPL-3.0, 개발 도구 예외 |
+| golangci-lint | v2.15.0 | golangci | 한 구성으로 dupl, gocognit, staticcheck 등 분석기를 실행한다. 개별 실행 설정의 불일치를 줄인다. | GPL-3.0, 개발 도구 예외 |
 | go-arch-lint | v1.19.3 | fe3dback | 패키지 허용 간선을 선언한다. 바이너리 전체 전이 의존은 표준 Go의 `go list` 출력으로 추가 검증한다. | MIT |
-| Staticcheck | 모듈 v0.8.2 | honnef.co | `go vet`을 보완하는 독립 정적 분석이다. | MIT |
-| govulncheck | v1.10.0 | Go 프로젝트 | 모듈 목록뿐 아니라 알려진 취약 심벌의 도달 여부를 검사한다. | BSD-3-Clause |
-| gosec | v2.30.0 | SecureGo | 지정 규칙과 전체 높은 위험도를 별도로 검사한다. | Apache-2.0 |
-| Syft | v1.57.2 | Anchore | 소스 모듈 목록 대신 실제 배포 바이너리에서 SBOM을 만든다. | Apache-2.0 |
+| govulncheck | v1.10.0 | Go 프로젝트 | 알려진 취약 심벌의 도달 여부를 주 1회 예약 실행으로 검사한다(PR 비차단). | BSD-3-Clause |
+| Syft | v1.57.2 | Anchore | 로컬 출시 후보(`scripts/release/local-candidate.sh`)의 바이너리 SBOM을 만든다. | Apache-2.0 |
 
-`tools/versions.lock`에 청사진 §11의 도구, 런타임과 설치 아티팩트 핀을 기록한다. Go 도구는 `scripts/ci/install-tool`이 체크섬 DB를 사용하는 `go install 경로@버전`으로 설치한다. 설치 위치 `bin/tools/`와 증거 위치 `dist/ci/`는 Git 추적에서 제외된다. 레지스트리 이미지와 외부 설치 아티팩트의 다운로드는 환경 하네스가 맡는다.
+`tools/versions.lock`에 청사진 §11의 도구, 런타임과 설치 아티팩트 핀을 기록한다. Go 도구는 `scripts/lab/install-tool`이 체크섬 DB를 사용하는 `go install 경로@버전`으로 설치한다. 설치 위치 `bin/tools/`는 Git 추적에서 제외된다. 레지스트리 이미지와 외부 설치 아티팩트의 다운로드는 환경 하네스가 맡는다.
 
 MinIO 커뮤니티 포크 이미지 `pgsty/minio`(`RELEASE.2026-08-04T00-00-00Z`, AGPL-3.0)는 S3 SigV4 PUT·GET 통합 시험에서 서명을 검증하는 전용 컨테이너다. [릴리스](https://github.com/pgsty/silo/releases/tag/RELEASE.2026-08-04T00-00-00Z)
 
-`scan-security`와 `ci-round IR=0`은 바이너리별 Syft 증거를 저장하고 분류하지 못한 외부 라이선스를 실패로 표시한다. MPL-2.0 의존을 도입하는 회차에는 고지 및 소스 제공 조건의 모듈별 증거를 함께 연결한다.
+MPL-2.0 의존을 도입할 때는 고지 및 소스 제공 조건을 함께 확인한다.

@@ -97,9 +97,9 @@ candidate() {
     staging=$(mktemp -d "$state/staging.XXXXXX")
     tar -cf "$staging/candidate.tar" -C "$bundle" .
     git -C "$source_dir" archive --format=tar --prefix=src/ "$sha" > "$staging/src.tar"
-    cp -- "$(cd "$source_dir" && scripts/ci/install-tool cosign | tail -1)" "$staging/cosign"
+    cp -- "$(cd "$source_dir" && scripts/lab/install-tool cosign | tail -1)" "$staging/cosign"
     if [[ ! -f $bundle/linux-amd64/goose ]]; then
-        cp -- "$(cd "$source_dir" && scripts/ci/install-tool goose | tail -1)" "$staging/goose"
+        cp -- "$(cd "$source_dir" && scripts/lab/install-tool goose | tail -1)" "$staging/goose"
     fi
     cp -- "$trusted" "$staging/trusted.pub"
     git -C "$source_dir" show "$sha:scripts/release/verify-local-candidate.sh" > "$staging/verify"
