@@ -1091,10 +1091,11 @@ class Journey:
         applies = self.human_call("GET", path + "applyChangePlan")["items"]
         denied = [item for item in applies if item["result"] == "denied"]
         codes = Counter(item.get("code") for item in denied)
-        # REST and the CLI reach the apply endpoint for each refusal, except that the CLI refuses a stale If-Match itself.
+        # Only REST reaches apply for a pending approval or stale If-Match.
+        # Both REST and the CLI reach the server for the other refusals.
         # E-AI-001 is the apply during the switch and E-PLAN-003 the apply of the plan it closed, after re-enabling. The
         # alpha's MCP has no plan_apply (D-063 4).
-        wanted = Counter({"E-APPROVAL-001": 2, "E-PLAN-001": 1, "E-PLAN-007": 2, "E-AI-003": 2, "E-AI-001": 2, "E-PLAN-003": 2})
+        wanted = Counter({"E-APPROVAL-001": 1, "E-PLAN-001": 1, "E-PLAN-007": 2, "E-AI-003": 2, "E-AI-001": 2, "E-PLAN-003": 2})
         if codes != wanted:
             self.audit_mismatches.append(f"listAudit applyChangePlan 거부 코드 {dict(codes)}, 예상 {dict(wanted)}")
         for item in denied:
