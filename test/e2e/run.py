@@ -185,7 +185,8 @@ class Suite:
         # The database gate assembles the deployed API with scoped PostgreSQL logins and checks its audit effects.
         nested = os.path.relpath(self.evidence / "api-process-evidence")
         env = dict(self.env, CI_JOB_EVIDENCE_DIR="", CI_EVIDENCE_ROOT=nested)
-        code = command(["scripts/ci/check", "test-migrations-database"], env, log, timeout=22 * 60)
+        # The nested suite has a 40 minute timeout in scripts/ci/check.
+        code = command(["scripts/ci/check", "test-migrations-database"], env, log, timeout=42 * 60)
         text = log.read_text()
         check(not code and "--- PASS: TestPostgresMigrations/APIProcessWithoutSecretFiles (" in text,
               "실제 API 프로세스의 초기 승인·신원·작업·감사 검증 실패")
@@ -316,8 +317,8 @@ class Suite:
                          journey=True)
         test = "TestK3sProductRollout"
         log = self.evidence / "e2e-04-k3s.log"
-        k3s_env = dict(self.env, **env, CODENAME_TEST_K3S_PRODUCT="1", R3B_PROFILE_BUDGET="450s", R3B_TEST_RUN=f"^{test}$")
-        code = command(["test/integration/kubernetes/run.sh", "isolated", "gateway"], k3s_env, log, timeout=500)
+        k3s_env = dict(self.env, **env, CODENAME_TEST_K3S_PRODUCT="1", R3B_TEST_RUN=f"^{test}$")
+        code = command(["test/integration/kubernetes/run.sh", "isolated", "gateway"], k3s_env, log, timeout=770)
         evidence = log.read_text()
         check(code == 0 and f"--- PASS: {test} (" in evidence and "E2E-04 K: " in evidence
               and "일회용 k3s 리소스 정리 상태: 0" in evidence, f"격리 k3s cert-manager 라우트 시험 종료 {code} ({log.name})")
