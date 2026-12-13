@@ -80,7 +80,7 @@ CONSTANT_SCOPE = (
     "test/e2e/revisionfixture/main.go",
 )
 FILE_CALLS = ("Open", "Openat", "Close", "Flock", "FcntlFlock", "Mkfifo", "Mkfifoat", "Stat", "Fstat",
-              "Lstat", "Statfs", "Chown", "Fchown", "Chmod", "Fchmod")
+              "Lstat", "Statfs", "Fstatfs", "Chown", "Fchown", "Chmod", "Fchmod")
 SOCKET_CALLS = ("Socket", "Socketpair", "Connect", "Bind", "Listen", "Accept", "Accept4", "Sendto", "Sendmsg",
                 "Recvfrom", "Recvmsg", "GetsockoptUcred")
 PROCESS_CALLS = ("Exec", "ForkExec", "StartProcess")
@@ -597,6 +597,8 @@ def fixtures():
         examples = {
             ("internal/domain/plans/signal.go", "SIGTERM", "상수", False),
             ("cmd/codename/file.go", "Mkfifo", "파일", False),
+            ("cmd/codename/disk.go", "Fstatfs", "파일", False),
+            ("internal/adapters/backup/postgres_linux.go", "Fstatfs", "파일", True),
             ("internal/client/bootstrap/ownership_unix.go", "S_IRUSR", "파일", True),
             ("internal/client/bootstrap/fixture.go", "S_IRUSR", "파일", False),
             ("internal/client/bootstrap/ownership_unix.go", "S_IRWXU", "파일", True),
