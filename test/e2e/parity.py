@@ -299,6 +299,7 @@ def problem(code, status, rest, cli, mcp, *, local_cli=False):
     check(rest.status == status and rest.body["code"] == code and rest.body.get("requestId") == rest.request_id,
           f"REST 문제 {rest.status}/{rest.body.get('code')}, 예상 {status}/{code}")
     check(cli["code"] == code and cli["status"] == status, f"CLI 문제 {cli.get('status')}/{cli.get('code')}")
+    check(local_cli == ("requestId" not in cli), "CLI 로컬 선거부와 서버 요청 ID 구분 실패")
     ids = [rest.request_id] + ([] if local_cli else [cli["requestId"]])
     if "rpcCode" in mcp:
         reported = {"code": code, "status": status, "mcp": mcp["code"]}
@@ -306,7 +307,6 @@ def problem(code, status, rest, cli, mcp, *, local_cli=False):
         check(mcp["code"] == code and mcp["status"] == status, f"MCP 문제 {mcp.get('status')}/{mcp.get('code')}")
         ids.append(mcp["requestId"])
         reported = {"code": code, "status": status}
-    check(local_cli == ("requestId" not in cli), "CLI 로컬 선거부와 서버 요청 ID 구분 실패")
     check(len({str(uuid.UUID(value)) for value in ids}) == len(ids), "요청 추적 ID 재사용")
     return dict(reported, requestIds=ids)
 
@@ -687,7 +687,8 @@ class Journey:
             return self.write_refused(mcp, "plan_apply", {"planId": plan_id, "If-Match": match, "Idempotency-Key": key()})
 
         server = [REVIEWED, refused("applyChangePlan", code)]
-        # A CLI that rejects the reviewed digest locally never reaches the apply endpoint.
+        # A stale digest or a pending approval stops the CLI after review.
+        # REST still exercises the server-side apply refusal in both cases.
         result = self.audited(label, {
             "rest": rest,
             "cli": lambda: self.cli.run(token, ["plan", "apply", plan_id, "--if-match", match, "--yes", "--no-wait"],
@@ -701,7 +702,7 @@ class Journey:
     def refused_applies(self, token, actor, mcp, plan):
         before = self.operations(actor)
         report = {"withoutApproval": self.refuse_all("apply-without-approval", token, actor, mcp, plan, "E-APPROVAL-001", 403,
-                                                     cli_exit=7),
+                                                     cli_exit=7, local_cli=True),
                   "staleIfMatch": self.refuse_all("apply-stale-if-match", token, actor, mcp, plan, "E-PLAN-001", 412, cli_exit=5,
                                                   match=STALE_MATCH, local_cli=True)}
         check(self.operations(actor) == before, "거부된 적용이 작업을 만듦")
