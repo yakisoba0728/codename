@@ -97,7 +97,14 @@ func (s runtimeReportSource) collect(ctx context.Context, reports chan<- *workco
 
 func (s runtimeReportSource) reportResource(ctx context.Context, reports chan<- *workcodec.Observation,
 	ref work.ResourceRef, applied runtime.AppliedResource) bool {
-	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	timeout := 3 * time.Second
+	if s.target.Kind == work.RuntimeKubernetes {
+		// A full observation rechecks admission, then probes the serving route.
+		// The client's rate limiter alone can consume the short local budget.
+		// Candidate readiness polls run independently of this sweep.
+		timeout = 10 * time.Second
+	}
+	probe, cancel := context.WithTimeout(ctx, timeout)
 	observe := s.executor.Observe
 	if applied == (runtime.AppliedResource{}) {
 		if owner, ok := s.executor.(interface {
