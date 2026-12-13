@@ -67,7 +67,10 @@ gosu postgres pg_ctl -D "$PGDATA" reload`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy, err := newDatabaseProxy(lab.ctx, u.Host)
+	// The setup deadline can expire during long rollouts. Existing TCP
+	// streams continued to work, but every new connection then failed.
+	// Keep the proxy available for the test, with a bounded dial per client.
+	proxy, err := newDatabaseProxy(t.Context(), u.Host)
 	if err != nil {
 		t.Fatal(err)
 	}
