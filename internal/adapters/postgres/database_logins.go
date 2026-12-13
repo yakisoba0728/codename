@@ -192,8 +192,10 @@ func withoutPreviousLoginBlockers(ctx context.Context, dsn string, conn *pgx.Con
 }
 
 // endPreviousLoginBlockers returns a blocking session that is not a previous login's to end.
+// A previous login's session is never named: pg_terminate_backend reports false only for one that
+// already ended after the listing, and one that survives its signal is listed again next time.
 func endPreviousLoginBlockers(ctx context.Context, guard *pgx.Conn, rotation uint32, previous []string) (string, error) {
-	rows, err := guard.Query(ctx, `SELECT a.pid, coalesce(a.usename::text, a.backend_type),
+	rows, err := guard.Query(ctx, `SELECT a.pid, coalesce(a.usename::text, a.backend_type), coalesce(a.usename=ANY($2::name[]), false),
 			CASE WHEN a.usename=ANY($2::name[]) THEN pg_terminate_backend(a.pid) ELSE false END
 		FROM pg_stat_activity a WHERE a.pid=ANY(pg_blocking_pids($1))`, int64(rotation), previous)
 	if err != nil {
@@ -201,9 +203,9 @@ func endPreviousLoginBlockers(ctx context.Context, guard *pgx.Conn, rotation uin
 	}
 	var other, login string
 	var pid int64
-	var ended bool
-	_, err = pgx.ForEachRow(rows, []any{&pid, &login, &ended}, func() error {
-		if !ended {
+	var retiring, signaled bool
+	_, err = pgx.ForEachRow(rows, []any{&pid, &login, &retiring, &signaled}, func() error {
+		if !retiring {
 			other = fmt.Sprintf("session %d of login %q", pid, login)
 		}
 		return nil
