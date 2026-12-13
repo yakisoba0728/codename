@@ -123,7 +123,11 @@ func fakeCandidate(root string, args []string) int {
 		}
 	}
 	if report, err := readIn(root, "report"); err == nil {
-		_, _ = os.Stderr.Write(report)
+		// This child emulates the candidate's exact stderr protocol. A test
+		// binary built with -cover also prints a GOCOVERDIR warning at exit.
+		if _, err := os.Stderr.Write(report); err != nil || os.Stderr.Close() != nil {
+			return 3
+		}
 		return 1
 	}
 	step := "expand " + args[3]

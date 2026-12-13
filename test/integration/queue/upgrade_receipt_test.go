@@ -23,6 +23,9 @@ import (
 
 func TestUPINV06UpgradeDefersVerifiedReceipt(t *testing.T) {
 	f := setup(t, "river")
+	// The shared seed is a new installation. This test starts with a running
+	// installation that has already issued work before the upgrade begins.
+	exec(t, f.ctx, f.admin, "UPDATE installations SET issuance_locked=false WHERE id=$1", installation.String())
 	n := f.newOperation(t, 53, 1, true)
 	must(t, f.accept(t, n, nil))
 	lease, err := f.worker.Acquire(f.ctx, key(n, holderA))
@@ -55,6 +58,12 @@ func TestUPINV06UpgradeDefersVerifiedReceipt(t *testing.T) {
 	}
 	push(receipt, private)
 	process(true, nil)
+	var accepted bool
+	must(t, f.admin.QueryRow(f.ctx, `SELECT EXISTS (SELECT FROM work_receipts
+		WHERE operation_id=$1 AND phase='Accepted')`, ports.ID(n.OperationID).String()).Scan(&accepted))
+	if !accepted {
+		t.Fatal("the pre-upgrade receipt was not accepted")
+	}
 
 	// The worker first sees these queued reports while the upgrade holds writes.
 	receipt.ReceiptPhase, receipt.ObservedGeneration = workcodec.Completed, 1
