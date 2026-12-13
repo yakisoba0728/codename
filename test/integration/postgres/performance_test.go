@@ -197,6 +197,7 @@ type cpRoleConfig struct {
 	EnrollmentTokenKey                        string
 	WorkerPrincipal                           work.ID
 	WorkerSocket, GatewaySocket               cpRoleSocket
+	EnrollmentLookupSocket                    cpRoleSocket
 }
 
 type cpRoleSocket struct {
@@ -233,9 +234,10 @@ func startCPMeasurementRoles(t *testing.T, admin *pgx.Conn, f *apiFixture, insta
 		}
 		cfg := cpRoleConfig{
 			Installation: installation, WorkerPrincipal: newFixtureID(t),
-			WorkerSocket:  cpRoleSocket{filepath.Join(root, "work.sock"), peerUID},
-			GatewaySocket: cpRoleSocket{filepath.Join(root, "agent.sock"), peerUID},
-			Listen:        freeCPAddress(t, f.ctx), EnrollmentListen: freeCPAddress(t, f.ctx),
+			WorkerSocket:           cpRoleSocket{filepath.Join(root, "work.sock"), peerUID},
+			GatewaySocket:          cpRoleSocket{filepath.Join(root, "agent.sock"), peerUID},
+			EnrollmentLookupSocket: cpRoleSocket{filepath.Join(root, "lookup.sock"), peerUID},
+			Listen:                 freeCPAddress(t, f.ctx), EnrollmentListen: freeCPAddress(t, f.ctx),
 			SigningKeyID:       "rss-fixture",
 			SigningSeed:        writePrivate("signing.seed", randomCPSeed(t)),
 			EnrollmentTokenKey: writePrivate("enrollment.seed", randomCPSeed(t)),
@@ -248,7 +250,8 @@ func startCPMeasurementRoles(t *testing.T, admin *pgx.Conn, f *apiFixture, insta
 		}{
 			{"signer", cpRoleConfig{Installation: installation, NodeCA: cfg.NodeCA, NodeCAKey: cfg.NodeCAKey,
 				SigningKeyID: cfg.SigningKeyID, SigningSeed: cfg.SigningSeed, EnrollmentTokenKey: cfg.EnrollmentTokenKey,
-				WorkerSocket: cfg.WorkerSocket, GatewaySocket: cfg.GatewaySocket}},
+				EnrollmentLookupSocket: cfg.EnrollmentLookupSocket,
+				WorkerSocket:           cfg.WorkerSocket, GatewaySocket: cfg.GatewaySocket}},
 			{"gateway", cpRoleConfig{Installation: installation, Listen: cfg.Listen, EnrollmentListen: cfg.EnrollmentListen,
 				TLSCertificate: cfg.TLSCertificate, TLSKey: cfg.TLSKey, NodeCA: cfg.NodeCA, GatewaySocket: cfg.GatewaySocket}},
 			{"worker", cpRoleConfig{Installation: installation, WorkerPrincipal: cfg.WorkerPrincipal, WorkerSocket: cfg.WorkerSocket}},
