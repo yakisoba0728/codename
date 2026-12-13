@@ -357,7 +357,7 @@ type closingAuthority struct {
 	closeSession func(context.Context, Peer, string) error
 }
 
-func (a closingAuthority) CloseSession(ctx context.Context, peer Peer, session string) error {
+func (a *closingAuthority) CloseSession(ctx context.Context, peer Peer, session string) error {
 	return a.closeSession(ctx, peer, session)
 }
 
@@ -389,7 +389,7 @@ func TestSessionCloseRetriesOnlyAnUndecidedCall(t *testing.T) {
 					}
 					return nil
 				}}
-				(&Gateway{Authority: a}).finishConnection(ctx, conn, "old")
+				(&Gateway{Authority: &a}).finishConnection(ctx, conn, "old")
 				if tc.persistent {
 					if calls < 2 || !time.Now().Equal(deadline) {
 						t.Fatalf("close calls=%d, remaining time=%v", calls, time.Until(deadline))

@@ -265,6 +265,12 @@ type wireProblem struct {
 }
 
 func readProblem(response reply, guard protector) error {
+	return readProblemWithGone(response, guard, errcode.PLAN002)
+}
+
+// Plans and stream cursors share HTTP 410. Use the endpoint default only
+// when the response does not carry a valid registered problem.
+func readProblemWithGone(response reply, guard protector, gone errcode.Code) error {
 	const maxProblem = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(response.body, maxProblem+1))
 	var problem wireProblem
@@ -276,7 +282,7 @@ func readProblem(response reply, guard protector) error {
 	}
 	code := map[int]errcode.Code{
 		400: errcode.REQ001, 401: errcode.AUTH001, 403: errcode.AUTH002, 404: errcode.RES001,
-		406: errcode.REQ005, 409: errcode.RES002, 410: errcode.PLAN002, 412: errcode.PLAN001,
+		406: errcode.REQ005, 409: errcode.RES002, 410: gone, 412: errcode.PLAN001,
 		413: errcode.REQ003, 415: errcode.REQ004, 422: errcode.REQ006, 428: errcode.PLAN006,
 		429: errcode.AUTH004, 503: errcode.PLATFORM002,
 	}[response.status]

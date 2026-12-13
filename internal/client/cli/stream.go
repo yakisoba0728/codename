@@ -94,12 +94,7 @@ func (s *session) consumeStream(response reply, guard protector, cursor string, 
 	defer func() { _ = response.body.Close() }()
 	result := streamResult{cursor: cursor}
 	if response.status != 200 {
-		err := readProblem(response, guard)
-		// A 410 on either stream always refers to the cursor.
-		if response.status == 410 && !errors.Is(err, errcode.STREAM001) {
-			err = issue(errcode.STREAM001, "", "")
-		}
-		return result, err
+		return result, readProblemWithGone(response, guard, errcode.STREAM001)
 	}
 	if media(response.mime) != ndjsonType {
 		return result, issue(errcode.PLATFORM001, "response", "")
