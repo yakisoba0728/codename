@@ -250,7 +250,9 @@ class Suite:
 
     def routing(self):
         log = self.evidence / "routing.log"
-        code = command(["deploy/lab/access/run.sh"], self.env, log)
+        # The lab builds its binaries, runs a 12-minute Go suite and then
+        # cleans up its Docker resources before the harness checks for residue.
+        code = command(["deploy/lab/access/run.sh"], self.env, log, timeout=900)
         check(not code and "--- PASS: TestTraefikAccessBoundaries" in log.read_text(), "Traefik 관리·앱 경계 미통과")
         return {"log": log.name}
 
