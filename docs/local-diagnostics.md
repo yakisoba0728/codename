@@ -21,11 +21,11 @@ codename doctor -o json
 
 ## 설치 호스트에서 추가 확인
 
-모든 경로는 절대 경로로 지정한다. 아래 예의 1GiB는 운영자가 정한 기준의 예시다. 실제로 쓰는 볼륨과 필요한 여유 공간에 맞춰 값을 바꾼다.
+모든 경로는 절대 경로로 지정한다. 아래 예는 [컨트롤 플레인 설치](control-plane-install.md) 직후 설정 파일이 있는 파일시스템에 1GiB 이상 여유가 있는지 확인한다. PostgreSQL이나 워크로드가 별도 볼륨에 있으면 그 볼륨에 이미 존재하는 디렉터리를 `--state-dir`에 지정해 각각 검사한다. 여유 공간 기준은 운영 환경에 맞춰 조정한다.
 
 ```sh
 codename doctor --config-root /etc/codename \
-  --state-dir /var/lib/codename --min-free-bytes 1073741824 -o json
+  --state-dir /etc/codename --min-free-bytes 1073741824 -o json
 ```
 
 | 인수 | 점검 내용 | 직접 확인해야 할 사항 |
