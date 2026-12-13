@@ -307,8 +307,11 @@ class Suite:
         if name in ("e2e-03", "e2e-06"):
             check_builder_images(self.env)
             env["CODENAME_TEST_BUILDKIT"] = "1"
+        # Ten deploy/rollback cycles, setup and cleanup share the Go process
+        # timeout. Each rollback still has its own 60 s deadline in TestE2E09.
+        timeout = 1200 if name == "e2e-09" else 900
         return self.go(name, ("TestE2E" + name.removeprefix("e2e-"),), "./test/e2e", tags="deploy,integration",
-                       timeout=900, extra_env=env, journey=True)
+                       timeout=timeout, extra_env=env, journey=True)
 
     def issued_routes(self, env):
         """E2E-04 issues both runtimes' route certificates on the product path: Docker through the edge's ACME order to
