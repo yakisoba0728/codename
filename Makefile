@@ -92,5 +92,5 @@ test-release: ## 출시 전 전체 실환경 시험 (모든 그룹)
 release-local-candidate: ## 고정 SHA에서 로컬 서명 후보 빌드
 	@./scripts/release/local-candidate.sh "$${CANDIDATE_SHA:?CANDIDATE_SHA에 40자리 커밋 SHA를 지정하세요.}"
 
-test-perf-%: ## 성능 측정 (edge, dind, cp, queue, revocation, k3s-gateway, k3s-ingress, mixed, onboarding, outage)
+test-perf-%: ## 성능 측정 (edge, dind, cp, queue, revocation, k3s-gateway, k3s-ingress, mixed)
 	@umask 022 && python3 -E -B test/e2e/run_performance.py $*
