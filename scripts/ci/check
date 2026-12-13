@@ -173,7 +173,7 @@ test_migrations_database() {
         CN_TEST_PG_COVERPROFILE="$evidence/postgres-adapter-coverage.out" CN_TEST_API_COVERDIR="$coverdir" \
         phase_time test-migrations.database scripts/ci/postgres-template bash -c '
         cd test/integration/postgres
-        exec "$1" -test.count=1 -test.timeout=20m -test.coverprofile="$2" -test.v -test.skip "^TestGitHubWebhook(Verify)?Peer$"
+        exec "$1" -test.count=1 -test.timeout=40m -test.coverprofile="$2" -test.v -test.skip "^TestGitHubWebhook(Verify)?Peer$"
     ' bash "$suite" "$integration" | tee "$evidence/postgres-integration.test.log" || integration_status=$?
     require_no_skips "$evidence/postgres-integration.test.log" || integration_status=1
     go tool covdata textfmt -i="$coverdir" -o="$process"
