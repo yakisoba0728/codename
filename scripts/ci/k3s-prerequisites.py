@@ -79,11 +79,16 @@ def gateway_install(lock, fd):
         checked("curl", "-fsSL", "--max-time", "45", "-o", manifest,
                 f"https://github.com/kubernetes-sigs/gateway-api/releases/download/{version}/standard-install.yaml")
         verify(manifest, digest)
-        # Apply the ownership label together with each CRD, policy and binding.
-        rendered = checked("kubectl", "label", "--local", "-f", manifest, f"{GATEWAY_OWNER}=true", "-o", "yaml",
-                           capture_output=True).stdout
-        checked("kubectl", "apply", "--server-side", "--field-manager=codename-lab", "-f", "-",
-                input=rendered, fd=fd)
+        # kubectl label --local -o yaml can concatenate multiple resources
+        # without document separators. Kustomize keeps every CRD, policy and
+        # binding distinct and adds ownership without changing selectors.
+        (manifest.parent / "kustomization.yaml").write_text(json.dumps({
+            "apiVersion": "kustomize.config.k8s.io/v1beta1",
+            "kind": "Kustomization",
+            "resources": [manifest.name],
+            "labels": [{"pairs": {GATEWAY_OWNER: "true"}}],
+        }))
+        checked("kubectl", "apply", "--server-side", "--field-manager=codename-lab", "-k", scratch, fd=fd)
         checked("kubectl", "wait", "--for=condition=Established", "--timeout=90s",
                 *(f"crd/{name}" for name in GATEWAY_CRDS))
 
