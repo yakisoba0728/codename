@@ -25,6 +25,8 @@ sudo systemd-sysusers /etc/sysusers.d/codename-builder.conf
 
 `artifactDir`은 서비스 소유의 0700 디렉터리이며, 여유 공간 판정에 출력과 캐시를 모두 반영할 수 있도록 Docker 데이터와 같은 파일시스템에 둔다. 빌드 소스 체크아웃은 `TMPDIR` 아래에 만들어지고 호스트 Docker 엔진이 이를 bind 마운트한다. 서비스의 `PrivateTmp=yes` 때문에 `/tmp`는 엔진에서 보이지 않으므로, 유닛은 `TMPDIR`을 상태 디렉터리의 `tmp`(0700, `/var/lib/codename-builder/tmp`)로 지정한다. `builder.env`에서 `TMPDIR`을 `/tmp`나 `/var/tmp` 아래로 바꾸지 않는다. systemd는 빌더 에이전트가 실패하면 재기동한다. 에이전트는 이전 세션을 정리하고 중단된 시도의 저널을 닫은 뒤 두 격리 층을 확인할 때까지 빌드를 보류한다.
 
+빌더는 빌드마다 호스트 `INPUT`·`FORWARD`·`DOCKER-USER` 체인의 맨 앞에 자신의 규칙을 넣고, 빌드 중 다른 규칙이 그 앞에 오면 격리를 확인할 수 없으므로 빌드를 취소하고 보류한다. 오류에는 `unexpected rule ahead of the INPUT hook`과 앞선 규칙이 남는다. k3s(kube-router)처럼 자기 규칙을 체인 맨 앞에 다시 넣는 방화벽 관리자가 같은 호스트에 있으면 빌드가 이렇게 반복해서 보류되므로, 빌더는 그런 구성요소가 없는 전용 호스트에서 실행한다.
+
 서비스를 시작하기 전에 런타임 구성의 `dockerSocket`이 가리키는 전용 Docker 엔진에 아래 두 이미지를 적재한다. `<빌더 Docker 소켓 절대 경로>`는 실제 경로로 바꾼다. 빌더는 실행 중 이미지를 자동으로 가져오지 않는다.
 
 ```sh

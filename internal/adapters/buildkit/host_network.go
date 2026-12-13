@@ -69,13 +69,22 @@ func scopedHostRules(rules, bridge string) (string, error) {
 		if line == wanted[chain] {
 			found[chain] = true
 		} else if !otherBuilderRule(fields, bridge) {
-			return "", fmt.Errorf("%w: unexpected rule ahead of the %s hook", ErrBuild, chain)
+			// Name the rule: another firewall manager (kube-router, ufw) that keeps its jump first is the usual cause.
+			return "", fmt.Errorf("%w: unexpected rule ahead of the %s hook: %q", ErrBuild, chain, truncateRule(line))
 		}
 	}
 	if len(found) != len(wanted) || policy.Len() == 0 {
 		return "", fmt.Errorf("%w: missing a host hook or the builder chain", ErrBuild)
 	}
 	return policy.String(), nil
+}
+
+func truncateRule(line string) string {
+	const limit = 160
+	if len(line) <= limit {
+		return line
+	}
+	return strings.ToValidUTF8(line[:limit], "") + "..."
 }
 
 func otherBuilderRule(fields []string, bridge string) bool {

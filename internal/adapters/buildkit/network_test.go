@@ -71,6 +71,17 @@ func TestHostFilterRejectsRulesPrecedingTheIsolatedBuilder(t *testing.T) {
 			t.Fatalf("preemptive %s rule was accepted: %v", chain, err)
 		}
 	}
+	// A firewall manager that keeps its own jump first (kube-router on a k3s node) is named in the hold reason.
+	const manager = `-A INPUT -m comment --comment "kube-router netpol - 4IA2OSFRMVNDXBVV" -j KUBE-ROUTER-INPUT`
+	_, err := scopedHostRules(manager+"\n"+rules, bridge)
+	if !errors.Is(err, ErrBuild) || !strings.Contains(err.Error(), "ahead of the INPUT hook") ||
+		!strings.Contains(err.Error(), "KUBE-ROUTER-INPUT") {
+		t.Fatalf("foreign leading rule was not named: %v", err)
+	}
+	long := "-A INPUT -m comment --comment \"" + strings.Repeat("x", 400) + "\" -j ACCEPT"
+	if _, err := scopedHostRules(long+"\n"+rules, bridge); err == nil || len(err.Error()) > 300 {
+		t.Fatalf("long foreign rule was not bounded: %v", err)
+	}
 }
 
 // TestBuildHoldsWhenAFilterLayerReadsBackChanged reads each network layer back with every rule in its place but the
