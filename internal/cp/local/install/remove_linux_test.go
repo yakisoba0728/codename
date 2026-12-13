@@ -25,6 +25,17 @@ func TestServiceRemovalOnlyUnlinksExactBootEntries(t *testing.T) {
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
+	checkManagedBootLinks(t, base, link)
+	if err := os.WriteFile(link, []byte("local"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if serviceLink(base, "worker", true) == nil || missing(link) {
+		t.Fatal("removed a regular file")
+	}
+}
+
+func checkManagedBootLinks(t *testing.T, base, link string) {
+	t.Helper()
 	for _, target := range []string{"../" + unit(""), filepath.Join(base, unit(""))} {
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
@@ -43,11 +54,5 @@ func TestServiceRemovalOnlyUnlinksExactBootEntries(t *testing.T) {
 		if !missing(link) {
 			t.Fatal("managed link was retained")
 		}
-	}
-	if err := os.WriteFile(link, []byte("local"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if serviceLink(base, "worker", true) == nil || missing(link) {
-		t.Fatal("removed a regular file")
 	}
 }

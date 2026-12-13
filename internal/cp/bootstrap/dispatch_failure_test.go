@@ -55,14 +55,19 @@ func TestSignerDenialAfterCancellationIsTheCancellation(t *testing.T) {
 			if signed != 1 || checked != 1 || !errors.Is(err, tc.want) {
 				t.Fatalf("sign calls=%d checks=%d error=%v, want %v", signed, checked, err, tc.want)
 			}
-			if errors.Is(tc.want, errcode.WORK003) {
-				if errors.Is(err, cpipc.ErrDenied) {
-					t.Fatal("a cancelled step still qualifies for a signing retry")
-				}
-			} else if dispatchFailure(err) != "signer-denied" || errors.Is(err, errcode.WORK003) {
-				t.Fatalf("wrong disposition for an unconfirmed cancellation: %v", err)
-			}
+			checkSignerDisposition(t, tc.want, err)
 		})
+	}
+}
+
+func checkSignerDisposition(t *testing.T, want, err error) {
+	t.Helper()
+	if errors.Is(want, errcode.WORK003) {
+		if errors.Is(err, cpipc.ErrDenied) {
+			t.Fatal("a cancelled step still qualifies for a signing retry")
+		}
+	} else if dispatchFailure(err) != "signer-denied" || errors.Is(err, errcode.WORK003) {
+		t.Fatalf("wrong disposition for an unconfirmed cancellation: %v", err)
 	}
 }
 

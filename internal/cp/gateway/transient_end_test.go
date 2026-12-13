@@ -373,32 +373,37 @@ func TestSessionCloseRetriesOnlyAnUndecidedCall(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				ctx, cancel := context.WithCancel(t.Context())
-				cancel()
-				conn := &connection{peer: testPeer()}
-				deadline := conn.closeDeadline()
-				calls := 0
-				a := closingAuthority{closeSession: func(ctx context.Context, peer Peer, session string) error {
-					calls++
-					until, ok := ctx.Deadline()
-					if !ok || !until.Equal(deadline) || ctx.Err() != nil || peer.Identity != conn.peer.Identity || session != "old" {
-						t.Fatal("close changed the session or the shared deadline")
-					}
-					if calls == 1 || tc.persistent {
-						return tc.err
-					}
-					return nil
-				}}
-				(&Gateway{Authority: &a}).finishConnection(ctx, conn, "old")
-				if tc.persistent {
-					if calls < 2 || !time.Now().Equal(deadline) {
-						t.Fatalf("close calls=%d, remaining time=%v", calls, time.Until(deadline))
-					}
-				} else if tc.err == cpipc.ErrDenied && calls != 1 || tc.err == cpipc.ErrUnavailable && calls != 2 {
-					t.Fatalf("close calls=%d after %v", calls, tc.err)
-				}
+				checkSessionClose(t, tc.err, tc.persistent)
 			})
 		})
+	}
+}
+
+func checkSessionClose(t *testing.T, first error, persistent bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	conn := &connection{peer: testPeer()}
+	deadline := conn.closeDeadline()
+	calls := 0
+	a := closingAuthority{closeSession: func(ctx context.Context, peer Peer, session string) error {
+		calls++
+		until, ok := ctx.Deadline()
+		if !ok || !until.Equal(deadline) || ctx.Err() != nil || peer.Identity != conn.peer.Identity || session != "old" {
+			t.Fatal("close changed the session or the shared deadline")
+		}
+		if calls == 1 || persistent {
+			return first
+		}
+		return nil
+	}}
+	(&Gateway{Authority: &a}).finishConnection(ctx, conn, "old")
+	if persistent {
+		if calls < 2 || !time.Now().Equal(deadline) {
+			t.Fatalf("close calls=%d, remaining time=%v", calls, time.Until(deadline))
+		}
+	} else if errors.Is(first, cpipc.ErrDenied) && calls != 1 || errors.Is(first, cpipc.ErrUnavailable) && calls != 2 {
+		t.Fatalf("close calls=%d after %v", calls, first)
 	}
 }
 

@@ -100,6 +100,11 @@ func TestBoundRouteSurvivesRestartAndRejectsMismatchedTransition(t *testing.T) {
 		}
 	})
 	loaded[0] = "http://10.2.0.1:8080"
+	checkTransitionRecovery(t, renderer, f, apply, next, want)
+}
+
+func checkTransitionRecovery(t *testing.T, renderer *Renderer, f *fixture, apply func(work.RouteIntent, work.Digest) error, next work.RouteIntent, want work.Digest) {
+	t.Helper()
 	renderer.probeTimeout = 100 * time.Millisecond
 	renderer.probe = func(context.Context, runtime.ApprovedHostname) (ProbeResponse, error) {
 		return ProbeResponse{}, errors.New("edge unreachable")

@@ -30,21 +30,26 @@ func TestProblemGuideMatchesRegistry(t *testing.T) {
 			t.Fatalf("unknown or repeated code %s", code)
 		}
 		seen[code] = true
-		status := strconv.Itoa(entry.HTTPStatus)
-		if status == "0" {
-			status = "—"
-		}
-		retry := "아니요"
-		if entry.Retryable {
-			retry = "예"
-		}
-		if fields[2] != status || fields[3] != strconv.Itoa(entry.CLIExit) || fields[4] == "" || fields[5] == "" || fields[6] != retry {
-			t.Errorf("%s has stale status, exit code, guidance or retry policy", code)
-		}
+		checkGuideEntry(t, code, entry, fields)
 	}
 	for code := range registry {
 		if !seen[code] {
 			t.Errorf("missing %s in problems.md", code)
 		}
+	}
+}
+
+func checkGuideEntry(t *testing.T, code Code, entry Entry, fields []string) {
+	t.Helper()
+	status := strconv.Itoa(entry.HTTPStatus)
+	if status == "0" {
+		status = "—"
+	}
+	retry := "아니요"
+	if entry.Retryable {
+		retry = "예"
+	}
+	if fields[2] != status || fields[3] != strconv.Itoa(entry.CLIExit) || fields[4] == "" || fields[5] == "" || fields[6] != retry {
+		t.Errorf("%s has stale status, exit code, guidance or retry policy", code)
 	}
 }

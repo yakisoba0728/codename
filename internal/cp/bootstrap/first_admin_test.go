@@ -311,54 +311,64 @@ func TestFirstAdminReadOnlyAndInputValidation(t *testing.T) {
 func TestFirstAdminBeginWithoutUsableChallenge(t *testing.T) {
 	for _, failure := range []string{"expired", "publish", "no response"} {
 		t.Run(failure, func(t *testing.T) {
-			f := newAdminFixture(t)
-			cfg := f.firstAdmin
-			cfg.runAs = func(ctx context.Context, uid int, args []string, input []byte) ([]byte, error) {
-				data, err := f.request(ctx, uid, args, input)
-				if len(input) == 0 {
-					return data, err
-				}
-				switch failure {
-				case "expired":
-					var reply rest.LocalSetupReply
-					if err := json.Unmarshal(data, &reply); err != nil || reply.Challenge == nil {
-						t.Fatal("invalid fixture challenge")
-					}
-					reply.Challenge.ExpiresAt = time.Now().Add(-time.Minute)
-					return json.Marshal(reply)
-				case "publish":
-					// Block the rename after the API accepted begin.
-					if err := os.Mkdir(f.tokenFile+".pending", 0o700); err != nil {
-						t.Fatal(err)
-					}
-				case "no response":
-					return nil, io.ErrUnexpectedEOF
-				}
-				return data, err
-			}
-			_, err := cfg.run(t.Context())
-			if err == nil || len(f.writes) != 1 {
-				t.Fatal("expected one failed begin")
-			}
-			if failure == "no response" {
-				if data, readErr := os.ReadFile(f.tokenFile); readErr != nil || string(data) != f.token || !strings.Contains(err.Error(), "--status") {
-					t.Fatal("an ambiguous begin must preserve the token and suggest status")
-				}
-				return
-			}
-			if !errors.Is(err, errRenewSetup) {
-				t.Fatal("expected guidance to issue a new token")
-			}
-			if failure == "publish" {
-				if err := os.Remove(f.tokenFile + ".pending"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if result, err := f.statusCommand().run(t.Context()); err != nil || result.Next != "renew" {
-				t.Fatal("status offered a consumed token or expired challenge")
-			}
+			checkUnusableChallenge(t, failure)
 		})
 	}
+}
+
+func checkUnusableChallenge(t *testing.T, failure string) {
+	t.Helper()
+	f := newAdminFixture(t)
+	cfg := f.firstAdmin
+	cfg.runAs = func(ctx context.Context, uid int, args []string, input []byte) ([]byte, error) {
+		data, err := f.request(ctx, uid, args, input)
+		if len(input) == 0 {
+			return data, err
+		}
+		return interruptChallenge(t, f, failure, data, err)
+	}
+	_, err := cfg.run(t.Context())
+	if err == nil || len(f.writes) != 1 {
+		t.Fatal("expected one failed begin")
+	}
+	if failure == "no response" {
+		if data, readErr := os.ReadFile(f.tokenFile); readErr != nil || string(data) != f.token || !strings.Contains(err.Error(), "--status") {
+			t.Fatal("an ambiguous begin must preserve the token and suggest status")
+		}
+		return
+	}
+	if !errors.Is(err, errRenewSetup) {
+		t.Fatal("expected guidance to issue a new token")
+	}
+	if failure == "publish" {
+		if err := os.Remove(f.tokenFile + ".pending"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if result, err := f.statusCommand().run(t.Context()); err != nil || result.Next != "renew" {
+		t.Fatal("status offered a consumed token or expired challenge")
+	}
+}
+
+func interruptChallenge(t *testing.T, f *adminFixture, failure string, data []byte, err error) ([]byte, error) {
+	t.Helper()
+	switch failure {
+	case "expired":
+		var reply rest.LocalSetupReply
+		if err := json.Unmarshal(data, &reply); err != nil || reply.Challenge == nil {
+			t.Fatal("invalid fixture challenge")
+		}
+		reply.Challenge.ExpiresAt = time.Now().Add(-time.Minute)
+		return json.Marshal(reply)
+	case "publish":
+		// Block the rename after the API accepted begin.
+		if err := os.Mkdir(f.tokenFile+".pending", 0o700); err != nil {
+			t.Fatal(err)
+		}
+	case "no response":
+		return nil, io.ErrUnexpectedEOF
+	}
+	return data, err
 }
 
 func TestFirstAdminReadyAfterInterruption(t *testing.T) {

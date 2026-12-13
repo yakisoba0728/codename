@@ -78,21 +78,7 @@ func TestWaitReturnsRegisteredFailureCode(t *testing.T) {
 		{"E-UNKNOWN-001", "E-UNKNOWN-001", 8},
 	} {
 		t.Run(tc.want+"_"+tc.code, func(t *testing.T) {
-			options := optionsFor(t, func(w http.ResponseWriter, r *http.Request) {
-				switch r.URL.Path {
-				case operationPath + "/stream":
-					w.Header().Set("Content-Type", "application/x-ndjson")
-					_, _ = fmt.Fprintln(w, `{"kind":"end","at":"2026-12-03T00:00:20Z","reason":"complete"}`)
-				case operationPath:
-					body := operationJSON("Failed")
-					if tc.code != "" {
-						body = strings.TrimSuffix(body, "}}") + `,"problem":{"code":` + fmt.Sprintf("%q", tc.code) + `}}}`
-					}
-					respond(w, 200, body)
-				default:
-					t.Errorf("unexpected request %s", r.URL.Path)
-				}
-			}, map[string]string{})
+			options := failedOperationOptions(t, tc.code)
 			result := invoke(t, options, "operation", "wait", appID, "-o", "json")
 			requireStatus(t, result, tc.exit)
 			if tc.code == "" || tc.code == "E-UNKNOWN-001" {
@@ -105,6 +91,25 @@ func TestWaitReturnsRegisteredFailureCode(t *testing.T) {
 			}
 		})
 	}
+}
+
+func failedOperationOptions(t *testing.T, code string) cli.Options {
+	t.Helper()
+	return optionsFor(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case operationPath + "/stream":
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			_, _ = fmt.Fprintln(w, `{"kind":"end","at":"2026-12-03T00:00:20Z","reason":"complete"}`)
+		case operationPath:
+			body := operationJSON("Failed")
+			if code != "" {
+				body = strings.TrimSuffix(body, "}}") + `,"problem":{"code":` + fmt.Sprintf("%q", code) + `}}}`
+			}
+			respond(w, 200, body)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}, map[string]string{})
 }
 
 // R-1 (wave3 residuals): the human card of a Failed operation without a

@@ -644,33 +644,43 @@ func TestUPF11CandidateExpand(t *testing.T) {
 		message := "goose migration=0157 exit=1 reason=55P03 " + migrationAdvice("55P03")
 		report := "upgrade expand " + nextVersion + ": " + message + "\n"
 		_, err := expand(t, t.Context(), map[string]string{"report": report}, nil, time.Millisecond)
-		var failure migrationFailure
-		if !errors.Is(err, execargv.ErrRun) || !errors.As(err, &failure) || err.Error() != message {
-			t.Fatalf("lost the migration report: %v", err)
-		}
-		for _, raw := range []string{report + "private", strings.Replace(report, nextVersion, priorVersion, 1),
-			strings.Replace(report, "55P03", "arbitrary", 1), "private"} {
-			if got := candidateFailure(failure.cause, nextVersion, []byte(raw)); got.Error() != execargv.ErrRun.Error() {
-				t.Fatalf("accepted unknown report: %v", got)
-			}
-		}
+		checkMigrationFailureReport(t, err, message, report)
 	})
 	t.Run("swapped-before-expand", func(t *testing.T) {
-		dir := fixture(t, exe)
-		instruct(t, dir, map[string]string{"swap": "backup " + nextVersion})
-		until := time.Now().Add(72 * time.Hour)
-		run := Coordinator{
-			Host: fixtureHost(dir), Now: time.Now,
-			Fence: DatabaseFence{Store: fileFence{path: filepath.Join(dir, "fence.json")}, Installation: fixtureInstallation},
-		}
-		view := binaryView{update.Release{Version: nextVersion, MinSafeVersion: priorVersion, PublishedAt: until.Add(-120 * time.Hour), CompatibleUntil: until}}
-		err := run.Apply(t.Context(), view, false)
-		state := inspect(t, dir)
-		if !errors.Is(err, ErrCandidate) || state.locked || state.open || state.binary != priorVersion || state.expands != nil ||
-			!reflect.DeepEqual(state.trail, []string{"#1:started@backup", "#1:failed@verification"}) {
-			t.Fatalf("candidate swapped before expand: %v %+v", err, state)
-		}
+		checkSwappedBeforeExpand(t, exe)
 	})
+}
+
+func checkMigrationFailureReport(t *testing.T, err error, message, report string) {
+	t.Helper()
+	var failure migrationFailure
+	if !errors.Is(err, execargv.ErrRun) || !errors.As(err, &failure) || err.Error() != message {
+		t.Fatalf("lost the migration report: %v", err)
+	}
+	for _, raw := range []string{report + "private", strings.Replace(report, nextVersion, priorVersion, 1),
+		strings.Replace(report, "55P03", "arbitrary", 1), "private"} {
+		if got := candidateFailure(failure.cause, nextVersion, []byte(raw)); got.Error() != execargv.ErrRun.Error() {
+			t.Fatalf("accepted unknown report: %v", got)
+		}
+	}
+}
+
+func checkSwappedBeforeExpand(t *testing.T, exe string) {
+	t.Helper()
+	dir := fixture(t, exe)
+	instruct(t, dir, map[string]string{"swap": "backup " + nextVersion})
+	until := time.Now().Add(72 * time.Hour)
+	run := Coordinator{
+		Host: fixtureHost(dir), Now: time.Now,
+		Fence: DatabaseFence{Store: fileFence{path: filepath.Join(dir, "fence.json")}, Installation: fixtureInstallation},
+	}
+	view := binaryView{update.Release{Version: nextVersion, MinSafeVersion: priorVersion, PublishedAt: until.Add(-120 * time.Hour), CompatibleUntil: until}}
+	err := run.Apply(t.Context(), view, false)
+	state := inspect(t, dir)
+	if !errors.Is(err, ErrCandidate) || state.locked || state.open || state.binary != priorVersion || state.expands != nil ||
+		!reflect.DeepEqual(state.trail, []string{"#1:started@backup", "#1:failed@verification"}) {
+		t.Fatalf("candidate swapped before expand: %v %+v", err, state)
+	}
 }
 
 // R6DV-008: goose receives the embedded SQL and the migrator URL through a

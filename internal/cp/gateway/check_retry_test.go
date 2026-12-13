@@ -80,47 +80,52 @@ func TestReceiptRetriesOnlyTheAckLookupWithinOneWait(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				peer := testPeer()
-				cp := &agentwire.HelloResult{SessionId: "00000000-0000-4000-8000-000000000005"}
-				l := live{peer: peer, hello: peer.Identity, checkpoint: cp}
-				ack := &agentwire.ReceiptAck{CommittedReportSequence: 1}
-				receipt := receiptFixture(peer, cp.SessionId)
-				receipt.ReportProof.ReportSequence = 1
-				calls := 0
-				start := time.Now()
-				inbox := &receiptInbox{}
-				authority := &gatewayAuthority{await: func(ctx context.Context) (*agentwire.ReceiptAck, error) {
-					calls++
-					if until, ok := ctx.Deadline(); !ok || until.After(start.Add(agentwire.ReceiptAckWait)) || ctx.Err() != nil {
-						t.Fatalf("ack lookup %d outside the original wait", calls)
-					}
-					if calls == 1 || tc.persistent {
-						return nil, tc.first
-					}
-					return ack, nil
-				}}
-				g := &Gateway{Authority: authority, Inbox: inbox}
-				s, wire := testStream()
-				err := g.receipt(t.Context(), s, l, receipt)
-				if inbox.calls != 1 || endReason(err) != tc.reason {
-					t.Fatalf("inserts=%d end=%v reason=%s", inbox.calls, err, endReason(err))
-				}
-				switch tc.reason {
-				case "none":
-					if err != nil || calls != 2 || len(wire.out) != 1 || wire.out[0] != ack {
-						t.Fatalf("recovery: calls=%d sent=%d err=%v", calls, len(wire.out), err)
-					}
-				case reasonAuthorityDenied:
-					if !agentwire.IsDenied(err) || calls != 1 || len(wire.out) != 0 {
-						t.Fatalf("refusal: calls=%d sent=%d err=%v", calls, len(wire.out), err)
-					}
-				case reasonAckUnavailable:
-					if !agentwire.IsUnavailable(err) || calls < 2 || len(wire.out) != 0 || time.Since(start) != agentwire.ReceiptAckWait {
-						t.Fatalf("timeout: calls=%d sent=%d err=%v elapsed=%v", calls, len(wire.out), err, time.Since(start))
-					}
-				}
+				checkReceiptRetry(t, tc.first, tc.persistent, tc.reason)
 			})
 		})
+	}
+}
+
+func checkReceiptRetry(t *testing.T, first error, persistent bool, reason string) {
+	t.Helper()
+	peer := testPeer()
+	cp := &agentwire.HelloResult{SessionId: "00000000-0000-4000-8000-000000000005"}
+	l := live{peer: peer, hello: peer.Identity, checkpoint: cp}
+	ack := &agentwire.ReceiptAck{CommittedReportSequence: 1}
+	receipt := receiptFixture(peer, cp.SessionId)
+	receipt.ReportProof.ReportSequence = 1
+	calls := 0
+	start := time.Now()
+	inbox := &receiptInbox{}
+	authority := &gatewayAuthority{await: func(ctx context.Context) (*agentwire.ReceiptAck, error) {
+		calls++
+		if until, ok := ctx.Deadline(); !ok || until.After(start.Add(agentwire.ReceiptAckWait)) || ctx.Err() != nil {
+			t.Fatalf("ack lookup %d outside the original wait", calls)
+		}
+		if calls == 1 || persistent {
+			return nil, first
+		}
+		return ack, nil
+	}}
+	g := &Gateway{Authority: authority, Inbox: inbox}
+	s, wire := testStream()
+	err := g.receipt(t.Context(), s, l, receipt)
+	if inbox.calls != 1 || endReason(err) != reason {
+		t.Fatalf("inserts=%d end=%v reason=%s", inbox.calls, err, endReason(err))
+	}
+	switch reason {
+	case "none":
+		if err != nil || calls != 2 || len(wire.out) != 1 || wire.out[0] != ack {
+			t.Fatalf("recovery: calls=%d sent=%d err=%v", calls, len(wire.out), err)
+		}
+	case reasonAuthorityDenied:
+		if !agentwire.IsDenied(err) || calls != 1 || len(wire.out) != 0 {
+			t.Fatalf("refusal: calls=%d sent=%d err=%v", calls, len(wire.out), err)
+		}
+	case reasonAckUnavailable:
+		if !agentwire.IsUnavailable(err) || calls < 2 || len(wire.out) != 0 || time.Since(start) != agentwire.ReceiptAckWait {
+			t.Fatalf("timeout: calls=%d sent=%d err=%v elapsed=%v", calls, len(wire.out), err, time.Since(start))
+		}
 	}
 }
 
