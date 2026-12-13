@@ -315,12 +315,13 @@ func (s *fullStack) build() {
 				}
 			}
 			require(s.t, os.WriteFile(s.binary(name), data, 0o755))
-			continue
+		} else {
+			out, err := execargv.RunProductFixtureGo(s.ctx, "build", "-o", s.binary(name), module+"cmd/"+name)
+			if err != nil {
+				s.t.Fatalf("build %s: %v: %s", name, err, redacted(out))
+			}
 		}
-		out, err := execargv.RunProductFixtureGo(s.ctx, "build", "-o", s.binary(name), module+"cmd/"+name)
-		if err != nil {
-			s.t.Fatalf("build %s: %v: %s", name, err, redacted(out))
-		}
+		// Bind-mounted binaries must be executable by the role UID even under umask 077.
 		require(s.t, os.Chmod(s.binary(name), 0o755))
 	}
 }
