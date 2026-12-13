@@ -91,9 +91,7 @@ func AnalyzeRestart(request RestartRequest, targets []RestartTarget) (RestartRev
 			return RestartReview{}, err
 		}
 		seen[key] = true
-		if first, ok := placements[target.Placement]; ok && (first.Runtime != target.Runtime ||
-			first.Replicas != target.Replicas || first.Revision != target.Revision ||
-			first.IssuedOrdinal != target.IssuedOrdinal || first.Service != target.Service) {
+		if first, ok := placements[target.Placement]; ok && !first.samePlacement(target) {
 			return RestartReview{}, errcode.RES002
 		}
 		placements[target.Placement] = target
@@ -113,20 +111,15 @@ func AnalyzeRestart(request RestartRequest, targets []RestartTarget) (RestartRev
 	case len(review.Changes) > 500:
 		return RestartReview{}, errcode.REQ006
 	}
-	for id, target := range placements {
-		// Docker restarts every occupied slot. A single connector rolls all Pods.
-		want := target.Replicas
-		if target.Runtime == work.RuntimeKubernetes {
-			if want > work.MaxKubernetesReplicas {
-				return RestartReview{}, errcode.REQ006
-			}
-			want = 1
-		}
-		if counts[id] != want {
-			return RestartReview{}, errcode.WithDetail(errcode.RES002, "재시작할 배치의 전체 대상이 준비되어야 합니다.")
-		}
+	if err := checkRestartCoverage(placements, counts); err != nil {
+		return RestartReview{}, err
 	}
-	slices.SortFunc(review.Changes, func(a, b RestartChange) int {
+	sortRestartChanges(review.Changes, placements)
+	return review, nil
+}
+
+func sortRestartChanges(changes []RestartChange, placements map[work.ID]RestartTarget) {
+	slices.SortFunc(changes, func(a, b RestartChange) int {
 		// A Docker Shift must be step 4n+2. Connector restarts take one
 		// command each, so put them after the four-command Docker groups.
 		if placements[a.Placement].Runtime != placements[b.Placement].Runtime {
@@ -140,7 +133,28 @@ func AnalyzeRestart(request RestartRequest, targets []RestartTarget) (RestartRev
 		}
 		return slices.Compare(a.Target[:], b.Target[:])
 	})
-	return review, nil
+}
+
+func checkRestartCoverage(placements map[work.ID]RestartTarget, counts map[work.ID]uint32) error {
+	for id, target := range placements {
+		// Docker restarts every occupied slot. A single connector rolls all Pods.
+		want := target.Replicas
+		if target.Runtime == work.RuntimeKubernetes {
+			if want > work.MaxKubernetesReplicas {
+				return errcode.REQ006
+			}
+			want = 1
+		}
+		if counts[id] != want {
+			return errcode.WithDetail(errcode.RES002, "재시작할 배치의 전체 대상이 준비되어야 합니다.")
+		}
+	}
+	return nil
+}
+
+func (first RestartTarget) samePlacement(target RestartTarget) bool {
+	return first.Runtime == target.Runtime && first.Replicas == target.Replicas && first.Revision == target.Revision &&
+		first.IssuedOrdinal == target.IssuedOrdinal && first.Service == target.Service
 }
 
 func (r RestartRequest) selects(target RestartTarget) bool {

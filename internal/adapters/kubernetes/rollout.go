@@ -271,6 +271,11 @@ func (e *Executor) switchRevision(ctx context.Context, active *core.Service, sta
 			return err
 		}
 	}
+	return e.finishSelectedSwitch(ctx, active, stamp, action, replicas)
+}
+
+func (e *Executor) finishSelectedSwitch(ctx context.Context, active *core.Service, stamp meta.ObjectMeta, action switchAction, replicas int32) error {
+	revision := action.RevisionID.String()
 	if active.Spec.Selector[revisionKey] != revision {
 		return errcode.WORK002
 	}

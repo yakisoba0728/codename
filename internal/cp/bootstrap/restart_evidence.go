@@ -167,15 +167,9 @@ func drainEvidence(installation work.ID, step postgres.ManagedStepEvidence, publ
 			return retiredInstance{}, readyCandidate{}, trust.ErrDenied
 		}
 		if candidate.Operation == (work.ID{}) {
-			if done.Operation != work.ID(step.Lease.Key.OperationID) || !matchesDockerPreparedStep(step, done.Step) ||
-				!ensuresRevision(done, step, step.RestartOrdinal) ||
-				!bytes.Equal(done.Input.GetEnsureRevision().GetImage().GetDigest(), step.ImageDigest[:]) {
-				return retiredInstance{}, readyCandidate{}, trust.ErrDenied
-			}
-			candidate = readyCandidate{
-				Operation: done.Operation, Agent: step.Agent, Resource: step.Resource, Revision: step.Revision, Prepared: done.Step,
-				WorkDigest: done.WorkDigest, ImageDigest: step.ImageDigest, Generation: work.Generation(step.Generation),
-				RestartOrdinal: step.RestartOrdinal,
+			candidate, err = preparedDrainCandidate(done, step)
+			if err != nil {
+				return retiredInstance{}, readyCandidate{}, err
 			}
 			continue
 		}
@@ -199,6 +193,19 @@ func drainEvidence(installation work.ID, step postgres.ManagedStepEvidence, publ
 		return target, candidate, nil
 	}
 	return retiredInstance{}, readyCandidate{}, trust.ErrDenied
+}
+
+func preparedDrainCandidate(done priorWork, step postgres.ManagedStepEvidence) (readyCandidate, error) {
+	if done.Operation != work.ID(step.Lease.Key.OperationID) || !matchesDockerPreparedStep(step, done.Step) ||
+		!ensuresRevision(done, step, step.RestartOrdinal) ||
+		!bytes.Equal(done.Input.GetEnsureRevision().GetImage().GetDigest(), step.ImageDigest[:]) {
+		return readyCandidate{}, trust.ErrDenied
+	}
+	return readyCandidate{
+		Operation: done.Operation, Agent: step.Agent, Resource: step.Resource, Revision: step.Revision, Prepared: done.Step,
+		WorkDigest: done.WorkDigest, ImageDigest: step.ImageDigest, Generation: work.Generation(step.Generation),
+		RestartOrdinal: step.RestartOrdinal,
+	}, nil
 }
 
 // proposedRetirement reads the instance a stored retirement input names.

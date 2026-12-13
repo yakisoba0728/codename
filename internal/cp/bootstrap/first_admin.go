@@ -345,19 +345,12 @@ func (cfg firstAdmin) complete(ctx context.Context, files adminFiles, pending *a
 		if err != nil {
 			return secretvalue.Value{}, err
 		}
-		if reply.Result == nil || reply.Result.SubjectRef == [16]byte{} || len(reply.Result.RecoveryCodes) != adminRecoveryCount {
-			return secretvalue.Value{}, errAdminFile
-		}
-		var output bytes.Buffer
-		defer func() { clear(output.Bytes()) }()
-		for _, value := range reply.Result.RecoveryCodes {
-			if !validAdminRecoveryCode([]byte(value)) {
-				return secretvalue.Value{}, errAdminFile
-			}
-			output.WriteString(value + "\n")
+		value, err := adminRecoveryCodes(reply)
+		if err != nil {
+			return secretvalue.Value{}, err
 		}
 		completed = true
-		return secretvalue.New(output.Bytes()), nil
+		return value, nil
 	})
 	if err != nil {
 		if !completed {
@@ -376,4 +369,19 @@ func (cfg firstAdmin) complete(ctx context.Context, files adminFiles, pending *a
 		return adminProgress{}, errors.New("등록은 완료됐지만 복구 코드 파일을 디스크에 기록했는지 확인할 수 없습니다")
 	}
 	return cfg.done(files)
+}
+
+func adminRecoveryCodes(reply rest.LocalSetupReply) (secretvalue.Value, error) {
+	if reply.Result == nil || reply.Result.SubjectRef == [16]byte{} || len(reply.Result.RecoveryCodes) != adminRecoveryCount {
+		return secretvalue.Value{}, errAdminFile
+	}
+	var output bytes.Buffer
+	defer func() { clear(output.Bytes()) }()
+	for _, value := range reply.Result.RecoveryCodes {
+		if !validAdminRecoveryCode([]byte(value)) {
+			return secretvalue.Value{}, errAdminFile
+		}
+		output.WriteString(value + "\n")
+	}
+	return secretvalue.New(output.Bytes()), nil
 }

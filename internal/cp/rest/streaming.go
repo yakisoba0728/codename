@@ -286,15 +286,7 @@ func readLogPage(ctx context.Context, stream *observability.Stream) (server.GetA
 			}
 			gaps = append(gaps, row)
 		case "end":
-			switch header.Reason {
-			case "revoked":
-				return errcode.AUTH002
-			case "unavailable", "deadline":
-				return errcode.PLATFORM002
-			case "limit":
-				page.Truncated = true
-			}
-			return nil
+			return finishLogPage(&page, header.Reason)
 		}
 		// Reserve time for the final authorization and JSON response. Return
 		// a resumable prefix instead of dropping gaps or losing the whole page.
@@ -310,4 +302,16 @@ func readLogPage(ctx context.Context, stream *observability.Stream) (server.GetA
 		page.Gaps = &gaps
 	}
 	return page, err
+}
+
+func finishLogPage(page *server.GetAppLogs200JSONResponse, reason string) error {
+	switch reason {
+	case "revoked":
+		return errcode.AUTH002
+	case "unavailable", "deadline":
+		return errcode.PLATFORM002
+	case "limit":
+		page.Truncated = true
+	}
+	return nil
 }

@@ -72,17 +72,7 @@ func (s *Store) StartBackupJob(ctx context.Context, job BackupJob) (ports.LeaseF
 	}
 	var held bool
 	err = s.inWorkerTx(ctx, job.key.OrganizationID, func(_ pgx.Tx, q *sqlgen.Queries) error {
-		state, err := s.lockOperation(ctx, q, job.key)
-		if err != nil {
-			return err
-		}
-		if err := runnableOperation(state); err != nil {
-			return err
-		}
-		if err := s.checkBackupLease(ctx, q, fence); err != nil {
-			return err
-		}
-		reason, err := s.backupJobHoldReason(ctx, q, job, state.Phase)
+		reason, err := s.lockBackupJob(ctx, q, job, fence)
 		if err != nil {
 			return err
 		}
@@ -104,6 +94,20 @@ func (s *Store) StartBackupJob(ctx context.Context, job BackupJob) (ports.LeaseF
 		err = errcode.WORK002
 	}
 	return fence, grant, err
+}
+
+func (s *Store) lockBackupJob(ctx context.Context, q *sqlgen.Queries, job BackupJob, fence ports.LeaseFence) (string, error) {
+	state, err := s.lockOperation(ctx, q, job.key)
+	if err != nil {
+		return "", err
+	}
+	if err := runnableOperation(state); err != nil {
+		return "", err
+	}
+	if err := s.checkBackupLease(ctx, q, fence); err != nil {
+		return "", err
+	}
+	return s.backupJobHoldReason(ctx, q, job, state.Phase)
 }
 
 func (s *Store) checkBackupLease(ctx context.Context, q *sqlgen.Queries, fence ports.LeaseFence) error {

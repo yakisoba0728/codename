@@ -224,30 +224,34 @@ func (tx *tenantTx) checkRestartReplicas(ctx context.Context, app, selected pgty
 		return errcode.RES002
 	}
 	for placement, change := range changes {
-		binding, err := tx.queries.ReadLiveScaleBoundary(ctx, sqlgen.ReadLiveScaleBoundaryParams{
-			OrgID: tx.org(), AppID: app, PlacementID: postgresID(placement),
-		})
-		if err != nil {
-			return unknownOperation(err)
+		if err := tx.checkRestartBinding(ctx, app, placement, change); err != nil {
+			return err
 		}
-		if binding.Revision.Bytes != change.Revision || binding.Mounted || binding.ServerPin.Valid || binding.Availability != "replicated" {
-			return errcode.RES002
-		}
-		switch binding.Runtime {
-		case "docker":
-			if change.Replicas > maxInitialDockerReplicas || binding.ReadyTargets < int64(change.Replicas) {
-				return errcode.RUN001
-			}
-			if err := tx.requireReplicableRoutes(ctx, placement); err != nil {
-				return err
-			}
-		case "kubernetes":
-			if binding.ReadyTargets != 1 || binding.HasSecrets {
-				return errcode.RUN001
-			}
-		default:
+	}
+	return nil
+}
+func (tx *tenantTx) checkRestartBinding(ctx context.Context, app pgtype.UUID, placement work.ID, change deploy.RestartChange) error {
+	binding, err := tx.queries.ReadLiveScaleBoundary(ctx, sqlgen.ReadLiveScaleBoundaryParams{
+		OrgID: tx.org(), AppID: app, PlacementID: postgresID(placement),
+	})
+	if err != nil {
+		return unknownOperation(err)
+	}
+	if binding.Revision.Bytes != change.Revision || binding.Mounted || binding.ServerPin.Valid || binding.Availability != "replicated" {
+		return errcode.RES002
+	}
+	switch binding.Runtime {
+	case "docker":
+		if change.Replicas > maxInitialDockerReplicas || binding.ReadyTargets < int64(change.Replicas) {
 			return errcode.RUN001
 		}
+		return tx.requireReplicableRoutes(ctx, placement)
+	case "kubernetes":
+		if binding.ReadyTargets != 1 || binding.HasSecrets {
+			return errcode.RUN001
+		}
+	default:
+		return errcode.RUN001
 	}
 	return nil
 }

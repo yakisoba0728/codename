@@ -185,13 +185,8 @@ func (e *Executor) applyRevision(ctx context.Context, action runtime.KubernetesR
 	if !e.allowedPod(&desired.Spec.Template.Spec) || exists && !e.allowedPod(&current.Spec.Template.Spec) {
 		return errcode.RUN002
 	}
-	// Reapplying the active revision for a replica change must not remove
-	// the last restart label and roll every existing Pod.
-	if exists && hasService && action.Stage == runtime.KubernetesPrepare && action.RestartOrdinal == 0 &&
-		active.Spec.Selector[revisionKey] == action.RevisionID.String() {
-		if ordinal := current.Spec.Template.Labels[instanceKey]; ordinal != "" {
-			desired.Spec.Template.Labels[instanceKey] = ordinal
-		}
+	if exists && hasService {
+		preserveRestartLabel(action, active, current, desired)
 	}
 	if err := applyObject(ctx, deployments, desired, current, exists); err != nil {
 		return err
@@ -208,6 +203,17 @@ func (e *Executor) applyRevision(ctx context.Context, action runtime.KubernetesR
 	}
 	_, err = services.Create(ctx, service(stamp, desired, ports), meta.CreateOptions{FieldManager: manager})
 	return err
+}
+
+func preserveRestartLabel(action runtime.KubernetesRevisionSpec, active *core.Service, current, desired *apps.Deployment) {
+	// Reapplying the active revision for a replica change must not remove
+	// the last restart label and roll every existing Pod.
+	if action.Stage == runtime.KubernetesPrepare && action.RestartOrdinal == 0 &&
+		active.Spec.Selector[revisionKey] == action.RevisionID.String() {
+		if ordinal := current.Spec.Template.Labels[instanceKey]; ordinal != "" {
+			desired.Spec.Template.Labels[instanceKey] = ordinal
+		}
+	}
 }
 
 func (e *Executor) stampActiveRevision(ctx context.Context, active *core.Service, stamp meta.ObjectMeta, revision runtime.ID) error {

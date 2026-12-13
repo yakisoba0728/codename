@@ -78,7 +78,7 @@ func checkHierarchyParent(ctx context.Context, q *sqlgen.Queries, scope model.Sc
 
 func readHierarchy(ctx context.Context, q *sqlgen.Queries, input ports.HierarchyQuery) ([]ports.HierarchyRecord, error) {
 	ref := input.Scope
-	org, project, env := postgresID(ref.OrganizationID), postgresID(ref.ProjectID), postgresID(ref.EnvironmentID)
+	org, project := postgresID(ref.OrganizationID), postgresID(ref.ProjectID)
 	id, after := postgresID(input.ID), postgresID(input.After)
 	var result []ports.HierarchyRecord
 	switch input.Kind {
@@ -109,26 +109,33 @@ func readHierarchy(ctx context.Context, q *sqlgen.Queries, input ports.Hierarchy
 				Protected: row.Protected, MutableKeys: row.MutableKeys, ConfirmationRisks: row.ConfirmationRisks})
 		}
 	case "Application":
-		rows, err := q.ReadHierarchyApplications(ctx, sqlgen.ReadHierarchyApplicationsParams{
-			OrgID: org, ProjectID: project, EnvironmentID: env, ID: id, AfterID: after, PageLimit: input.Limit,
-		})
-		if err != nil {
-			return nil, lookupError(err)
-		}
-		for _, row := range rows {
-			record := ports.HierarchyRecord{ID: row.ID.Bytes, Name: row.Name, Generation: row.Generation,
-				Version: row.Version, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time, Spec: row.Spec, Phase: row.Phase, ObservedGeneration: row.ObservedGeneration}
-			if len(row.RetainedCheckpoint) != 0 {
-				var state releases.State
-				if err := json.Unmarshal(row.RetainedCheckpoint, &state); err != nil {
-					return nil, databaseError("could not read rollout checkpoint", err)
-				}
-				record.Retained, record.RetainedAt = retainedCandidates(state)
-			}
-			result = append(result, record)
-		}
+		return readHierarchyApplications(ctx, q, input)
 	default:
 		return nil, errcode.REQ006
+	}
+	return result, nil
+}
+
+func readHierarchyApplications(ctx context.Context, q *sqlgen.Queries, input ports.HierarchyQuery) ([]ports.HierarchyRecord, error) {
+	ref := input.Scope
+	var result []ports.HierarchyRecord
+	rows, err := q.ReadHierarchyApplications(ctx, sqlgen.ReadHierarchyApplicationsParams{
+		OrgID: postgresID(ref.OrganizationID), ProjectID: postgresID(ref.ProjectID), EnvironmentID: postgresID(ref.EnvironmentID), ID: postgresID(input.ID), AfterID: postgresID(input.After), PageLimit: input.Limit,
+	})
+	if err != nil {
+		return nil, lookupError(err)
+	}
+	for _, row := range rows {
+		record := ports.HierarchyRecord{ID: row.ID.Bytes, Name: row.Name, Generation: row.Generation,
+			Version: row.Version, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time, Spec: row.Spec, Phase: row.Phase, ObservedGeneration: row.ObservedGeneration}
+		if len(row.RetainedCheckpoint) != 0 {
+			var state releases.State
+			if err := json.Unmarshal(row.RetainedCheckpoint, &state); err != nil {
+				return nil, databaseError("could not read rollout checkpoint", err)
+			}
+			record.Retained, record.RetainedAt = retainedCandidates(state)
+		}
+		result = append(result, record)
 	}
 	return result, nil
 }
