@@ -1,4 +1,12 @@
-"""Run the product BuildKit suite on a private, offline Docker daemon."""
+"""Run a BuildKit suite on a private Docker daemon.
+
+Usage: runbuild-lab.py <offline|online> <path> <package> <selection> <evidence>
+
+The builder inserts its hooks first in the daemon host's INPUT, FORWARD and DOCKER-USER chains and holds isolation
+when another rule moves ahead of them. A shared test host breaks that assumption: kube-router on a host k3s re-inserts
+its own jumps first on every policy sync. The private daemon gives the tests the dedicated builder host the product
+requires. `offline` runs without a network; `online` adds outbound access for public registry pulls and egress probes.
+"""
 
 from contextlib import contextmanager
 import os
@@ -19,6 +27,14 @@ def run(*args, **kwargs):
     return subprocess.run(args, check=True, **kwargs)
 
 
+def ready(command):
+    # A daemon that is still starting can hold the client past the probe timeout.
+    try:
+        return subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
 @contextmanager
 def oci_source(reference, label):
     socket = "/run/cn-runbuild-oci/containerd.sock"
@@ -30,8 +46,7 @@ def oci_source(reference, label):
     try:
         run(*DOCKER, "start", container)
         for _ in range(30):
-            if subprocess.run([*ctr, "version"], stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=5).returncode == 0:
+            if ready([*ctr, "version"]):
                 break
             time.sleep(1)
         else:
@@ -79,9 +94,18 @@ def save_coverage(source, evidence):
             destination.write(line)
 
 
-def build_and_test(path, package, selection, evidence):
+PROFILES = {
+    "offline": {"network": "none", "images": ("docker", "buildkit", "registry", "postgres"),
+                "env": ("CODENAME_TEST_POSTGRES=1", "CODENAME_TEST_BUILDKIT=1"), "coverage": True, "timeout": "8m"},
+    "online": {"network": "bridge", "images": ("docker", "buildkit", "registry", "busybox"),
+               "env": ("CODENAME_TEST_BUILDKIT=1",), "coverage": False, "timeout": "18m"},
+}
+
+
+def build_and_test(mode, path, package, selection, evidence):
+    profile = PROFILES[mode]
     lock = pins()
-    images = ["@".join(lock["image", name][:2]) for name in ("docker", "buildkit", "registry", "postgres")]
+    images = ["@".join(lock["image", name][:2]) for name in profile["images"]]
     source_image = "@".join(lock["image", "k3s"][:2])
     label = os.environ["CODENAME_IR0_GATE_ID"]
     name = f"{label}-runbuild"
@@ -95,20 +119,23 @@ def build_and_test(path, package, selection, evidence):
         binary = fixture / "supply.test"
         packages = ("./internal/adapters/postgres", "./internal/adapters/buildkit",
                     "./internal/transport/egress/githubread", "./internal/transport/egress/ociregistry")
-        run("go", "test", "-tags=integration", "-p=2", "-c", "-covermode=atomic",
-            "-coverpkg=" + ",".join(packages), "-o", binary, f"./{path}",
+        cover = ["-covermode=atomic", "-coverpkg=" + ",".join(packages)] if profile["coverage"] else []
+        run("go", "test", "-tags=integration", "-p=2", "-c", *cover, "-o", binary, f"./{path}",
             env=os.environ | {"CGO_ENABLED": "0"})
         container = run(*DOCKER, "create", "--name", name, "--label", f"codename.example/ir0-gate={label}",
-                        "--privileged", "--cgroupns=private", "--network=none", "--env=DOCKER_TLS_CERTDIR=",
+                        "--privileged", "--cgroupns=private", f"--network={profile['network']}",
+                        "--env=DOCKER_TLS_CERTDIR=",
                         "--volume", f"{fixture}:/fixture:ro", "--volume", f"{Path.cwd()}:/repo:ro",
                         "--volume", f"{coverage}:/coverage",
-                        images[0], stdout=subprocess.PIPE, text=True).stdout.strip()
+                        # Without TLS the image's default command also listens on tcp://0.0.0.0:2375, which a
+                        # networked lab would expose unauthenticated on the host bridge. Serve the Unix socket only.
+                        images[0], "dockerd", "--host=unix:///var/run/docker.sock",
+                        stdout=subprocess.PIPE, text=True).stdout.strip()
         node = [*DOCKER, "exec", container]
         try:
             run(*DOCKER, "start", container)
             for _ in range(30):
-                if subprocess.run([*node, "docker", "info"], stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, timeout=5).returncode == 0:
+                if ready([*node, "docker", "info"]):
                     break
                 time.sleep(1)
             else:
@@ -118,21 +145,22 @@ def build_and_test(path, package, selection, evidence):
             with oci_source(source_image, label) as source:
                 for image in images:
                     load_image(source, container, image, platform)
+            coverprofile = ["-test.coverprofile=/coverage/runbuild.out"] if profile["coverage"] else []
             with subprocess.Popen(
-                [*DOCKER, "exec", "--workdir", f"/repo/{path}", "--env=CODENAME_TEST_POSTGRES=1",
-                 "--env=CODENAME_TEST_BUILDKIT=1", "--env=TESTCONTAINERS_RYUK_DISABLED=true",
-                 container, "/fixture/supply.test", "-test.v=test2json", "-test.timeout=8m",
-                 "-test.coverprofile=/coverage/runbuild.out", "-test.run", selection],
+                [*DOCKER, "exec", "--workdir", f"/repo/{path}", *(f"--env={env}" for env in profile["env"]),
+                 "--env=TESTCONTAINERS_RYUK_DISABLED=true", container, "/fixture/supply.test",
+                 "-test.v=test2json", f"-test.timeout={profile['timeout']}", *coverprofile, "-test.run", selection],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             ) as tests:
                 try:
                     run("go", "tool", "test2json", "-t", "-p", package, stdin=tests.stdout)
                     if tests.wait():
-                        raise RuntimeError("RunBuild 제품 시험 실패")
+                        raise RuntimeError("BuildKit 시험 실패")
                 finally:
                     if tests.poll() is None:
                         tests.kill()
-            save_coverage(coverage / "runbuild.out", Path(evidence))
+            if profile["coverage"]:
+                save_coverage(coverage / "runbuild.out", Path(evidence))
         finally:
             run(*DOCKER, "rm", "-fv", container)
 

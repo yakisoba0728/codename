@@ -87,16 +87,19 @@ SUITES = {
     "mixed": {"script": ["test/integration/kubernetes/run.sh", "host"], "labs": ["dind", "k3s"],
               "env": {"CODENAME_TEST_MIXED": "1"}, "about": "Docker+k3s 혼합 릴리스 (호스트 k3s 필요)"},
     # Build and release
-    "supply": {"path": "test/integration/supply", "labs": ["buildkit"], "timeout": "20m",
+    # Both build suites run on a private Docker daemon: the builder needs its firewall hooks first in the daemon
+    # host's chains, which a shared host's k3s (kube-router) or other firewall managers reorder.
+    "supply": {"path": "test/integration/supply", "labs": [], "private_daemon": "online",
                "run": tests("TestRootlessOCI", "TestBuildKitScopedCacheIsolationAndRetention",
                             "TestRegistryGCDeletesOnlyUnprotectedManifest", "TestBoundEgressRejectsScopeEscape",
                             "TestOCIRegistryPinsManifest", "TestOCIRegistryVerifiesPlatformEvidence",
                             "TestGitHubPollAndCommitVerification"),
                "about": "BuildKit 격리·레지스트리"},
-    "runbuild": {"runbuild": tests("TestApprovedGitBuildPublishesPinnedOCI",
-                                   "TestAgentRepositoryTokenBuildPublishesReceiptDigest",
-                                   "TestRunBuildProductSignsSealsAndCommitsReceipt", "TestRunBuildProductFailureCodes"),
-                 "path": "test/integration/supply", "labs": [], "about": "빌드 서명·영수증"},
+    "runbuild": {"run": tests("TestApprovedGitBuildPublishesPinnedOCI",
+                              "TestAgentRepositoryTokenBuildPublishesReceiptDigest",
+                              "TestRunBuildProductSignsSealsAndCommitsReceipt", "TestRunBuildProductFailureCodes"),
+                 "path": "test/integration/supply", "labs": [], "private_daemon": "offline",
+                 "about": "빌드 서명·영수증"},
     "agentupgrade": {"path": "test/integration/agentupgrade", "labs": [], "fixtures": ["cosign"],
                      "run": tests("TestReleaseBuildFromCandidate", "TestReleaseBuildSignedSource"),
                      "about": "에이전트 업그레이드 출시 빌드"},
@@ -204,11 +207,11 @@ def cleanup(run_id):
 def command_for(name, suite, args, scratch):
     if "e2e" in suite:
         return [sys.executable, "-E", "-B", "test/e2e/run.py", str(scratch / "evidence"), suite["e2e"]]
-    if "runbuild" in suite:
+    if "private_daemon" in suite:
         evidence = scratch / "evidence"
         evidence.mkdir()
-        return [sys.executable, "-I", "scripts/lab/runbuild-lab.py", suite["path"], f"{MODULE}/{suite['path']}",
-                args.run or suite["runbuild"], str(evidence)]
+        return [sys.executable, "-I", "scripts/lab/runbuild-lab.py", suite["private_daemon"], suite["path"],
+                f"{MODULE}/{suite['path']}", args.run or suite["run"], str(evidence)]
     if "script" in suite:
         return [*suite["script"], *(["-run", args.run] if args.run and "k3s_run" not in suite else [])]
     command = ["go", "test", f"-tags={suite.get('tags', 'integration')}", "-count=1", "-v",
