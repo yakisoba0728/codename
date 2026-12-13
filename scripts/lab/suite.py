@@ -37,6 +37,10 @@ def tests(*names):
     return "^(" + "|".join(re.escape(name) for name in names) + ")$"
 
 
+# Whole-stack user journeys (test/e2e/README.md). The release smoke runs TestE2E05 as e2e-traffic.
+JOURNEYS = ("TestE2E02", "TestE2E03", "TestE2E06", "TestE2E08DockerPostgresRestore", "TestE2E09", "TestE2E10",
+            "TestE2E14", "TestE2E15", "TestE2E23", "TestE2E25DisablesStartedAIDeployment")
+
 # One entry per group of tests. A test belongs to exactly one suite.
 SUITES = {
     # PostgreSQL
@@ -111,6 +115,9 @@ SUITES = {
                   "run": tests("TestStackServesTheOwner", "TestStackEnrollsANode", "TestStackEnrollsABuilder",
                                "TestHarnessWithholdsCredentials", "TestStackCleanupKeepsToItsRun"),
                   "timeout": "18m", "about": "출시 바이너리 스택 기동·등록"},
+    "e2e-traffic": {"path": "test/e2e", "labs": ["postgres", "dind"], "fixtures": ["goose"],
+                    "tags": "deploy,integration", "run": tests("TestE2E05"), "timeout": "15m",
+                    "about": "라우트 배포와 트래픽 중 노드 단절 (E2E-05)"},
     "e2e-advisories": {"path": "test/e2e", "labs": ["postgres", "dind"], "fixtures": ["goose"],
                        "run": tests("TestRuntimeAdvisories"), "timeout": "18m", "about": "보안 권고 회귀 (런타임)"},
     "e2e-deploy": {"path": "test/e2e", "labs": ["postgres", "dind", "registry"], "fixtures": ["goose"],
@@ -122,8 +129,10 @@ SUITES = {
     "e2e-cp": {"path": "test/e2e", "labs": ["postgres"], "tags": "e2e,integration",
                "run": tests("TestCriticalAdvisories", "TestAdvisoryProductContracts"), "timeout": "15m",
                "about": "보안 권고 회귀 (컨트롤 플레인)"},
-    "e2e": {"e2e": "", "labs": [], "about": "E2E 여정 전체 (test/e2e/run.py)"},
-    "e2e-roles": {"e2e": "roles", "labs": [], "about": "역할별 E2E 여정"},
+    # Manual only: each journey starts the whole stack. Pick one with --run.
+    "e2e-journeys": {"path": "test/e2e", "labs": ["postgres", "dind", "buildkit"],
+                     "fixtures": ["goose", "host-builder-images"], "tags": "deploy,integration",
+                     "run": tests(*JOURNEYS), "timeout": "3h", "about": "E2E 여정 (수동, --run으로 하나씩)"},
 }
 
 # Ordered groups for `make test-release`; suites in a group can run in parallel on separate machines.
@@ -132,7 +141,7 @@ GROUPS = {
     "docker": ["docker", "docker-r2", "docker-r4", "rollout", "edge"],
     "k3s": ["k3s-gateway", "k3s-ingress", "k3s-product", "k3s-enrollment"],
     "build": ["supply", "runbuild", "agentupgrade", "bootstrap"],
-    "e2e": ["e2e-stack", "e2e-advisories", "e2e-deploy", "e2e-builder", "e2e-cp", "e2e"],
+    "e2e": ["e2e-stack", "e2e-traffic", "e2e-advisories", "e2e-deploy", "e2e-builder", "e2e-cp"],
 }
 
 
@@ -205,8 +214,6 @@ def cleanup(run_id):
 
 
 def command_for(name, suite, args, scratch):
-    if "e2e" in suite:
-        return [sys.executable, "-E", "-B", "test/e2e/run.py", str(scratch / "evidence"), suite["e2e"]]
     if "private_daemon" in suite:
         evidence = scratch / "evidence"
         evidence.mkdir()
@@ -238,6 +245,7 @@ def main():
             print(f"[{group}]")
             for name in names:
                 print(f"  {name:16} {SUITES[name]['about']}")
+        print("[그룹 밖, 수동]")
         for name in sorted(set(SUITES) - {n for names in GROUPS.values() for n in names}):
             print(f"  {name:16} {SUITES[name]['about']}")
         return 0

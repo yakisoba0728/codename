@@ -123,9 +123,6 @@ if [[ $actual != "$docker_version" || $image_store != overlayfs ]]; then
 fi
 
 export CODENAME_CI_DIND_NATIVE=1
-case "${CI_SUITE:-}" in
-    e2e|e2e-roles) scripts/lab/prepare-runner e2e-images "$CI_SUITE" ;;
-esac
 
 if [[ $lab_scope == docker ]]; then
     python3 -I scripts/lab/live-labs.py --preflight docker
@@ -217,17 +214,6 @@ if (( ir >= 3 )); then
         (( ${#crds[@]} > 0 ))
         kubectl wait --for=condition=Established --timeout=90s "${crds[@]}"
     fi
-fi
-
-if [[ ${CI_SUITE:-} == e2e ]]; then
-    # The E2E namespace smoke uses the host cluster. Its route profiles and the ledger own disposable clusters.
-    CODENAME_K3S_IMAGE_ARCHIVE_DIR=$(realpath -e -- "${CI_K3S_ARCHIVES_CACHE_DIR:?k3s 이미지 아카이브가 필요합니다.}")
-    scripts/lab/prepare-runner k3s-images "$CODENAME_K3S_IMAGE_ARCHIVE_DIR"
-    export CODENAME_K3S_IMAGE_ARCHIVE_DIR CODENAME_K3S_SNAPSHOTTER=overlayfs
-fi
-
-if [[ ${CI_SUITE:-} == e2e-roles ]]; then
-    export CODENAME_E2E_K3S_ROUTES=1
 fi
 
 "$@"

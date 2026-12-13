@@ -29,6 +29,10 @@ python3 -I scripts/lab/suite.py --list        # suite 설명
 
 각 suite는 필요한 `CODENAME_TEST_*` 스위치를 켜고, goose·어댑터 바이너리·DinD 이미지 같은 픽스처를 준비한 뒤 `go test`나 해당 하니스 스크립트를 실행한다. 종료 코드는 시험 결과 그대로다. 실행 ID 라벨(`codename.example/ir0-gate`)이 붙은 컨테이너·네트워크·볼륨은 끝날 때 지운다. 실행 중 `-race`가 필요하면 `python3 -I scripts/lab/suite.py <suite> --race`를 쓴다.
 
+`e2e` 그룹은 출시 전 스모크다. 출시 바이너리 스택의 기동·등록(`e2e-stack`), 트래픽 중 노드 단절 여정 하나(`e2e-traffic`, E2E-05), 보안 권고 회귀만 돈다. 나머지 사용자 여정은 그룹 밖의 `e2e-journeys`로 필요할 때 하나씩 실행한다(`python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E09$'`). 여정 목록과 준비물은 `test/e2e/README.md`에 있다.
+
+E2E·제품 시험은 시험 안에서 `go`로 픽스처를 빌드하는데, 실행 경계가 `PATH`의 `go`를 상위 디렉터리까지 root나 현재 사용자만 쓸 수 있을 때만 실행한다. 그룹 쓰기 권한이 있는 디렉터리에 받은 Go 도구 체인을 쓰면 `invalid executable policy`로 멈춘다.
+
 보안 권고 회귀 시험은 `e2e` 그룹의 `e2e-cp`·`e2e-advisories`·`e2e-deploy`·`e2e-builder`와 `docker` suite에 나뉘어 있다. suite별 시험과 범위는 `test/security/README.md`의 권고 suite 표를 따른다. `e2e-builder`는 호스트 Docker에 고정 BuildKit·DinD 이미지를 받아 둔다(`scripts/lab/prepare-runner images buildkit docker`).
 
 한 시험은 한 suite에만 속한다. 예전 CI는 같은 시험을 여러 잡에서 다시 돌렸는데(예: PostgreSQL 통합 시험을 세 번), 지금은 suite 표(`scripts/lab/suite.py`의 `SUITES`)가 유일한 목록이다. 새 통합 시험 패키지를 추가하면 이 표에 등록한다.

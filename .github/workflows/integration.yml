@@ -72,7 +72,7 @@ jobs:
           if [[ $SUITE == equivalence ]]; then exec make test-migrations-equivalence; fi
           case $SUITE in
             mixed) export CI_LAB_SCOPE=reference ;;
-            k3s-*|e2e|e2e-roles) export CI_LAB_SCOPE=isolated ;;
+            k3s-*) export CI_LAB_SCOPE=isolated ;;
             *) export CI_LAB_SCOPE=docker ;;
           esac
           scripts/lab/runner-labs python3 -I scripts/lab/suite.py "$SUITE"

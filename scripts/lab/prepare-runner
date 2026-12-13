@@ -21,17 +21,6 @@ prepare_images() {
     done
 }
 
-prepare_e2e_images() {
-    local -a images=(postgres busybox docker buildkit registry traefik k3s)
-    case "$1" in
-        e2e) images+=(minio netshoot pebble pebble-challtestsrv ubuntu) ;;
-        # E2E-04 orders its Docker route certificate from a local Pebble CA.
-        e2e-roles) images+=(pebble pebble-challtestsrv) ;;
-        *) printf '등록되지 않은 E2E 이미지 준비 suite입니다. %s\n' "$1" >&2; return 2 ;;
-    esac
-    prepare_images "${images[@]}"
-}
-
 k3s_image_name() {
     local name=$1 reference=$2 repository=${2%@*}
     case "$name" in
@@ -254,9 +243,8 @@ case "${1:-}" in
         for name in k3s "${k3s_images[@]}"; do image_pin "$name"; done | sha256sum | cut -d ' ' -f 1
         ;;
     images) shift; prepare_images "$@" ;;
-    e2e-images) prepare_e2e_images "${2:?E2E suite 이름을 지정하세요.}" ;;
     *)
-        printf '사용법: %s tools|go|k3s-go <프로필>|images [이름...]|e2e-images <suite>|k3s-images-key|k3s-images|dind-images <경로> [이름...]|verify-k3s-images <경로>\n' "$0" >&2
+        printf '사용법: %s tools|go|k3s-go <프로필>|images [이름...]|k3s-images-key|k3s-images|dind-images <경로> [이름...]|verify-k3s-images <경로>\n' "$0" >&2
         exit 2
         ;;
 esac

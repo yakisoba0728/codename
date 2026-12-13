@@ -15,7 +15,7 @@ go test -count=1 -run '^TestSecurity_' ./internal/transport/egress ./internal/pl
 
 ### Critical 권고 회귀 시험
 
-공개 권고(GHSA)별 공격 요청과 정상 대조군은 `test/e2e`와 `test/integration/docker`에 있고, 실환경 suite로 실행한다(`docs/ci.md`).
+공개 권고(GHSA)별 공격 요청과 정상 대조군은 `test/e2e`와 `test/integration/docker`에 있고, 실환경 suite로 실행한다(`docs/ci.md`). `e2e-*` 네 suite는 출시 전 스모크인 `e2e` 그룹(`make test-e2e`)에, `docker`는 `docker` 그룹에 들어 있다.
 
 | suite | 시험 | 범위 |
 | --- | --- | --- |
