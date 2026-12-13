@@ -372,6 +372,7 @@ func tenantCases() []advisoryCase {
 func (h *advisoryHarness) bundleApplication(name string) map[string]any {
 	return h.application(name, func(spec map[string]any) {
 		spec["source"] = map[string]any{"image": h.own.ApplicationImage}
+		delete(spec, "build")
 	})
 }
 
