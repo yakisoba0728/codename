@@ -4155,7 +4155,7 @@ CREATE TRIGGER enqueue_operation_notifications AFTER INSERT OR UPDATE OF phase, 
 -- API 예약기는 정책·예정 시각 하나에 예약 기록과 작업을 한 문장으로 수락하고, 수락한 예약을 다시 읽는다.
 GRANT SELECT ON scheduled_actions TO codename_api;
 
--- 0165 · F-PRV-001 PR 프리뷰 그룹과 풀 리퀘스트 상태
+-- 0166 · F-PRV-001 PR 프리뷰 그룹과 풀 리퀘스트 상태
 CREATE TABLE preview_groups (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
