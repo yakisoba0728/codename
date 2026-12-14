@@ -3,12 +3,7 @@
 // summaries. No React here, so each piece has a unit test.
 import type { ApiClient } from "@/api/client";
 import { collectPages, type Collected } from "@/api/paging";
-import type { Schemas, UntrustedBlock } from "@/api/types";
-
-export type Operation = Schemas["Operation"];
-export type OperationPhase = Schemas["OperationPhase"];
-export type ProgressRecord = Schemas["ProgressRecord"];
-export type Release = Schemas["Release"];
+import type { Operation, OperationPhase, ProgressRecord, Release } from "@/api/types";
 
 /** The phases an operation passes through in order (docs/design/05-ux.md §2.6); the last result is not one of them. */
 export const PIPELINE: readonly OperationPhase[] = ["Queued", "Resolve", "Build", "Publish", "Prepare", "Verify", "Shift", "Drain"];
@@ -218,10 +213,6 @@ export function summarizeTraffic(release: Release): TrafficSummary {
 // ---------------------------------------------------------------------------
 // Evidence and next steps
 
-/** Wraps text the API returned for display through <UntrustedText>. */
-export function untrusted(source: string, text: string): UntrustedBlock {
-  return { untrusted: true, source, text, truncated: false };
-}
 
 export type RollbackAdvice = "wait" | "review" | "held" | "none";
 

@@ -5,13 +5,15 @@
 import { ChevronDown, FileDiff, Minus, Pencil, Plus, type LucideIcon } from "lucide-react";
 import { useId, useState } from "react";
 import type { UntrustedBlock } from "@/api/types";
+import { EmptyState } from "@/components/EmptyState";
+import { TONE_CLASSES } from "@/components/PhaseBadge";
+import { Section } from "@/components/Section";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState } from "@/components/EmptyState";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
+import type { Tone } from "@/lib/phase";
 import { cn } from "@/lib/utils";
 import {
   collapseText,
@@ -22,21 +24,18 @@ import {
   type PlanDifference,
 } from "./changePlan";
 
-const CHANGE: Readonly<Record<ChangeKind, { icon: LucideIcon; label: MessageKey; className: string }>> = {
-  add: { icon: Plus, label: "changePlan.change.add", className: "border-success/40 bg-success/10 text-success" },
-  replace: { icon: Pencil, label: "changePlan.change.replace", className: "border-info/40 bg-info/10 text-info" },
-  remove: {
-    icon: Minus,
-    label: "changePlan.change.remove",
-    className: "border-destructive/40 bg-destructive/10 text-destructive",
-  },
+/** Each kind of change has its own symbol and word, so it does not rest on color. */
+const CHANGE: Readonly<Record<ChangeKind, { icon: LucideIcon; label: MessageKey; tone: Tone }>> = {
+  add: { icon: Plus, label: "changePlan.change.add", tone: "ok" },
+  replace: { icon: Pencil, label: "changePlan.change.replace", tone: "progress" },
+  remove: { icon: Minus, label: "changePlan.change.remove", tone: "bad" },
 };
 
 export function ChangeBadge({ change }: { change: ChangeKind }) {
   const { t } = useI18n();
-  const { icon: Icon, label, className } = CHANGE[change];
+  const { icon: Icon, label, tone } = CHANGE[change];
   return (
-    <Badge variant="outline" data-change={change} className={cn("font-medium", className)}>
+    <Badge variant="outline" data-change={change} className={cn("font-medium", TONE_CLASSES[tone])}>
       <Icon />
       {t(label)}
     </Badge>
@@ -45,39 +44,37 @@ export function ChangeBadge({ change }: { change: ChangeKind }) {
 
 export function DiffView({ diff }: { diff: readonly PlanDifference[] }) {
   const { t, formatNumber } = useI18n();
-  const id = useId();
   const counts = countDifferences(diff);
   const groups = groupDifferences(diff);
   return (
-    <section aria-labelledby={id}>
-      <Card className="gap-5">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <FileDiff className="size-4 text-muted-foreground" />
-            <h2 id={id}>{t("changePlan.diffTitle")}</h2>
-          </CardTitle>
-          <CardDescription>{t("changePlan.diffDescription")}</CardDescription>
-          {counts.total > 0 ? (
-            <CardAction>
-              <Badge variant="secondary" className="tabular-nums">
-                {t("changePlan.diffCounts", {
-                  add: formatNumber(counts.add),
-                  replace: formatNumber(counts.replace),
-                  remove: formatNumber(counts.remove),
-                })}
-              </Badge>
-            </CardAction>
-          ) : null}
-        </CardHeader>
-        <CardContent className="flex flex-col gap-6">
-          {groups.length === 0 ? (
-            <EmptyState icon={FileDiff}>{t("changePlan.diffEmpty")}</EmptyState>
-          ) : (
-            groups.map((group) => <DiffGroupView key={group.target} target={group.target} items={group.items} />)
-          )}
-        </CardContent>
-      </Card>
-    </section>
+    <Section
+      icon={FileDiff}
+      title={t("changePlan.diffTitle")}
+      description={t("changePlan.diffDescription")}
+      aside={
+        counts.total > 0 ? (
+          <Badge variant="secondary" className="tabular-nums">
+            {t("changePlan.diffCounts", {
+              add: formatNumber(counts.add),
+              replace: formatNumber(counts.replace),
+              remove: formatNumber(counts.remove),
+            })}
+          </Badge>
+        ) : null
+      }
+    >
+      {groups.length === 0 ? (
+        <EmptyState compact icon={FileDiff}>
+          {t("changePlan.diffEmpty")}
+        </EmptyState>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {groups.map((group) => (
+            <DiffGroupView key={group.target} target={group.target} items={group.items} />
+          ))}
+        </div>
+      )}
+    </Section>
   );
 }
 
@@ -108,7 +105,7 @@ function DiffGroupView({ target, items }: { target: string; items: readonly Plan
 function DiffItem({ item }: { item: PlanDifference }) {
   const { t } = useI18n();
   return (
-    <div className="flex flex-col gap-2 rounded-lg border bg-card/40 p-3">
+    <div className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <ChangeBadge change={item.change} />
         <code className="min-w-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">{item.path}</code>
@@ -168,7 +165,7 @@ function ValuePanel({
               {t("changePlan.evidence")}: <span className="font-mono text-foreground">{block.source}</span>
             </span>
             {block.truncated ? (
-              <Badge variant="outline" className="border-warning/40 text-warning">
+              <Badge variant="outline" className={TONE_CLASSES.warn}>
                 {t("changePlan.truncated")}
               </Badge>
             ) : null}
@@ -203,7 +200,7 @@ function CollapsibleValue({
   return (
     <>
       <div id={bodyId} className="text-[0.8125rem] leading-relaxed">
-        <UntrustedText block={shown} />
+        <UntrustedText block={shown} mono />
         {collapsed.collapsible && !expanded ? <span aria-hidden="true">…</span> : null}
       </div>
       {collapsed.collapsible ? (

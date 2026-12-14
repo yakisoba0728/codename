@@ -1,7 +1,7 @@
 // Data loading and pure helpers for SC-02: projects with their environments.
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
-import type { Environment, Project } from "./types";
+import type { Environment, Project } from "../../api/types";
 
 export interface ProjectEntry {
   project: Project;

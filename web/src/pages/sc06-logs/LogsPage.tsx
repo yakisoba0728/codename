@@ -23,21 +23,24 @@ import { EmptyState } from "@/components/EmptyState";
 import { ImeSafeForm } from "@/components/ImeSafeForm";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
+import { TONE_CLASSES, ToneBadge } from "@/components/PhaseBadge";
 import { ProblemCard } from "@/components/ProblemCard";
+import { RefreshButton } from "@/components/RefreshButton";
+import { Section, SectionBody } from "@/components/Section";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApi } from "@/hooks/useApi";
 import { useRecordStream, type DataRecord, type RecordStream } from "@/hooks/useRecordStream";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
+import type { Tone } from "@/lib/phase";
 import { cn } from "@/lib/utils";
-import { Link } from "@/router/Link";
 import {
   appendBatch,
   FLUSH_MS,
@@ -97,13 +100,10 @@ export function LogsPage({ params }: PageProps<"logs">) {
         screen="SC-06"
         icon={ScrollText}
         description={t("logs.description")}
-        actions={
-          <Button asChild variant="outline" size="sm">
-            <Link to={{ name: "app", params: { org: scope.org, project: scope.project, env: scope.env, app: scope.app } }}>
-              {t("logs.backToApp")}
-            </Link>
-          </Button>
-        }
+        back={{
+          to: { name: "app", params: { org: scope.org, project: scope.project, env: scope.env, app: scope.app } },
+          label: t("screen.app"),
+        }}
       />
       <AsyncContent state={app}>
         {(data) => (
@@ -141,9 +141,8 @@ function LogsView({ scope, appName, services }: { scope: AppScope; appName: stri
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm text-muted-foreground">
-        {t("logs.appLine")} <span className="font-medium text-foreground">
-          <UntrustedText block={{ untrusted: true, source: "app", text: appName, truncated: false }} />
-        </span>
+        {t("logs.appLine")}{" "}
+        <UntrustedText text={appName} source="application" className="font-medium text-foreground" />
       </p>
       <Controls
         services={services}
@@ -160,9 +159,7 @@ function LogsView({ scope, appName, services }: { scope: AppScope; appName: stri
         state={snapshot}
         isEmpty={(data) => data.page.items.length === 0 && (data.page.gaps?.length ?? 0) === 0 && !(follow && canFollow)}
         empty={
-          <EmptyState icon={ScrollText}>
-            {t("logs.empty")}
-          </EmptyState>
+          <EmptyState icon={ScrollText}>{t("logs.empty")}</EmptyState>
         }
       >
         {(data) => (
@@ -206,8 +203,8 @@ function Controls({ services, service, onService, choice, onChoice, follow, canF
   const followId = useId();
   const [customOpen, setCustomOpen] = useState(choice.kind === "custom");
   return (
-    <Card className="gap-4">
-      <CardContent className="flex flex-col gap-4">
+    <Card className="gap-0 py-0">
+      <SectionBody>
         <div className="grid gap-4 md:grid-cols-[minmax(0,16rem)_1fr_auto] md:items-end">
           <div className="flex flex-col gap-2">
             <Label htmlFor={serviceId}>{t("logs.service")}</Label>
@@ -270,15 +267,12 @@ function Controls({ services, service, onService, choice, onChoice, follow, canF
               <Radio className="size-4" />
               {t("logs.follow")}
             </label>
-            <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
-              <RefreshCw />
-              {t("app.refresh")}
-            </Button>
+            <RefreshButton onClick={onRefresh} />
           </div>
         </div>
         {customOpen ? <CustomRange current={choice.kind === "custom" ? choice.range : undefined} onApply={onChoice} /> : null}
         <p className="text-xs text-muted-foreground">{canFollow ? t("logs.followHint") : t("logs.followDisabled")}</p>
-      </CardContent>
+      </SectionBody>
     </Card>
   );
 }
@@ -446,25 +440,21 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
   return (
     <div className="flex flex-col gap-4">
       <StreamNotice stream={stream} follow={follow} />
-      <Card className="gap-0 overflow-hidden py-0">
-        <CardHeader className="border-b px-5 py-4 [.border-b]:pb-4">
-          <CardTitle className="flex items-center gap-2">
-            <ScrollText className="size-4 text-muted-foreground" />
-            <h2>{t("logs.title")}</h2>
-          </CardTitle>
-          <CardDescription>{t("logs.legend")}</CardDescription>
-          <CardAction className="flex items-center gap-2">
+      <Section
+        icon={ScrollText}
+        title={t("logs.title")}
+        description={t("logs.legend")}
+        aside={
+          <>
             {follow ? <FollowBadge stream={stream} /> : null}
             <Badge variant="secondary" className="tabular-nums">
               {t("logs.count", { count: formatNumber(logLines) })}
             </Badge>
-            {gaps > 0 ? (
-              <Badge variant="outline" className="border-warning/40 bg-warning/10 text-warning tabular-nums">
-                {t("logs.gapCount", { count: formatNumber(gaps) })}
-              </Badge>
-            ) : null}
-          </CardAction>
-        </CardHeader>
+            {gaps > 0 ? <ToneBadge tone="warn">{t("logs.gapCount", { count: formatNumber(gaps) })}</ToneBadge> : null}
+          </>
+        }
+        flush
+      >
         <div className="flex flex-wrap items-center gap-3 border-b px-5 py-3">
           {hasOlder && !atCap ? (
             <Button type="button" variant="outline" size="sm" onClick={loadOlderLines} disabled={older.status === "loading"}>
@@ -491,10 +481,10 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
           tabIndex={0}
           role="region"
           aria-label={t("logs.title")}
-          className="max-h-[70vh] min-h-48 overflow-auto bg-muted/20 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset"
+          className="max-h-[70vh] min-h-48 overflow-auto bg-muted/20 font-mono focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset"
         >
           {items.length === 0 ? (
-            <p className="p-5 text-sm text-muted-foreground">{follow ? t("logs.waiting") : t("logs.empty")}</p>
+            <p className="p-5 font-sans text-sm text-muted-foreground">{follow ? t("logs.waiting") : t("logs.empty")}</p>
           ) : (
             <ol className="flex flex-col text-xs leading-relaxed">
               {items.map((item) => (
@@ -505,7 +495,7 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
             </ol>
           )}
         </div>
-      </Card>
+      </Section>
     </div>
   );
 }
@@ -522,23 +512,23 @@ function LogRow({ record }: { record: LogRecord }) {
       <time dateTime={record.at} title={record.at} className="text-muted-foreground tabular-nums">
         {record.at.slice(11, 19)}
       </time>
-      <span className="truncate font-mono text-muted-foreground" title={record.service}>
+      <span className="truncate text-muted-foreground" title={record.service}>
         {record.service ?? ""}
       </span>
       <div className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-span-1">
         <div className={cn("min-w-0", long && !open && "line-clamp-6 overflow-hidden")}>
-          <UntrustedText block={record.entry} />
+          <UntrustedText block={record.entry} mono />
         </div>
         {long || truncated || redacted ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 font-sans">
             {truncated ? (
-              <Badge variant="outline" className="gap-1 border-warning/40 text-warning">
+              <Badge variant="outline" className={cn("gap-1", TONE_CLASSES.warn)}>
                 <Scissors />
                 {t("logs.flagTruncated")}
               </Badge>
             ) : null}
             {redacted ? (
-              <Badge variant="outline" className="gap-1 border-info/40 text-info">
+              <Badge variant="outline" className={cn("gap-1", TONE_CLASSES.progress)}>
                 <EyeOff />
                 {t("logs.flagRedacted")}
               </Badge>
@@ -564,12 +554,12 @@ const GAP_REASON: Readonly<Record<GapRecord["reason"], MessageKey>> = {
 function GapRow({ record }: { record: GapRecord }) {
   const { t } = useI18n();
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-warning/5 px-4 py-2 text-warning">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-warning/5 px-4 py-2 font-sans text-warning">
       <CircleSlash className="size-4" />
       <span className="font-medium">{t("logs.gapTitle")}</span>
       <code className="font-mono">{record.reason}</code>
       <span className="text-foreground/80">{t(GAP_REASON[record.reason])}</span>
-      <span className="text-muted-foreground tabular-nums">
+      <span className="text-muted-foreground">
         <Time value={record.at} />
       </span>
     </div>
@@ -578,6 +568,15 @@ function GapRow({ record }: { record: GapRecord }) {
 
 // ---------------------------------------------------------------------------
 // Follow status
+
+const FOLLOW_TONE = {
+  idle: "progress",
+  connecting: "progress",
+  live: "ok",
+  retrying: "progress",
+  ended: "neutral",
+  failed: "bad",
+} as const satisfies Record<RecordStream["status"], Tone>;
 
 function FollowBadge({ stream }: { stream: RecordStream }) {
   const { t, formatNumber } = useI18n();
@@ -591,17 +590,10 @@ function FollowBadge({ stream }: { stream: RecordStream }) {
           : stream.status === "failed"
             ? t("logs.streamFailed")
             : t("logs.streamConnecting");
-  const tone =
-    stream.status === "live"
-      ? "border-success/30 bg-success/10 text-success"
-      : stream.status === "failed"
-        ? "border-destructive/30 bg-destructive/10 text-destructive"
-        : "border-info/30 bg-info/10 text-info";
   return (
-    <Badge variant="outline" className={cn("gap-1.5", tone)} role="status">
-      <Radio />
-      {label}
-    </Badge>
+    <span role="status">
+      <ToneBadge tone={FOLLOW_TONE[stream.status]}>{label}</ToneBadge>
+    </span>
   );
 }
 

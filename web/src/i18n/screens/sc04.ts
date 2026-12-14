@@ -24,7 +24,8 @@ const ko = {
   "servers.emptyClusters": "연결된 클러스터가 없습니다. 클러스터 커넥터는 CLI로 연결합니다.",
   "servers.nextAdd": "서버를 더 연결하려면 CLI에서 등록합니다. 웹은 조회 전용입니다.",
   "servers.history": "Decommissioned 상태는 이력이라 맨 아래에 둡니다.",
-  "servers.nodeCount": "{count}개",
+  "servers.openServer": "서버 보기",
+  "servers.openCluster": "클러스터 보기",
   "servers.noRuntime": "없음",
 
   // --- Server detail --------------------------------------------------------
@@ -143,7 +144,8 @@ const en: Record<keyof typeof ko, string> = {
   "servers.emptyClusters": "No clusters are connected. Connect a cluster connector from the CLI.",
   "servers.nextAdd": "To connect another server, register it from the CLI. The web UI is read-only.",
   "servers.history": "Decommissioned resources are history and are listed last.",
-  "servers.nodeCount": "{count}",
+  "servers.openServer": "Open server",
+  "servers.openCluster": "Open cluster",
   "servers.noRuntime": "none",
 
   // --- Server detail --------------------------------------------------------

@@ -166,7 +166,7 @@ describe("SC-08 change review", () => {
     expect(text).toContain("되돌릴 수 없음");
     expect(text).toContain("파괴적");
     expect(text).toContain("busan-app-03");
-    expect(text).toContain("다시 계획해 새 계획을 만드세요");
+    expect(text).toContain("다시 계획해 새 계획을 만듭니다");
     expect(text).not.toContain("codename plan apply");
     expect(page.container.querySelector(`a[href="#/orgs/${ORG_ID}/servers/00000000-0000-4000-8000-000000000108"]`)).not.toBeNull();
   });

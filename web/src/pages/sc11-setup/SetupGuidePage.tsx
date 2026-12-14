@@ -51,7 +51,7 @@ export function SetupGuidePage(_props: PageProps<"setup">) {
           </ol>
         </CardContent>
       </Card>
-      <Alert role="note">
+      <Alert role="note" className="border-info/30 bg-info/5 [&>svg]:text-info">
         <Info />
         <AlertDescription>{t("setup.afterLogin")}</AlertDescription>
       </Alert>

@@ -3,10 +3,10 @@
 // testable without rendering.
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
-import type { Cluster, Condition, Schemas, Server, UntrustedBlock } from "../../api/types";
+import type { Capability, Cluster, Condition, Server } from "../../api/types";
 import { ATTENTION_PHASES } from "../../lib/phase";
 
-export type Capabilities = Readonly<Record<string, Schemas["Capability"]>>;
+export type Capabilities = Readonly<Record<string, Capability>>;
 
 // ---------------------------------------------------------------------------
 // Loading
@@ -163,7 +163,7 @@ export function clusterOfServer(clusters: readonly Cluster[], serverUid: string)
   return clusters.find((cluster) => (cluster.status.nodes ?? []).includes(serverUid));
 }
 
-export function sortedCapabilities(capabilities: Capabilities | undefined): Array<[string, Schemas["Capability"]]> {
+export function sortedCapabilities(capabilities: Capabilities | undefined): Array<[string, Capability]> {
   return Object.entries(capabilities ?? {}).sort(([a], [b]) => a.localeCompare(b));
 }
 
@@ -236,11 +236,6 @@ export function clusterNextSteps(cluster: Cluster): NextCommand[] {
 
 // ---------------------------------------------------------------------------
 // Presentation helpers
-
-/** Wraps API text as an untrusted block so it renders only as text (SEC-REQ-012). */
-export function untrusted(text: string, source: string): UntrustedBlock {
-  return { untrusted: true, source, text, truncated: false };
-}
 
 const UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] as const;
 

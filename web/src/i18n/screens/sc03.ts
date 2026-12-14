@@ -152,7 +152,7 @@ const ko = {
   "release.rollbackBlocked": "같은 앱에 진행 중인 작업이 있으면 롤백은 E-RES-002로 거절됩니다. 먼저 배포 작업에서 끝나기를 기다리거나 취소합니다.",
   "release.rollbackCandidates": "활성과 마지막 정상 리비전이 다른 배치 {count}개: 롤백 후보입니다.",
   "release.rollbackNoCandidates": "모든 배치의 활성 리비전이 마지막 정상 리비전과 같아 되돌릴 이전 정상 리비전이 없습니다.",
-  "release.rollbackPlaceholder": "<배치>는 대상 배치 이름으로 바꿉니다.",
+  "release.rollbackPlaceholder": "<placement>는 대상 배치 이름으로 바꿉니다.",
   "release.openOperations": "이 앱의 배포 작업 보기",
   "release.detailUnavailable": "앱 선언을 불러오지 못해 일부 이름은 UID로 표시합니다.",
 } as const;

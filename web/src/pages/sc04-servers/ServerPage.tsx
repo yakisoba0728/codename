@@ -2,33 +2,28 @@
 // data path, support tier, why the server is left out of placement, and its
 // conditions. A server that needs attention gets the CLI commands to look
 // further; the web UI changes nothing.
-import { ArrowLeft, Cable, Cpu, Network, RefreshCw, Server, Tags } from "lucide-react";
+import { Cable, Cpu, Info, Network, Server, Tags } from "lucide-react";
 import type { UntrustedBlock } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
+import { ConditionsSection } from "@/components/ConditionsTable";
+import { DataTable } from "@/components/DataTable";
 import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { PageHeader } from "@/components/PageHeader";
 import { PhaseBadge } from "@/components/PhaseBadge";
+import { RefreshButton } from "@/components/RefreshButton";
+import { Section, SectionBody, SectionNote } from "@/components/Section";
+import { TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
-import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Code, Dash, YesNo } from "@/components/Values";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cn } from "@/lib/utils";
-import { Link } from "@/router/Link";
 import type { MessageKey } from "@/i18n/messages";
-import { CapabilitiesTable, ConditionsTable, ExclusionsList, NextSteps, Note, RoleBadges, Section, YesNo } from "./parts";
+import { CapabilitiesTable, ExclusionsList, NextSteps, RoleBadges } from "./parts";
 import {
   exclusionReasons,
   formatBytes,
@@ -51,27 +46,19 @@ export function ServerPage({ params }: PageProps<"server">) {
   const { t } = useI18n();
   const { org, server: serverId } = params;
   const detail = useApi((signal) => loadServer(client, org, serverId, signal), [client, org, serverId]);
+  const loaded = detail.status === "ready" ? detail.data.server : undefined;
 
   return (
     <>
       <PageHeader
-        title={detail.status === "ready" ? detail.data.server.metadata.name : t("screen.server")}
+        title={loaded ? <UntrustedText text={loaded.metadata.name} source="server" /> : t("screen.server")}
+        badges={loaded ? <PhaseBadge phase={loaded.status.phase} /> : null}
         screen="SC-04"
         icon={Server}
         description={t("server.description")}
-        actions={
-          <Button type="button" variant="outline" size="sm" onClick={detail.reload}>
-            <RefreshCw />
-            {t("app.refresh")}
-          </Button>
-        }
+        back={{ to: { name: "servers", params: { org } }, label: t("screen.servers") }}
+        actions={<RefreshButton onClick={detail.reload} />}
       />
-      <Button asChild variant="ghost" size="sm" className="-mt-2 self-start">
-        <Link to={{ name: "servers", params: { org } }}>
-          <ArrowLeft />
-          {t("server.back")}
-        </Link>
-      </Button>
       <AsyncContent state={detail}>
         {({ server, cluster }) => {
           const { status, spec, metadata } = server;
@@ -87,37 +74,29 @@ export function ServerPage({ params }: PageProps<"server">) {
                 steps={steps.map((step) => ({ command: step.command, text: t(NEXT_TEXT[step.purpose]) }))}
               />
 
-              <Section icon={Server} title={t("server.overviewTitle")} description={t("server.rolesHint")}>
+              <Section icon={Info} title={t("server.overviewTitle")} description={t("server.rolesHint")}>
                 <Facts
                   items={[
-                    [t("server.phase"), <PhaseBadge phase={status.phase} />],
-                    [t("server.roles"), <RoleBadges roles={spec.roles} />],
-                    [
-                      t("server.runtime"),
-                      runtimes.length > 0 ? (
-                        <code className="font-mono">{runtimes.join(", ")}</code>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      ),
-                    ],
-                    [t("server.architecture"), status.architecture ? <code className="font-mono">{status.architecture}</code> : "—"],
-                    [t("server.lastSeen"), <Time value={status.lastSeenAt} />],
+                    [t("server.roles"), <RoleBadges key="roles" roles={spec.roles} />],
+                    [t("server.runtime"), runtimes.length > 0 ? <Code key="runtime">{runtimes.join(", ")}</Code> : <Dash key="runtime" />],
+                    [t("server.architecture"), status.architecture ? <Code key="arch">{status.architecture}</Code> : <Dash key="arch" />],
                     [
                       t("server.cluster"),
                       cluster ? (
-                        <Link
-                          to={{ name: "cluster", params: { org, cluster: cluster.metadata.uid } }}
-                          className="underline-offset-4 hover:underline"
-                        >
-                          {cluster.metadata.name}
-                        </Link>
+                        <TextLink key="cluster" to={{ name: "cluster", params: { org, cluster: cluster.metadata.uid } }}>
+                          <UntrustedText text={cluster.metadata.name} source="cluster" />
+                        </TextLink>
                       ) : (
-                        <span className="text-muted-foreground">{t("server.noCluster")}</span>
+                        <span key="cluster" className="text-muted-foreground">{t("server.noCluster")}</span>
                       ),
                     ],
-                    [t("server.uid"), <Ident value={metadata.uid} />],
-                    [t("server.createdAt"), <Time value={metadata.createdAt} />],
-                    [t("server.generation"), <span className="tabular-nums">{`${status.observedGeneration} / ${metadata.generation}`}</span>],
+                    [t("server.lastSeen"), <Time key="seen" value={status.lastSeenAt} mode="both" />],
+                    [t("server.uid"), <Ident key="uid" value={metadata.uid} />],
+                    [t("server.createdAt"), <Time key="created" value={metadata.createdAt} mode="both" />],
+                    [
+                      t("server.generation"),
+                      <span key="generation" className="tabular-nums">{`${status.observedGeneration} / ${metadata.generation}`}</span>,
+                    ],
                   ]}
                 />
               </Section>
@@ -125,18 +104,15 @@ export function ServerPage({ params }: PageProps<"server">) {
               <Section icon={Network} title={t("server.connectionTitle")} description={t("server.connectionHint")}>
                 <Facts
                   items={[
-                    [t("server.network"), <code className="font-mono">{spec.network.provider}</code>],
-                    [t("server.privateAddress"), <Ident value={spec.network.privateAddress} />],
-                    [
-                      t("server.openTailnet"),
-                      <YesNo value={spec.openTailnetAccepted ?? false} yes={t("app.yes")} no={t("app.no")} />,
-                    ],
+                    [t("server.network"), <Code key="network">{spec.network.provider}</Code>],
+                    [t("server.privateAddress"), <Ident key="address" value={spec.network.privateAddress} />],
+                    [t("server.openTailnet"), <YesNo key="tailnet" value={spec.openTailnetAccepted ?? false} />],
                     [
                       t("server.dataReachable"),
                       status.dataReachable === undefined ? (
-                        <span className="text-muted-foreground">{t("server.dataUnknown")}</span>
+                        <span key="data" className="text-muted-foreground">{t("server.dataUnknown")}</span>
                       ) : (
-                        <YesNo value={status.dataReachable} yes={t("app.yes")} no={t("app.no")} />
+                        <YesNo key="data" value={status.dataReachable} />
                       ),
                     ],
                   ]}
@@ -147,16 +123,16 @@ export function ServerPage({ params }: PageProps<"server">) {
                 {metrics ? (
                   <Facts
                     items={[
-                      [t("server.cpu"), metrics.cpuMillicores === undefined ? "—" : <span className="font-mono">{formatMillicores(metrics.cpuMillicores)}</span>],
-                      [t("server.memory"), metrics.memoryBytes === undefined ? "—" : <span title={`${metrics.memoryBytes} B`}>{formatBytes(metrics.memoryBytes)}</span>],
-                      [t("server.disk"), metrics.diskBytes === undefined ? "—" : <span title={`${metrics.diskBytes} B`}>{formatBytes(metrics.diskBytes)}</span>],
-                      [t("server.netRx"), metrics.networkRxBytes === undefined ? "—" : <span title={`${metrics.networkRxBytes} B`}>{formatBytes(metrics.networkRxBytes)}</span>],
-                      [t("server.netTx"), metrics.networkTxBytes === undefined ? "—" : <span title={`${metrics.networkTxBytes} B`}>{formatBytes(metrics.networkTxBytes)}</span>],
-                      [t("server.observedAt"), <Time value={metrics.observedAt} />],
+                      [t("server.cpu"), <Measured key="cpu" value={metrics.cpuMillicores} format={formatMillicores} />],
+                      [t("server.memory"), <Measured key="memory" value={metrics.memoryBytes} />],
+                      [t("server.disk"), <Measured key="disk" value={metrics.diskBytes} />],
+                      [t("server.netRx"), <Measured key="rx" value={metrics.networkRxBytes} />],
+                      [t("server.netTx"), <Measured key="tx" value={metrics.networkTxBytes} />],
+                      [t("server.observedAt"), <Time key="observed" value={metrics.observedAt} mode="both" />],
                     ]}
                   />
                 ) : (
-                  <Note>{t("server.resourcesNone")}</Note>
+                  <SectionNote>{t("server.resourcesNone")}</SectionNote>
                 )}
               </Section>
 
@@ -176,11 +152,11 @@ export function ServerPage({ params }: PageProps<"server">) {
 
               <PortsTable ports={status.ports ?? []} />
 
-              <ConditionsTable
+              <ConditionsSection
                 conditions={status.conditions}
                 title={t("server.conditionsTitle")}
                 description={t("server.conditionsHint")}
-                noneText={t("server.conditionsNone")}
+                none={t("server.conditionsNone")}
               />
 
               {labels.length > 0 ? <BlockList title={t("server.labelsTitle")} entries={labels} /> : null}
@@ -193,47 +169,50 @@ export function ServerPage({ params }: PageProps<"server">) {
   );
 }
 
+/** A measured amount, with the exact number in the tooltip. */
+function Measured({ value, format = formatBytes }: { value: number | undefined; format?: (value: number) => string }) {
+  if (value === undefined) return <Dash />;
+  return (
+    <span className="tabular-nums" title={format === formatBytes ? `${value} B` : undefined}>
+      {format(value)}
+    </span>
+  );
+}
+
 function PortsTable({ ports }: { ports: ReadonlyArray<{ port: number; protocol: string; occupied: boolean; serviceRef?: string | undefined }> }) {
   const { t } = useI18n();
-  const HEAD = "text-muted-foreground";
   return (
     <Section icon={Cable} title={t("server.portsTitle")} description={t("server.portsHint")} count={ports.length} flush>
       {ports.length === 0 ? (
-        <Note flush>{t("server.portsNone")}</Note>
+        <SectionBody>
+          <SectionNote>{t("server.portsNone")}</SectionNote>
+        </SectionBody>
       ) : (
-        <Table>
-          <TableCaption className="sr-only">{t("server.portsTitle")}</TableCaption>
-          <TableHeader className="bg-muted/40">
-            <TableRow className="hover:bg-transparent">
-              <TableHead scope="col" className={cn("pl-5", HEAD)}>
-                {t("server.colPort")}
-              </TableHead>
-              <TableHead scope="col" className={HEAD}>
-                {t("server.colProtocol")}
-              </TableHead>
-              <TableHead scope="col" className={HEAD}>
-                {t("server.colOccupied")}
-              </TableHead>
-              <TableHead scope="col" className={cn("pr-5", HEAD)}>
-                {t("server.colService")}
-              </TableHead>
+        <DataTable
+          caption={t("server.portsTitle")}
+          minWidth="min-w-[32rem]"
+          columns={[
+            { label: t("server.colPort"), align: "right" },
+            { label: t("server.colProtocol") },
+            { label: t("server.colOccupied") },
+            { label: t("server.colService") },
+          ]}
+        >
+          {ports.map((port) => (
+            <TableRow key={`${port.protocol}:${port.port}`}>
+              <TableCell className="text-right">
+                <Code>{port.port}</Code>
+              </TableCell>
+              <TableCell>
+                <Code>{port.protocol}</Code>
+              </TableCell>
+              <TableCell>
+                <YesNo value={port.occupied} />
+              </TableCell>
+              <TableCell>{port.serviceRef ? <Ident value={port.serviceRef} /> : <Dash />}</TableCell>
             </TableRow>
-          </TableHeader>
-          <TableBody>
-            {ports.map((port) => (
-              <TableRow key={`${port.protocol}:${port.port}`}>
-                <TableCell className="py-3 pl-5 font-mono tabular-nums">{port.port}</TableCell>
-                <TableCell className="font-mono text-[0.8125rem]">{port.protocol}</TableCell>
-                <TableCell>
-                  <YesNo value={port.occupied} yes={t("app.yes")} no={t("app.no")} />
-                </TableCell>
-                <TableCell className="pr-5">
-                  <Ident value={port.serviceRef} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+          ))}
+        </DataTable>
       )}
     </Section>
   );
@@ -243,9 +222,7 @@ function PortsTable({ ports }: { ports: ReadonlyArray<{ port: number; protocol: 
 function BlockList({ title, entries }: { title: string; entries: ReadonlyArray<readonly [string, UntrustedBlock]> }) {
   return (
     <Section icon={Tags} title={title} count={entries.length}>
-      <Facts
-        items={entries.map(([key, block]) => [key, <UntrustedText block={block} />] as const)}
-      />
+      <Facts items={entries.map(([key, block]) => [key, <UntrustedText key={key} block={block} mono className="font-normal" />] as const)} />
     </Section>
   );
 }

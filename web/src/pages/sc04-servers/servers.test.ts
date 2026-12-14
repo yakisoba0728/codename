@@ -11,7 +11,6 @@ import {
   serverNextSteps,
   serverRuntimes,
   sortByPhase,
-  untrusted,
 } from "./servers";
 import { clusterWith, condition, ORG_ID, serverWith } from "./testdata";
 
@@ -118,9 +117,5 @@ describe("formatting", () => {
 
   it("keeps millicores as the API reports them", () => {
     expect(formatMillicores(1850)).toBe("1850m");
-  });
-
-  it("wraps API text as an untrusted block", () => {
-    expect(untrusted("<b>x</b>", "condition")).toEqual({ untrusted: true, source: "condition", text: "<b>x</b>", truncated: false });
   });
 });

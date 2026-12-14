@@ -2,66 +2,35 @@
 // targets → current traffic, the confirmed URL, failure evidence and the
 // rollback path. A running operation is followed through streamOperation; the
 // release and routes it touched are read again whenever its phase changes.
-import {
-  ClipboardList,
-  Globe,
-  ListChecks,
-  Network,
-  Octagon,
-  RefreshCw,
-  Rocket,
-  ScrollText,
-  Undo2,
-  Unplug,
-  Workflow,
-  Zap,
-} from "lucide-react";
+import { ClipboardList, Globe, Network, Octagon, RefreshCw, Rocket, ScrollText, Undo2, Unplug, Workflow } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/errors";
-import type { Schemas } from "@/api/types";
+import type { LogRecord, Operation, ProgressRecord, Release } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
 import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { PageHeader } from "@/components/PageHeader";
-import { PhaseBadge } from "@/components/PhaseBadge";
+import { NextStep } from "@/components/NextStep";
+import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
 import { ProblemCard } from "@/components/ProblemCard";
+import { RefreshButton } from "@/components/RefreshButton";
+import { Section, SectionNote } from "@/components/Section";
+import { TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
+import { Code } from "@/components/Values";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useApi } from "@/hooks/useApi";
 import { useLiveApi } from "@/hooks/useLiveApi";
 import { useRecordStream, type DataRecord, type RecordStream } from "@/hooks/useRecordStream";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
-import { cn } from "@/lib/utils";
-import { Link } from "@/router/Link";
-import {
-  EvidenceBody,
-  hasEvidence,
-  OperationLog,
-  RollbackBody,
-  Section,
-  StepList,
-  TargetsBody,
-  UrlBody,
-} from "./OperationCards";
-import {
-  buildTimeline,
-  elapsedMs,
-  formatDuration,
-  isTerminal,
-  pushBounded,
-  untrusted,
-  type Operation,
-  type ProgressRecord,
-  type Release,
-} from "./operations";
-
-type LogRecord = Schemas["LogRecord"];
+import type { Tone } from "@/lib/phase";
+import { EvidenceBody, hasEvidence, OperationLog, RollbackBody, StepList, TargetsBody, UrlBody } from "./OperationCards";
+import { buildTimeline, elapsedMs, formatDuration, isTerminal, pushBounded } from "./operations";
 
 /** The newest progress records and log lines kept in memory while following. */
 const MAX_PROGRESS = 200;
@@ -75,27 +44,17 @@ export function OperationPage({ params }: PageProps<"operation">) {
     (signal) => client.get("/api/v1/operations/{operationId}", { path: { operationId }, signal }),
     [client, operationId],
   );
+  // The phase changes while the operation runs, so it is shown in the cards (which follow the stream), not here.
+  const name = state.status === "ready" ? state.data.metadata.name : undefined;
   return (
     <>
       <PageHeader
-        title={t("screen.operation")}
+        title={name ? <UntrustedText text={name} source="operation" /> : t("screen.operation")}
         screen="SC-05"
         icon={Workflow}
         description={t("operation.description")}
-        actions={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link to={{ name: "operations" }}>
-                <ListChecks />
-                {t("operation.backToList")}
-              </Link>
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={state.reload}>
-              <RefreshCw />
-              {t("app.refresh")}
-            </Button>
-          </>
-        }
+        back={{ to: { name: "operations" }, label: t("screen.operations") }}
+        actions={<RefreshButton onClick={state.reload} />}
       />
       <AsyncContent state={state}>
         {(operation) => <OperationView key={operation.metadata.uid} initial={operation} />}
@@ -235,19 +194,19 @@ function OperationView({ initial }: { initial: Operation }) {
         icon={Workflow}
         title={t("operation.stepsTitle")}
         description={t("operation.stepsHint")}
-        badge={<StreamBadge stream={stream} running={running} />}
+        aside={<StreamBadge stream={stream} running={running} />}
       >
         <StepList timeline={timeline} op={op} />
         {stream.lastEventAt && running ? (
-          <p className="text-xs text-muted-foreground">
-            {t("operation.lastEvent")} <Time value={stream.lastEventAt} />
-          </p>
+          <SectionNote className="text-xs">
+            {t("operation.lastEvent")} <Time value={stream.lastEventAt} mode="relative" />
+          </SectionNote>
         ) : null}
       </Section>
       {scope ? <RelatedCards op={op} scope={scope} evidence={evidence} /> : <NotAnAppNote kind={subject.kind} />}
       {scope ? null : evidence}
       <Section icon={ScrollText} title={t("operation.logsTitle")} description={t("operation.logsHint")}>
-        {logsDenied ? <p className="text-sm text-warning">{t("operation.logsDenied")}</p> : null}
+        {logsDenied ? <ToneBadge tone="warn" className="self-start whitespace-normal">{t("operation.logsDenied")}</ToneBadge> : null}
         <OperationLog lines={logs} dropped={droppedLogs} />
       </Section>
     </div>
@@ -263,52 +222,43 @@ function ReceivedCard({ op, appName }: { op: Operation; appName: string | undefi
   const units = { d: t("operation.unitDay"), h: t("operation.unitHour"), m: t("operation.unitMinute"), s: t("operation.unitSecond") };
   const appLink =
     subject.kind === "Application" && org && project && environment ? (
-      <Link
-        to={{ name: "app", params: { org, project, env: environment, app: subject.uid } }}
-        className="underline-offset-4 hover:underline"
-      >
-        {appName ? <UntrustedText block={untrusted("app", appName)} /> : <Ident value={subject.uid} />}
-      </Link>
+      <TextLink to={{ name: "app", params: { org, project, env: environment, app: subject.uid } }}>
+        {appName ? <UntrustedText text={appName} source="application" /> : <Ident value={subject.uid} />}
+      </TextLink>
     ) : undefined;
   const planLink = op.spec.planRef ? (
-    <Link to={{ name: "changePlan", params: { plan: op.spec.planRef } }} className="underline-offset-4 hover:underline">
+    <TextLink to={{ name: "changePlan", params: { plan: op.spec.planRef } }}>
       <Ident value={op.spec.planRef} />
-    </Link>
+    </TextLink>
   ) : undefined;
   const logsLink =
     subject.kind === "Application" && org && project && environment ? (
-      <Link
-        to={{ name: "logs", params: { org, project, env: environment, app: subject.uid } }}
-        className="underline-offset-4 hover:underline"
-      >
+      <TextLink to={{ name: "logs", params: { org, project, env: environment, app: subject.uid } }}>
         {t("operation.openLogs")}
-      </Link>
+      </TextLink>
     ) : undefined;
   const releaseLink =
     op.status.releaseRef && subject.kind === "Application" && org && project && environment ? (
-      <Link
-        to={{ name: "release", params: { org, project, env: environment, app: subject.uid, release: op.status.releaseRef } }}
-        className="underline-offset-4 hover:underline"
-      >
+      <TextLink to={{ name: "release", params: { org, project, env: environment, app: subject.uid, release: op.status.releaseRef } }}>
         <Ident value={op.status.releaseRef} />
-      </Link>
+      </TextLink>
     ) : undefined;
   return (
     <Section icon={ClipboardList} title={t("operation.receivedTitle")} description={t("operation.receivedHint")}>
       <Facts
         items={[
-          [t("operation.factName"), <UntrustedText block={untrusted("operation", op.metadata.name)} />],
-          [t("operation.factPhase"), <PhaseBadge phase={op.status.phase} />],
-          [t("operation.factKind"), <code className="font-mono">{op.spec.type}</code>],
-          [t("operation.factSubject"), <SubjectValue kind={subject.kind} uid={subject.uid} link={appLink} />],
+          [t("operation.factPhase"), <PhaseBadge key="phase" phase={op.status.phase} />],
+          [t("operation.factName"), <UntrustedText key="name" text={op.metadata.name} source="operation" />],
+          [t("operation.factKind"), <Code key="kind">{op.spec.type}</Code>],
+          [t("operation.factSubject"), <SubjectValue key="subject" kind={subject.kind} uid={subject.uid} link={appLink} />],
           [t("operation.factPlan"), planLink],
           [t("operation.factRelease"), releaseLink],
-          [t("operation.factCreated"), <Time value={op.metadata.createdAt} />],
-          [t("operation.factUpdated"), <Time value={op.metadata.updatedAt} />],
-          [t("operation.factElapsed"), formatDuration(elapsedMs(op, Date.now()), units)],
+          [t("operation.factCreated"), <Time key="created" value={op.metadata.createdAt} mode="both" />],
+          [t("operation.factUpdated"), <Time key="updated" value={op.metadata.updatedAt} mode="both" />],
+          [t("operation.factElapsed"), <span key="elapsed" className="tabular-nums">{formatDuration(elapsedMs(op, Date.now()), units)}</span>],
           [t("operation.factAttempt"), op.status.attempt === undefined ? undefined : String(op.status.attempt)],
           [t("operation.factStep"), op.status.step === undefined ? undefined : String(op.status.step)],
-          [t("operation.factId"), <Ident value={op.metadata.uid} />],
+          [t("operation.factId"), <Ident key="id" value={op.metadata.uid} />],
         ]}
       />
       {logsLink ? <p className="text-sm">{logsLink}</p> : null}
@@ -316,10 +266,12 @@ function ReceivedCard({ op, appName }: { op: Operation; appName: string | undefi
   );
 }
 
-function SubjectValue({ kind, uid, link }: { kind: string; uid: string; link: React.ReactNode }) {
+function SubjectValue({ kind, uid, link }: { kind: string; uid: string; link: ReactNode }) {
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-xs font-normal text-muted-foreground">{kind}</span>
+      <Code muted className="text-xs font-normal">
+        {kind}
+      </Code>
       {link ?? <Ident value={uid} />}
     </span>
   );
@@ -327,12 +279,7 @@ function SubjectValue({ kind, uid, link }: { kind: string; uid: string; link: Re
 
 function NotAnAppNote({ kind }: { kind: string }) {
   const { t } = useI18n();
-  return (
-    <Alert role="note" className="border-info/30 bg-info/5 [&>svg]:text-info">
-      <Rocket />
-      <AlertDescription className="text-foreground">{t("operation.notAnApp", { kind })}</AlertDescription>
-    </Alert>
-  );
+  return <NextStep icon={Rocket}>{t("operation.notAnApp", { kind })}</NextStep>;
 }
 
 // ---------------------------------------------------------------------------
@@ -347,25 +294,27 @@ const STATUS_LABEL = {
   failed: "operation.streamFailed",
 } as const satisfies Record<RecordStream["status"], MessageKey>;
 
+const STATUS_TONE = {
+  idle: "neutral",
+  connecting: "progress",
+  live: "ok",
+  retrying: "progress",
+  ended: "neutral",
+  failed: "bad",
+} as const satisfies Record<RecordStream["status"], Tone>;
+
 function StreamBadge({ stream, running }: { stream: RecordStream; running: boolean }) {
   const { t, formatNumber } = useI18n();
-  const tone =
-    stream.status === "live"
-      ? "border-success/30 bg-success/10 text-success"
-      : stream.status === "failed"
-        ? "border-destructive/30 bg-destructive/10 text-destructive"
-        : stream.status === "ended"
-          ? "text-muted-foreground"
-          : "border-info/30 bg-info/10 text-info";
   return (
-    <Badge variant="outline" className={cn("gap-1.5", tone)} role="status">
-      <Zap />
-      {stream.status === "retrying"
-        ? t("operation.streamRetrying", { count: formatNumber(stream.reconnects) })
-        : stream.status === "ended" && !running
-          ? t("operation.streamDone")
-          : t(STATUS_LABEL[stream.status])}
-    </Badge>
+    <span role="status">
+      <ToneBadge tone={STATUS_TONE[stream.status]}>
+        {stream.status === "retrying"
+          ? t("operation.streamRetrying", { count: formatNumber(stream.reconnects) })
+          : stream.status === "ended" && !running
+            ? t("operation.streamDone")
+            : t(STATUS_LABEL[stream.status])}
+      </ToneBadge>
+    </span>
   );
 }
 
@@ -389,7 +338,7 @@ function StreamNotice({ stream }: { stream: RecordStream }) {
         <AlertDescription className="flex flex-col gap-3 text-foreground">
           <p>{revoked ? t("operation.revokedBody") : t("operation.unavailableBody")}</p>
           <p className="text-xs text-muted-foreground">
-            {t("operation.endReason")} <code className="font-mono">{stream.end.reason}</code> · <Time value={stream.end.at} />
+            {t("operation.endReason")} <Code>{stream.end.reason}</Code> · <Time value={stream.end.at} />
           </p>
           {stream.end.problem ? (
             <ProblemCard

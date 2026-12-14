@@ -39,7 +39,8 @@ describe("SC-04 server and cluster list", () => {
     expect(clusterRow?.querySelector("a")?.getAttribute("href")).toBe(`#/orgs/${ORG_ID}/clusters/c1`);
     expect(clusterRow?.textContent).toContain("Degraded");
     expect(clusterRow?.textContent).toContain("kubernetes · k3s");
-    expect(clusterRow?.textContent).toContain("2개");
+    // the node count is a number in its own right-aligned column
+    expect(clusterRow?.querySelectorAll("td")[3]?.textContent).toBe("2");
     expect(clusterRow?.textContent).toContain("PolicyEnforced");
 
     expect(page.text()).toContain("codename server add");

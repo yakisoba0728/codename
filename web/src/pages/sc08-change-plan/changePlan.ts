@@ -1,8 +1,6 @@
 // Pure helpers for SC-08: grouping the plan's differences by target, counting
 // them, collapsing long values, expiry and which CLI step comes next.
-import type { Schemas, UntrustedBlock } from "@/api/types";
-
-export type ChangePlan = Schemas["ChangePlan"];
+import type { ChangePlan, UntrustedBlock } from "@/api/types";
 
 export type PlanDifference = ChangePlan["status"]["diff"][number];
 export type ChangeKind = PlanDifference["change"];

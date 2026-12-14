@@ -1,7 +1,7 @@
 // Data loading and pure helpers for the SC-02 environment screen.
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
-import type { Application, Environment, Project, Release } from "./types";
+import type { Application, Environment, Project, Release } from "../../api/types";
 
 /** One app's most recent release, or why there is none to show. */
 export type ReleaseInfo = { status: "found"; release: Release } | { status: "none" } | { status: "unavailable" };

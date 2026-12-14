@@ -56,7 +56,10 @@ describe("SC-02 environment", () => {
     expect(text).toContain("<b>web</b> is degraded");
     expect(rendered.container.querySelector("b")).toBeNull();
 
-    const rows = rendered.container.querySelectorAll("tbody tr");
+    // conditions are a table of their own; the apps table has the caption "앱"
+    const tables = [...rendered.container.querySelectorAll("table")];
+    const apps = tables.find((table) => table.querySelector("caption")?.textContent === "앱");
+    const rows = apps?.querySelectorAll("tbody tr") ?? [];
     expect(rows).toHaveLength(3);
     expect(rows[0]?.textContent).toContain("web");
     expect(rows[0]?.textContent).toContain("2/2 준비");

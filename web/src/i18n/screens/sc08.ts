@@ -86,12 +86,12 @@ const ko = {
   "changePlan.txtValue": "TXT 값",
   "changePlan.txtExpires": "확인 기한",
   "changePlan.conditionsTitle": "조건",
-  "changePlan.conditionStatus": "상태 {status}",
+  "changePlan.nextTitle": "다음 단계",
   "changePlan.nextApprove": "이 계획은 승인을 기다립니다. 웹 v0.2에는 승인 버튼이 없으니 CLI에서 승인함을 열어 승인합니다.",
   "changePlan.nextApplyAfter": "승인이 끝나면 같은 계획을 CLI로 적용합니다.",
   "changePlan.nextApply": "이 계획을 적용하려면 CLI를 씁니다. 웹 v0.2는 조회 전용입니다.",
   "changePlan.nextApplied": "이미 적용한 계획입니다. 진행과 결과는 작업에서 봅니다.",
-  "changePlan.nextReplan": "이 계획은 더 적용할 수 없습니다. 원래 변경을 CLI로 다시 계획해 새 계획을 만드세요.",
+  "changePlan.nextReplan": "이 계획은 더 적용할 수 없습니다. 원래 변경을 CLI로 다시 계획해 새 계획을 만듭니다.",
 } as const;
 
 const en: Record<keyof typeof ko, string> = {
@@ -177,7 +177,7 @@ const en: Record<keyof typeof ko, string> = {
   "changePlan.txtValue": "TXT value",
   "changePlan.txtExpires": "Check by",
   "changePlan.conditionsTitle": "Conditions",
-  "changePlan.conditionStatus": "Status {status}",
+  "changePlan.nextTitle": "Next steps",
   "changePlan.nextApprove": "This plan awaits approval. The v0.2 web UI has no approve button; open the approval inbox in the CLI.",
   "changePlan.nextApplyAfter": "Once it is approved, apply the same plan with the CLI.",
   "changePlan.nextApply": "Apply this plan with the CLI. The v0.2 web UI is read-only.",

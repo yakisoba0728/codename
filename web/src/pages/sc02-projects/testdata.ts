@@ -1,7 +1,7 @@
 // Synthetic API objects for the SC-02 tests, typed by the generated schema.
 import { ORG_ID } from "../../../test/fixtures";
 import type { Schemas } from "../../api/types";
-import type { Application, Environment, Project, Release } from "./types";
+import type { Application, Environment, Project, Release } from "../../api/types";
 
 const T0 = "2026-12-14T00:00:00Z";
 const API_VERSION = "codename.example/v1alpha1";

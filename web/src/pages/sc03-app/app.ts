@@ -3,15 +3,7 @@
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
 import { isAbortError } from "../../api/errors";
-import type { Schemas } from "../../api/types";
-
-export type Application = Schemas["Application"];
-export type Release = Schemas["Release"];
-export type Revision = Schemas["Revision"];
-export type Assignment = Schemas["Assignment"];
-export type Target = Schemas["Target"];
-export type Placement = Schemas["Placement"];
-export type ServiceObservation = Schemas["ServiceObservation"];
+import type { Application, Assignment, Placement, Release, Revision, ServiceObservation, Target } from "../../api/types";
 
 export interface EnvScope {
   org: string;

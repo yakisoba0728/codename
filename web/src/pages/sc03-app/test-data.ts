@@ -1,5 +1,5 @@
 // Synthetic SC-03 objects shaped by the generated types, for the page and helper tests.
-import type { Application, Assignment, Release, Revision, Target } from "./app";
+import type { Application, Assignment, Release, Revision, Target } from "../../api/types";
 
 const T0 = "2026-12-14T00:00:00Z";
 export const ORG = "00000000-0000-4000-8000-0000000000a1";
