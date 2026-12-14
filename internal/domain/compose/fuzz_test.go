@@ -1,11 +1,13 @@
 package compose_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/codename-dev/codename/internal/domain/compose"
 )
@@ -70,6 +72,23 @@ func FuzzInterpolate(f *testing.F) {
 		}
 		if err != nil && (got != "" || refs != nil) {
 			t.Fatalf("failed interpolation returned output: %q, %+v", got, refs)
+		}
+	})
+}
+
+func FuzzReadEnvFile(f *testing.F) {
+	for _, seed := range []string{"A=1\n", "export B='x $y'\n", "C=\"q\" # c\r\n", "D\n", "E=\"open\n", "F='\n"} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		vars, err := compose.ReadEnvFile(fstest.MapFS{"f.env": {Data: data}}, "f.env")
+		if err != nil && !errors.Is(err, compose.ErrEnvSyntax) && !errors.Is(err, compose.ErrFileSize) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		for _, entry := range vars {
+			if entry.Source != compose.SourceEnvFile || entry.File != "f.env" || entry.Name == "" {
+				t.Fatalf("entry = %+v", entry)
+			}
 		}
 	})
 }

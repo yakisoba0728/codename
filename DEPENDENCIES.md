@@ -29,7 +29,7 @@ Go 직접 모듈의 버전은 `go.mod`가 기준이다. Dependabot이 매주 올
 | `github.com/testcontainers/testcontainers-go` | Testcontainers | 통합 시험에서 이미지·컨테이너 프로비저닝을 공유한다. 개별 Docker CLI 설정을 대체한다. | MIT |
 | `github.com/theupdateframework/go-tuf/v2` | The Update Framework | 플랫폼 릴리스 메타데이터 검증과 신뢰 루트 교체. | Apache-2.0 |
 | `github.com/zalando/go-keyring` | Zalando | 운영체제 키링에 CLI 자격을 보관한다. 키링을 사용할 수 없으면 보호된 프로세스 입력을 사용한다. | MIT |
-| `go.yaml.in/yaml/v3` | YAML 프로젝트 | YAML 계약·픽스처 파싱. JSON 사전 변환 단계를 줄인다. | MIT / Apache-2.0 |
+| `go.yaml.in/yaml/v3` | YAML 프로젝트 | YAML 계약·픽스처 파싱. JSON 사전 변환 단계를 줄인다. 사용자 Compose 파일은 노드 트리로만 읽고 별칭을 펼치지 않는다(`internal/domain/compose`). | MIT / Apache-2.0 |
 | `golang.org/x/crypto` | Go 프로젝트 | Argon2id 암호 해시. 표준 라이브러리에 없는 KDF만 쓰고 나머지 암호는 표준 라이브러리를 우선한다. | BSD-3-Clause |
 | `golang.org/x/sys` | Go 프로젝트 | 빌더의 Linux nf_tables 신호 구독과 파일시스템 여유 공간 조회. | BSD-3-Clause |
 | `golang.org/x/term` | Go Authors | CLI의 TTY 확인과 비밀번호·MFA 입력의 화면 에코 차단 | BSD-3-Clause |
