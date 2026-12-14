@@ -692,3 +692,20 @@ R-2(서빙·헤더, 2026-12-14 개정 `style-src` 포함)와 R-11(커밋된 번�
 - 다른 A.7 키(`replicas`, `rollout.trafficGated` 등)와 에이전트 프로토콜 능력(Docker 워크로드·서빙 증거)의 대응은 정하지 않았다. 정해지면 같은 자리(`fleetSessionCapabilities`)에서 키를 더한다.
 - `Target.status.capabilities`도 같은 이유로 비어 있다. 채울지는 D-5와 함께 정한다.
 - SC-05 작업 화면의 배치 행은 앱을 읽지 않아 여전히 UID다.
+
+## 보충(2026-12-15): R-6 5~7 실제 브라우저 시험
+
+R-6 5항(SEC-REQ-012, UI-12), 6항(SEC-REQ-028), 7항(SC-11)을 실제 headless Chrome 시험으로 채웠다. 판정은 바뀌지 않는다. 항목별 하위 시험은 `test/security/README.md`의 웹 UI 실제 브라우저 시험 표에 있다.
+
+| 시험 | 위치 | 언제 |
+|---|---|---|
+| 스모크 `TestWebUIBrowserSmoke` | `internal/cp/rest/webui_browser_test.go`. 관리 라우트, 내장 번들, 메모리 세션 저장소 | PR마다 CI `browser` 잡(러너의 Chrome) |
+| e2e `TestWebUIBrowser` | `test/e2e/webui_browser_test.go`. PostgreSQL 위의 API 역할과 적대적 데이터 | 실환경 `e2e` 그룹의 `e2e-web` suite |
+
+- **구동 방식.** 브라우저는 `internal/testkit/browser`가 DevTools 프로토콜을 파이프(`--remote-debugging-pipe`)로 몬다. 표준 라이브러리만 쓴다. 실행은 `internal/platform/execargv`의 실행 경계(네이티브 실행 파일, 신뢰 디렉터리, 프로세스 그룹 종료)를 거친다.
+- **의존성.** 새 Go 모듈·npm 패키지가 없고, 시험 중 브라우저를 내려받지 않는다. 브라우저는 `CODENAME_TEST_BROWSER`(CI는 `/opt/google/chrome/chrome`)다.
+- **D-022 13항과 다른 점.** D-022 13항은 웹 UI 시험 도구로 Playwright를 적었다. 이 시험은 Playwright를 쓰지 않는다. 의존성과 다운로드를 늘리지 않으려는 선택이다. 결정 문서에 반영할지는 따로 정한다.
+- **찾은 결함.** SC-06 따라가기가 JSON 페이지 커서(`follow=false`, `from`·`until`에 묶임)로 스트림을 열었다. 그래서 실제 CP가 모든 따라가기를 400 `E-REQ-002`로 거부했다. 재연결도 `from`을 빼서 같은 거부를 받았을 것이다. 웹을 고쳤다(`fix(web): follow SC-06 logs with a cursor the stream issued`). 가짜 저장소의 Go 시험과 vitest의 가짜 서버는 커서 결속을 흉내 내지 않아 이 결함을 보지 못했다.
+- **남은 것.**
+  - 출처 변경 절차(03 §8.2의 세션 무효화·패스키 재등록)는 아직 없다. 위 쿠키 세션 보충대로, 시험은 설치 행의 관리 출처를 바꾼 뒤 쿠키의 출처 결속만 확인한다. Bearer 세션의 회수는 그 절차가 생길 때 시험한다.
+  - "외부 관리 포트 0"은 시험 프로세스의 TCP 리스너로 확인한다. API 역할을 띄우면 루프백 관리 주소 하나만 늘어야 하고, 그 주소가 `getAccess`의 값과 같아야 한다. 설치기 전체의 외부 포트 스캔은 출시 후보 시험의 몫이다.

@@ -192,6 +192,18 @@ func receive(ctx context.Context, cancel context.CancelFunc, stream agentwire.St
 	return frames, stopped
 }
 
+// framesClosed is the error of a session whose frame channel closed. The
+// receive loop cancels ctx before it closes frames, and a canceled session
+// ends it too, so a select that waits on both sees them ready together and
+// picks one at random. A close seen with ctx canceled is that cancellation,
+// not a stream the CP closed on its own: report it the same way every time.
+func framesClosed(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return io.EOF
+}
+
 func (l *live) run(ctx context.Context) error {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
@@ -210,7 +222,7 @@ func (l *live) run(ctx context.Context) error {
 			}
 		case frame, open := <-l.frames:
 			if !open {
-				return io.EOF
+				return framesClosed(ctx)
 			}
 			if err := l.handle(ctx, frame); err != nil {
 				return err

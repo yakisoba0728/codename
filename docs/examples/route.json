@@ -1,0 +1,18 @@
+{
+  "documents": [
+    {
+      "apiVersion": "codename.example/v1alpha1",
+      "kind": "Route",
+      "metadata": {"name": "static-site"},
+      "spec": {
+        "host": "www.example.test",
+        "applicationRef": "00000000-0000-4000-8000-000000000008",
+        "service": "web",
+        "port": "http",
+        "exposure": {"mode": "edge"},
+        "dns": {"mode": "manual"},
+        "routing": {"mode": "single", "groupRefs": ["00000000-0000-4000-8000-000000000001"]}
+      }
+    }
+  ]
+}

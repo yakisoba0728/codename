@@ -73,6 +73,7 @@ func Enrollment(certificate tls.Certificate, intake agentwire.EnrollmentIntake, 
 	return &http.Server{Addr: net.JoinHostPort("", strconv.Itoa(EnrollmentPort)),
 		TLSConfig: agentwire.ServerTLS(certificate, nil), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second,
+		MaxHeaderBytes: gatewayHeaderBytes, IdleTimeout: gatewayIdleTimeout,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ip := enrollmentAddress(r.RemoteAddr)
 			admitted, record := limit.admit(ip, time.Now())
