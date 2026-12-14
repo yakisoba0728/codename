@@ -82,6 +82,7 @@ Codename은 내 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트
 | [노드 설치](node-install.md) | 등록 토큰, 에이전트 설치, 지문 승인, 재접속 |
 | [첫 앱 배포](first-deployment.md) | 선언, 이미지 등록, 배포, 확인, 롤백 |
 | [앱 로그](workload-logs.md) | Docker 로그 수집과 조회, 저장 한계 |
+| [도메인·라우트·HTTPS](domains.md) | 라우트, DNS(수동·Cloudflare), 인증서 확인, 삭제 |
 | [웹 콘솔](web-console.md) | 접속, 로그인, 화면별 안내, 보안 성질 |
 | [CLI 사용법](cli.md) | 연결 설정, 출력 형식, 종료 코드, MFA |
 | [MCP 사용법](mcp.md) | 로컬 MCP 서버, 도구 묶음, 승인 규칙 |
