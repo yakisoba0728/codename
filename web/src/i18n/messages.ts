@@ -27,7 +27,7 @@ const baseKo = {
   "app.retry": "다시 시도",
   "app.switchLanguage": "English",
   "app.signOut": "로그아웃",
-  "app.signOutFailed": "로그아웃하지 못했습니다. 이 브라우저의 세션은 아직 유효합니다. 다시 시도하세요.",
+  "app.signOutFailed": "로그아웃하지 못했습니다. 이 브라우저의 세션은 아직 유효합니다. 다시 시도해야 합니다.",
   "app.account": "관리자 세션",
   "app.themeLight": "밝은 테마로 전환",
   "app.themeDark": "어두운 테마로 전환",
