@@ -147,7 +147,7 @@ func (s *session) reportRemote(remote *remoteFailure) int {
 	if remote.failureClass != nil {
 		_, _ = fmt.Fprintln(s.Stderr, s.t("problem.failure-class"), *remote.failureClass)
 	}
-	_, _ = fmt.Fprintln(s.Stderr, s.t("problem.remedy"), s.t("problem.remote-remedy"), "codename operation get "+remote.operation)
+	_, _ = fmt.Fprintln(s.Stderr, s.t("problem.remedy"), s.t("problem.remote-remedy"), "codename operation show "+remote.operation)
 	return exit
 }
 
