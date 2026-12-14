@@ -23,3 +23,7 @@ Docker 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트롤 플�
 - 검사와 시험 실행: [`docs/ci.md`](docs/ci.md). PR 검사 전체는 `make check`다.
 - 현재 상태와 설계 기준: [`docs/design/README.md`](docs/design/README.md), 구현 청사진 [`docs/design/12-impl-blueprint.md`](docs/design/12-impl-blueprint.md).
 - 웹 UI의 세션·서빙 규칙: [`docs/design/rulings/web-ui-v02.md`](docs/design/rulings/web-ui-v02.md).
+
+## 라이선스
+
+[Apache License 2.0](LICENSE). 설계 근거는 [`docs/design/11-risk-legal.md`](docs/design/11-risk-legal.md) §3.2다.
