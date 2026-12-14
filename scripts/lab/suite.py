@@ -184,8 +184,9 @@ def fixtures(names, scratch):
             run("scripts/lab/prepare-runner", "dind-images", images, "docker", "buildkit", timeout=300)
             env["CN_TEST_DIND_BUILDER_IMAGE_DIR"] = str(images)
         elif name == "host-builder-images":
-            # The builder lab loads its pinned BuildKit and DinD images from the host daemon into its own.
-            run("scripts/lab/prepare-runner", "images", "buildkit", "docker", timeout=600)
+            # The builder lab loads its pinned BuildKit and DinD images from the host daemon into its own, and
+            # creates its private registry peer through the Engine API, which never pulls, so a fresh runner needs all three.
+            run("scripts/lab/prepare-runner", "images", "buildkit", "docker", "registry", timeout=600)
         elif name.startswith("k3s-go:"):
             prebuilt = scratch / "k3s-tests"
             prebuilt.mkdir()
