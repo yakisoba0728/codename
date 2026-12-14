@@ -112,6 +112,11 @@ const baseKo = {
   "overview.emptyInventory": "연결된 서버나 클러스터가 없습니다. 설치 호스트나 CLI에서 서버를 연결합니다.",
   "overview.nextDeploy": "Ready 상태의 workload 서버가 있습니다. 첫 앱은 CLI에서 선언으로 만들고, 계획을 검토한 뒤 적용합니다.",
   "overview.noWorkload": "Ready 상태의 workload 서버가 없습니다. 서버 상태와 역할을 확인합니다.",
+  "overview.recentTitle": "최근 작업",
+  "overview.recentHint": "이 조직에서 가장 최근에 접수한 작업입니다.",
+  "overview.allOperations": "모든 작업 보기",
+  "overview.failingCount": "실패·보류 {count}",
+  "overview.noRecent": "접수한 작업이 없습니다.",
 
   "problem.code": "오류 코드",
   "problem.status": "HTTP 상태",
@@ -258,6 +263,11 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "overview.emptyInventory": "No servers or clusters are connected. Connect one from the install host or the CLI.",
   "overview.nextDeploy": "Ready workload servers are available. Create the first app from its declarations with the CLI, then review and apply the plan.",
   "overview.noWorkload": "No workload server is Ready. Check server status and roles.",
+  "overview.recentTitle": "Recent operations",
+  "overview.recentHint": "The operations this organization accepted most recently.",
+  "overview.allOperations": "View all operations",
+  "overview.failingCount": "{count} failed or held",
+  "overview.noRecent": "No operations yet.",
 
   "problem.code": "Error code",
   "problem.status": "HTTP status",
