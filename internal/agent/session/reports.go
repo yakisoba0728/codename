@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"io"
 	"maps"
 	"slices"
 	"time"
@@ -112,7 +111,7 @@ func (l *live) await(ctx context.Context, wait time.Duration, label unanswered, 
 			return label
 		case m, open := <-l.frames:
 			if !open {
-				return io.EOF
+				return framesClosed(ctx)
 			}
 			done, err := accept(m)
 			if done || err != nil {

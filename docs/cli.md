@@ -4,7 +4,7 @@
 
 알파 `codename`은 관리 API를 그대로 호출하는 사람·자동화용 CLI다. AI 클라이언트가 쓰는 로컬 서버는 [MCP 사용법](mcp.md#실행)을 본다.
 
-새 환경에서는 [컨트롤 플레인 설치](control-plane-install.md), [첫 관리자 등록](first-admin.md)과 [노드 설치](node-install.md)를 먼저 진행한다. [첫 OCI 앱 배포](first-deployment.md)에서 선언부터 롤백까지 따라 할 수 있다.
+처음이라면 [빠른 시작](quickstart.md)과 [개념](concepts.md)을 먼저 본다. 새 환경에서는 [컨트롤 플레인 설치](control-plane-install.md), [첫 관리자 등록](first-admin.md)과 [노드 설치](node-install.md)를 먼저 진행한다. [첫 OCI 앱 배포](first-deployment.md)에서 선언부터 롤백까지 따라 할 수 있다.
 운영 중에는 [복구 리허설과 전환](recovery.md), [서버 상태와 자원 관측](fleet-observability.md), [앱 로그](workload-logs.md), [운영 알림](operation-notifications.md), [로컬 진단](local-diagnostics.md), [오류 코드별 조치](problems.md), [작업 목록과 디스패처 실측](research/backend-scaling.md)을 참고한다.
 설치·업그레이드 순서와 제약은 [백엔드 통합판 운영 준비](research/backend-integration.md), 조사 시점의 현황과 후속 제안은 [백엔드 기능 비교와 확장 순서](research/backend-capability-research.md)에 정리했다.
 

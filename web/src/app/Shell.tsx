@@ -10,6 +10,7 @@ import { Breadcrumbs } from "./Breadcrumbs";
 import { LanguageToggle, SkipLink, ThemeToggle } from "./Controls";
 import { ExposureIndicator } from "./ExposureIndicator";
 import { InstanceAlerts } from "./InstanceAlerts";
+import { CommandPalette } from "./palette/CommandPalette";
 import type { NavKey } from "./screens";
 
 interface Props {
@@ -58,6 +59,7 @@ export function Shell({ route, location, title, nav, onToggleLocale, children }:
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
           <Breadcrumbs route={route} orgs={orgs} title={title} />
           <div className="ml-auto flex shrink-0 items-center gap-1">
+            <CommandPalette location={location} />
             <ExposureIndicator access={access} />
             <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-4" />
             <ThemeToggle />

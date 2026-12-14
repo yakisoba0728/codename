@@ -1,0 +1,35 @@
+{
+  "documents": [
+    {
+      "apiVersion": "codename.example/v1alpha1",
+      "kind": "Application",
+      "metadata": {"name": "static-site"},
+      "spec": {
+        "source": {"image": "registry.example.test/team/static-site:1.0.0"},
+        "services": {
+          "web": {
+            "type": "web",
+            "availability": "replicated",
+            "ports": [{"name": "http", "port": 8080, "protocol": "http"}],
+            "probes": {
+              "readiness": {"httpGet": {"path": "/"}, "interval": 10, "timeout": 2},
+              "liveness": {"httpGet": {"path": "/"}, "interval": 30, "timeout": 5}
+            },
+            "resources": {
+              "requests": {"cpu": "50m", "memory": "32Mi"},
+              "limits": {"cpu": "250m", "memory": "128Mi"}
+            }
+          }
+        },
+        "placements": [
+          {
+            "name": "default",
+            "service": "web",
+            "groupRef": "00000000-0000-4000-8000-000000000001",
+            "replicas": 2
+          }
+        ]
+      }
+    }
+  ]
+}

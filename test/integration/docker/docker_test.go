@@ -55,6 +55,9 @@ func TestDinD(t *testing.T) {
 	t.Run("single writer and retained data", func(t *testing.T) {
 		testPinnedVolume(t, nodes, repo, digest)
 	})
+	t.Run("F-BAK-002 stopped volume backup and restore", func(t *testing.T) {
+		testVolumeBackup(t, nodes[0], repo, digest)
+	})
 	t.Run("E2E-05 CH-07 edge to two Docker nodes", func(t *testing.T) {
 		testEdgeBackends(t, nodes, labs, digest)
 	})
