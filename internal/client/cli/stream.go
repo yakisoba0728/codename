@@ -265,10 +265,14 @@ func (s *session) waitForOperation(ctx context.Context, api, streamAPI client.Cl
 }
 
 func (s *session) track(ctx context.Context, api, streamAPI client.ClientInterface, id client.UID, params client.StreamOperationParams, guard protector, emit bool) ([]byte, error) {
+	progress := io.Discard
+	if !emit {
+		progress = s.newProgress(id)
+	}
 	streamComplete := false
 	for {
 		if !streamComplete {
-			result, err := s.readProgress(ctx, streamAPI, id, params, guard, emit)
+			result, err := s.readProgress(ctx, streamAPI, id, params, guard, emit, progress)
 			if err != nil {
 				return nil, operationError(err, id)
 			}
@@ -290,10 +294,10 @@ func (s *session) track(ctx context.Context, api, streamAPI client.ClientInterfa
 	}
 }
 
-func (s *session) readProgress(ctx context.Context, api client.ClientInterface, id client.UID, params client.StreamOperationParams, guard protector, emit bool) (streamResult, error) {
+func (s *session) readProgress(ctx context.Context, api client.ClientInterface, id client.UID, params client.StreamOperationParams, guard protector, emit bool, progress io.Writer) (streamResult, error) {
 	sink := *s
 	if !emit {
-		sink.Stdout = io.Discard
+		sink.Stdout = progress
 	}
 	mode := streamMode{operation: id, follow: emit}
 	result, err := sink.streamPages(ctx, params.Cursor, guard, mode, func(cursor *string) (reply, error) {
