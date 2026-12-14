@@ -5,7 +5,8 @@
 import { ClipboardList, Globe, Network, Octagon, RefreshCw, Rocket, ScrollText, Undo2, Unplug, Workflow } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/errors";
-import type { LogRecord, Operation, ProgressRecord, Release } from "@/api/types";
+import { loadTargets } from "@/api/names";
+import type { LogRecord, Operation, ProgressRecord, Release, Target } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -35,6 +36,7 @@ import { buildTimeline, elapsedMs, formatDuration, isTerminal, pushBounded } fro
 /** The newest progress records and log lines kept in memory while following. */
 const MAX_PROGRESS = 200;
 const MAX_LOG_LINES = 300;
+const NO_TARGETS: ReadonlyMap<string, Target> = new Map();
 
 export function OperationPage({ params }: PageProps<"operation">) {
   const { client } = useAppContext();
@@ -400,13 +402,18 @@ function RelatedCards({ op, scope, evidence }: { op: Operation; scope: Scope; ev
     refreshKey,
   );
 
+  // Names for the endpoints' targets: one listTarget, not one request per target. Without it the UID is shown.
+  const targets = useApi((signal) => loadTargets(client, scope.org, signal), [client, scope.org]);
+
   // A release that cannot be read is reported once, in the targets card; the other cards work without it.
   const releaseData = release.status === "ready" ? release.data : undefined;
 
   return (
     <>
       <Section icon={Network} title={t("operation.targetsTitle")} description={t("operation.targetsHint")}>
-        <AsyncContent state={release}>{(data) => <TargetsBody release={data} />}</AsyncContent>
+        <AsyncContent state={release}>
+          {(data) => <TargetsBody release={data} org={scope.org} targets={targets.status === "ready" ? targets.data : NO_TARGETS} />}
+        </AsyncContent>
       </Section>
       <Section icon={Globe} title={t("operation.urlTitle")} description={t("operation.urlHint")}>
         <AsyncContent state={routes}>{(page) => <UrlBody op={op} release={releaseData} routes={page.items} />}</AsyncContent>

@@ -162,7 +162,7 @@ function ValuePanel({
         {block !== undefined ? (
           <>
             <span>
-              {t("changePlan.evidence")}: <span className="font-mono text-foreground">{block.source}</span>
+              {t("changePlan.source")}: <span className="font-mono text-foreground">{block.source}</span>
             </span>
             {block.truncated ? (
               <Badge variant="outline" className={TONE_CLASSES.warn}>

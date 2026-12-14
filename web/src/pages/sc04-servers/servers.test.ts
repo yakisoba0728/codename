@@ -2,14 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   clusterExclusionReasons,
   clusterNextSteps,
-  clusterOfServer,
   clusterRuntime,
   exclusionReasons,
   formatBytes,
   formatMillicores,
   latestCondition,
   serverNextSteps,
-  serverRuntimes,
+  serverRuntime,
   sortByPhase,
 } from "./servers";
 import { clusterWith, condition, ORG_ID, serverWith } from "../../../test/fixtures";
@@ -36,31 +35,19 @@ describe("latestCondition", () => {
   });
 });
 
-describe("serverRuntimes", () => {
-  it("reads runtime.* capabilities, falling back to docker for workload servers", () => {
-    expect(
-      serverRuntimes(
-        serverWith("s", "s", "Ready", {
-          capabilities: { "runtime.docker": { supported: true }, "edge.tls": { supported: true }, "runtime.podman": { supported: false } },
-        }),
-      ),
-    ).toEqual(["docker"]);
-    expect(serverRuntimes(serverWith("s", "s", "Ready"))).toEqual(["docker"]);
-    expect(serverRuntimes(serverWith("s", "s", "Ready", {}, ["edge"]))).toEqual([]);
+describe("serverRuntime", () => {
+  it("is docker for a workload server and nothing for the others, whatever the capabilities say", () => {
+    expect(serverRuntime(serverWith("s", "s", "Ready"))).toBe("docker");
+    // `runtime.*` is not a capability key of the contract: it is neither read nor needed.
+    expect(serverRuntime(serverWith("s", "s", "Ready", { capabilities: { "runtime.podman": { supported: true } } }))).toBe("docker");
+    expect(serverRuntime(serverWith("s", "s", "Ready", {}, ["edge"]))).toBeUndefined();
+    expect(serverRuntime(serverWith("s", "s", "Ready", { capabilities: { "runtime.docker": { supported: true } } }, ["builder"]))).toBeUndefined();
   });
 });
 
 describe("clusterRuntime", () => {
   it("joins runtime and distribution", () => {
     expect(clusterRuntime(clusterWith("c", "c", "Ready"))).toBe("kubernetes · k3s");
-  });
-});
-
-describe("clusterOfServer", () => {
-  it("finds the cluster that lists the server as a node", () => {
-    const clusters = [clusterWith("c1", "a", "Ready", { nodes: ["n1"] }), clusterWith("c2", "b", "Ready", { nodes: ["n2", "n3"] })];
-    expect(clusterOfServer(clusters, "n3")?.metadata.uid).toBe("c2");
-    expect(clusterOfServer(clusters, "n9")).toBeUndefined();
   });
 });
 
@@ -73,6 +60,11 @@ describe("exclusionReasons", () => {
     });
     expect(reasons.map((r) => r.kind)).toEqual(["condition", "capability", "data-path"]);
     expect(reasons[1]).toMatchObject({ key: "isolation.standard", reason: "not rootless" });
+  });
+
+  it("gives no capability or data-path reason for a server that reports neither", () => {
+    expect(exclusionReasons({ conditions: [] })).toEqual([]);
+    expect(exclusionReasons({ conditions: [condition("Schedulable", "False", "Drain", "draining")] }).map((r) => r.kind)).toEqual(["condition"]);
   });
 
   it("is empty for a healthy resource", () => {

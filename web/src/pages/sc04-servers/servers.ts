@@ -38,66 +38,14 @@ export async function loadInventory(client: ApiClient, orgId: string, signal: Ab
   return { servers, clusters };
 }
 
-export interface ServerDetail {
-  server: Server;
-  /** The cluster whose node list contains this server, when the cluster list could be read. */
-  cluster: Cluster | undefined;
+/** getServer. A server's cluster is not looked up: the design keeps Kubernetes nodes apart from inventory servers. */
+export function loadServer(client: ApiClient, orgId: string, serverId: string, signal: AbortSignal): Promise<Server> {
+  return client.get("/api/v1/organizations/{orgId}/servers/{serverId}", { path: { orgId, serverId }, signal });
 }
 
-/**
- * getServer, plus a best-effort listCluster to find the cluster this server
- * belongs to. The link is a convenience: if the cluster list fails, the
- * server is still shown (an abort still ends the whole load).
- */
-export async function loadServer(
-  client: ApiClient,
-  orgId: string,
-  serverId: string,
-  signal: AbortSignal,
-): Promise<ServerDetail> {
-  const [server, clusters] = await Promise.all([
-    client.get("/api/v1/organizations/{orgId}/servers/{serverId}", { path: { orgId, serverId }, signal }),
-    collectPages((pageToken) =>
-      client.get("/api/v1/organizations/{orgId}/clusters", {
-        path: { orgId },
-        query: { pageSize: 100, pageToken },
-        signal,
-      }),
-    ).catch((error: unknown) => {
-      if (signal.aborted) throw error;
-      return undefined;
-    }),
-  ]);
-  return { server, cluster: clusters ? clusterOfServer(clusters.items, server.metadata.uid) : undefined };
-}
-
-export interface ClusterDetail {
-  cluster: Cluster;
-  /** Servers of the organization by UID, to link cluster nodes that are also in the server inventory. */
-  servers: ReadonlyMap<string, Server>;
-}
-
-/** getCluster, plus a best-effort listServer so member nodes can link to their server. */
-export async function loadCluster(
-  client: ApiClient,
-  orgId: string,
-  clusterId: string,
-  signal: AbortSignal,
-): Promise<ClusterDetail> {
-  const [cluster, servers] = await Promise.all([
-    client.get("/api/v1/organizations/{orgId}/clusters/{clusterId}", { path: { orgId, clusterId }, signal }),
-    collectPages((pageToken) =>
-      client.get("/api/v1/organizations/{orgId}/servers", {
-        path: { orgId },
-        query: { pageSize: 100, pageToken },
-        signal,
-      }),
-    ).catch((error: unknown) => {
-      if (signal.aborted) throw error;
-      return undefined;
-    }),
-  ]);
-  return { cluster, servers: new Map((servers?.items ?? []).map((s) => [s.metadata.uid, s])) };
+/** getCluster. */
+export function loadCluster(client: ApiClient, orgId: string, clusterId: string, signal: AbortSignal): Promise<Cluster> {
+  return client.get("/api/v1/organizations/{orgId}/clusters/{clusterId}", { path: { orgId, clusterId }, signal });
 }
 
 // ---------------------------------------------------------------------------
@@ -139,17 +87,13 @@ export function latestCondition(conditions: readonly Condition[]): Condition | u
 }
 
 /**
- * Runtimes a server can run, read from its `runtime.*` capabilities. A
- * workload server without a capability report is a Docker server (the only
- * server runtime in v0.2); edge and builder servers run no app runtime.
+ * The runtime of a server. Servers are Docker hosts (the only server runtime
+ * in v0.2; clusters are the Kubernetes side), so this is a constant for a
+ * workload server. Edge and builder servers run no app runtime. Nothing is
+ * read from capabilities: the contract has no `runtime.*` capability key.
  */
-export function serverRuntimes(server: Server): string[] {
-  const reported = Object.entries(server.status.capabilities ?? {})
-    .filter(([key, capability]) => key.startsWith("runtime.") && capability.supported)
-    .map(([key]) => key.slice("runtime.".length))
-    .sort();
-  if (reported.length > 0) return reported;
-  return server.spec.roles.includes("workload") ? ["docker"] : [];
+export function serverRuntime(server: Server): "docker" | undefined {
+  return server.spec.roles.includes("workload") ? "docker" : undefined;
 }
 
 /** The runtime label of a cluster, e.g. `kubernetes · k3s`. Machine values, not translated. */
@@ -157,11 +101,6 @@ export function clusterRuntime(cluster: Cluster): string {
   return cluster.spec.runtime === cluster.spec.distribution
     ? cluster.spec.runtime
     : `${cluster.spec.runtime} · ${cluster.spec.distribution}`;
-}
-
-/** The cluster whose node list contains `serverUid` (D-044: a host that is a cluster member is one capacity). */
-export function clusterOfServer(clusters: readonly Cluster[], serverUid: string): Cluster | undefined {
-  return clusters.find((cluster) => (cluster.status.nodes ?? []).includes(serverUid));
 }
 
 export function sortedCapabilities(capabilities: Capabilities | undefined): Array<[string, Capability]> {

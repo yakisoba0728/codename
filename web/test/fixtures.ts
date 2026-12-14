@@ -41,6 +41,7 @@ export const ENV_ID = "00000000-0000-4000-8000-000000000401";
 export const APP_ID = "00000000-0000-4000-8000-000000000502";
 export const SERVER_ID = "00000000-0000-4000-8000-000000000101";
 export const TARGET_ID = "00000000-0000-4000-8000-0000000000b1";
+export const GROUP_ID = "00000000-0000-4000-8000-0000000000c1";
 export const PLACEMENT_API = "00000000-0000-4000-8000-0000000000d1";
 export const PLACEMENT_WORKER = "00000000-0000-4000-8000-0000000000d2";
 export const REV_OLD = "00000000-0000-4000-8000-000000000601";
@@ -259,8 +260,8 @@ export function application(overrides: Partial<Application["status"]> = {}, spec
         worker: { type: "worker", availability: "replicated" },
       },
       placements: [
-        { name: "api-seoul", service: "api", groupRef: "00000000-0000-4000-8000-0000000000c1", replicas: 2 },
-        { name: "worker-seoul", service: "worker", groupRef: "00000000-0000-4000-8000-0000000000c1", replicas: 1 },
+        { name: "api-seoul", service: "api", groupRef: GROUP_ID, replicas: 2 },
+        { name: "worker-seoul", service: "worker", groupRef: GROUP_ID, replicas: 1 },
       ],
       ...spec,
     },
@@ -344,27 +345,38 @@ export function rolloutRelease(
   return release(RELEASE_NEW, "api-r15", REV_NEW, T1, { targets, placements });
 }
 
-export function assignment(n: number, placementRef: string, name: string, slot: number): Assignment {
+/**
+ * An assignment as the real API returns it: its name is its own UID (there is
+ * no other name to give it) and slots count from 1.
+ */
+export function assignment(n: number, placementRef: string, slot: number): Assignment {
+  const uid = `00000000-0000-4000-8000-000000000a0${n}`;
   return {
     apiVersion: API_VERSION,
     kind: "Assignment",
-    metadata: envMeta(`00000000-0000-4000-8000-000000000a0${n}`, name, T0, 3),
+    metadata: envMeta(uid, uid, T0, 3),
     spec: { placementRef, serverRef: SERVER_ID, slot, reservation: { cpu: "250m", memory: "256Mi" } },
     status: { phase: "Ready", observedGeneration: 1, conditions: [] },
   };
 }
 
-export const ASSIGNMENTS = [
-  assignment(1, PLACEMENT_API, "api-seoul-0", 0),
-  assignment(2, PLACEMENT_API, "api-seoul-1", 1),
-  assignment(3, PLACEMENT_WORKER, "worker-seoul-0", 0),
-];
+export const ASSIGNMENTS = [assignment(1, PLACEMENT_API, 1), assignment(2, PLACEMENT_API, 2), assignment(3, PLACEMENT_WORKER, 1)];
 
-export function target(): Target {
+export function placementGroup(uid: string, name: string): S["PlacementGroup"] {
+  return {
+    apiVersion: API_VERSION,
+    kind: "PlacementGroup",
+    metadata: { uid, name, org: ORG_ID, generation: 1, resourceVersion: "1", createdAt: T0, updatedAt: T0 },
+    spec: { runtime: "docker", targetRefs: [{ kind: "Server", uid: SERVER_ID }] },
+    status: { phase: "Ready", observedGeneration: 1, conditions: [] },
+  };
+}
+
+export function target(uid = TARGET_ID, name = "seoul-app-01"): Target {
   return {
     apiVersion: API_VERSION,
     kind: "Target",
-    metadata: { uid: TARGET_ID, name: "t", generation: 1, resourceVersion: "1", createdAt: T0, updatedAt: T0, org: ORG_ID },
+    metadata: { uid, name, generation: 1, resourceVersion: "1", createdAt: T0, updatedAt: T0, org: ORG_ID },
     spec: { runtime: "docker", serverRef: SERVER_ID },
     status: { phase: "Ready", observedGeneration: 1, conditions: [] },
   };

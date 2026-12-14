@@ -33,6 +33,8 @@ describe("SC-02 projects", () => {
     expect(rows).toHaveLength(2);
     // production first, marked with text, and protected by its AI policy
     expect(rows[0]?.textContent).toContain("production");
+    // the badge says it is inferred from the name, not read from the API
+    expect(rows[0]?.querySelector("[title*='추정']")?.getAttribute("title")).toContain("이름이 production");
     expect(rows[0]?.textContent).toContain("운영");
     expect(rows[0]?.textContent).toContain("AI 보호");
     expect(rows[0]?.textContent).toContain("Degraded");
