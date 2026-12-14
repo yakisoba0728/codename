@@ -1,6 +1,9 @@
 package cli
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 type translation struct{ en, ko string }
 
@@ -69,6 +72,13 @@ var messages = map[string]translation{
 	"help.confirm-prompt":                                  {"Apply this change? [y/N]", "이 변경을 적용할까요? [y/N]"},
 
 	"arguments":                    {"Invalid command or arguments. Use --help.", "명령 또는 인수가 잘못되었습니다. --help를 확인하세요."},
+	"arguments.unknown-command":    {"Unknown command %[1]q for %[2]q", "%[2]q에 없는 명령입니다: %[1]q"},
+	"arguments.unexpected":         {"Unexpected argument %[1]q for %[2]q", "%[2]q에 필요 없는 인수입니다: %[1]q"},
+	"arguments.unknown-flag":       {"Unknown flag %[1]s for %[2]q", "%[2]q에 없는 플래그입니다: %[1]s"},
+	"arguments.flag":               {"Invalid flag: %[1]s", "플래그가 잘못되었습니다: %[1]s"},
+	"arguments.help":               {"Run %[2]s --help", "%[2]s --help를 실행하세요"},
+	"remedy.output":                {"Use -o table, json, yaml, or ndjson", "-o에는 table, json, yaml, ndjson 중 하나를 쓰세요"},
+	"required.scope":               {"Pass %[1]s, set the global %[2]s flag or %[3]s, or select a saved context with codename context use <name>", "%[1]s를 지정하거나, 전역 %[2]s 플래그 또는 %[3]s를 설정하거나, codename context use <name>으로 저장 컨텍스트를 선택하세요"},
 	"required":                     {"Required input is missing", "필수 입력이 누락되었습니다"},
 	"invalid":                      {"Invalid input", "입력값이 잘못되었습니다"},
 	"body":                         {"Expected a complete and valid request on stdin", "표준 입력에 완전하고 유효한 요청이 필요합니다"},
@@ -196,6 +206,14 @@ func Text(language, key string) string {
 }
 
 func (s *session) t(key string) string { return Text(s.language, key) }
+
+func (s *session) formatted(key string, args []any) string {
+	text := s.t(key)
+	if !strings.Contains(text, "%") {
+		return text
+	}
+	return fmt.Sprintf(text, args...)
+}
 
 func (s *session) message(en, ko string) string {
 	if s.language == "en" {

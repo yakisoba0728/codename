@@ -72,6 +72,9 @@ func messageReference(node ast.Node) ast.Expr {
 			if call.Sel.Name == "fail" && len(value.Args) == 2 {
 				return value.Args[1]
 			}
+			if call.Sel.Name == "hint" && len(value.Args) >= 1 {
+				return value.Args[0]
+			}
 		}
 	case *ast.KeyValueExpr:
 		if key, ok := value.Key.(*ast.Ident); ok && key.Name == "text" {
