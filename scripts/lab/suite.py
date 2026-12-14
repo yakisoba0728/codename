@@ -86,8 +86,11 @@ SUITES = {
                     "fixtures": ["k3s-go:ingress"], "about": "일회용 k3s Ingress"},
     "k3s-product": {"script": ["test/integration/kubernetes/run.sh", "isolated", "gateway"], "labs": ["postgres"],
                     "fixtures": ["k3s-product"], "env": {"CODENAME_TEST_K3S_PRODUCT": "1"},
-                    "k3s_run": tests("TestK3sProductRollout", "TestS3ProductKubernetesTransitionAdoption"),
-                    "about": "k3s 제품 롤아웃·Docker→k3s 전환"},
+                    "k3s_run": tests("TestK3sProductRollout"), "about": "k3s 제품 롤아웃"},
+    # The transition test reuses fixed application IDs, so it needs a cluster the rollout test has not used.
+    "k3s-transition": {"script": ["test/integration/kubernetes/run.sh", "isolated", "gateway"], "labs": ["postgres"],
+                       "fixtures": ["k3s-product"], "env": {"CODENAME_TEST_K3S_PRODUCT": "1"},
+                       "k3s_run": tests("TestS3ProductKubernetesTransitionAdoption"), "about": "Docker→k3s 전환"},
     "k3s-enrollment": {"script": ["test/integration/kubernetes/run.sh", "isolated", "gateway"], "labs": ["postgres"],
                        "fixtures": ["k3s-product"],
                        "env": {"CODENAME_TEST_K3S_PRODUCT": "1", "CODENAME_TEST_CONNECTOR_FIRST_RELEASE": "1"},
@@ -143,7 +146,7 @@ SUITES = {
 GROUPS = {
     "postgres": ["pg", "pg-backup", "pg-rehearsal", "queue", "roles", "providers", "routing"],
     "docker": ["docker", "docker-r2", "docker-r4", "docker-held", "rollout", "edge"],
-    "k3s": ["k3s-gateway", "k3s-ingress", "k3s-product", "k3s-enrollment"],
+    "k3s": ["k3s-gateway", "k3s-ingress", "k3s-product", "k3s-transition", "k3s-enrollment"],
     "build": ["supply", "runbuild", "agentupgrade", "bootstrap"],
     "e2e": ["e2e-stack", "e2e-traffic", "e2e-advisories", "e2e-deploy", "e2e-builder", "e2e-cp"],
 }
