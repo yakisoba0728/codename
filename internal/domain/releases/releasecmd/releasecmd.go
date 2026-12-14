@@ -100,6 +100,19 @@ func (r *Run) Settle(result Phase) error {
 	return errcode.WORK001
 }
 
+// Advance moves a stored run to the phase that a decision or a result gives
+// it. Only a retry returns a run to Pending: a failed idempotent run.
+func (r *Run) Advance(next Phase) error {
+	if next != Pending {
+		return r.Settle(next)
+	}
+	if r.Phase != Pending && (r.Phase != Failed || !r.Idempotent) {
+		return errcode.WORK001
+	}
+	r.Phase = Pending
+	return nil
+}
+
 // Gate is what the rollout does at its route switch.
 type Gate uint8
 
@@ -226,8 +239,7 @@ func (l Ledger) Decide(request Request) (Decision, error) {
 	case Succeeded:
 		return Decision{Action: Skip, Run: latest}, nil
 	case Failed:
-		if latest.Idempotent && latest.Placement == request.Placement {
-			latest.Phase = Pending
+		if latest.Placement == request.Placement && latest.Advance(Pending) == nil {
 			return Decision{Action: Retry, Run: latest}, nil
 		}
 		return Decision{Action: Block, Run: latest}, nil

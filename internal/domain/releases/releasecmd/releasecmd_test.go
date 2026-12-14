@@ -131,6 +131,23 @@ func TestSettledRunGatesTheRouteSwitch(t *testing.T) {
 	}
 }
 
+func TestOnlyAFailedIdempotentRunReturnsToPending(t *testing.T) {
+	for _, run := range []Run{{Phase: Failed, Idempotent: true}, {Phase: Pending}} {
+		if err := run.Advance(Pending); err != nil || run.Phase != Pending {
+			t.Errorf("retry of %+v: %v", run, err)
+		}
+	}
+	for _, run := range []Run{{Phase: Failed}, {Phase: Succeeded, Idempotent: true}, {Phase: Unknown, Idempotent: true}} {
+		if err := run.Advance(Pending); !errors.Is(err, errcode.WORK001) {
+			t.Errorf("retry of %+v: %v", run, err)
+		}
+	}
+	run := Run{Phase: Pending}
+	if err := run.Advance(Failed); err != nil || run.Phase != Failed {
+		t.Fatalf("settle through advance: %+v, %v", run, err)
+	}
+}
+
 func TestLedgerOfAnotherRevisionOrCommandIsRefused(t *testing.T) {
 	request := Request{Operation: current, Placement: first, Command: migrate}
 	renumbered := ledger(migrate, Succeeded)
