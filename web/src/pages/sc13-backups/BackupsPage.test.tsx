@@ -145,7 +145,7 @@ describe("SC-13 backups and restore", () => {
     let calls = 0;
     const page = await render({
       ...ROUTES,
-      "GET /api/v1/backups": () => (++calls === 1 ? problem(503, "E-PLATFORM-002") : json(BACKUPS)),
+      "GET /api/v1/backups": () => (++calls === 1 ? problem(503, "E-PLATFORM-002", undefined, { retryable: true }) : json(BACKUPS)),
     });
     expect(page.text()).toContain("E-PLATFORM-002");
     const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("다시 시도"));
