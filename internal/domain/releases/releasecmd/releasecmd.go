@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/codename-dev/codename/internal/domain/plans/deploy"
 	"github.com/codename-dev/codename/internal/domain/releases"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -181,6 +182,19 @@ func (d Decision) Gate() Gate {
 	case Start, Retry:
 	}
 	return Wait
+}
+
+// Step returns the plan step that runs the decided command, bound to its run
+// ID, placement and command digest, which the review shows. A decision that
+// runs nothing has no step, so a redeploy of the same revision keeps its risk.
+func (d Decision) Step() (deploy.Step, bool) {
+	if d.Action != Start && d.Action != Retry {
+		return deploy.Step{}, false
+	}
+	preimage := append([]byte("codename/release-command/step/v1\x00"), d.Run.ID[:]...)
+	preimage = append(preimage, d.Run.Placement[:]...)
+	preimage = append(preimage, d.Run.Digest[:]...)
+	return deploy.Step{Stage: deploy.ReleaseCommand, EffectDigest: sha256.Sum256(preimage)}, true
 }
 
 // Decide applies D-055 5: a revision runs its command once, a new release of

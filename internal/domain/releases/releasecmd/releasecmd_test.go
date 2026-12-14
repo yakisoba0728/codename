@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codename-dev/codename/internal/domain/plans/deploy"
 	"github.com/codename-dev/codename/internal/domain/releases"
+	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 )
@@ -181,5 +183,31 @@ func TestTargetIsTheFirstPlacementAndRestartRunsNothing(t *testing.T) {
 	plan.Restart = true
 	if _, _, ok := Target(plan); ok {
 		t.Fatal("a restart targeted a release command")
+	}
+}
+
+func TestOnlyARunningDecisionAddsAReviewedStep(t *testing.T) {
+	failed := ledger(idempotentMigrate, Failed)
+	retry := decide(t, failed, Request{Operation: current, Placement: first, Command: idempotentMigrate})
+	rerun := decide(t, failed, Request{Operation: current, Placement: first, Command: idempotentMigrate, Explicit: true})
+	retryStep, retries := retry.Step()
+	rerunStep, reruns := rerun.Step()
+	if !retries || !reruns || retryStep.Stage != deploy.ReleaseCommand || retryStep.EffectDigest == rerunStep.EffectDigest {
+		t.Fatalf("retry step %+v (%v), explicit re-run step %+v (%v)", retryStep, retries, rerunStep, reruns)
+	}
+	review, err := deploy.Analyze(deploy.Vector{}, deploy.Vector{}, []deploy.Step{
+		{Stage: deploy.Prepare, EffectDigest: work.Digest{1}}, rerunStep,
+	})
+	if err != nil || review.Risk != model.RiskSensitive {
+		t.Fatalf("explicit re-run review risk %s: %v", review.Risk, err)
+	}
+	for _, phases := range [][]Phase{{Succeeded}, {Unknown}} {
+		decision := decide(t, ledger(migrate, phases...), Request{Operation: current, Placement: first, Command: migrate})
+		if step, ok := decision.Step(); ok {
+			t.Errorf("%v decision added step %+v", decision.Action, step)
+		}
+	}
+	if step, ok := decide(t, ledger(migrate, Failed), Request{Operation: current, Placement: first, Command: migrate}).Step(); ok {
+		t.Errorf("blocked decision added step %+v", step)
 	}
 }
