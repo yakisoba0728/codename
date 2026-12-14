@@ -193,7 +193,15 @@ route("post", "/api/v1/auth/login", "startLogin", (ctx) => {
 }, { anonymous: true });
 
 route("post", "/api/v1/auth/login/verify", "finishLogin", (ctx) => {
-  const body = (ctx.body ?? {}) as { challengeToken?: unknown; totp?: unknown; recoveryCode?: unknown };
+  const body = (ctx.body ?? {}) as { challengeToken?: unknown; totp?: unknown; recoveryCode?: unknown; sessionTransport?: unknown };
+  // The development server uses the bearer transport only. The control plane
+  // sets the cookie only on a same-origin request from its management origin,
+  // which the mock is not, and refuses the cookie transport elsewhere with
+  // E-AUTH-002 (ruling web-ui-v02 R-1).
+  if (body.sessionTransport === "cookie") {
+    throw new MockProblem("E-AUTH-002", "목 API는 개발 Bearer 세션만 발급합니다. 쿠키 세션은 관리 출처의 CP에서만 받습니다.");
+  }
+  if (body.sessionTransport !== undefined && body.sessionTransport !== "bearer") throw badRequest("sessionTransport는 cookie 또는 bearer입니다.");
   if (typeof body.challengeToken !== "string" || !body.challengeToken.startsWith(CHALLENGE_PREFIX)) {
     throw new MockProblem("E-AUTH-001", "로그인 도전이 없거나 만료되었습니다.");
   }
