@@ -2,8 +2,18 @@
 // kind, error codes, commands, timestamps) are shown as the API returns them
 // and never go through this table. `{name}` marks an interpolated value.
 //
+// Shared text lives here. Text for one screen lives in ./screens/<screen>.ts
+// so screens can be built in parallel without touching this file.
+//
 // Add a key to `ko` first; TypeScript then requires the same key in `en`.
-const ko = {
+import { messages as sc02 } from "./screens/sc02";
+import { messages as sc03 } from "./screens/sc03";
+import { messages as sc04 } from "./screens/sc04";
+import { messages as sc05 } from "./screens/sc05";
+import { messages as sc06 } from "./screens/sc06";
+import { messages as sc08 } from "./screens/sc08";
+
+const baseKo = {
   "app.name": "Codename",
   "app.skipToContent": "본문으로 건너뛰기",
   "app.loading": "불러오는 중…",
@@ -145,9 +155,7 @@ const ko = {
   "notFound.home": "개요로 이동",
 } as const;
 
-export type MessageKey = keyof typeof ko;
-
-const en: Record<MessageKey, string> = {
+const baseEn: Record<keyof typeof baseKo, string> = {
   "app.name": "Codename",
   "app.skipToContent": "Skip to content",
   "app.loading": "Loading…",
@@ -290,6 +298,31 @@ const en: Record<MessageKey, string> = {
   "notFound.body": "No screen matches this address.",
   "notFound.home": "Go to overview",
 };
+
+const ko = {
+  ...baseKo,
+  ...sc02.ko,
+  ...sc03.ko,
+  ...sc04.ko,
+  ...sc05.ko,
+  ...sc06.ko,
+  ...sc08.ko,
+};
+
+export type MessageKey = keyof typeof ko;
+
+const en: Record<MessageKey, string> = {
+  ...baseEn,
+  ...sc02.en,
+  ...sc03.en,
+  ...sc04.en,
+  ...sc05.en,
+  ...sc06.en,
+  ...sc08.en,
+};
+
+/** Keys of the shared table, for the collision check. */
+export const BASE_KEYS: readonly string[] = Object.keys(baseKo);
 
 export type Locale = "ko" | "en";
 

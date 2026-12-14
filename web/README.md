@@ -156,7 +156,7 @@ web/
 │   │   ├── ui/             # shadcn/ui 소스(button, card, sidebar, sheet, dropdown-menu, table …)
 │   │   └── *.tsx           # 우리 공통 부품(PageHeader, ProblemCard, EmptyState, NextStep, PhaseBadge, Facts, Command …)
 │   ├── hooks/              # useApi(로딩·오류·완료와 요청 취소), use-mobile(sidebar용)
-│   ├── i18n/               # 한국어·영어 문구
+│   ├── i18n/               # 한국어·영어 문구(screens/에 화면별 문구)
 │   ├── lib/                # cn(utils), CSP nonce 전달(csp-nonce), 상태 색(phase)
 │   ├── styles/globals.css  # Tailwind 진입점과 디자인 토큰(밝은·어두운 테마)
 │   └── pages/
@@ -194,7 +194,7 @@ v0.2 화면과 상태는 다음과 같다.
    - `XxxPage.tsx`: 컴포넌트. `PageProps<"라우트 이름">`을 받는다. 스타일은 Tailwind 클래스로 쓴다.
    - `xxx.ts`: 불러오기·집계 같은 순수 함수.
    - `XxxPage.test.tsx`: 시험.
-4. **문구.** `src/i18n/messages.ts`의 `ko`에 키를 더하면 `en`에도 같은 키가 필요하다(tsc가 막는다). 한국어·영어를 함께 쓴다. phase·kind·오류 코드·명령·시각 같은 기계 값은 번역하지 않는다.
+4. **문구.** 한 화면에서만 쓰는 문구는 `src/i18n/screens/<화면>.ts`에, 여러 화면이 함께 쓰는 문구는 `src/i18n/messages.ts`에 둔다. 화면 파일의 키는 그 파일의 `PREFIXES` 중 하나로 시작해야 하고, 다른 표의 키와 겹치면 안 된다(`messages.test.ts`가 막는다). `ko`에 키를 더하면 `en`에도 같은 키가 필요하다(tsc가 막는다). 한국어·영어를 함께 쓴다. phase·kind·오류 코드·명령·시각 같은 기계 값은 번역하지 않는다.
 5. **링크.** 화면 사이 이동은 `<Link to={{ name: "server", params: { org, server } }}>`로만 한다. 문자열 `href`는 쓰지 않는다.
 
 ### API 부르기
