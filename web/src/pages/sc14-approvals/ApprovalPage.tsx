@@ -36,8 +36,8 @@ import {
   type ApprovalDetail,
   type ApprovalState,
 } from "./approvals";
-import { approvalCli } from "./commands";
 import { approvalKindLabel, expiryText, IMPACT_LABEL, RiskBadge, Target } from "./parts";
+import { approvalCli } from "@/lib/cli";
 
 export function ApprovalPage({ params }: PageProps<"approval">) {
   const { client } = useAppContext();

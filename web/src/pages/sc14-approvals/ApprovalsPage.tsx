@@ -29,7 +29,6 @@ import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { Link } from "@/router/Link";
-import { approvalCli } from "./commands";
 import {
   countByState,
   FILTER_ORDER,
@@ -44,6 +43,7 @@ import {
   type StateFilter,
 } from "./approvals";
 import { DiffCounts, RequiredKinds, RiskBadge, Target } from "./parts";
+import { approvalCli } from "@/lib/cli";
 
 export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
   const { client } = useAppContext();

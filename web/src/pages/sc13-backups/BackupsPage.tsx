@@ -42,8 +42,8 @@ import {
   type BackupsData,
   type Scope,
 } from "./backups";
-import { backupCli, restoreCli } from "./commands";
 import type { Backup, BackupDestinationSummary, BackupPolicy } from "@/api/types";
+import { backupCli, restoreCli } from "@/lib/cli";
 
 /** How many backups of one group the table lists; the rest is in the CLI. */
 const BACKUP_ROWS = 20;

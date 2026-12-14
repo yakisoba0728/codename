@@ -25,9 +25,8 @@ import { Code, Dash } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli } from "@/lib/cli";
+import { bindBody, cli, revokeBody, secretCli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
-import { bindBody, revokeBody, secretCli } from "./commands";
 import {
   loadSecrets,
   scopeOf,

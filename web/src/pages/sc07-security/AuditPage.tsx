@@ -29,7 +29,6 @@ import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { Link } from "@/router/Link";
 import { navigate } from "@/router/navigation";
-import { securityCli } from "./commands";
 import {
   auditQuery,
   hasAuditFilters,
@@ -40,6 +39,7 @@ import {
   type AuditFilters,
 } from "./security";
 import type { AuditEntry } from "@/api/types";
+import { securityCli } from "@/lib/cli";
 
 /** The CLI takes full timestamps, so a plain date becomes the same UTC range the page queries. */
 function commandFilters(filters: AuditFilters) {

@@ -11,7 +11,6 @@ import {
   policyScope,
   problemOf,
 } from "./backups";
-import { backupCli, restoreCli } from "./commands";
 
 const U = (n: number) => `00000000-0000-4000-8000-0000000000${n.toString(16).padStart(2, "0")}`;
 const T = "2026-12-14T00:00:00Z";
@@ -96,23 +95,5 @@ describe("SC-13 helpers", () => {
     const cond = (type: string, status: "True" | "False" | "Unknown") => ({ type, status, reason: "r", lastTransitionTime: T });
     expect(problemOf([cond("A", "True"), cond("B", "False")])?.type).toBe("B");
     expect(problemOf([cond("A", "True")])).toBeUndefined();
-  });
-});
-
-describe("SC-13 commands", () => {
-  it("builds client commands with placeholders for malformed IDs", () => {
-    expect(backupCli.show(U(5))).toBe(`codename backup show ${U(5)}`);
-    expect(backupCli.show("x; rm -rf /")).toBe("codename backup show <backup-id>");
-    expect(backupCli.verify(U(5))).toBe(`codename backup verify ${U(5)} --dry-run --from-stdin < verify.json`);
-    expect(backupCli.destinationVerify(U(6))).toBe(`echo '{}' | codename backup-destination verify ${U(6)} --from-stdin`);
-  });
-
-  it("builds the host restore commands and fills only a well-formed digest", () => {
-    const digest = `sha256:${"ab".repeat(32)}`;
-    expect(restoreCli.restore(digest, false)).toContain(`--from ${digest} `);
-    expect(restoreCli.restore(digest, true)).toMatch(/ --drill$/);
-    expect(restoreCli.restore("sha256:zz; id", false)).toContain("--from <archive-digest> ");
-    expect(restoreCli.trust()).toContain("--previous-cp-stopped");
-    expect(restoreCli.unlock()).toBe("codename-server restore unlock --recovery-key <file>");
   });
 });

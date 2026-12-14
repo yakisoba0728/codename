@@ -26,8 +26,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
-import { cli, routeScope } from "@/lib/cli";
-import { domainCli } from "./commands";
+import { cli, domainCli, routeScope } from "@/lib/cli";
 import {
   certificateOf,
   dnsSummaryOf,

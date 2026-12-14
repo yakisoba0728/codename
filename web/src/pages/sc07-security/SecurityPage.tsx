@@ -25,9 +25,9 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
-import { securityCli } from "./commands";
 import { loadTokens, sortTokens, tokenState, type TokenState } from "./security";
 import type { TokenMetadata } from "@/api/types";
+import { securityCli } from "@/lib/cli";
 
 export function SecurityPage({ params }: PageProps<"security">) {
   const { client } = useAppContext();

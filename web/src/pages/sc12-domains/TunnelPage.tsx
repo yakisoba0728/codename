@@ -24,8 +24,7 @@ import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import type { Tone } from "@/lib/phase";
-import { cli } from "@/lib/cli";
-import { domainCli } from "./commands";
+import { cli, domainCli } from "@/lib/cli";
 import { providerName } from "./parts";
 import { canRotate, connectorState, isRotating, loadTunnel, MAX_ENVIRONMENTS, type ConnectorState } from "./tunnels";
 

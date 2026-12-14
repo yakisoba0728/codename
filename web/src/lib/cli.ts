@@ -13,6 +13,10 @@
 // An ID, digest or name that does not have the expected shape becomes its
 // <placeholder>, so text from the URL or an API response never reaches the
 // operator's shell through a copied command.
+//
+// Every command the UI shows comes from this file: `cli` for the v0.2 screens,
+// and one object per v0.3 area (securityCli, domainCli, backupCli/restoreCli,
+// approvalCli, secretCli, notificationCli) whose flags differ per command.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -25,6 +29,15 @@ export function isUuid(value: string | undefined): value is string {
 
 function id(value: string | undefined, placeholder: string): string {
   return isUuid(value) ? value : `<${placeholder}>`;
+}
+
+function digestOr(value: string | undefined, placeholder: string): string {
+  return value !== undefined && DIGEST.test(value) ? value : `<${placeholder}>`;
+}
+
+/** `--if-match` takes the reviewed plan digest as a strong ETag: the digest in double quotes. */
+function ifMatch(digest: string | undefined): string {
+  return `--if-match '"${digestOr(digest, "digest")}"'`;
 }
 
 /** The scope IDs a screen knows; missing ones become placeholders. */
@@ -79,8 +92,7 @@ export const cli = {
     `codename app logs ${id(app, "app-id")} --follow${service !== undefined && NAME.test(service) ? ` --service ${service}` : ""} ${environment(scope)}`,
 
   // Plans, approvals and operations
-  planApply: (plan?: string, digest?: string) =>
-    `codename plan apply ${id(plan, "plan-id")} --if-match '"${digest !== undefined && DIGEST.test(digest) ? digest : "<digest>"}"'`,
+  planApply: (plan?: string, digest?: string) => `codename plan apply ${id(plan, "plan-id")} ${ifMatch(digest)}`,
   approvalList: (orgId: string | undefined) => `codename approval list --org-id ${id(orgId, "org-id")}`,
   operationWait: (operation: string) => `codename operation wait ${id(operation, "operation-id")}`,
   operationResolveHeld: (operation: string) =>
@@ -90,4 +102,182 @@ export const cli = {
 /** The JSON body of `release rollback`, with the placement filled in when it is a UUID. */
 export function rollbackBody(placement?: string): string {
   return `{"baseGeneration":<n>,"placementRef":"${id(placement, "placement-id")}"}`;
+}
+
+// SC-07 security and audit: token list/create/revoke, audit list, status, ai disable.
+
+/** An audit action filter value: an operation ID (the API's pattern), safe to paste unquoted into a shell. */
+const ACTION = /^[a-z][A-Za-z0-9]{1,63}$/;
+/** An RFC 3339 timestamp: the CLI rejects a plain date for --from and --until. */
+const WHEN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** The kinds of token a person issues with `token create --kind`. */
+export type IssuableKind = "pat" | "ci" | "ai";
+
+export interface AuditCommandFilters {
+  action?: string | undefined;
+  from?: string | undefined;
+  until?: string | undefined;
+}
+
+export const securityCli = {
+  /** The access profile, public exposure, MFA and rate-limit state, from the CLI host. */
+  status: () => "codename status",
+  tokenList: (org: string | undefined, kind?: string) =>
+    `codename token list --org-id ${id(org, "org-id")}${kind !== undefined && /^[a-z]{2,16}$/.test(kind) ? ` --kind ${kind}` : ""}`,
+  /** The JSON body (scopes, ttlSeconds, ...) comes from stdin; the token value goes to a new private file, never to the terminal. */
+  tokenCreate: (org: string | undefined, kind: IssuableKind) =>
+    `codename token create --kind ${kind} --org-id ${id(org, "org-id")} --credential-file token.txt --from-stdin < request.json`,
+  /** The token ID is the positional argument; the CLI asks for a fresh MFA and sends no body. */
+  tokenRevoke: (token: string | undefined, org: string | undefined) =>
+    `codename token revoke ${id(token, "token-id")} --org-id ${id(org, "org-id")}`,
+  /** Stops every AI write of the organization; the body names the reason. */
+  aiDisable: (org: string | undefined) => `codename ai disable --org-id ${id(org, "org-id")} --from-stdin < request.json`,
+  auditList: (org: string | undefined, filters: AuditCommandFilters = {}) => {
+    const parts = [`codename audit list --org-id ${id(org, "org-id")}`];
+    if (filters.action !== undefined) parts.push(`--action ${ACTION.test(filters.action) ? filters.action : "<action>"}`);
+    if (filters.from !== undefined) parts.push(`--from ${WHEN.test(filters.from) ? filters.from : "<from>"}`);
+    if (filters.until !== undefined) parts.push(`--until ${WHEN.test(filters.until) ? filters.until : "<until>"}`);
+    return parts.join(" ");
+  },
+};
+
+// SC-12 domains and tunnels: route set/verify/show, tunnel connect/rotate/show.
+// Plans use --org/--project/--environment; reads and verify use the -id forms.
+
+function orgFlag(scope: CliScope, flag: "--org" | "--org-id"): string {
+  return `${flag} ${id(scope.org, "org-id")}`;
+}
+
+function envFlags(scope: CliScope, suffix: "" | "-id"): string {
+  return `--org${suffix} ${id(scope.org, "org-id")} --project${suffix} ${id(scope.project, "project-id")} --environment${suffix} ${id(scope.environment, "environment-id")}`;
+}
+
+/** The JSON body of `tunnel rotate`: the generation the plan is based on and whether the token may have leaked. */
+export function rotateBody(generation: number, compromised: boolean): string {
+  const base = Number.isInteger(generation) && generation >= 0 ? String(generation) : "<n>";
+  return `{"baseGeneration":${base},"compromised":${compromised ? "true" : "false"}}`;
+}
+
+export const domainCli = {
+  /** Plan a route (host, exposure, DNS mode); route.json holds {"name","spec","baseGeneration"}. */
+  routeSet: (scope: CliScope) => `codename route set --dry-run --from-stdin ${envFlags(scope, "")} < route.json`,
+  /** Re-check an existing route's DNS, TLS and public response. */
+  routeVerify: (route: string | undefined, scope: CliScope) =>
+    `echo '{}' | codename route verify ${id(route, "route-id")} ${envFlags(scope, "-id")} --from-stdin`,
+  routeShow: (route: string | undefined, scope: CliScope) =>
+    `codename route show ${id(route, "route-id")} ${envFlags(scope, "-id")} -o json`,
+  /** Connect a Cloudflare Tunnel to a placement group; tunnel.json holds {"name","spec","baseGeneration"}. */
+  tunnelConnect: (org: string | undefined) => `codename tunnel connect --dry-run --from-stdin ${orgFlag({ org }, "--org")} < tunnel.json`,
+  tunnelRotate: (tunnel: string | undefined, org: string | undefined, generation: number, compromised = false) =>
+    `echo '${rotateBody(generation, compromised)}' | codename tunnel rotate ${id(tunnel, "tunnel-id")} ${orgFlag({ org }, "--org")} --dry-run --from-stdin`,
+  tunnelShow: (tunnel: string | undefined, org: string | undefined) =>
+    `codename tunnel show ${id(tunnel, "tunnel-id")} ${orgFlag({ org }, "--org-id")} -o json`,
+};
+
+// SC-13 backups. Backups are installation-scoped: no --org flags. The restore
+// commands are for `codename-server` on the install host (internal/cp/bootstrap).
+
+export const backupCli = {
+  list: () => "codename backup list",
+  show: (backup: string | undefined) => `codename backup show ${id(backup, "backup-id")}`,
+  /** Plans an integrity check (and a rehearsal record); the body is {"baseGeneration":<n>}. */
+  verify: (backup: string | undefined) =>
+    `codename backup verify ${id(backup, "backup-id")} --dry-run --from-stdin < verify.json`,
+  destinationList: () => "codename backup-destination list",
+  /** Checks the connection and permissions of a registered destination (empty JSON body). */
+  destinationVerify: (destination: string | undefined) =>
+    `echo '{}' | codename backup-destination verify ${id(destination, "destination-id")} --from-stdin`,
+  policyList: () => "codename backup-policy list",
+};
+
+/** The CP restore, run on the install host as root (D-021, D-057, D-070). Rehearse with `drill`. */
+export const restoreCli = {
+  /** Restores the signed archive into a new database. `--drill` rehearses in the isolated one. */
+  restore: (digest: string | undefined, drill: boolean) =>
+    `codename-server restore --from ${digestOr(digest, "archive-digest")} --recovery-kit <file> --storage-file <file> --dsn-file <file> --postgres-tool <pg_restore-path> --scratch <dir> --db-logins-file <file>${drill ? " --drill" : ""}`,
+  status: () => "codename-server restore status",
+  /** Registers the checkpoint destination again on the new host (not a transfer). */
+  checkpointSet: () =>
+    "codename-server checkpoint destination set --backup-credential-file <file> --endpoint <origin> --bucket <bucket> --organization <org-id> --recovery-kit <file>",
+  checkpointVerify: () => "codename-server checkpoint destination verify --backup-credential-file <file>",
+  /** The new trust generation: the old CP is stopped, new node CA and work key. */
+  trust: () =>
+    "codename-server restore continue --previous-cp-stopped --recovery-key <file> --node-ca <file> --work-key <file>",
+  unlock: () => "codename-server restore unlock --recovery-key <file>",
+};
+
+// SC-14 approvals: approval show|approve|deny and plan apply --approval-ref.
+
+export const approvalCli = {
+  list: cli.approvalList,
+  show: (approval: string | undefined, orgId: string | undefined) =>
+    `codename approval show ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} -o json`,
+  /** The CLI asks for a fresh MFA code bound to this approval and plan digest. */
+  approve: (approval: string | undefined, orgId: string | undefined, digest: string | undefined) =>
+    `codename approval approve ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${ifMatch(digest)}`,
+  deny: (approval: string | undefined, orgId: string | undefined, digest: string | undefined) =>
+    `codename approval deny ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${ifMatch(digest)}`,
+  /** Applies the reviewed plan with the approved request. The apply, not the approval, starts the operation. */
+  applyWithApproval: (plan: string | undefined, approval: string | undefined, digest: string | undefined) =>
+    `codename plan apply ${id(plan, "plan-id")} ${ifMatch(digest)} --approval-ref ${id(approval, "approval-id")}`,
+};
+
+// Org settings: secrets. `secret set KEY` reads the value from stdin (it never
+// appears on a command line or in the web UI); bind and revoke are plan-apply.
+
+/** A secret key as the CLI and API accept it: an environment variable name. */
+const SECRET_KEY = /^[A-Z_][A-Z0-9_]{0,63}$/;
+
+/** The scope flags of `secret set`: the org, plus a project and an environment when the secret has them. */
+function scopeFlags(scope: CliScope): string {
+  const parts = [org(scope)];
+  if (scope.project !== undefined) parts.push(`--project ${id(scope.project, "project-id")}`);
+  if (scope.environment !== undefined) parts.push(`--environment ${id(scope.environment, "environment-id")}`);
+  return parts.join(" ");
+}
+
+export const secretCli = {
+  list: (orgId: string | undefined) => `codename secret list --org ${id(orgId, "org-id")}`,
+  show: (secret: string | undefined, orgId: string | undefined) =>
+    `codename secret show ${id(secret, "secret-ref-id")} --org-id ${id(orgId, "org-id")} -o json`,
+  /** The value goes in on stdin, so it never reaches the shell history. The purpose is one of the API's registered purposes. */
+  set: (scope: CliScope, key?: string, generation = 0) =>
+    `codename secret set ${key !== undefined && SECRET_KEY.test(key) ? key : "<KEY>"} ${scopeFlags(scope)} --purpose runtime --base-generation ${Number.isInteger(generation) && generation >= 0 ? generation : 0} --from-stdin --dry-run < secret.txt`,
+  bind: (secret: string | undefined, scope: CliScope) =>
+    `codename secret bind ${id(secret, "secret-ref-id")} --dry-run --from-stdin ${org(scope)} < bind.json`,
+  revoke: (secret: string | undefined, scope: CliScope) =>
+    `codename secret revoke ${id(secret, "secret-ref-id")} --dry-run --from-stdin ${org(scope)} < revoke.json`,
+};
+
+/** The JSON body of `secret bind`; `delivery` is `file` or `compat`. */
+export function bindBody(): string {
+  return '{"baseGeneration":<n>,"applicationRef":"<app-id>","service":"<service>","key":"<KEY>","version":<n>,"delivery":"file"}';
+}
+
+/** The JSON body of `secret revoke`. */
+export function revokeBody(): string {
+  return '{"baseGeneration":<n>}';
+}
+
+// Org settings: notifications. `notification set|test` are plan-apply commands.
+
+export const notificationCli = {
+  list: (orgId: string | undefined) => `codename notification list --org ${id(orgId, "org-id")}`,
+  show: (notification: string | undefined, orgId: string | undefined) =>
+    `codename notification show ${id(notification, "notification-id")} --org-id ${id(orgId, "org-id")} -o json`,
+  set: (orgId: string | undefined) =>
+    `codename notification set --dry-run --from-stdin --org ${id(orgId, "org-id")} < notification.json`,
+  test: (notification: string | undefined, orgId: string | undefined) =>
+    `codename notification test ${id(notification, "notification-id")} --dry-run --from-stdin --org ${id(orgId, "org-id")} < test.json`,
+};
+
+/** The JSON body of `notification set`; event types look like example.codename.<area>.<event>. */
+export function setBody(): string {
+  return '{"name":"<name>","endpoint":"https://<host>/<path>","eventTypes":["example.codename.<event>"],"baseGeneration":<n>}';
+}
+
+/** The JSON body of `notification test`. */
+export function testBody(): string {
+  return '{"baseGeneration":<n>}';
 }
