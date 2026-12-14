@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import {
   DIFF_PREVIEW,
   digestMatches,
+  expiryInstants,
   isSettled,
   loadApproval,
   secondsToExpiry,
@@ -37,6 +38,7 @@ import {
   type ApprovalState,
 } from "./approvals";
 import { approvalKindLabel, expiryText, IMPACT_LABEL, RiskBadge, Target } from "./parts";
+import { useExpiryClock } from "./useExpiryClock";
 import { approvalCli } from "@/lib/cli";
 
 export function ApprovalPage({ params }: PageProps<"approval">) {
@@ -45,7 +47,8 @@ export function ApprovalPage({ params }: PageProps<"approval">) {
   const { org, approval: approvalId } = params;
   const detail = useApi((signal) => loadApproval(client, org, approvalId, signal), [client, org, approvalId]);
   const loaded = detail.status === "ready" ? detail.data : undefined;
-  const state = loaded ? stateOf(loaded.approval, loaded.plan, Date.now()) : undefined;
+  const now = useExpiryClock(loaded ? expiryInstants([loaded]) : []);
+  const state = loaded ? stateOf(loaded.approval, loaded.plan, now) : undefined;
 
   return (
     <>
@@ -58,18 +61,18 @@ export function ApprovalPage({ params }: PageProps<"approval">) {
         back={{ to: { name: "approvals", params: { org } }, label: t("approval.back") }}
         actions={<RefreshButton onClick={detail.reload} />}
       />
-      <AsyncContent state={detail}>{(data) => <ApprovalView org={org} detail={data} />}</AsyncContent>
+      <AsyncContent state={detail}>{(data) => <ApprovalView org={org} detail={data} now={now} />}</AsyncContent>
     </>
   );
 }
 
-function ApprovalView({ org, detail }: { org: string; detail: ApprovalDetail }) {
+function ApprovalView({ org, detail, now }: { org: string; detail: ApprovalDetail; now: number }) {
   const { approval, plan } = detail;
-  const state = stateOf(approval, plan, Date.now());
+  const state = stateOf(approval, plan, now);
   return (
     <>
       {/* Same order as SC-08: what it is, then what to do, then the details. */}
-      <Summary detail={detail} state={state} />
+      <Summary detail={detail} state={state} now={now} />
       <Next org={org} detail={detail} state={state} />
       {plan ? <DiffSummary plan={plan} /> : null}
       {plan ? <Requirements requirements={plan.status.requiredApprovals} /> : null}
@@ -120,16 +123,22 @@ function Next({ org, detail, state }: { org: string; detail: ApprovalDetail; sta
           {t("approval.nextSuperseded")}
         </NextStep>
       );
+    case "Outdated":
+      return (
+        <NextStep icon={RefreshCw} command={approvalCli.list(org)}>
+          {t("approval.nextOutdated")}
+        </NextStep>
+      );
     case "Expired":
       return <NextStep icon={Clock}>{t("approval.nextExpired")}</NextStep>;
   }
 }
 
-function Summary({ detail, state }: { detail: ApprovalDetail; state: ApprovalState }) {
+function Summary({ detail, state, now }: { detail: ApprovalDetail; state: ApprovalState; now: number }) {
   const { t } = useI18n();
   const { approval, plan } = detail;
   const { status, metadata } = approval;
-  const seconds = secondsToExpiry(approval, Date.now());
+  const seconds = secondsToExpiry(approval, now);
   const expiry = isSettled(state) && state !== "Expired" ? undefined : expiryText(t, seconds);
 
   return (

@@ -43,12 +43,12 @@ Use the setup token within 10 minutes of issuance. Once registration starts, the
 
 If the response is lost right after the registration start request, the token file may remain and show `begin`. The token may already have been used in that case, too. If a re-issue notice appears when you start again with the same account, follow the procedure below.
 
-**If the token or the registration time has expired**, run the command below with the UUID and files used for the installation. `init --resume` invalidates the existing registration and issues a new token. If you had added an unfinished entry to your authenticator app earlier, replace it with the new registration key.
+**If the token or the registration time has expired**, run the command below with the UUID and files used for the installation. The paths shown are those written by `install control-plane`; manual (`deploy/roles`) installs use the key path chosen at install time. `init --resume` invalidates the existing registration and issues a new token. If you had added an unfinished entry to your authenticator app earlier, replace it with the new registration key.
 
 ```sh
 codename-server init --resume --installation "$installation_id" \
   --recovery-dsn-file /etc/codename/db/initial/recovery.dsn \
-  --identity-key-file /etc/codename/install-identity.key \
+  --identity-key-file /etc/codename/identity.key \
   --setup-token-file "$token"
 first_admin --account owner
 ```

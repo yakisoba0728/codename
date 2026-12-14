@@ -92,7 +92,7 @@ const baseKo = {
   "alert.writeLock": "쓰기 잠금({reason}): 새 변경을 받지 않고 조회만 합니다.",
   "alert.evaluation": "evaluation 프로필: 제어 평면과 워크로드가 같은 호스트를 씁니다.",
   "alert.upgrade": "검증된 새 버전 {version}이 있습니다. 최소 안전 버전은 {minSafe}입니다.",
-  "alert.recovery": "설치 복구 중입니다. 원인 {cause}, 단계 {stage}.",
+  "alert.recovery": "설치를 복구하는 중입니다. 원인은 {cause}, 단계는 {stage}입니다.",
 
   "access.title": "관리 접속",
   "access.description": "관리 화면에 닿는 경로와 로그인 보호 설정입니다.",
@@ -145,7 +145,7 @@ const baseKo = {
   "problem.remedies": "다음 조치",
   "problem.network": "제어 평면에 연결하지 못했습니다.",
   "problem.protocol": "응답이 API 계약과 다릅니다.",
-  "problem.http": "요청이 실패했습니다(HTTP {status}).",
+  "problem.http": "HTTP {status} 응답으로 요청이 실패했습니다.",
   "problem.request": "요청을 만들 수 없습니다.",
   "problem.unknown": "알 수 없는 오류가 발생했습니다.",
   "problem.reload": "다시 불러오기",

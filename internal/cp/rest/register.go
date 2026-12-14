@@ -96,7 +96,7 @@ func configuredWebhookReceiver(config Config, operations map[routeKey]operation,
 }
 
 func newStrictServer(config Config, deps Dependencies, operations map[routeKey]operation) *strictServer {
-	s := &strictServer{config: config, deps: deps}
+	s := &strictServer{config: config, deps: deps, streams: newStreamLimiter()}
 	for _, op := range operations {
 		if op.id == "issueTailnetJoin" && op.surface == management {
 			s.tailnetJoinAvailable = true

@@ -91,9 +91,9 @@ func (s *session) addCompletion(root *cobra.Command) {
 		Short:     s.t("help.completion"),
 		ValidArgs: shells,
 		Example:   "  source <(" + root.Name() + " completion bash)  # bash\n  " + root.Name() + " completion fish > ~/.config/fish/completions/" + root.Name() + ".fish",
-		Args: func(_ *cobra.Command, args []string) error {
+		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 || !slices.Contains(shells, args[0]) {
-				return issue(errcode.CLI001, "arguments", "")
+				return usageIssue(cmd)
 			}
 			return nil
 		},

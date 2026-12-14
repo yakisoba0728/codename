@@ -38,6 +38,7 @@ import {
   policiesOfScope,
   policyName,
   problemOf,
+  restoreSource,
   STALE_DAYS,
   type BackupsData,
   type Scope,
@@ -87,16 +88,13 @@ export function BackupsPage({ query }: PageProps<"backups">) {
             <ScopeSection scope="cp" data={d} />
             <ScopeSection scope="app" data={d} />
             <DestinationsSection data={d} />
-            <RestoreSection digest={selected ? digestOf(d, selected) : undefined} />
+            <RestoreSection data={d} selected={selected} />
           </>
         )}
       </AsyncContent>
     </>
   );
 }
-
-const digestOf = (data: BackupsData, uid: string) =>
-  data.backups.items.find((b) => b.metadata.uid === uid)?.status.artifactDigest;
 
 // ---------------------------------------------------------------------------
 // CP and app data: last verification, policies and backups of one group
@@ -441,7 +439,7 @@ function BackupDetail({ id, data }: { id: string; data: BackupsData }) {
                   [t("backups.factDigest"), <Ident value={backup.status.artifactDigest} className="max-w-[40ch]" />],
                 ]}
               />
-              {backup.status.verifiedAt === undefined && !isFailedBackup(backup) ? (
+              {backup.status.phase === "Succeeded" || backup.status.phase === "VerifyFailed" ? (
                 <NextStep command={backupCli.verify(backup.metadata.uid)}>{t("backups.nextVerifyBackup")}</NextStep>
               ) : null}
             </Section>
@@ -460,15 +458,21 @@ function BackupDetail({ id, data }: { id: string; data: BackupsData }) {
 // ---------------------------------------------------------------------------
 // Restore: guidance and commands only
 
-function RestoreSection({ digest }: { digest: string | undefined }) {
+function RestoreSection({ data, selected }: { data: BackupsData; selected: string | undefined }) {
   const { t } = useI18n();
+  const source = restoreSource(data, selected);
+  const chosen = selected ? data.backups.items.find((b) => b.metadata.uid === selected) : undefined;
+  const chosenIsApp = chosen !== undefined && backupsOfScope([chosen], data.policies.items, "app").length > 0;
   return (
     <Section icon={RotateCcw} title={t("backups.restoreTitle")} description={t("backups.restoreHint")}>
       <SectionNote>{t("backups.restoreWhy")}</SectionNote>
       <h3 className="text-sm font-semibold">{t("backups.restoreCpTitle")}</h3>
+      {selected && !source ? (
+        <SectionNote className="text-warning">{t(chosenIsApp ? "backups.restoreCpNotSourceApp" : "backups.restoreCpNotSourceUnverified")}</SectionNote>
+      ) : null}
       <NextSteps label={t("backups.restoreCpTitle")}>
-        <NextStep command={restoreCli.restore(digest, true)}>{t("backups.restoreCpDrill")}</NextStep>
-        <NextStep command={restoreCli.restore(digest, false)}>{t("backups.restoreCpRestore")}</NextStep>
+        <NextStep command={restoreCli.restore(source?.status.artifactDigest, true)}>{t("backups.restoreCpDrill")}</NextStep>
+        <NextStep command={restoreCli.restore(source?.status.artifactDigest, false)}>{t("backups.restoreCpRestore")}</NextStep>
         <NextStep command={restoreCli.checkpointSet()}>{t("backups.restoreCpCheckpoint")}</NextStep>
         <NextStep command={restoreCli.checkpointVerify()}>{t("backups.restoreCpCheckpointVerify")}</NextStep>
         <NextStep command={restoreCli.trust()}>{t("backups.restoreCpTrust")}</NextStep>
@@ -478,7 +482,7 @@ function RestoreSection({ digest }: { digest: string | undefined }) {
       <SectionNote className="text-xs">{t("backups.restoreCpDigestHint")}</SectionNote>
       <h3 className="text-sm font-semibold">{t("backups.restoreAppTitle")}</h3>
       <SectionNote>{t("backups.restoreAppBody")}</SectionNote>
-      <NextStep command={backupCli.verify(undefined)}>{t("backups.restoreAppVerify")}</NextStep>
+      <NextStep command={backupCli.verify(chosenIsApp ? selected : undefined)}>{t("backups.restoreAppVerify")}</NextStep>
     </Section>
   );
 }

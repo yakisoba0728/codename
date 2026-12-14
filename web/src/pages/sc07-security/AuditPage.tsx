@@ -2,7 +2,7 @@
 // entries with actor, action, target, result, time and request ID. `?action=`,
 // `?from=` and `?until=` narrow the list; "load more" follows the page token.
 import { Loader2, ScrollText, ShieldCheck } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Page } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -32,6 +32,7 @@ import { navigate } from "@/router/navigation";
 import {
   auditQuery,
   hasAuditFilters,
+  isAuditDate,
   loadAuditPage,
   parseAuditFilters,
   subjectRoute,
@@ -114,6 +115,14 @@ export function AuditPage({ params, query }: PageProps<"audit">) {
   );
 }
 
+/** A date input; a full timestamp from the URL cannot be shown in one, so it stays visible as read-only text and is kept on submit. */
+function WhenInput({ id, name, value }: { id: string; name: string; value: string | undefined }) {
+  if (value !== undefined && !isAuditDate(value)) {
+    return <Input id={id} name={name} defaultValue={value} readOnly className="w-64 font-mono" />;
+  }
+  return <Input id={id} name={name} type="date" defaultValue={value ?? ""} />;
+}
+
 function FilterForm({ org, filters }: { org: string; filters: AuditFilters }) {
   const { t } = useI18n();
   const actionId = useId();
@@ -152,11 +161,11 @@ function FilterForm({ org, filters }: { org: string; filters: AuditFilters }) {
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor={fromId}>{t("audit.filterFrom")}</Label>
-        <Input id={fromId} name="from" type="date" defaultValue={filters.from ?? ""} />
+        <WhenInput id={fromId} name="from" value={filters.from} />
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor={untilId}>{t("audit.filterUntil")}</Label>
-        <Input id={untilId} name="until" type="date" defaultValue={filters.until ?? ""} />
+        <WhenInput id={untilId} name="until" value={filters.until} />
       </div>
       <div className="flex items-center gap-2">
         <Button type="submit" size="sm">
@@ -181,18 +190,25 @@ function AuditLog({ org, filters, first }: { org: string; filters: AuditFilters;
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const capped = items.length >= MAX_ENTRIES;
+  const pending = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => pending.current?.abort(), []);
 
   const loadMore = () => {
     if (!next || loading) return;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
     setLoading(true);
     setFailed(false);
-    loadAuditPage(client, org, filters, next, new AbortController().signal).then(
+    loadAuditPage(client, org, filters, next, controller.signal).then(
       (page) => {
+        if (controller.signal.aborted) return;
         setItems((current) => [...current, ...page.items]);
         setNext(page.nextPageToken);
         setLoading(false);
       },
       () => {
+        if (controller.signal.aborted) return;
         setFailed(true);
         setLoading(false);
       },

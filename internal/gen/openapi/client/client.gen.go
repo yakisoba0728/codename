@@ -2619,14 +2619,17 @@ func (e VolumeClaimSpecAccessMode) Valid() bool {
 
 // Defines values for GitHubEvent.
 const (
-	GitHubEventPing GitHubEvent = "ping"
-	GitHubEventPush GitHubEvent = "push"
+	GitHubEventPing        GitHubEvent = "ping"
+	GitHubEventPullRequest GitHubEvent = "pull_request"
+	GitHubEventPush        GitHubEvent = "push"
 )
 
 // Valid indicates whether the value is a known member of the GitHubEvent enum.
 func (e GitHubEvent) Valid() bool {
 	switch e {
 	case GitHubEventPing:
+		return true
+	case GitHubEventPullRequest:
 		return true
 	case GitHubEventPush:
 		return true
@@ -2712,14 +2715,17 @@ func (e ListEventsParamsScope) Valid() bool {
 
 // Defines values for ReceiveGitHubWebhookParamsXGitHubEvent.
 const (
-	ReceiveGitHubWebhookParamsXGitHubEventPing ReceiveGitHubWebhookParamsXGitHubEvent = "ping"
-	ReceiveGitHubWebhookParamsXGitHubEventPush ReceiveGitHubWebhookParamsXGitHubEvent = "push"
+	ReceiveGitHubWebhookParamsXGitHubEventPing        ReceiveGitHubWebhookParamsXGitHubEvent = "ping"
+	ReceiveGitHubWebhookParamsXGitHubEventPullRequest ReceiveGitHubWebhookParamsXGitHubEvent = "pull_request"
+	ReceiveGitHubWebhookParamsXGitHubEventPush        ReceiveGitHubWebhookParamsXGitHubEvent = "push"
 )
 
 // Valid indicates whether the value is a known member of the ReceiveGitHubWebhookParamsXGitHubEvent enum.
 func (e ReceiveGitHubWebhookParamsXGitHubEvent) Valid() bool {
 	switch e {
 	case ReceiveGitHubWebhookParamsXGitHubEventPing:
+		return true
+	case ReceiveGitHubWebhookParamsXGitHubEventPullRequest:
 		return true
 	case ReceiveGitHubWebhookParamsXGitHubEventPush:
 		return true

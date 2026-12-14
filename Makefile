@@ -11,6 +11,7 @@ export BLUEPRINT_DIR
 TOOL := ./scripts/lab/install-tool
 SUITE_RUNNER := python3 -I scripts/lab/suite.py
 TAGS := integration,e2e,deploy,cpperformance,k3s_inventory
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 .PHONY: help check lint vet build test arch-lint generate check-generated check-contracts vuln \
 	web-dist check-web-dist sync-postgres gen-sql test-suite test-postgres test-docker test-k3s test-build test-e2e test-release \
@@ -37,7 +38,7 @@ vet: ## go vet (통합 시험 태그 포함)
 build: ## 모든 패키지와 세 바이너리 빌드
 	CGO_ENABLED=0 go build -trimpath ./...
 	CGO_ENABLED=0 go build -trimpath -tags=$(TAGS) ./...
-	CGO_ENABLED=0 go build -trimpath -o bin/ ./cmd/...
+	CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/ ./cmd/...
 
 test: ## 단위 시험 (-race)
 	go test -race -count=1 ./...
