@@ -189,31 +189,30 @@ else
     python3 -I scripts/lab/live-labs.py --preflight docker
 fi
 
-if (( ir >= 3 )); then
-    case $(uname -m) in
-        x86_64) arch=amd64 ;;
-        aarch64) arch=arm64 ;;
-        *) printf '지원하지 않는 러너 아키텍처입니다.\n' >&2; exit 2 ;;
-    esac
-    IFS='|' read -r helm_version hash < <(awk -F '|' -v arch="$arch" \
-        '$1=="runner-download" && $2=="helm-" arch {print $3 "|" $4}' tools/versions.lock)
-    download "https://get.helm.sh/helm-$helm_version-linux-$arch.tar.gz" "$hash" "$tmp/helm.tgz"
-    tar -xzf "$tmp/helm.tgz" --strip-components=1 -C "$tmp/bin" "linux-$arch/helm"
-    helm version --short
-    jq --version
-    curl --version
-    openssl version
-    if [[ -n $k3s_id ]]; then
-        IFS='|' read -r gateway_version hash < <(awk -F '|' \
-            '$1=="artifact" && $2=="gateway-api-host" {print $3 "|" $5}' tools/versions.lock)
-        download "https://github.com/kubernetes-sigs/gateway-api/releases/download/$gateway_version/standard-install.yaml" \
-            "${hash#sha256:}" "$tmp/gateway.yaml"
-        resources=$(kubectl create -f "$tmp/gateway.yaml" -o name)
-        printf '%s\n' "$resources"
-        mapfile -t crds < <(grep '^customresourcedefinition\.' <<< "$resources")
-        (( ${#crds[@]} > 0 ))
-        kubectl wait --for=condition=Established --timeout=90s "${crds[@]}"
-    fi
+# Every scope that reaches here runs k3s labs, which need helm and the Gateway API CRDs.
+case $(uname -m) in
+    x86_64) arch=amd64 ;;
+    aarch64) arch=arm64 ;;
+    *) printf '지원하지 않는 러너 아키텍처입니다.\n' >&2; exit 2 ;;
+esac
+IFS='|' read -r helm_version hash < <(awk -F '|' -v arch="$arch" \
+    '$1=="runner-download" && $2=="helm-" arch {print $3 "|" $4}' tools/versions.lock)
+download "https://get.helm.sh/helm-$helm_version-linux-$arch.tar.gz" "$hash" "$tmp/helm.tgz"
+tar -xzf "$tmp/helm.tgz" --strip-components=1 -C "$tmp/bin" "linux-$arch/helm"
+helm version --short
+jq --version
+curl --version
+openssl version
+if [[ -n $k3s_id ]]; then
+    IFS='|' read -r gateway_version hash < <(awk -F '|' \
+        '$1=="artifact" && $2=="gateway-api-host" {print $3 "|" $5}' tools/versions.lock)
+    download "https://github.com/kubernetes-sigs/gateway-api/releases/download/$gateway_version/standard-install.yaml" \
+        "${hash#sha256:}" "$tmp/gateway.yaml"
+    resources=$(kubectl create -f "$tmp/gateway.yaml" -o name)
+    printf '%s\n' "$resources"
+    mapfile -t crds < <(grep '^customresourcedefinition\.' <<< "$resources")
+    (( ${#crds[@]} > 0 ))
+    kubectl wait --for=condition=Established --timeout=90s "${crds[@]}"
 fi
 
 "$@"

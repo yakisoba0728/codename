@@ -69,9 +69,13 @@ SUITES = {
                   "env": {"CODENAME_TEST_R2_PRODUCT": "1", "CODENAME_TEST_R4_WORKER": "1"},
                   "run": r"^Test(R2|S3ProductDirectDocker|S3ProductDocker)", "timeout": "40m",
                   "about": "노드 등록·제품 프로세스·Docker 전환"},
+    # The held-authority product tests alone take about 25 minutes on a hosted runner, so they run on their own.
     "docker-r4": {"path": "test/integration/docker", "labs": ["postgres", "dind"],
-                  "env": {"CODENAME_TEST_R4_WORKER": "1"}, "run": r"^Test(R4|ProductDocker)", "timeout": "40m",
-                  "about": "Docker 배포 수명주기·보류 작업"},
+                  "env": {"CODENAME_TEST_R4_WORKER": "1"}, "run": r"^Test(R4|ProductDocker)",
+                  "skip": r"^TestProductDockerHeld", "timeout": "40m", "about": "Docker 배포 수명주기"},
+    "docker-held": {"path": "test/integration/docker", "labs": ["postgres", "dind"],
+                    "env": {"CODENAME_TEST_R4_WORKER": "1"}, "run": r"^TestProductDockerHeld", "timeout": "40m",
+                    "about": "Docker 보류 작업 재시도·해소"},
     "rollout": {"path": "test/integration/rollout", "labs": ["dind"], "timeout": "15m", "about": "롤아웃·재시작"},
     "edge": {"script": ["deploy/lab/edge/run.sh"], "labs": [], "about": "Traefik 파일 공급자·헬스체크"},
     # Kubernetes
@@ -82,8 +86,11 @@ SUITES = {
                     "fixtures": ["k3s-go:ingress"], "about": "일회용 k3s Ingress"},
     "k3s-product": {"script": ["test/integration/kubernetes/run.sh", "isolated", "gateway"], "labs": ["postgres"],
                     "fixtures": ["k3s-product"], "env": {"CODENAME_TEST_K3S_PRODUCT": "1"},
-                    "k3s_run": tests("TestK3sProductRollout", "TestS3ProductKubernetesTransitionAdoption"),
-                    "about": "k3s 제품 롤아웃·Docker→k3s 전환"},
+                    "k3s_run": tests("TestK3sProductRollout"), "about": "k3s 제품 롤아웃"},
+    # The transition test reuses fixed application IDs, so it needs a cluster the rollout test has not used.
+    "k3s-transition": {"script": ["test/integration/kubernetes/run.sh", "isolated", "gateway"], "labs": ["postgres"],
+                       "fixtures": ["k3s-product"], "env": {"CODENAME_TEST_K3S_PRODUCT": "1"},
+                       "k3s_run": tests("TestS3ProductKubernetesTransitionAdoption"), "about": "Docker→k3s 전환"},
     "k3s-enrollment": {"script": ["test/integration/kubernetes/run.sh", "isolated", "gateway"], "labs": ["postgres"],
                        "fixtures": ["k3s-product"],
                        "env": {"CODENAME_TEST_K3S_PRODUCT": "1", "CODENAME_TEST_CONNECTOR_FIRST_RELEASE": "1"},
@@ -138,8 +145,8 @@ SUITES = {
 # Ordered groups for `make test-release`; suites in a group can run in parallel on separate machines.
 GROUPS = {
     "postgres": ["pg", "pg-backup", "pg-rehearsal", "queue", "roles", "providers", "routing"],
-    "docker": ["docker", "docker-r2", "docker-r4", "rollout", "edge"],
-    "k3s": ["k3s-gateway", "k3s-ingress", "k3s-product", "k3s-enrollment"],
+    "docker": ["docker", "docker-r2", "docker-r4", "docker-held", "rollout", "edge"],
+    "k3s": ["k3s-gateway", "k3s-ingress", "k3s-product", "k3s-transition", "k3s-enrollment"],
     "build": ["supply", "runbuild", "agentupgrade", "bootstrap"],
     "e2e": ["e2e-stack", "e2e-traffic", "e2e-advisories", "e2e-deploy", "e2e-builder", "e2e-cp"],
 }
