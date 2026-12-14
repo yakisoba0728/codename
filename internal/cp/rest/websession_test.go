@@ -508,6 +508,46 @@ func TestWebSessionEndsWhenManagementOriginChanges(t *testing.T) {
 	}
 }
 
+func TestWebSessionTokenIsNoBearerCredential(t *testing.T) {
+	f := newWebFixture(t)
+	api := f.routers(t, webOrigin).management
+	cookie, _ := webLogin(t, api, webOrigin)
+
+	// The token part of a leaked cookie skips the browser checks as a bearer
+	// credential; the web session is stored where a bearer lookup cannot
+	// find it (SEC-REQ-028 binds the session, not only the cookie).
+	token, _, _ := strings.Cut(cookie, ".")
+	asBearer := http.Header{"Accept": {"application/json"}, "Authorization": {"Bearer " + token}}
+	moved := f.routers(t, movedOrigin).management
+	for _, target := range []struct {
+		name, origin, method, path string
+		handler                    http.Handler
+	}{
+		{"getSession", webOrigin, http.MethodGet, "/api/v1/auth/session", api},
+		{"getAccess", webOrigin, http.MethodGet, "/api/v1/access", api},
+		{"getAppLogs", webOrigin, http.MethodGet, webLogsPath, api},
+		{"logout", webOrigin, http.MethodPost, "/api/v1/auth/logout", api},
+		{"getSession on a moved origin", movedOrigin, http.MethodGet, "/api/v1/auth/session", moved},
+	} {
+		t.Run(target.name, func(t *testing.T) {
+			body := ""
+			if target.method == http.MethodPost {
+				body = "{}"
+			}
+			expectProblem(t, serve(t, target.handler, target.origin, target.method, target.path, body, asBearer), errcode.AUTH001)
+		})
+	}
+	if w := serve(t, api, webOrigin, http.MethodGet, "/api/v1/auth/session", "", browser(cookie)); w.Code != http.StatusOK {
+		t.Fatalf("the cookie stopped working after bearer attempts: %d %s", w.Code, w.Body)
+	}
+
+	// Nor does a bearer session travel in the cookie, even with a valid tag.
+	issued := secretvalue.New([]byte(bearerLogin(t, api)))
+	t.Cleanup(issued.Destroy)
+	wrapped := mustValue(f.service.WebSessionCookie(issued, webOrigin))
+	expectProblem(t, serve(t, api, webOrigin, http.MethodGet, "/api/v1/auth/session", "", browser(wrapped)), errcode.AUTH001)
+}
+
 func TestWebSessionNDJSONEndsOnRevocation(t *testing.T) {
 	f := newWebFixture(t)
 	api := f.routers(t, webOrigin).management

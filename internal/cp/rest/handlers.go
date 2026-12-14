@@ -170,6 +170,7 @@ func (s *strictServer) finishLogin(ctx context.Context, request server.FinishLog
 		if err := s.checkWebLogin(ctx); err != nil {
 			return nil, err
 		}
+		ctx = withWebOrigin(ctx, s.config.ManagementOrigin)
 	}
 	body, err := s.deps.FinishLogin(ctx, *request.Body)
 	body.PublicExposure = s.config.publicExposure()
