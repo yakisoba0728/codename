@@ -1,5 +1,5 @@
 name: Set up Go
-description: Install the Go toolchain pinned in go.mod and restore module and build caches.
+description: Install the Go toolchain pinned in go.mod, restore caches and give fixtures a go they may run.
 
 runs:
   using: composite
@@ -13,3 +13,28 @@ runs:
       with:
         go-version: ${{ steps.version.outputs.version }}
         cache-dependency-path: go.sum
+    - name: Prepare the Go executable for isolated fixtures
+      shell: bash
+      run: |
+        binary=$(realpath -e "$(command -v go)")
+        read -r owner mode < <(stat -c '%u %a' "$binary")
+        if python3 -I tools/quality/executable-paths.py "$(dirname -- "$binary")" &&
+           [[ $owner == 0 || $owner == "$(id -u)" ]] && (( (8#$mode & 8#6022) == 0 )); then
+          exit 0
+        fi
+        source=$(go env GOROOT)
+        target="$HOME/.codename-ci/go/$(go env GOVERSION)"
+        # The policy checks the directories on the executable path, so new directories with hard links to the
+        # toolchain's files satisfy it in about a second; a full copy remains for a source on another file system
+        # or with files the runner user cannot link or restrict.
+        install -d -m 0755 "$target"
+        if ! { cp -al -- "$source/." "$target/" && chmod -R go-w -- "$target"; } 2>/dev/null; then
+          rm -rf -- "$target"
+          install -d -m 0755 "$target"
+          cp -a --no-preserve=ownership -- "$source/." "$target/"
+          chmod -R go-w -- "$target"
+        fi
+        chmod 0755 "$target/bin/go"
+        python3 -I tools/quality/executable-paths.py "$target/bin"
+        printf '%s\n' "$target/bin" >> "$GITHUB_PATH"
+        printf 'GOROOT=%s\n' "$target" >> "$GITHUB_ENV"
