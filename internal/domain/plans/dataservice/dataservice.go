@@ -212,10 +212,10 @@ type Issue struct {
 
 // Review checks every data service of an environment specification: the
 // declaration parses, its rendered Application name is free, and no other
-// Application or data service writes to its volume claim (F-PLC-009).
+// Application or data service mounts its volume claim (F-PLC-009).
 func Review(docs []plans.SpecificationDocument) []Issue {
 	applications := make(map[string]bool)
-	writers := make(map[work.ID]bool)
+	claimed := make(map[work.ID]bool)
 	for _, doc := range docs {
 		if doc.Kind != "Application" {
 			continue
@@ -229,7 +229,7 @@ func Review(docs []plans.SpecificationDocument) []Issue {
 		}
 		for _, service := range spec.Services {
 			for _, mount := range service.Volumes {
-				writers[mount.ClaimRef] = true
+				claimed[mount.ClaimRef] = true
 			}
 		}
 	}
@@ -243,10 +243,10 @@ func Review(docs []plans.SpecificationDocument) []Issue {
 		case field != "":
 		case applications[doc.Name]:
 			field = "/metadata/name"
-		case writers[spec.VolumeClaimRef]:
+		case claimed[spec.VolumeClaimRef]:
 			field = "/spec/volumeClaimRef"
 		default:
-			writers[spec.VolumeClaimRef] = true
+			claimed[spec.VolumeClaimRef] = true
 			continue
 		}
 		issues = append(issues, Issue{Key: doc.Key(), Field: field})
