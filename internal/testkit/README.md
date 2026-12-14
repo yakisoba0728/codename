@@ -12,3 +12,5 @@ KUBECONFIG=/etc/rancher/k3s/k3s.yaml CODENAME_TEST_K3S=1 \
 ```
 
 시험 리소스는 `cn-r0b2-` 접두어와 실행 라벨을 쓴다. SIGINT·SIGTERM을 받으면 시험 컨텍스트를 취소하고 별도 정리 시간 안에 자원을 회수한다.
+
+`browser` 패키지는 실제 Chrome·Chromium을 DevTools 프로토콜 파이프로 모는 시험 구동기다(판정 web-ui-v02 R-6 5~7). `CODENAME_TEST_BROWSER`에 네이티브 실행 파일의 절대 경로를 주면 시험이 돈다. 셸 래퍼는 안 되고, 상위 디렉터리는 root나 현재 사용자만 쓸 수 있어야 한다. 변수가 없으면 시험이 건너뛴다. 실행은 `internal/platform/execargv`의 `StartFixtureBrowser`를 거친다. 쓰는 곳은 `internal/cp/rest`의 `TestWebUIBrowserSmoke`(PR CI)와 `test/e2e`의 `TestWebUIBrowser`(`e2e-web`)다.

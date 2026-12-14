@@ -26,6 +26,7 @@ codename plan apply "$PLAN" --if-match "\"$DIGEST\""
 ## 앱 선언
 
 [예제 JSON](examples/application.json)을 작업 디렉터리에 `application.json`으로 복사한다. `groupRef`를 실제 배치 그룹 UID로, `source.image`를 등록된 저장소의 이미지로 바꾼다. 레지스트리가 없다면 먼저 조직에서 `codename registry set`으로 등록한다. 예를 들어 예제 이미지의 원본은 `https://registry.example.test`, 저장소는 `team/hello`다. 예제 도메인은 실제 접속 주소로 바꾼다.
+볼륨·비밀·Git 소스·워커 같은 다른 형태의 선언은 [예제 모음](examples/README.md)에 있다.
 
 ```bash
 codename spec validate --from-stdin -o json < application.json
