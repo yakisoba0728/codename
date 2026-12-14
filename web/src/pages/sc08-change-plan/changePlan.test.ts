@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ORG_ID } from "../../../test/fixtures";
 import {
   collapseText,
   countDifferences,
@@ -85,12 +86,21 @@ describe("SC-08 expiry and next step", () => {
   });
 
   it("chooses the CLI step from the phase", () => {
-    expect(nextAction("AwaitingApproval", PLAN, false)).toEqual({
+    const digest = `sha256:${"ab".repeat(32)}`;
+    expect(nextAction("AwaitingApproval", PLAN, false, { digest, org: ORG_ID })).toEqual({
       kind: "approve",
-      approvalCommand: "codename approval list",
-      applyCommand: `codename plan apply ${PLAN}`,
+      approvalCommand: `codename approval list --org-id ${ORG_ID}`,
+      applyCommand: `codename plan apply ${PLAN} --if-match '"${digest}"'`,
     });
-    expect(nextAction("Planned", PLAN, false)).toEqual({ kind: "apply", command: `codename plan apply ${PLAN}` });
+    expect(nextAction("Planned", PLAN, false, { digest })).toEqual({
+      kind: "apply",
+      command: `codename plan apply ${PLAN} --if-match '"${digest}"'`,
+    });
+    // Without a well-formed digest the operator fills it in.
+    expect(nextAction("Planned", PLAN, false, { digest: "x' ; y" })).toEqual({
+      kind: "apply",
+      command: `codename plan apply ${PLAN} --if-match '"<digest>"'`,
+    });
     expect(nextAction("Ready", PLAN, false).kind).toBe("apply");
     expect(nextAction("Applied", PLAN, false).kind).toBe("applied");
     expect(nextAction("Planned", PLAN, true).kind).toBe("replan");

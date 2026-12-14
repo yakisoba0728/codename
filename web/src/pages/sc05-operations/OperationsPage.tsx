@@ -24,6 +24,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
+import { cli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { Link } from "@/router/Link";
 import type { Operation } from "@/api/types";
@@ -51,6 +52,7 @@ export function OperationsPage({ query }: PageProps<"operations">) {
   const { client, orgs } = useAppContext();
   const { t, formatNumber } = useI18n();
   const filters = parseFilters(query);
+  const unfiltered = filters.group === "all" && !filters.app;
   const list = useApi(
     (signal) => loadOperations(client, filters, signal),
     [client, filters.org, filters.app, filters.group],
@@ -71,8 +73,8 @@ export function OperationsPage({ query }: PageProps<"operations">) {
         state={list}
         isEmpty={(data) => data.items.length === 0}
         empty={
-          <EmptyState icon={ListChecks} command={filters.group === "all" ? "codename app deploy" : undefined}>
-            {filters.group === "all" && !filters.app ? t("operations.empty") : t("operations.emptyFiltered")}
+          <EmptyState icon={ListChecks} command={unfiltered ? cli.appDeploy(undefined, { org: filters.org }) : undefined}>
+            {unfiltered ? t("operations.empty") : t("operations.emptyFiltered")}
           </EmptyState>
         }
       >

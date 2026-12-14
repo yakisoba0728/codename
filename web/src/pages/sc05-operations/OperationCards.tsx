@@ -19,6 +19,7 @@ import { Code, Dash, YesNo } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
+import { cli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { rollbackAdvice, summarizeTraffic, type Step, type StepState, type Timeline } from "./operations";
 
@@ -330,19 +331,20 @@ export function RollbackBody({ op, release }: { op: Operation; release: Release 
   const { t } = useI18n();
   const advice = rollbackAdvice(op);
   const placements = release?.status.placements ?? [];
+  const { org, project, environment } = op.metadata;
+  const subject = op.spec.subjectRef;
+  const app = subject.kind === "Application" ? subject.uid : undefined;
   return (
     <>
       {advice === "wait" ? (
-        <NextStep command="codename operation wait">{t("operation.rollbackWait")}</NextStep>
+        <NextStep command={cli.operationWait(op.metadata.uid)}>{t("operation.rollbackWait")}</NextStep>
       ) : advice === "held" ? (
-        <>
-          <NextStep icon={Ban}>{t("operation.rollbackHeld")}</NextStep>
-          <NextStep icon={Undo2} command="codename release rollback --dry-run">
-            {t("operation.rollbackReview")}
-          </NextStep>
-        </>
+        // A held operation is released by its own plan (retry, skip or roll back), not by a new rollback.
+        <NextStep icon={Ban} command={cli.operationResolveHeld(op.metadata.uid)}>
+          {t("operation.rollbackHeld")}
+        </NextStep>
       ) : advice === "review" ? (
-        <NextStep icon={Undo2} command="codename release rollback --dry-run">
+        <NextStep icon={Undo2} command={cli.releaseRollback(app, { org, project, environment })}>
           {op.status.phase === "PartiallyApplied" ? t("operation.rollbackPartial") : t("operation.rollbackReview")}
         </NextStep>
       ) : (

@@ -72,7 +72,7 @@ describe("SC-05 operation", () => {
     expect(page.container.querySelector('a[href*="api.hanbit.example"]')).toBeNull();
     expect(text).toContain("1 / 1 확인");
     // rollback path: command only
-    expect(text).toContain("codename operation wait");
+    expect(text).toContain(`codename operation wait ${OP_ID}`);
     // log line from the stream, as text
     expect(text).toContain("이미지 게시 완료");
     // neighbours: app (by name), change plan, release
@@ -126,7 +126,7 @@ describe("SC-05 operation", () => {
     expect(text).toContain(HOSTILE);
     expect(page.container.querySelector("script")).toBeNull();
     expect(page.container.querySelector('a[href*="evil.example"]')).toBeNull();
-    expect(text).toContain("codename release rollback --dry-run");
+    expect(text).toContain(`codename release rollback ${APP_ID} --dry-run --from-stdin --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID} < rollback.json`);
     const states = [...page.container.querySelectorAll("ol[aria-label='단계'] li")].map((li) => li.getAttribute("data-state"));
     expect(states[2]).toBe("stopped");
   });

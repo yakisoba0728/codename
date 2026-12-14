@@ -61,9 +61,9 @@ describe("SC-04 server detail", () => {
     expect(page.container.querySelector("form, input")).toBeNull();
   });
 
-  it("offers re-registration for a Lost server and no steps for a Ready one", async () => {
+  it("points a Lost server at its pending enrollment and gives no steps for a Ready one", async () => {
     const lost = await render({ [SERVER]: json(serverWith(SERVER_ID, "gwangju", "Lost")), [CLUSTERS]: json({ items: [] }) });
-    expect(lost.text()).toContain("codename server add");
+    expect(lost.text()).toContain(`codename enrollment list --org ${ORG_ID}`);
     expect(lost.text()).toContain("어느 클러스터에도 속하지 않음");
 
     const ready = await render({ [SERVER]: json(serverWith(SERVER_ID, "seoul", "Ready")), [CLUSTERS]: json({ items: [] }) });

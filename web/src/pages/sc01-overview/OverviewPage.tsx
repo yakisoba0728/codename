@@ -39,6 +39,7 @@ import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/comp
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
+import { cli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { loadInventory, summarize, type AttentionItem, type OrgInventory } from "./inventory";
 
@@ -108,7 +109,7 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
         </h2>
       </div>
       {empty ? (
-        <EmptyState icon={ServerOff} command="codename server add">
+        <EmptyState icon={ServerOff} command={cli.serverAdd({ org: orgId })}>
           {t("overview.emptyInventory")}
         </EmptyState>
       ) : (
@@ -151,7 +152,7 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
             <PartialNote>{t("app.partialCount", { count: formatNumber(summary.counted) })}</PartialNote>
           )}
           {summary.servers.workloadReady > 0 ? (
-            <NextStep command="codename app deploy">{t("overview.nextDeploy")}</NextStep>
+            <NextStep command={cli.specApply({ org: orgId })}>{t("overview.nextDeploy")}</NextStep>
           ) : (
             <NextStep icon={ServerCog}>{t("overview.noWorkload")}</NextStep>
           )}

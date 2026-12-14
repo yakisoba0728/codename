@@ -108,7 +108,7 @@ const baseKo = {
   "overview.openCluster": "클러스터 보기",
   "overview.emptyOrgs": "볼 수 있는 조직이 없습니다.",
   "overview.emptyInventory": "연결된 서버나 클러스터가 없습니다. 설치 호스트나 CLI에서 서버를 연결합니다.",
-  "overview.nextDeploy": "Ready 상태의 workload 서버가 있습니다. CLI에서 첫 앱을 배포합니다.",
+  "overview.nextDeploy": "Ready 상태의 workload 서버가 있습니다. 첫 앱은 CLI에서 선언으로 만들고, 계획을 검토한 뒤 적용합니다.",
   "overview.noWorkload": "Ready 상태의 workload 서버가 없습니다. 서버 상태와 역할을 확인합니다.",
 
   "problem.code": "오류 코드",
@@ -139,7 +139,7 @@ const baseKo = {
   "login.setupLink": "아직 설치하지 않았다면 설치 안내를 봅니다.",
 
   "setup.intro": "첫 관리자 등록과 설치는 설치 호스트에서만 합니다. 이 화면은 안내만 보이고 서버에 아무 요청도 보내지 않습니다.",
-  "setup.stepInit": "설치 호스트에서 설치를 시작합니다.",
+  "setup.stepInit": "설치 호스트에서 접속 방식을 골라 설치를 시작합니다. 설치 ID, 복구 DSN, 신원 키, 관리 주소 같은 나머지 필수 플래그는 설치 문서를 따릅니다.",
   "setup.stepMfa": "설치 호스트의 안내에 따라 첫 관리자를 만들고 MFA를 등록합니다.",
   "setup.stepRecovery": "복구 키트는 설치 호스트 밖의 안전한 곳에 보관합니다.",
   "setup.stepPrivate":
@@ -252,7 +252,7 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "overview.openCluster": "Open cluster",
   "overview.emptyOrgs": "No organizations are visible to you.",
   "overview.emptyInventory": "No servers or clusters are connected. Connect one from the install host or the CLI.",
-  "overview.nextDeploy": "Ready workload servers are available. Deploy the first app from the CLI.",
+  "overview.nextDeploy": "Ready workload servers are available. Create the first app from its declarations with the CLI, then review and apply the plan.",
   "overview.noWorkload": "No workload server is Ready. Check server status and roles.",
 
   "problem.code": "Error code",
@@ -284,7 +284,7 @@ const baseEn: Record<keyof typeof baseKo, string> = {
 
   "setup.intro":
     "The first admin and the installation are set up on the install host only. This page only shows guidance and sends no request to the server.",
-  "setup.stepInit": "Start the installation on the install host.",
+  "setup.stepInit": "On the install host, choose the access mode and start the installation. The other required flags (installation ID, recovery DSN, identity key, management origin) follow the install guide.",
   "setup.stepMfa": "Create the first admin and register MFA as the install host guides you.",
   "setup.stepRecovery": "Keep the recovery kit somewhere safe, off the install host.",
   "setup.stepPrivate":

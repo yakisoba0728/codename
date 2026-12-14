@@ -1,6 +1,7 @@
 // Pure helpers for SC-08: grouping the plan's differences by target, counting
 // them, collapsing long values, expiry and which CLI step comes next.
 import type { ChangePlan, UntrustedBlock } from "@/api/types";
+import { cli, isUuid } from "@/lib/cli";
 
 export type PlanDifference = ChangePlan["status"]["diff"][number];
 export type ChangeKind = PlanDifference["change"];
@@ -125,23 +126,30 @@ export function roughDuration(seconds: number): { unit: DurationUnit; count: num
   return { unit: "day", count: Math.floor(hours / 24) };
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export type NextAction =
   | { kind: "approve"; applyCommand: string | undefined; approvalCommand: string }
   | { kind: "apply"; command: string | undefined }
   | { kind: "applied" }
   | { kind: "replan" };
 
-/** The CLI commands are ours; the plan ID is embedded only when it is a UUID. */
-export function nextAction(phase: PlanPhase, uid: string, expired: boolean): NextAction {
-  const apply = UUID.test(uid) ? `codename plan apply ${uid}` : undefined;
+/**
+ * The CLI commands are ours; the plan ID is embedded only when it is a UUID.
+ * `plan apply` needs the plan digest in --if-match, and the approval inbox
+ * needs the organization.
+ */
+export function nextAction(
+  phase: PlanPhase,
+  uid: string,
+  expired: boolean,
+  { digest, org }: { digest?: string | undefined; org?: string | undefined } = {},
+): NextAction {
+  const apply = isUuid(uid) ? cli.planApply(uid, digest) : undefined;
   if (phase === "Applied") return { kind: "applied" };
   if (expired || phase === "Expired" || phase === "Stale" || phase === "Denied" || phase === "Superseded") {
     return { kind: "replan" };
   }
   if (phase === "AwaitingApproval") {
-    return { kind: "approve", applyCommand: apply, approvalCommand: "codename approval list" };
+    return { kind: "approve", applyCommand: apply, approvalCommand: cli.approvalList(org) };
   }
   return { kind: "apply", command: apply };
 }

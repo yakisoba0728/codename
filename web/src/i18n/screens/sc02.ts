@@ -46,7 +46,7 @@ const ko = {
   "environment.releaseHint": "가장 최근에 만든 릴리스입니다. 리비전 {revision}.",
   "environment.openApp": "앱 보기",
   "environment.partialApps": "앱이 많아 앞쪽 {count}개만 보입니다.",
-  "environment.emptyApps": "이 환경에는 아직 앱이 없습니다. 서버를 연결하고 첫 앱을 배포합니다.",
+  "environment.emptyApps": "이 환경에는 아직 앱이 없습니다. 첫 앱은 CLI에서 선언으로 만들고, 계획을 검토한 뒤 적용합니다.",
   "environment.nextServer": "배포할 Ready 상태의 workload 서버가 없다면 먼저 서버를 연결합니다.",
   "environment.summaryAttention": "확인 필요",
 } as const;
@@ -94,7 +94,7 @@ const en: Record<keyof typeof ko, string> = {
   "environment.releaseHint": "The most recently created release. Revision {revision}.",
   "environment.openApp": "Open app",
   "environment.partialApps": "Only the first {count} apps are shown.",
-  "environment.emptyApps": "This environment has no apps yet. Connect a server and deploy the first app.",
+  "environment.emptyApps": "This environment has no apps yet. Create the first app from its declarations with the CLI, then review and apply the plan.",
   "environment.nextServer": "If there is no Ready workload server to deploy to, connect a server first.",
   "environment.summaryAttention": "Needs attention",
 };

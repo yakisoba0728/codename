@@ -77,7 +77,7 @@ describe("SC-02 environment", () => {
     expect(rows[2]?.textContent).toContain("1 목표");
   });
 
-  it("points an empty environment at connecting a server and deploying", async () => {
+  it("points an empty environment at creating apps and connecting a server", async () => {
     const rendered = await renderPage(page(), {
       routes: {
         [PROJECT]: json(project(PROJECT_ID, "batch-jobs")),
@@ -87,8 +87,8 @@ describe("SC-02 environment", () => {
     });
     const text = rendered.text();
     expect(text).toContain("아직 앱이 없습니다");
-    expect(text).toContain("codename app deploy --dry-run");
-    expect(text).toContain("codename server add");
+    expect(text).toContain(`codename spec apply --dry-run --from-stdin --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID} < spec-plan.json`);
+    expect(text).toContain(`codename server add --dry-run --from-stdin --org ${ORG_ID} < server.json`);
     expect(rendered.container.querySelector("table")).toBeNull();
   });
 

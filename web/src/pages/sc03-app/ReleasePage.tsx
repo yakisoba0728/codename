@@ -23,6 +23,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
+import { cli, rollbackBody, routeScope } from "@/lib/cli";
 import { loadReleaseDetail, placementNames, rollbackCandidates, type ReleaseDetail } from "./app";
 import { RevisionRef } from "./parts";
 
@@ -274,12 +275,13 @@ function RollbackSection({ candidates, params }: { candidates: readonly string[]
       <ol className="flex min-w-0 flex-col gap-4 text-sm">
         <li className="flex min-w-0 flex-col items-start gap-2">
           {t("release.rollbackStep1")}
-          <Command>codename release rollback &lt;placement&gt; --dry-run</Command>
+          <Command>{cli.releaseRollback(params.app, routeScope(params))}</Command>
           <span className="text-xs text-muted-foreground">{t("release.rollbackPlaceholder")}</span>
+          <Code className="text-xs [overflow-wrap:anywhere]">{rollbackBody(candidates.length === 1 ? candidates[0] : undefined)}</Code>
         </li>
         <li className="flex min-w-0 flex-col items-start gap-2">
           {t("release.rollbackStep2")}
-          <Command>codename plan apply</Command>
+          <Command>{cli.planApply()}</Command>
         </li>
       </ol>
       <Facts

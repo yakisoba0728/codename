@@ -37,7 +37,7 @@ import {
 const NEXT_TEXT: Readonly<Record<NextCommand["purpose"], MessageKey>> = {
   inspect: "server.nextInspect",
   doctor: "server.nextDoctor",
-  readd: "server.nextReadd",
+  enrollment: "server.nextEnrollment",
   verify: "cluster.nextVerify",
 };
 

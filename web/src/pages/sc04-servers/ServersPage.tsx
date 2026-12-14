@@ -22,6 +22,7 @@ import { Code, Dash } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
+import { cli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { RoleBadges } from "./parts";
 import { clusterRuntime, latestCondition, loadInventory, serverRuntimes, sortByPhase } from "./servers";
@@ -46,14 +47,14 @@ export function ServersPage({ params }: PageProps<"servers">) {
         state={inventory}
         isEmpty={(data) => data.servers.items.length === 0 && data.clusters.items.length === 0}
         empty={
-          <EmptyState icon={ServerOff} command="codename server add">
+          <EmptyState icon={ServerOff} command={cli.serverAdd({ org })}>
             {t("servers.emptyAll")}
           </EmptyState>
         }
       >
         {(data) => (
           <>
-            <NextStep command="codename server add">{t("servers.nextAdd")}</NextStep>
+            <NextStep command={cli.serverAdd({ org })}>{t("servers.nextAdd")}</NextStep>
             {data.servers.complete && data.clusters.complete ? null : (
               <PartialNote>
                 {t("app.partialCount", { count: formatNumber(data.servers.items.length + data.clusters.items.length) })}

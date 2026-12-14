@@ -94,14 +94,21 @@ describe("next steps", () => {
     expect(degraded.map((s) => s.purpose)).toEqual(["inspect", "doctor"]);
     expect(degraded[0]?.command).toBe(`codename server show ${uid} --org-id ${ORG_ID} -o json`);
     expect(serverNextSteps(serverWith(uid, "s", "Unknown")).map((s) => s.purpose)).toEqual(["inspect", "doctor"]);
-    expect(serverNextSteps(serverWith(uid, "s", "Lost")).map((s) => s.purpose)).toEqual(["inspect", "readd"]);
+    const lost = serverNextSteps(serverWith(uid, "s", "Lost"));
+    expect(lost.map((s) => s.purpose)).toEqual(["inspect", "enrollment"]);
+    expect(lost[1]?.command).toBe(`codename enrollment list --org ${ORG_ID}`);
     for (const phase of ["Ready", "Pending", "Decommissioned"] as const) {
       expect(serverNextSteps(serverWith(uid, "s", phase))).toEqual([]);
     }
   });
 
   it("points an attention cluster at cluster verify", () => {
-    expect(clusterNextSteps(clusterWith("c", "c", "Degraded"))[0]?.command).toBe("codename cluster verify");
+    const uid = "00000000-0000-4000-8000-000000000201";
+    expect(clusterNextSteps(clusterWith(uid, "c", "Degraded"))[0]?.command).toBe(
+      `echo '{}' | codename cluster verify ${uid} --org-id ${ORG_ID} --from-stdin`,
+    );
+    // A UID that is not a UUID never reaches the copied command.
+    expect(clusterNextSteps(clusterWith("c; rm -rf ~", "c", "Degraded"))[0]?.command).toContain("verify <cluster-id> ");
     expect(clusterNextSteps(clusterWith("c", "c", "Ready"))).toEqual([]);
   });
 });

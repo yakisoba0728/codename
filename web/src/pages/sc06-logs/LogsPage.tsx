@@ -39,6 +39,7 @@ import { useApi } from "@/hooks/useApi";
 import { useRecordStream, type DataRecord, type RecordStream } from "@/hooks/useRecordStream";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
+import { cli, routeScope } from "@/lib/cli";
 import type { Tone } from "@/lib/phase";
 import { cn } from "@/lib/utils";
 import {
@@ -174,7 +175,7 @@ function LogsView({ scope, appName, services }: { scope: AppScope; appName: stri
           />
         )}
       </AsyncContent>
-      <NextStep command="codename app logs">{t("logs.cli")}</NextStep>
+      <NextStep command={cli.appLogs(scope.app, routeScope(scope), service || undefined)}>{t("logs.cli")}</NextStep>
     </div>
   );
 }

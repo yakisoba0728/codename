@@ -92,7 +92,7 @@ const ko = {
   "appDetail.revisionsUnavailable": "리비전 목록을 불러오지 못해 리비전은 UID로 표시합니다.",
   "appDetail.nextFirstDeploy": "아직 배포하지 않은 앱입니다. 첫 배포는 계획을 만들어 검토한 뒤 적용합니다.",
   "appDetail.nextChange": "앱 변경(배포·롤백·스케일)은 CLI의 계획 → 검토 → 적용으로 합니다.",
-  "appDetail.nextRollback": "되돌리려면 대상 배치를 정해 먼저 계획만 만들어 검토합니다.",
+  "appDetail.nextRollback": "되돌리려면 rollback.json에 대상 배치의 ID를 넣고 먼저 계획만 만들어 검토합니다.",
 
   // --- ReleasePage -----------------------------------------------------------
   "release.description": "한 릴리스의 리비전, 대상·배치별 상태, 시각, 롤백 방법입니다.",
@@ -136,7 +136,7 @@ const ko = {
   "release.rollbackTitle": "롤백 방법",
   "release.rollbackHint": "웹은 조회 전용입니다. 롤백은 CLI에서 계획을 만들어 검토한 뒤 적용합니다. 기본 단위는 배치입니다.",
   "release.rollbackStep1": "1. 대상 배치의 활성·마지막 정상 리비전을 비교하고 계획만 만듭니다.",
-  "release.rollbackStep2": "2. 검토한 같은 계획을 적용합니다.",
+  "release.rollbackStep2": "2. 검토한 같은 계획을 적용합니다. 계획 ID와 digest는 1단계가 출력합니다.",
   "release.rollbackImpact": "영향(impact)",
   "release.rollbackRisk": "위험(risk)",
   "release.rollbackImpactText": "롤링·무중단 목표. 이전 빌드는 다시 하지 않습니다.",
@@ -145,7 +145,7 @@ const ko = {
   "release.rollbackBlocked": "같은 앱에 진행 중인 작업이 있으면 롤백은 E-RES-002로 거절됩니다. 먼저 배포 작업에서 끝나기를 기다리거나 취소합니다.",
   "release.rollbackCandidates": "활성과 마지막 정상 리비전이 다른 배치 {count}개: 롤백 후보입니다.",
   "release.rollbackNoCandidates": "모든 배치의 활성 리비전이 마지막 정상 리비전과 같아 되돌릴 이전 정상 리비전이 없습니다.",
-  "release.rollbackPlaceholder": "<placement>는 대상 배치 이름으로 바꿉니다.",
+  "release.rollbackPlaceholder": "rollback.json에는 앱의 현재 세대와 되돌릴 배치의 ID(이름 아님)를 넣습니다.",
   "release.openOperations": "이 앱의 배포 작업 보기",
   "release.detailUnavailable": "앱 선언을 불러오지 못해 일부 이름은 UID로 표시합니다.",
 } as const;
@@ -240,7 +240,7 @@ const en: Record<keyof typeof ko, string> = {
   "appDetail.revisionsUnavailable": "Revisions could not be loaded, so they are shown by UID.",
   "appDetail.nextFirstDeploy": "This app has not been deployed. Create a plan for the first deploy, review it, then apply.",
   "appDetail.nextChange": "Change the app (deploy, rollback, scale) from the CLI: plan → review → apply.",
-  "appDetail.nextRollback": "To go back, choose the target placement and create a plan to review first.",
+  "appDetail.nextRollback": "To go back, put the target placement's ID in rollback.json and create a plan to review first.",
 
   // --- ReleasePage -----------------------------------------------------------
   "release.description": "One release: its revision, per-target and per-placement state, timing and how to roll back.",
@@ -284,7 +284,7 @@ const en: Record<keyof typeof ko, string> = {
   "release.rollbackTitle": "How to roll back",
   "release.rollbackHint": "The web UI is read-only. Roll back from the CLI: create a plan, review it, then apply. The default unit is the placement.",
   "release.rollbackStep1": "1. Compare the active and last healthy revision of the target placement and create the plan only.",
-  "release.rollbackStep2": "2. Apply the same reviewed plan.",
+  "release.rollbackStep2": "2. Apply the same reviewed plan. Step 1 prints its plan ID and digest.",
   "release.rollbackImpact": "Impact",
   "release.rollbackRisk": "Risk",
   "release.rollbackImpactText": "Rolling, aiming for no downtime. The earlier build is not repeated.",
@@ -294,7 +294,7 @@ const en: Record<keyof typeof ko, string> = {
     "If the app has an operation in progress, the rollback is refused with E-RES-002. Wait for it to end or cancel it in the deploy operations first.",
   "release.rollbackCandidates": "{count} placements differ between active and last healthy: rollback candidates.",
   "release.rollbackNoCandidates": "Every placement's active revision equals its last healthy one, so there is no earlier healthy revision to go back to.",
-  "release.rollbackPlaceholder": "Replace <placement> with the target placement name.",
+  "release.rollbackPlaceholder": "rollback.json holds the app's current generation and the ID (not the name) of the placement to roll back.",
   "release.openOperations": "Open this app's operations",
   "release.detailUnavailable": "The app declaration could not be loaded, so some names are shown as UIDs.",
 };

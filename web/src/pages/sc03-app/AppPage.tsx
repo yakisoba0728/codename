@@ -24,6 +24,7 @@ import { Code, Dash, YesNo } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
+import { cli, routeScope } from "@/lib/cli";
 import type { Tone } from "@/lib/phase";
 import {
   currentRelease,
@@ -94,9 +95,9 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
     <>
       <Summary detail={detail} names={names} services={services} params={params} />
       {never ? (
-        <NextStep command="codename app deploy">{t("appDetail.nextFirstDeploy")}</NextStep>
+        <NextStep command={cli.appDeploy(params.app, routeScope(params))}>{t("appDetail.nextFirstDeploy")}</NextStep>
       ) : release ? (
-        <NextStep command="codename release rollback <placement> --dry-run">{t("appDetail.nextRollback")}</NextStep>
+        <NextStep command={cli.releaseRollback(params.app, routeScope(params))}>{t("appDetail.nextRollback")}</NextStep>
       ) : (
         <NextStep>{t("appDetail.nextChange")}</NextStep>
       )}
@@ -532,7 +533,7 @@ function ReleasesSection({
     >
       {shown.length === 0 ? (
         <SectionBody>
-          <EmptyState compact icon={Package} command="codename app deploy">
+          <EmptyState compact icon={Package} command={cli.appDeploy(params.app, routeScope(params))}>
             {t("appDetail.releasesEmpty")}
           </EmptyState>
         </SectionBody>

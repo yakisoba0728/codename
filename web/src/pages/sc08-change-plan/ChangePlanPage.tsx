@@ -318,7 +318,10 @@ function NextSteps({ plan }: { plan: ChangePlan }) {
   const { t } = useI18n();
   const { status } = plan;
   const expiry = expiryOf(status.phase, status.expiresAt, Date.now());
-  const action = nextAction(status.phase, plan.metadata.uid, expiry.state === "expired");
+  const action = nextAction(status.phase, plan.metadata.uid, expiry.state === "expired", {
+    digest: status.digest,
+    org: plan.metadata.org,
+  });
   switch (action.kind) {
     case "approve":
       return (

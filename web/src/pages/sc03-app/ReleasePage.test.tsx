@@ -11,6 +11,7 @@ import {
   ENV_PATH,
   newRelease,
   ORG_ID,
+  PLACEMENT_API,
   PROJECT_ID,
   RELEASE_NEW,
   REV_NEW,
@@ -47,8 +48,10 @@ describe("SC-03 release", () => {
     expect(text).toContain("활성과 마지막 정상이 다름");
     expect(text).toContain("Shift");
     expect(text).toContain("받는 중");
-    expect(text).toContain("codename release rollback <placement> --dry-run");
-    expect(text).toContain("codename plan apply");
+    // The CLI takes the app ID and reads the placement from the body (IDs, not names).
+    expect(text).toContain(`codename release rollback ${APP_ID} --dry-run --from-stdin --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID} < rollback.json`);
+    expect(text).toContain(`{"baseGeneration":<n>,"placementRef":"${PLACEMENT_API}"}`);
+    expect(text).toContain(`codename plan apply <plan-id> --if-match '"<digest>"'`);
     expect(text).toContain("rolling");
     expect(text).toContain("safe");
     expect(text).toContain("롤백 후보입니다");

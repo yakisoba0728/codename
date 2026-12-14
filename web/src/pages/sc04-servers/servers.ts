@@ -4,6 +4,7 @@
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
 import type { Capability, Cluster, Condition, Server } from "../../api/types";
+import { cli } from "../../lib/cli";
 import { ATTENTION_PHASES } from "../../lib/phase";
 
 export type Capabilities = Readonly<Record<string, Capability>>;
@@ -212,7 +213,7 @@ export function clusterExclusionReasons(cluster: Cluster): ExclusionReason[] {
 
 export interface NextCommand {
   /** Message key suffix: what the command is for. */
-  purpose: "inspect" | "doctor" | "readd" | "verify";
+  purpose: "inspect" | "doctor" | "enrollment" | "verify";
   command: string;
 }
 
@@ -222,16 +223,18 @@ export interface NextCommand {
  */
 export function serverNextSteps(server: Server): NextCommand[] {
   if (!ATTENTION_PHASES.has(server.status.phase) || server.status.phase === "Diverged") return [];
-  const show = `codename server show ${server.metadata.uid} --org-id ${server.metadata.org} -o json`;
-  const steps: NextCommand[] = [{ purpose: "inspect", command: show }];
-  if (server.status.phase === "Lost") steps.push({ purpose: "readd", command: "codename server add" });
-  else steps.push({ purpose: "doctor", command: "codename doctor" });
+  const org = server.metadata.org;
+  const steps: NextCommand[] = [{ purpose: "inspect", command: cli.serverShow(server.metadata.uid, org) }];
+  // A server back after its certificate expired waits for operator approval
+  // as an enrollment (05-ux §5.2); a new registration comes only after that.
+  if (server.status.phase === "Lost") steps.push({ purpose: "enrollment", command: cli.enrollmentList({ org }) });
+  else steps.push({ purpose: "doctor", command: cli.doctor() });
   return steps;
 }
 
 export function clusterNextSteps(cluster: Cluster): NextCommand[] {
   if (!ATTENTION_PHASES.has(cluster.status.phase)) return [];
-  return [{ purpose: "verify", command: "codename cluster verify" }];
+  return [{ purpose: "verify", command: cli.clusterVerify(cluster.metadata.uid, cluster.metadata.org) }];
 }
 
 // ---------------------------------------------------------------------------

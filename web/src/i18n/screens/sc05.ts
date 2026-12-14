@@ -134,11 +134,12 @@ const ko = {
   "operation.rollbackTitle": "롤백 경로",
   "operation.rollbackHint": "웹은 조회 전용입니다. 롤백은 CLI에서 검토한 뒤 적용합니다.",
   "operation.rollbackWait": "작업이 끝나기를 기다립니다. 진행 중인 작업이 있는 동안 새 배포·롤백은 받지 않습니다.",
-  "operation.rollbackReview": "직전 정상 리비전으로 되돌리는 계획을 검토합니다. 아래 명령은 변경 없이 영향만 보여 줍니다.",
+  "operation.rollbackReview":
+    "직전 정상 리비전으로 되돌리는 계획을 검토합니다. rollback.json에는 되돌릴 배치의 ID(아래 표)를 넣습니다. 이 명령은 변경 없이 계획만 만듭니다.",
   "operation.rollbackPartial":
     "자동으로 되돌리지 않았습니다. 배치별 활성 리비전을 확인하고, 실패한 배치를 다시 시도하거나 전환한 배치를 되돌립니다.",
   "operation.rollbackHeld":
-    "보류된 작업은 해제 계획에서 재시도·건너뛰기·되돌리기 중 하나를 고릅니다. 보류가 풀리기 전에는 새 롤백이 막힐 수 있습니다.",
+    "보류된 작업은 해제 계획에서 재시도·건너뛰기·되돌리기 중 하나를 골라 resolve.json의 resolution에 넣습니다. 보류가 풀리기 전에는 새 배포·롤백이 막힐 수 있습니다.",
   "operation.rollbackNone": "이 작업은 롤백할 릴리스를 만들지 않았습니다.",
   "operation.placementsTitle": "배치별 리비전",
   "operation.colPlacement": "배치",
@@ -280,11 +281,12 @@ const en: Record<keyof typeof ko, string> = {
   "operation.rollbackTitle": "Rollback path",
   "operation.rollbackHint": "The web UI is read-only. Review a rollback in the CLI, then apply it there.",
   "operation.rollbackWait": "Wait for the operation to finish. New deployments and rollbacks are refused while one runs.",
-  "operation.rollbackReview": "Review a plan that returns to the last healthy revision. The command below only shows the impact.",
+  "operation.rollbackReview":
+    "Review a plan that returns to the last healthy revision. Put the ID of the placement to roll back (table below) in rollback.json. The command only makes the plan; nothing changes.",
   "operation.rollbackPartial":
     "Nothing was rolled back automatically. Check each placement's active revision, then retry the failed placement or undo the ones already switched.",
   "operation.rollbackHeld":
-    "A held operation is released from its release plan: retry, skip or roll back. A new rollback may be refused until the hold is released.",
+    "A held operation is released by a hold release plan: put retry, skip or rollback in the resolution field of resolve.json. New deployments and rollbacks may be refused until the hold is released.",
   "operation.rollbackNone": "This operation did not create a release to roll back.",
   "operation.placementsTitle": "Revision per placement",
   "operation.colPlacement": "Placement",

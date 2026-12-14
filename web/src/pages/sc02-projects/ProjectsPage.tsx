@@ -21,6 +21,7 @@ import { UntrustedText } from "@/components/UntrustedText";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
+import { cli } from "@/lib/cli";
 import { ProductionBadge, ProtectedBadge } from "./badges";
 import { countEnvironments, isComplete, isProduction, loadProjects, type ProjectEntry } from "./projects";
 
@@ -44,7 +45,7 @@ export function ProjectsPage({ params }: PageProps<"projects">) {
         state={view}
         isEmpty={(data) => data.entries.length === 0}
         empty={
-          <EmptyState icon={FolderOpen} command="codename project create">
+          <EmptyState icon={FolderOpen} command={cli.projectCreate({ org: orgId })}>
             {t("projects.emptyProjects")}
           </EmptyState>
         }
@@ -88,7 +89,7 @@ function ProjectSection({ orgId, entry }: { orgId: string; entry: ProjectEntry }
     >
       {environments.items.length === 0 ? (
         <SectionBody>
-          <NextStep command="codename env create">{t("projects.emptyEnvs")}</NextStep>
+          <NextStep command={cli.envCreate({ org: orgId, project: projectId })}>{t("projects.emptyEnvs")}</NextStep>
         </SectionBody>
       ) : (
         <EnvironmentTable orgId={orgId} projectId={projectId} projectName={project.metadata.name} environments={environments.items} />
