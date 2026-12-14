@@ -137,7 +137,7 @@ func (d productReleaseDispatch) deliverPull(ctx context.Context, scope model.Sco
 	source.PullDelivery = true
 	source.RuntimeSecrets = ""
 	fence, err := d.store.PrepareDockerStep(ctx, key, func(actual postgres.DockerStep) ([]byte, work.Digest, error) {
-		if actual != source {
+		if !actual.Equal(source) {
 			return nil, work.Digest{}, errcode.WORK001
 		}
 		return dockerInputDigest(scope.InstallationID, key, actual, input, raw)
