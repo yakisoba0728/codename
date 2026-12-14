@@ -628,6 +628,7 @@ R-2(서빙·헤더, 2026-12-14 개정 `style-src` 포함)와 R-11(커밋된 번�
 - **출처.** 두 경로 모두 API와 같은 `origin.Check`를 먼저 거친다. 관리 출처가 아닌 Host(앱 호스트·업로드 출처·프리뷰 호스트·다른 포트)와 맞지 않는 `Origin`은 `E-AUTH-002`로 거부한다.
 - **`GET /`.** 응답마다 `crypto/rand` 144비트(base64, 패딩 없음) nonce를 새로 만든다. 같은 값을 진입 `<script>` 태그의 `nonce` 속성과 CSP의 `script-src`·`style-src`에 넣는다. `Cache-Control: no-store`와 R-2의 CSP·`X-Frame-Options`·`X-Content-Type-Options`·`Referrer-Policy`·COOP·CORP를 보낸다.
 - **`GET /assets/<이름>`.** 번들에 있는 파일을 정확한 경로로만 찾는다(경로 정리·fallback·디렉터리 목록 없음). 그래서 `..`, 인코딩된 `..`, 이중 슬래시, 대소문자 변형은 모두 `E-RES-001`(404)이다. `Cache-Control: public, max-age=31536000, immutable`, 파일 종류별 `Content-Type`(확장자 표, 시스템 MIME 표 미사용), `nosniff`, `frame-ancestors 'none'`을 보낸다.
+- **압축(2026-12-15 추가).** `.js`·`.css`·`.txt` 에셋은 서버를 만들 때 한 번 gzip(최고 압축)으로 만들어 둔다. 압축본이 원본보다 작을 때만 둔다. 이런 파일에는 항상 `Vary: Accept-Encoding`을 보내고, 요청의 `Accept-Encoding`이 gzip을 받아들일 때만 `Content-Encoding: gzip`과 압축본 길이를 보낸다. `gzip` 항목이 있으면 그것으로 정하고, 없으면 `*`로 정한다. `q=0`은 거부다. 요청마다 압축하지 않으므로 CPU 비용은 기동 때 한 번이다. `index.html`은 응답마다 nonce가 달라 압축하지 않고, `woff2`는 이미 압축된 형식이라 그대로 보낸다. 구현은 `internal/cp/webui/webui.go`(#59)다.
 - **번들 검증.** 서버를 만들 때 `index.html`의 모든 `<script>`가 `src`로 불러오고 `nonce`가 없는지, 모든 파일의 종류를 아는지 확인한다. 인라인 스크립트가 있는 번들은 서버가 기동하지 않는다.
 - **API.** `/api/…` 동작은 그대로다. 모든 응답에 이미 `frame-ancestors 'none'`(`requestMetadata`)이 있다.
 
