@@ -44,25 +44,31 @@ func BenchmarkBackendScaling(b *testing.B) {
 
 func (apiTrace *scalingTrace) historyPages(b *testing.B, ctx context.Context, admin *pgx.Conn, history *IdentityStore, size int) {
 	ref := scopeA.Ref()
-	page := ports.HistoryQuery{Kind: "operations", Scope: ref, Limit: 51}
-	for _, offset := range []int{0, size * 9 / 10} {
-		if offset > 0 {
-			var id pgtype.UUID
-			err := admin.QueryRow(ctx, `SELECT created_at,id FROM codename.operations
-					ORDER BY created_at DESC,id DESC OFFSET $1 LIMIT 1`, offset-1).Scan(&page.Before, &id)
-			if err != nil {
-				b.Fatal(err)
-			}
-			page.BeforeID, page.BeforeOrg = id.Bytes, ref.OrganizationID
-		}
-		b.Run(fmt.Sprintf("operations/%d/offset-%d", size, offset), func(b *testing.B) {
-			apiTrace.measure(b, 5, func() {
-				rows, err := history.ReadHistory(ctx, page)
-				if err != nil || len(rows) != int(page.Limit) || cap(rows) != len(rows) {
-					b.Fatalf("operation page: %d/%d rows, %v", len(rows), cap(rows), err)
+	for _, kind := range []struct{ name, cursor string }{
+		{"operations", "SELECT created_at,id FROM codename.operations ORDER BY created_at DESC,id DESC OFFSET $1 LIMIT 1"},
+		{"audit", "SELECT occurred_at,public_id FROM codename.audit_events ORDER BY occurred_at DESC,public_id DESC OFFSET $1 LIMIT 1"},
+	} {
+		page := ports.HistoryQuery{Kind: kind.name, Scope: ref, Limit: 51}
+		for _, offset := range []int{0, size * 9 / 10} {
+			if offset > 0 {
+				var id pgtype.UUID
+				if err := admin.QueryRow(ctx, kind.cursor, offset-1).Scan(&page.Before, &id); err != nil {
+					b.Fatal(err)
 				}
+				page.BeforeID = id.Bytes
+				if kind.name == "operations" {
+					page.BeforeOrg = ref.OrganizationID
+				}
+			}
+			b.Run(fmt.Sprintf("%s/%d/offset-%d", kind.name, size, offset), func(b *testing.B) {
+				apiTrace.measure(b, 5, func() {
+					rows, err := history.ReadHistory(ctx, page)
+					if err != nil || len(rows) != int(page.Limit) || cap(rows) != len(rows) {
+						b.Fatalf("%s page: %d/%d rows, %v", kind.name, len(rows), cap(rows), err)
+					}
+				})
 			})
-		})
+		}
 	}
 }
 
@@ -142,12 +148,16 @@ func scalingStore(b *testing.B, ctx context.Context, dsn string, role Role) (*St
 const scalingSeed = `
 BEGIN;
 SET LOCAL session_replication_role = replica;
-TRUNCATE codename.operations, codename.dispatch_organizations, codename.outbox CASCADE;
+TRUNCATE codename.operations, codename.audit_events, codename.dispatch_organizations, codename.outbox CASCADE;
 INSERT INTO codename.operations(org_id,id,project_id,environment_id,plan_id,plan_digest,actor_id,
     subject_kind,subject_id,action,scope_kind,authority,authority_ref,trust_generation,policy_generation,created_at)
 SELECT '` + orgA + `', md5(g::text)::uuid, md5((g %% 8)::text)::uuid, md5((g %% 32)::text)::uuid,
     md5(g::text)::uuid,sha256(int8send(g)),'` + subjectA + `','Application',md5((g %% 128)::text)::uuid,
     'planAppDeploy','environment','managed','` + subjectA + `',1,1,now() - make_interval(secs => (g-1)/1024)
+FROM generate_series(1,%[1]d) g;
+INSERT INTO codename.audit_events(org_id,public_id,request_id,action,result,safe_fields,occurred_at)
+SELECT '` + orgA + `', md5(g::text)::uuid, md5(g::text)::uuid, 'fixture.audit', 'allowed', '{}',
+    now() - make_interval(secs => (g-1)/1024)
 FROM generate_series(1,%[1]d) g;
 INSERT INTO codename.dispatch_organizations(org_id,installation_id,next_check_at)
 SELECT CASE WHEN g=1 THEN '` + orgA + `'::uuid ELSE md5(g::text)::uuid END,
@@ -156,5 +166,5 @@ FROM generate_series(1,%[1]d) g;
 INSERT INTO codename.outbox(org_id,id,operation_id,event_kind,dedup_key,payload,trust_generation,visible_at)
 SELECT '` + orgA + `',md5(g::text)::uuid,md5(g::text)::uuid,'operation.step',g::text,'{"step_no":0}',1,now() + interval '1 day'
 FROM generate_series(1,%[1]d) g;
-ANALYZE codename.operations,codename.dispatch_organizations,codename.outbox;
+ANALYZE codename.operations,codename.audit_events,codename.dispatch_organizations,codename.outbox;
 COMMIT;`
