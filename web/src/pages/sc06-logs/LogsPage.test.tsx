@@ -229,14 +229,14 @@ describe("SC-06 logs", () => {
     });
     expect(failed.container.querySelector('[role="alert"]')?.textContent).toContain("E-RES-001");
     fail = false;
-    await click(button(failed, "다시 시도"));
+    await click(button(failed, "다시 불러오기"));
     expect(failed.container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("shows a problem from the log request with its code and retries", async () => {
     let fail = true;
     const page = await renderPage(<LogsPage params={params} query={{}} />, {
-      routes: routes(() => (fail ? problem(503, "E-PLATFORM-002", "제어 평면을 사용할 수 없습니다") : json(jsonPage()))),
+      routes: routes(() => (fail ? problem(503, "E-PLATFORM-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json(jsonPage()))),
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-PLATFORM-002");
     // the controls stay while the lines are unavailable

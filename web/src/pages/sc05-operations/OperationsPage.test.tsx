@@ -69,7 +69,7 @@ describe("SC-05 operation list", () => {
   it("shows the error code and retries", async () => {
     let fail = true;
     const page = await renderPage(<OperationsPage params={{}} query={{}} />, {
-      routes: { [LIST]: () => (fail ? problem(503, "E-PLATFORM-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })) },
+      routes: { [LIST]: () => (fail ? problem(503, "E-PLATFORM-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })) },
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-PLATFORM-002");
     fail = false;

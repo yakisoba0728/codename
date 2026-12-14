@@ -71,7 +71,7 @@ describe("SC-01 overview", () => {
     const page = await renderPage(<OverviewPage params={{}} query={{}} />, {
       routes: {
         ...NO_OPERATIONS,
-        [SERVERS]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })),
+        [SERVERS]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })),
         [CLUSTERS]: json({ items: [] }),
       },
     });

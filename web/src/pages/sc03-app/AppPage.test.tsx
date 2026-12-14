@@ -175,7 +175,7 @@ describe("SC-03 app", () => {
     const alert = p.container.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain("E-RES-001");
     fail = false;
-    const retry = [...p.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");
+    const retry = [...p.container.querySelectorAll("button")].find((b) => b.textContent === "다시 불러오기");
     await click(retry as HTMLButtonElement);
     expect(p.container.querySelector('[role="alert"]')).toBeNull();
     expect(p.text()).toContain("api-r2");
