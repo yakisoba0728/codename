@@ -1,6 +1,7 @@
 // A small DOM accessibility checker (NFR-014 / F-UX-004). No dependency: it only
 // uses DOM APIs, so it runs against whatever the tests render. Each violation is
 // "<rule>: <selector-ish hint>"; `test/setup.ts` fails the test that produced one.
+import { expect } from "vitest";
 
 export type Rule =
   | "multiple-h1"
@@ -156,4 +157,14 @@ export function a11yViolations(root: ParentNode): string[] {
   }
 
   return out;
+}
+
+/** Throws the violations of `root` that the running test file has not listed in KNOWN_VIOLATIONS. */
+export function assertAccessible(root: ParentNode): void {
+  const testFile = (expect.getState().testPath ?? "").split("/").pop() ?? "";
+  const known = knownRules(testFile);
+  const violations = a11yViolations(root).filter((v) => !known.some((rule) => v.startsWith(`${rule}:`)));
+  if (violations.length > 0) {
+    throw new Error(`Accessibility violations in the rendered DOM:\n${violations.map((v) => `  - ${v}`).join("\n")}`);
+  }
 }
