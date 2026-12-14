@@ -117,6 +117,10 @@ func canonicalNumber(value string) (json.Number, error) {
 	}
 	trimmed := strings.TrimRight(digits, "0")
 	point := len(digits) + power
+	// The expanded form must stay re-canonicalizable, or a stored plan could never be re-digested.
+	if point > 400 || 1+len(trimmed)-point > 400 {
+		return "", errcode.REQ006
+	}
 	switch {
 	case point <= 0:
 		return json.Number(sign + "0." + strings.Repeat("0", -point) + trimmed), nil

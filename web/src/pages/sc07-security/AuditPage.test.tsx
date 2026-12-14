@@ -94,7 +94,7 @@ describe("SC-07 audit log", () => {
       [AUDIT]: (request) => {
         const token = new URL(request.url, "http://ui.test").searchParams.get("pageToken");
         if (!token) return json({ items: [entry(1)], nextPageToken: "next-1" });
-        return ++second === 1 ? problem(503, "E-PLATFORM-002") : json({ items: [entry(2)] });
+        return ++second === 1 ? problem(503, "E-PLATFORM-002", undefined, { retryable: true }) : json({ items: [entry(2)] });
       },
     });
     const more = () => [...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("더 보기"))!;
@@ -118,7 +118,7 @@ describe("SC-07 audit log", () => {
     let calls = 0;
     const page = await render({ [AUDIT]: () => (++calls === 1 ? problem(403, "E-AUTHZ-001", "forbidden") : json({ items: [entry(1)] })) });
     expect(page.text()).toContain("E-AUTHZ-001");
-    const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("다시 시도"));
+    const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("다시 불러오기"));
     await click(retry!);
     expect(page.container.querySelectorAll("tbody tr")).toHaveLength(1);
   });

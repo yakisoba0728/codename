@@ -166,11 +166,11 @@ func ValidDockerVolumes(input ResolvedPlacement) bool {
 	claims := make(map[ID]bool, len(spec.Volumes))
 	for i, volume := range spec.Volumes {
 		if volume.ClaimID == (ID{}) || claims[volume.ClaimID] ||
-			volume.PinnedTargetID != input.Target.TargetID || !validMountPath(volume.MountPath) {
+			volume.PinnedTargetID != input.Target.TargetID || !ValidMountPath(volume.MountPath) {
 			return false
 		}
 		for _, prior := range spec.Volumes[:i] {
-			if pathContains(prior.MountPath, volume.MountPath) || pathContains(volume.MountPath, prior.MountPath) {
+			if MountPathsOverlap(prior.MountPath, volume.MountPath) {
 				return false
 			}
 		}
@@ -179,21 +179,23 @@ func ValidDockerVolumes(input ResolvedPlacement) bool {
 	return true
 }
 
-func validMountPath(value string) bool {
+// ValidMountPath applies the D-025 container-side mount rules shared by native specs and Compose.
+func ValidMountPath(value string) bool {
 	if !strings.HasPrefix(value, "/") || value == "/" || path.Clean(value) != value ||
 		validate.Text(value, 128) != nil || strings.Contains(value, "\\") {
 		return false
 	}
 	for _, denied := range []string{"/proc", "/sys", "/dev", "/run/secrets", WorkloadEntrypoint} {
-		if pathContains(denied, value) || pathContains(value, denied) {
+		if MountPathsOverlap(denied, value) {
 			return false
 		}
 	}
 	return true
 }
 
-func pathContains(parent, child string) bool {
-	return parent == child || strings.HasPrefix(child, parent+"/")
+// MountPathsOverlap reports whether two mount paths are equal or one lies under the other.
+func MountPathsOverlap(a, b string) bool {
+	return a == b || strings.HasPrefix(b, a+"/") || strings.HasPrefix(a, b+"/")
 }
 
 func cloneDockerPlacement(input ResolvedPlacement) ResolvedPlacement {
@@ -223,4 +225,16 @@ func DockerSpecDigest(repository string, image Digest, port uint16, ordinal uint
 		fields = append(fields, "fixed_port", strconv.Itoa(int(fixedPort)))
 	}
 	return sha256.Sum256([]byte(strings.Join(fields, "\x00")))
+}
+
+// VolumeEvidence binds a named-volume archive to its claim and to the content,
+// numeric ownership, permission bits and extended attributes of every entry.
+type VolumeEvidence struct {
+	Claim   ID
+	Entries int64
+	Content Digest
+}
+
+func (e VolumeEvidence) Valid() bool {
+	return e.Claim != (ID{}) && e.Entries > 0 && e.Content != (Digest{})
 }

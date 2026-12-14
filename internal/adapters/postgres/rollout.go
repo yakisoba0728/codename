@@ -71,9 +71,8 @@ WHERE org_id=$1 AND id=$2 AND failure_class IS NULL AND finished_at IS NULL`,
 
 func (store *Store) updateRollout(ctx context.Context, scope model.TenantScope, app work.ID,
 	update func(*tenantTx, *releases.State) error) error {
-	if store.role != Worker || scope.Kind() != work.ScopeEnvironment || scope.Subject().Kind() != model.SubjectSystem ||
-		app == (work.ID{}) || scope.Ref().InstallationID != store.installation {
-		return ErrTenantScope
+	if err := store.rolloutScope(scope, app); err != nil {
+		return err
 	}
 	return store.InTenantTx(ctx, scope, ports.ReadWrite, func(ctx context.Context, txn ports.TenantTx) error {
 		db := txn.(*tenantTx)
@@ -97,6 +96,15 @@ func (store *Store) updateRollout(ctx context.Context, scope model.TenantScope, 
 	})
 }
 
+// rolloutScope admits only the worker's system scope of one environment's application.
+func (store *Store) rolloutScope(scope model.TenantScope, app work.ID) error {
+	if store.role != Worker || scope.Kind() != work.ScopeEnvironment || scope.Subject().Kind() != model.SubjectSystem ||
+		app == (work.ID{}) || scope.Ref().InstallationID != store.installation {
+		return ErrTenantScope
+	}
+	return nil
+}
+
 func rolloutPosition(ref model.ScopeRef, app work.ID) sqlgen.ReadRolloutCheckpointParams {
 	return sqlgen.ReadRolloutCheckpointParams{
 		OrgID: postgresID(ref.OrganizationID), ProjectID: postgresID(ref.ProjectID),
@@ -105,11 +113,17 @@ func rolloutPosition(ref model.ScopeRef, app work.ID) sqlgen.ReadRolloutCheckpoi
 }
 
 func (db *tenantTx) readRollout(ctx context.Context, params sqlgen.ReadRolloutCheckpointParams) (releases.State, error) {
-	var state releases.State
-	if err := db.queries.LockReleaseApplication(ctx, work.ID(params.OrgID.Bytes).String()+"/"+params.Source); err != nil {
-		return state, databaseError("could not lock application rollout", err)
+	if err := db.lockRollout(ctx, params); err != nil {
+		return releases.State{}, err
 	}
 	return db.readRolloutSnapshot(ctx, params)
+}
+
+func (db *tenantTx) lockRollout(ctx context.Context, params sqlgen.ReadRolloutCheckpointParams) error {
+	if err := db.queries.LockReleaseApplication(ctx, work.ID(params.OrgID.Bytes).String()+"/"+params.Source); err != nil {
+		return databaseError("could not lock application rollout", err)
+	}
+	return nil
 }
 
 func (db *tenantTx) readRolloutSnapshot(ctx context.Context, params sqlgen.ReadRolloutCheckpointParams) (releases.State, error) {

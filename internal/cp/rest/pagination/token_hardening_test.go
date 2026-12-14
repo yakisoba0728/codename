@@ -61,7 +61,7 @@ func TestCursorTokenRejectsMalformedAndTamperedPosition(t *testing.T) {
 	assertInvalidToken(t, binding, token, len(position)+1)
 }
 
-func cursorScope(t *testing.T, ref model.ScopeRef, id byte, kind model.SubjectKind) ports.TenantScope {
+func cursorScope(t testing.TB, ref model.ScopeRef, id byte, kind model.SubjectKind) ports.TenantScope {
 	t.Helper()
 	subject, err := model.NewSubject(ports.SubjectID{id}, kind)
 	if err != nil {

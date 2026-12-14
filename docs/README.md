@@ -85,6 +85,9 @@ Codename은 내 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트
 | [Cloudflare Tunnel](cloudflare-tunnel.md) | 최소 권한 토큰, 터널·라우트·DNS, 토큰 회전, 문제 해결 |
 | [Tailscale](tailscale.md) | tailnet 가입, ACL, 관리 접속, 문제 해결 |
 | [앱 로그](workload-logs.md) | Docker 로그 수집과 조회, 저장 한계 |
+| [도메인·라우트·HTTPS](domains.md) | 라우트, DNS(수동·Cloudflare), 인증서 확인, 삭제 |
+| [환경 변수와 시크릿](secrets.md) | 일반 변수와 쓰기 전용 시크릿, 결속·회수, 버전과 전달 방식 |
+| [CI·자동 배포](automation.md) | 자동화 토큰, CI에서 이미지 등록, GitHub push 배포, 승인 흐름 |
 | [웹 콘솔](web-console.md) | 접속, 로그인, 화면별 안내, 보안 성질 |
 | [CLI 사용법](cli.md) | 연결 설정, 출력 형식, 종료 코드, MFA |
 | [MCP 사용법](mcp.md) | 로컬 MCP 서버, 도구 묶음, 승인 규칙 |

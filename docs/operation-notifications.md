@@ -47,7 +47,7 @@
 
 목록과 상세의 `lastDeliveryAt`과 `lastDeliveryStatus`는 시험과 자동 전송을 합쳐 가장 최근에 시작한 시각과 해당 시도의 결과를 표시한다. `pending`은 결과 미확정, `delivered`는 HTTP 성공, `failed`는 시도 실패다. 실패한 시도에 후속 재시도가 남아 있을 수 있다.
 
-같은 이름으로 수정할 때는 현재 `generation`을 `baseGeneration`으로 넣고 전체 설정을 다시 제출한다. `enabled: false`로 끄면 시험 계획도 만들 수 없다. 이 필드를 생략하면 새 채널은 활성화되고 기존 채널은 현재 상태를 유지한다. 인증이 필요하면 조직 범위에서 용도가 `notification`인 비밀 **버전 UUID**를 `credentialRef`에 넣는다. 이를 생략한 변경은 기존 자격 참조를 제거한다. 워커는 해당 버전의 값을 전송 중에만 `Authorization: Bearer …`로 사용한다. 목록과 상세에서 주소와 자격은 노출되지 않으므로 원래 설정은 따로 보관한다.
+같은 이름으로 수정할 때는 현재 `generation`을 `baseGeneration`으로 넣고 전체 설정을 다시 제출한다. `enabled: false`로 끄면 시험 계획도 만들 수 없다. 이 필드를 생략하면 새 채널은 활성화되고 기존 채널은 현재 상태를 유지한다. 인증이 필요하면 조직 범위에서 용도가 `notification`인 비밀 **버전 UUID**를 `credentialRef`에 넣는다([환경 변수와 시크릿](secrets.md)). 이를 생략한 변경은 기존 자격 참조를 제거한다. 워커는 해당 버전의 값을 전송 중에만 `Authorization: Bearer …`로 사용한다. 목록과 상세에서 주소와 자격은 노출되지 않으므로 원래 설정은 따로 보관한다.
 
 REST에서는 `POST /api/v1/organizations/{orgId}/notifications/plan`과 `POST /api/v1/organizations/{orgId}/notifications/{notificationId}/test/plan`으로 계획을 만든다. 적용 경로는 `POST /api/v1/change-plans/{planId}/apply`다. 각 요청에 별도 `Idempotency-Key`를 지정하고 같은 요청을 다시 보낼 때만 그 키를 재사용한다. 적용에는 검토한 digest의 강한 `If-Match`가 필요하다.
 
@@ -60,10 +60,11 @@ REST에서는 `POST /api/v1/organizations/{orgId}/notifications/plan`과 `POST /
 | `example.codename.operation.` | `queued`, `succeeded`, `failed`, `cancelled` | 일반 작업 전체 |
 | `example.codename.deployment.` | 위 네 가지와 `recovered` | 앱 배포와 릴리스 롤백 |
 | `example.codename.backup.` | 위 네 가지와 `recovered` | 백업 생성과 검증 |
+| `example.codename.route.` | 위 네 가지와 `recovered` | 경로(도메인) 설정과 삭제 작업 |
 
 - `queued`는 작업 생성 시점이다. 생성과 동시에 종료된 작업도 생성과 종료 사건이 각각 있다. `Failed`와 `PartiallyApplied`는 `failed`에 해당한다. `Held`, `RetryWait` 등 미완료 상태는 종료 알림을 만들지 않는다. 알림 설정·시험 작업과 복구 전용 DB 역할의 수동 상태 변경은 제외한다.
-- `recovered`는 같은 조직·신뢰 세대·대상에서 직전 완료 결과가 실패 또는 부분 적용이고 이번에 성공한 경우다. 취소는 건너뛴다. 배포와 롤백은 같은 앱을 기준으로 함께 판정하며 백업 생성은 정책별, 검증은 백업별로 따로 판정한다. 판정 시점에 DB에서 보이는 완료 시각 순서를 사용한다. 동시 완료의 전역 순서나 서비스의 실제 정상 동작까지 보장하지 않는다.
-- 한 채널에 여러 유형이 일치하면 복구, 배포·백업 전용, 일반 작업 순으로 하나를 선택한다. 이후 구독을 추가해도 과거 사건은 재생하지 않는다. 서버 관측이나 백업 일정 자체를 생성하지 않는다.
+- `recovered`는 같은 조직·신뢰 세대·대상에서 직전 완료 결과가 실패 또는 부분 적용이고 이번에 성공한 경우다. 취소는 건너뛴다. 배포와 롤백은 같은 앱을 기준으로 함께 판정하며 백업 생성은 정책별, 검증은 백업별로 따로 판정한다. 경로는 경로별로, 설정과 삭제를 따로 판정한다. 판정 시점에 DB에서 보이는 완료 시각 순서를 사용한다. 동시 완료의 전역 순서나 서비스의 실제 정상 동작까지 보장하지 않는다.
+- 한 채널에 여러 유형이 일치하면 복구, 배포·백업·경로 전용, 일반 작업 순으로 하나를 선택한다. 이후 구독을 추가해도 과거 사건은 재생하지 않는다. 서버 관측이나 백업 일정 자체를 생성하지 않는다.
 
 같은 작업의 종료 알림이 `queued`보다 먼저 도착할 수 있다. 수신기는 `data.operationRef`로 묶은 작업이 이미 종료됐으면 늦게 도착한 `queued`로 상태를 되돌리지 않는다. `recovered`의 `operationRef`는 복구에 성공한 작업을 가리킨다. 이후 다른 작업이 실패해도 이미 기록한 복구 사건의 귀속은 바뀌지 않는다.
 

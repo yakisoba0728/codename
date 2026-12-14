@@ -125,7 +125,7 @@ describe("SC-14 approval inbox", () => {
 
   it("shows the error code and retries", async () => {
     let fail = true;
-    const page = await render({ [LIST]: () => (fail ? problem(503, "E-PLATFORM-002", "unavailable") : json({ items: [] })) });
+    const page = await render({ [LIST]: () => (fail ? problem(503, "E-PLATFORM-002", "unavailable", { retryable: true }) : json({ items: [] })) });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-PLATFORM-002");
     fail = false;
     const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");

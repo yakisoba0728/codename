@@ -2,6 +2,8 @@
 
 Docker 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트롤 플레인으로 다루는 셀프호스팅 PaaS. 제품명은 미정이며 코드명 `Codename`을 쓴다.
 
+English: [docs/en/README.md](docs/en/README.md) — English edition of the core user docs (alpha).
+
 ## 시작하기
 
 알파(v0.1) 단계이며 운영 사용은 권장하지 않는다. 지원 범위와 로드맵은 [`docs/README.md`](docs/README.md#지원-범위와-로드맵)에 있다.

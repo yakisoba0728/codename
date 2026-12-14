@@ -77,3 +77,12 @@ func TestTailRedactsBeforeTruncating(t *testing.T) {
 		t.Fatalf("UTF-8 tail = %q", got)
 	}
 }
+
+func TestText_PrivateKeyBehindEscapeSequence(t *testing.T) {
+	for _, prefix := range []string{"\x1b[", "\x1b[31", "\x1b", "\x1b]"} {
+		got := (Redactor{}).Text(prefix+"-----BEGIN PRIVATE KEY-----\nkeymaterial\n-----END PRIVATE KEY-----", 64)
+		if strings.Contains(got, "keymaterial") {
+			t.Errorf("key material survived behind %q: %q", prefix, got)
+		}
+	}
+}
