@@ -100,6 +100,7 @@ components:
     - internal/platform/id
     - internal/platform/lifecycle
     - internal/platform/log
+    - internal/platform/opsmetrics
     - internal/platform/redact
     - internal/platform/retry
     - internal/platform/secretvalue
