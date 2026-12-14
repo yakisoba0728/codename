@@ -70,8 +70,8 @@ describe("serviceHealth and replicaTotals", () => {
 });
 
 describe("release helpers", () => {
-  it("picks the newest release", () => {
-    expect(currentRelease([oldRelease(), newRelease()])?.metadata.name).toBe("api-r2");
+  it("takes the first release: listRelease returns newest first", () => {
+    expect(currentRelease([newRelease(), oldRelease()])?.metadata.name).toBe("api-r2");
     expect(currentRelease([])).toBeUndefined();
   });
 

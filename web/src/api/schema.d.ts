@@ -1235,7 +1235,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** 허용된 Revision 목록을 조회한다. */
+        /**
+         * 허용된 Revision 목록을 조회한다.
+         * @description 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Revision이다.
+         */
         get: operations["listRevision"];
         put?: never;
         post?: never;
@@ -1289,7 +1292,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** 허용된 Release 목록을 조회한다. */
+        /**
+         * 허용된 Release 목록을 조회한다.
+         * @description 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Release이다.
+         */
         get: operations["listRelease"];
         put?: never;
         post?: never;

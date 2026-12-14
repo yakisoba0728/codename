@@ -23,7 +23,9 @@ export interface EnvironmentPath {
 /**
  * getProject, getEnv and listApp decide the screen; a failure there is the
  * screen's error. The current release of each app is a detail: listRelease
- * failing for one app shows "unavailable" for that row only.
+ * failing for one app shows "unavailable" for that row only. listRelease
+ * returns newest first (createdAt, then uid, descending), so one item per app
+ * is enough.
  */
 export async function loadEnvironment(
   client: ApiClient,
@@ -53,9 +55,9 @@ export async function loadEnvironment(
       try {
         const page = await client.get(
           "/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}/releases",
-          { path: { orgId, projectId, environmentId, appId }, query: { pageSize: 100 }, signal },
+          { path: { orgId, projectId, environmentId, appId }, query: { pageSize: 1 }, signal },
         );
-        const release = latestRelease(page.items);
+        const release = page.items[0];
         return [appId, release ? { status: "found", release } : { status: "none" }];
       } catch (error) {
         if (signal.aborted) throw error;
@@ -64,20 +66,6 @@ export async function loadEnvironment(
     }),
   );
   return { project, environment, apps, releases: new Map(found) };
-}
-
-/** The newest release by creation time; the API does not promise an order. */
-export function latestRelease(releases: readonly Release[]): Release | undefined {
-  let best: Release | undefined;
-  let bestTime = -Infinity;
-  for (const release of releases) {
-    const time = Date.parse(release.metadata.createdAt);
-    if (!Number.isNaN(time) && time > bestTime) {
-      best = release;
-      bestTime = time;
-    }
-  }
-  return best ?? releases[0];
 }
 
 export interface ServiceLine {

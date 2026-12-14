@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -801,10 +803,75 @@ func (h *indexHarness) checkPlans(t *testing.T, root string, dsns map[string]str
 			indexOrg, indexApplication).Scan(&before, &id))
 		deep := fmt.Sprintf(",'%s','%s',now()", before.Format(time.RFC3339Nano), id)
 		h.checkIndexPlan(t, root, query.name, "codename_api", query.index, history+deep, 30)
+		// The contract promises newest first: createdAt descending, then uid
+		// descending. The deep cursor sits inside a run of equal timestamps.
+		h.checkHistoryOrder(t, generatedQuery(t, root, query.name), relation, history+",NULL,NULL,now()", time.Time{}, "")
+		h.checkHistoryOrder(t, generatedQuery(t, root, query.name), relation, history+deep, before, id)
 	}
 	h.checkIndexPlan(t, root, "ReadDeploymentHold", "codename_api", "domain_events_source", scope+",'fixture/held'", 1)
 	h.checkIndexPlan(t, root, "ReadOperationDetail", "codename_api", "audit_events_operation", "'"+indexOrg+"','"+indexOperation+"'", 1)
 	h.checkIndexPlan(t, root, "LockGitHubDelivery", "codename_worker", "webhook_pending", "'"+indexOrg+"'", 1)
+}
+
+// checkHistoryOrder runs a release or revision history query as the API role
+// and checks the page against the same rows ordered by the administrator.
+func (h *indexHarness) checkHistoryOrder(t *testing.T, query, relation, args string, before time.Time, beforeID string) {
+	t.Helper()
+	tx, err := h.admin.Begin(h.ctx)
+	require(t, err)
+	defer func() { _ = tx.Rollback(h.ctx) }()
+	for _, statement := range []string{
+		"SET LOCAL ROLE codename_api",
+		"SET LOCAL search_path = pg_catalog, codename",
+		"SELECT pg_catalog.set_config('app.org_id', '" + indexOrg + "', true)",
+		"SELECT pg_catalog.set_config('app.installation_id', '" + indexInstallation + "', true)",
+		"PREPARE cn_history_order AS " + query,
+	} {
+		_, err := tx.Exec(h.ctx, statement)
+		require(t, err)
+	}
+	rows, err := tx.Query(h.ctx, "EXECUTE cn_history_order("+args+")", pgx.QueryExecModeSimpleProtocol)
+	require(t, err)
+	var got []string
+	for rows.Next() {
+		values, err := rows.Values()
+		require(t, err)
+		var at time.Time
+		var id string
+		for i, field := range rows.FieldDescriptions() {
+			switch field.Name {
+			case "created_at":
+				at, _ = values[i].(time.Time)
+			case "id":
+				raw, _ := values[i].([16]uint8)
+				id = work.ID(raw).String()
+			}
+		}
+		got = append(got, at.UTC().Format(time.RFC3339Nano)+" "+id)
+	}
+	require(t, rows.Err())
+	_, err = tx.Exec(h.ctx, "DEALLOCATE cn_history_order")
+	require(t, err)
+	filter := ""
+	queryArgs := []any{indexOrg, indexApplication}
+	if beforeID != "" {
+		filter = " AND (created_at, id) < ($3, $4::uuid)"
+		queryArgs = append(queryArgs, before, beforeID)
+	}
+	expected, err := h.admin.Query(h.ctx, "SELECT created_at, id::text FROM "+relation+
+		" WHERE org_id=$1 AND application_id=$2"+filter+" ORDER BY created_at DESC, id DESC LIMIT 30", queryArgs...)
+	require(t, err)
+	var want []string
+	for expected.Next() {
+		var at time.Time
+		var id string
+		require(t, expected.Scan(&at, &id))
+		want = append(want, at.UTC().Format(time.RFC3339Nano)+" "+id)
+	}
+	require(t, expected.Err())
+	if len(got) != 30 || !slices.Equal(got, want) {
+		t.Fatalf("%s history order: got %v, want %v", relation, got, want)
+	}
 }
 
 func (h *indexHarness) checkIndexPlan(t *testing.T, root, name, role, index, args string, wantRows float64) {

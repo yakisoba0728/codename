@@ -9649,6 +9649,8 @@ type ClientInterface interface {
 
 	// ListRelease 허용된 Release 목록을 조회한다.
 	//
+	// 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Release이다.
+	//
 	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}/releases (the `ListRelease` operationId).
 	ListRelease(ctx context.Context, orgId OrgId, projectId ProjectId, environmentId EnvironmentId, appId AppId, params *ListReleaseParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -9704,6 +9706,8 @@ type ClientInterface interface {
 	PlanAppRestart(ctx context.Context, orgId OrgId, projectId ProjectId, environmentId EnvironmentId, appId AppId, params *PlanAppRestartParams, body PlanAppRestartJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListRevision 허용된 Revision 목록을 조회한다.
+	//
+	// 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Revision이다.
 	//
 	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}/revisions (the `ListRevision` operationId).
 	ListRevision(ctx context.Context, orgId OrgId, projectId ProjectId, environmentId EnvironmentId, appId AppId, params *ListRevisionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -12136,6 +12140,8 @@ func (c *Client) GetAppLogs(ctx context.Context, orgId OrgId, projectId ProjectI
 
 // ListRelease 허용된 Release 목록을 조회한다.
 //
+// 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Release이다.
+//
 // Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}/releases (the `ListRelease` operationId).
 func (c *Client) ListRelease(ctx context.Context, orgId OrgId, projectId ProjectId, environmentId EnvironmentId, appId AppId, params *ListReleaseParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListReleaseRequest(c.Server, orgId, projectId, environmentId, appId, params)
@@ -12271,6 +12277,8 @@ func (c *Client) PlanAppRestart(ctx context.Context, orgId OrgId, projectId Proj
 }
 
 // ListRevision 허용된 Revision 목록을 조회한다.
+//
+// 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Revision이다.
 //
 // Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}/revisions (the `ListRevision` operationId).
 func (c *Client) ListRevision(ctx context.Context, orgId OrgId, projectId ProjectId, environmentId EnvironmentId, appId AppId, params *ListRevisionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -25077,6 +25085,8 @@ type ClientWithResponsesInterface interface {
 
 	// ListReleaseWithResponse 허용된 Release 목록을 조회한다.
 	//
+	// 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Release이다.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}/releases (the `ListRelease` operationId).
@@ -25136,6 +25146,8 @@ type ClientWithResponsesInterface interface {
 	PlanAppRestartWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, environmentId EnvironmentId, appId AppId, params *PlanAppRestartParams, body PlanAppRestartJSONRequestBody, reqEditors ...RequestEditorFn) (*PlanAppRestartResponse, error)
 
 	// ListRevisionWithResponse 허용된 Revision 목록을 조회한다.
+	//
+	// 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Revision이다.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -44082,6 +44094,8 @@ func (c *ClientWithResponses) GetAppLogsWithResponse(ctx context.Context, orgId 
 
 // ListReleaseWithResponse 허용된 Release 목록을 조회한다.
 //
+// 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Release이다.
+//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}/releases (the `ListRelease` operationId).
@@ -44189,6 +44203,8 @@ func (c *ClientWithResponses) PlanAppRestartWithResponse(ctx context.Context, or
 }
 
 // ListRevisionWithResponse 허용된 Revision 목록을 조회한다.
+//
+// 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Revision이다.
 //
 // Returns a wrapper object for the known response body format(s).
 //

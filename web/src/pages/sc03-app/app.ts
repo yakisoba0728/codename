@@ -81,7 +81,7 @@ function getApplication(client: ApiClient, scope: AppScope, signal: AbortSignal)
 
 export interface AppDetail {
   app: Application;
-  /** Newest first. */
+  /** Newest first, as listRelease returns them. */
   releases: Collected<Release>;
   /** Undefined when the list could not be read. */
   revisions: Collected<Revision> | undefined;
@@ -106,7 +106,7 @@ export async function loadAppDetail(client: ApiClient, scope: AppScope, signal: 
     loadServerNames(client, scope.org, signal),
     loadGroupNames(client, scope.org, signal),
   ]);
-  return { app, releases: { ...releases, items: newestFirst(releases.items) }, revisions, assignments, serverNames, groupNames };
+  return { app, releases, revisions, assignments, serverNames, groupNames };
 }
 
 export interface ReleaseScope extends AppScope {
@@ -145,13 +145,12 @@ export async function loadReleaseDetail(client: ApiClient, scope: ReleaseScope, 
   };
 }
 
-export function newestFirst<T extends { metadata: { createdAt: string } }>(items: readonly T[]): T[] {
-  return [...items].sort((a, b) => Date.parse(b.metadata.createdAt) - Date.parse(a.metadata.createdAt));
-}
-
-/** The newest release, which is the one the app is converging on. */
+/**
+ * The newest release, which is the one the app is converging on. listRelease
+ * returns newest first (createdAt, then uid, descending), so it is the first.
+ */
 export function currentRelease(releases: readonly Release[]): Release | undefined {
-  return newestFirst(releases)[0];
+  return releases[0];
 }
 
 export interface PlacementRow {

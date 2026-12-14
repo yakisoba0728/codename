@@ -157,7 +157,9 @@ function application(w: World, p: { orgId: string; projectId: string; environmen
   return find(w.applications, p.appId, "앱", inEnv(p.orgId, p.projectId, p.environmentId));
 }
 const byName = <T extends { metadata: { name: string } }>(a: T, b: T) => a.metadata.name.localeCompare(b.metadata.name);
-const newestFirst = <T extends { metadata: { createdAt: string } }>(a: T, b: T) => b.metadata.createdAt.localeCompare(a.metadata.createdAt);
+// listRelease and listRevision promise newest first: createdAt descending, ties by uid descending.
+const newestFirst = <T extends { metadata: { createdAt: string; uid: string } }>(a: T, b: T) =>
+  b.metadata.createdAt.localeCompare(a.metadata.createdAt) || b.metadata.uid.localeCompare(a.metadata.uid);
 
 function oneOf<T extends string>(name: string, value: string | undefined, allowed: readonly T[]): T | undefined {
   if (value === undefined) return undefined;

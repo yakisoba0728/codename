@@ -163,6 +163,18 @@ describe("dev mock: lists", () => {
     const sandbox = await client.get("/api/v1/operations", { query: { organizationRef: ID.org.sandbox } });
     expect(sandbox.items).toEqual([]);
   });
+
+  it("returns releases newest first", async () => {
+    const { client, session } = setup();
+    await signIn(client, session);
+    const path = { orgId: ID.org.main, projectId: ID.project.storefront, environmentId: ID.env.storefrontProd };
+    const releases = await client.get(
+      "/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}/releases",
+      { path: { ...path, appId: ID.app.shopWeb } },
+    );
+    const order = releases.items.map((r) => `${r.metadata.createdAt} ${r.metadata.uid}`);
+    expect(order).toEqual([...order].sort().reverse());
+  });
 });
 
 describe("dev mock: fixtures", () => {
