@@ -6,7 +6,6 @@ export const PREFIXES = ["backups."] as const;
 const ko = {
   "backups.description": "컨트롤 플레인(CP) 백업과 앱 데이터 백업의 검증 상태, 백업 위치, 정책, 복원 경로입니다.",
   "backups.emptyAll": "백업 정책도 백업 위치도 없습니다. CLI에서 백업 위치와 정책을 등록합니다.",
-  "backups.nextList": "등록된 백업 위치를 CLI에서 확인합니다. 웹은 조회 전용입니다.",
 
   // --- Scopes -----------------------------------------------------------------
   "backups.cpTitle": "컨트롤 플레인 백업",
@@ -21,7 +20,7 @@ const ko = {
   "backups.scopeVerified": "검증됨",
   "backups.scopeUnverified": "검증 기록 없음",
   "backups.checkpoint": "복구 체크포인트 위치",
-  "backups.checkpointNone": "복구 체크포인트 위치가 없습니다. 검증된 위치가 없으면 standard 설치는 CP 백업 정책을 받지 않습니다(evaluation은 «DR 증거 미설정» 경고).",
+  "backups.checkpointNone": "복구 체크포인트 위치가 없습니다. 검증된 위치가 없으면 standard 설치는 CP 백업 정책을 받지 않고, evaluation 설치는 «DR 증거 미설정» 경고를 보입니다.",
   "backups.noPolicies": "이 구분의 백업 정책이 없습니다.",
   "backups.noBackups": "이 구분의 백업이 없습니다.",
   "backups.moreBackups": "최근 {shown}개만 보입니다. 전체는 CLI에서 확인합니다.",
@@ -95,6 +94,8 @@ const ko = {
   "backups.restoreCpStatus": "4. 관리자 로그인과 MFA, 노드 복귀, 공급자 재검증은 잠금이 유지된 채 진행합니다. 대기·완료·제외 대상을 봅니다.",
   "backups.restoreCpUnlock": "5. 조건을 확인한 뒤 잠금을 해제합니다. 해제 뒤 프리뷰를 다시 열고 공유 링크를 다시 만듭니다.",
   "backups.restoreCpDigestHint": "백업 기록을 열면 그 백업의 digest가 1단계 명령에 들어갑니다.",
+  "backups.restoreCpNotSourceApp": "선택한 백업은 앱 데이터 백업이라 컨트롤 플레인 복원에 쓸 수 없습니다. 아래 명령에는 digest 자리표시자가 들어 있습니다.",
+  "backups.restoreCpNotSourceUnverified": "선택한 백업은 현재 검증된 컨트롤 플레인 백업이 아니라 복원에 쓸 수 없습니다. 검증을 마친 백업을 열면 그 digest가 들어갑니다. 아래 명령에는 digest 자리표시자가 들어 있습니다.",
   "backups.restoreAppTitle": "앱 데이터 복원",
   "backups.restoreAppBody": "복원은 새 DB·볼륨을 준비하고 백업의 유효성, 대상 접근, 스모크를 확인하는 작업입니다. 원본과 새 DB의 쓰기를 동시에 열지 않고, 앱의 참조 전환은 데이터 경로를 바꾸는 별도 계획에서 검토합니다. 앱 데이터 복원 명령은 CLI에 아직 없습니다. 그동안은 백업을 검증해 리허설 증거를 남깁니다.",
   "backups.restoreAppVerify": "복원 전에 백업을 검증해 둡니다. 검증은 계획으로 만들고 검토한 뒤 적용합니다.",
@@ -103,7 +104,6 @@ const ko = {
 const en: Record<keyof typeof ko, string> = {
   "backups.description": "Verification state, destinations, policies and the restore path for control-plane (CP) backups and app data backups.",
   "backups.emptyAll": "There are no backup policies or destinations. Register a destination and a policy in the CLI.",
-  "backups.nextList": "Check the registered destinations in the CLI. The web is read-only.",
 
   "backups.cpTitle": "Control-plane backups",
   "backups.cpHint": "Snapshots of the whole installation. Visible only with installation-level access.",
@@ -186,6 +186,8 @@ const en: Record<keyof typeof ko, string> = {
   "backups.restoreCpStatus": "4. Admin sign-in and MFA, node return and provider re-verification proceed with the lock kept. See what is pending, done or excluded.",
   "backups.restoreCpUnlock": "5. Unlock once the conditions are met. Reopen previews and recreate share links afterwards.",
   "backups.restoreCpDigestHint": "Open a backup and its digest goes into the command of step 1.",
+  "backups.restoreCpNotSourceApp": "The selected backup is an app data backup and cannot be a control-plane restore source. The commands below keep the digest placeholder.",
+  "backups.restoreCpNotSourceUnverified": "The selected backup is not a currently verified control-plane backup, so it cannot be a restore source. Open a verified backup to fill in its digest. The commands below keep the digest placeholder.",
   "backups.restoreAppTitle": "App data restore",
   "backups.restoreAppBody": "A restore prepares a new database or volume and checks the backup's validity, target access and a smoke test. Writes are never open on the original and the new database at once, and switching the app's reference is reviewed in a separate plan that changes the data path. The CLI has no app data restore command yet. Until then, verify the backup to record rehearsal evidence.",
   "backups.restoreAppVerify": "Verify the backup before a restore. Verification is planned, reviewed, then applied.",

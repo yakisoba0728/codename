@@ -282,6 +282,12 @@ func releaseSourceIntake(ctx context.Context, releases ReleaseDependencies, acto
 		Complete: func(ctx context.Context, head ports.GitHubHeadObservation) (ports.GitHubLookupResult, error) {
 			return releases.Store.AdmitGitHubBuildHead(ctx, releases.Installation, actor, head, ids, materialize)
 		},
+		BeginPullRequest: func(ctx context.Context, key ports.PullRequestLookupKey) (ports.GitHubLookupFence, error) {
+			return releases.Store.BeginPullRequestLookup(ctx, releases.Installation, actor, key)
+		},
+		RecordPullRequest: func(ctx context.Context, observation ports.PullRequestObservation) (ports.GitHubLookupResult, error) {
+			return releases.Store.RecordPullRequestObservation(ctx, releases.Installation, actor, observation)
+		},
 	}
 	if releases.SupplyIntake == nil {
 		return cpipc.StartGitHubIntake(ctx, releases.GitHubIntake, headIntake)

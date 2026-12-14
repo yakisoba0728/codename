@@ -16,6 +16,9 @@ import (
 	"github.com/codename-dev/codename/internal/platform/work"
 )
 
+// EnvironmentPrefix starts the name of every generated per-pull-request environment.
+const EnvironmentPrefix = "preview-pr-"
+
 const (
 	DefaultTTL = 72 * time.Hour
 	MinTTL     = time.Hour
@@ -196,7 +199,7 @@ func EnvironmentName(number int) (string, error) {
 	if !validNumber(number) {
 		return "", ErrName
 	}
-	return "preview-pr-" + strconv.Itoa(number), nil
+	return EnvironmentPrefix + strconv.Itoa(number), nil
 }
 
 // Hostname returns the single-label preview host under zone. A label over 63

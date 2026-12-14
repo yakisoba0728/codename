@@ -3,7 +3,7 @@
 // routes a tunnel carries are found by walking the organization's environments:
 // the API has no org-wide route list.
 import type { ApiClient } from "../../api/client";
-import { collectPages, type Collected } from "../../api/paging";
+import { collectPages, mapLimit, type Collected } from "../../api/paging";
 import type { Environment, Project, ProviderAccount, Route, Tunnel } from "../../api/types";
 
 async function bestEffort<T>(load: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
@@ -60,12 +60,18 @@ export interface CarriedRoute {
 
 export interface CarriedRoutes {
   items: CarriedRoute[];
-  /** False when a list hit the page cap or more than MAX_ENVIRONMENTS environments exist. */
+  /** False when a list hit the page cap or more than MAX_PROJECTS projects or MAX_ENVIRONMENTS environments exist. */
   complete: boolean;
 }
 
 /** The most environments scanned for carried routes; beyond it the answer is marked partial. */
 export const MAX_ENVIRONMENTS = 60;
+
+/** The most projects scanned (as in the command palette); beyond it the answer is marked partial. */
+export const MAX_PROJECTS = 50;
+
+/** Requests in flight at once while scanning, so a large organization does not hit the rate limit. */
+const SCAN_CONCURRENCY = 6;
 
 export interface TunnelView {
   tunnel: Tunnel;
@@ -84,8 +90,11 @@ export async function loadCarriedRoutes(
   const projects = await collectPages((pageToken) =>
     client.get("/api/v1/organizations/{orgId}/projects", { path: { orgId: org }, query: { pageSize: 100, pageToken }, signal }),
   );
-  const perProject = await Promise.all(
-    projects.items.map(async (project) => ({
+  const scannedProjects = projects.items.slice(0, MAX_PROJECTS);
+  const perProject = await mapLimit(
+    scannedProjects,
+    SCAN_CONCURRENCY,
+    async (project) => ({
       project,
       environments: await collectPages((pageToken) =>
         client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments", {
@@ -94,13 +103,16 @@ export async function loadCarriedRoutes(
           signal,
         }),
       ),
-    })),
+    }),
+    signal,
   );
   const targets = perProject.flatMap(({ project, environments }) => environments.items.map((environment) => ({ project, environment })));
   const scanned = targets.slice(0, MAX_ENVIRONMENTS);
-  let complete = projects.complete && perProject.every((p) => p.environments.complete) && targets.length <= MAX_ENVIRONMENTS;
-  const lists = await Promise.all(
-    scanned.map(async ({ project, environment }) => {
+  let complete = projects.complete && projects.items.length <= MAX_PROJECTS && perProject.every((p) => p.environments.complete) && targets.length <= MAX_ENVIRONMENTS;
+  const lists = await mapLimit(
+    scanned,
+    SCAN_CONCURRENCY,
+    async ({ project, environment }) => {
       const routes = await collectPages((pageToken) =>
         client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/routes", {
           path: { orgId: org, projectId: project.metadata.uid, environmentId: environment.metadata.uid },
@@ -112,7 +124,8 @@ export async function loadCarriedRoutes(
       return routes.items
         .filter((route) => route.spec.exposure.tunnelRef === tunnelId)
         .map((route) => ({ route, project, environment }));
-    }),
+    },
+    signal,
   );
   return { items: lists.flat().sort((a, b) => a.route.spec.host.localeCompare(b.route.spec.host)), complete };
 }

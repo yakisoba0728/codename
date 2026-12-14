@@ -138,26 +138,11 @@ func (lookup GitHubLookup) Observe(ctx context.Context, branch GitHubBranch, del
 }
 
 func (lookup GitHubLookup) read(ctx context.Context, branch GitHubBranch, fence ports.GitHubLookupFence) (PolledHead, error) {
-	deadline := time.Now().Add(githubLookupTimeout)
-	if fence.ExpiresAt.Before(deadline) {
-		deadline = fence.ExpiresAt
-	}
-	call, cancel := context.WithDeadline(ctx, deadline)
-	defer cancel()
-	if err := call.Err(); err != nil {
-		return PolledHead{}, err
-	}
-	head, err := lookup.Poll(call, branch, fence.ETag)
+	head, err := readUnderFence(ctx, fence, func(call context.Context) (PolledHead, error) {
+		return lookup.Poll(call, branch, fence.ETag)
+	})
 	if err != nil {
 		return PolledHead{}, err
-	}
-	// A provider can return a response after the timer fired, or before
-	// the timer goroutine has observed that its deadline already passed.
-	if err := call.Err(); err != nil {
-		return PolledHead{}, err
-	}
-	if effective, _ := call.Deadline(); !time.Now().Before(effective) {
-		return PolledHead{}, context.DeadlineExceeded
 	}
 	if head.NotModified {
 		if fence.ETag == "" || head.ETag != fence.ETag || head.Commit != "" {
@@ -167,4 +152,32 @@ func (lookup GitHubLookup) read(ctx context.Context, branch GitHubBranch, fence 
 		return PolledHead{}, errcode.RUN002
 	}
 	return head, nil
+}
+
+// readUnderFence runs one provider read bounded by the lookup timeout and the
+// fence's expiry, and rejects a response that arrived after that deadline.
+func readUnderFence[T any](ctx context.Context, fence ports.GitHubLookupFence, read func(context.Context) (T, error)) (T, error) {
+	var zero T
+	deadline := time.Now().Add(githubLookupTimeout)
+	if fence.ExpiresAt.Before(deadline) {
+		deadline = fence.ExpiresAt
+	}
+	call, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	if err := call.Err(); err != nil {
+		return zero, err
+	}
+	value, err := read(call)
+	if err != nil {
+		return zero, err
+	}
+	// A provider can return a response after the timer fired, or before
+	// the timer goroutine has observed that its deadline already passed.
+	if err := call.Err(); err != nil {
+		return zero, err
+	}
+	if effective, _ := call.Deadline(); !time.Now().Before(effective) {
+		return zero, context.DeadlineExceeded
+	}
+	return value, nil
 }

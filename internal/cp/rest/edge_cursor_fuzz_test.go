@@ -30,6 +30,15 @@ func edgeFuzzRef() model.ScopeRef {
 	return model.ScopeRef{InstallationID: work.ID{1}, OrganizationID: work.ID{2}, ProjectID: work.ID{3}, EnvironmentID: work.ID{4}}
 }
 
+func fuzzScopeRefMutations() map[string]func(*model.ScopeRef) {
+	return map[string]func(*model.ScopeRef){
+		"installation": func(r *model.ScopeRef) { r.InstallationID[0]++ },
+		"organization": func(r *model.ScopeRef) { r.OrganizationID[0]++ },
+		"project":      func(r *model.ScopeRef) { r.ProjectID[0]++ },
+		"environment":  func(r *model.ScopeRef) { r.EnvironmentID[0]++ },
+	}
+}
+
 func edgeFuzzQuery(tb testing.TB) ports.EdgeQuery {
 	return ports.EdgeQuery{
 		Scope: edgeFuzzScope(tb, work.ScopeEnvironment, 5, edgeFuzzRef()), Application: work.ID{6}, Group: work.ID{7},
@@ -132,12 +141,7 @@ func edgeCursorVariants(tb testing.TB, serviceName string) map[string]edgeCursor
 	add("no service", func(q *ports.EdgeQuery) { q.Service = nil })
 	add("service", func(q *ports.EdgeQuery) { q.Service = new(serviceName + "x") })
 	add("subject", func(q *ports.EdgeQuery) { q.Scope = edgeFuzzScope(tb, work.ScopeEnvironment, 6, edgeFuzzRef()) })
-	for name, mutate := range map[string]func(*model.ScopeRef){
-		"installation": func(r *model.ScopeRef) { r.InstallationID[0]++ },
-		"organization": func(r *model.ScopeRef) { r.OrganizationID[0]++ },
-		"project":      func(r *model.ScopeRef) { r.ProjectID[0]++ },
-		"environment":  func(r *model.ScopeRef) { r.EnvironmentID[0]++ },
-	} {
+	for name, mutate := range fuzzScopeRefMutations() {
 		ref := edgeFuzzRef()
 		mutate(&ref)
 		add(name, func(q *ports.EdgeQuery) { q.Scope = edgeFuzzScope(tb, work.ScopeEnvironment, 5, ref) })

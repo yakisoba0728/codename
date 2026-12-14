@@ -4236,11 +4236,14 @@ CREATE TABLE preview_groups (
     max_active integer NOT NULL DEFAULT 5 CHECK (max_active BETWEEN 1 AND 100),
     generation generation_no NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    project_id uuid NOT NULL,
+    variables_environment_id uuid NOT NULL,
     PRIMARY KEY (org_id, id),
     UNIQUE (org_id, source_id),
     FOREIGN KEY (org_id, source_id) REFERENCES source_connections (org_id, id),
     FOREIGN KEY (org_id, application_id) REFERENCES applications (org_id, id),
-    FOREIGN KEY (org_id, placement_group_id, runtime) REFERENCES placement_groups (org_id, id, runtime)
+    FOREIGN KEY (org_id, placement_group_id, runtime) REFERENCES placement_groups (org_id, id, runtime),
+    FOREIGN KEY (org_id, project_id, variables_environment_id) REFERENCES environments (org_id, project_id, id)
 );
 CREATE TABLE preview_pulls (
     org_id uuid NOT NULL,
@@ -4298,6 +4301,9 @@ CREATE POLICY tenant_scope ON preview_work TO codename_api
     USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
 GRANT SELECT, INSERT, UPDATE ON preview_groups, preview_pulls, preview_work TO codename_api;
 GRANT SELECT ON preview_groups, preview_pulls, preview_work TO codename_backup;
+
+-- 0167 · 조직별 감사 이력의 시간순 페이지
+CREATE INDEX audit_events_public_history ON audit_events (org_id, occurred_at DESC, public_id DESC);
 
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.

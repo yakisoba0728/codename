@@ -41,6 +41,8 @@ type GatewayDependencies struct {
 	Logs         gateway.LogAuthority
 	LogGrants    func(context.Context, gateway.Scope) <-chan *agentwire.DataStreamGrant
 	EdgeSessions EdgeReportSessions
+
+	observeDatabase func(*postgres.Store)
 }
 
 type Gateway struct {
@@ -111,6 +113,9 @@ func startGateway(ctx context.Context, config GatewayConfig, deps GatewayDepende
 	store, err := postgres.Open(ctx, config.DatabaseDSN, postgres.Gateway, 2)
 	if err != nil {
 		return nil, err
+	}
+	if deps.observeDatabase != nil {
+		deps.observeDatabase(store)
 	}
 	service := gateway.Gateway{
 		Authority: deps.Authority, Relay: deps.Relay, Renewal: deps.Renewal, Rotation: deps.Rotation, Quarantine: deps.Quarantine, Logs: deps.Logs, LogGrants: deps.LogGrants,

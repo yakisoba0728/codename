@@ -106,6 +106,7 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 - `--wait` (the default) waits until the Operation finishes and prints the final `Operation`. `--no-wait` prints the accepted `Operation` immediately.
 - If `--timeout` (default 10 minutes) is exceeded, it leaves `E-CLI-002` (exit 6) and the Operation ID. Continue tracking with `codename operation wait <Operation ID>`.
+- With the default `table` output, waiting writes progress lines to stderr: one line with the Operation ID and the command to resume tracking when the wait starts, then one line per progress record with the elapsed time (`MM:SS`) and the phase (`Build step 2`). Consecutive identical phases collapse into one line, and skipped records are reported. There are no color codes or overwriting, and stdout and the exit code are unchanged. `-o json` and `-o yaml` keep stderr quiet too.
 - `operation wait -o ndjson` prints the progress record one line at a time. `-o json` and `-o yaml` print the one final Operation on success. If a hold event arrives, query the Operation again to check its current state.
 - If a `Failed` Operation has a registered error code, that code's exit value is used. For example, `E-BUILD-001` and `E-RUN-002` exit with 1. If there is no code or it is unknown, it exits with 8, and JSON and YAML print the received Operation as is.
 - `PartiallyApplied` and `Held` end with `E-WORK-002`, and `Cancelled` with `E-WORK-003` (exit 8).
@@ -141,6 +142,7 @@ $ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:a
 
 - `-o json`, `yaml` and `table` give one page with `items`, `cursor` and `truncated`. For the next page, put the `cursor` value into `--cursor`.
 - `-o ndjson` or `--follow` gives an NDJSON stream with one record per line. `kind` is one of `log`, `gap`, `progress`, `heartbeat` and `end`.
+- If more than 8 streams per principal (64 per server) are open, the server rejects the open with `429 E-AUTH-004` and `Retry-After`. The CLI prints that too many streams are open, names the `Retry-After` seconds, exits with code 1 and does not reopen automatically. Close other `logs --follow` sessions or browser tabs and run it again.
 - When `--follow` reaches the server's record-count limit or connection deadline, it continues reading with the same query conditions from the cursor of the last record it printed. The `limit` and `deadline` end records between connections are not printed.
 - The resume position is updated only by a `log`, `gap` or `progress` that was printed as a whole line. `heartbeat` and `end` do not change the position. If the user cancels the follow, the exit code is 6. In automation, receive the NDJSON on standard output and the diagnostics on standard error separately.
 - If the `reason` of `end` is `revoked`, it is `E-STREAM-002` (exit 3); if it is `unavailable`, or a record is cut off in the middle of a line, it is `E-PLATFORM-002` (exit 9).
@@ -169,14 +171,14 @@ $ codename logs 00000000-0000-4000-8000-000000000042 --limit 2 -o ndjson
 | 9 | Server or connection failure | `E-PLATFORM-001`, `E-PLATFORM-002` |
 | 10 | `spec diff --exit-code` found differences | |
 
-The [error registry](../../internal/platform/errcode/registry.go) is the source of truth for the full mapping between error codes and exit codes. With `-o json` or `-o yaml` the error is written to stdout as a Problem object; with `table` or `ndjson`, stderr gets `code  description  documentation URL` and the request ID. For the same errors from MCP tools, see [MCP error handling](mcp.md#error-handling).
+The [error registry](../../internal/platform/errcode/registry.go) is the source of truth for the full mapping between error codes and exit codes. With `-o json` or `-o yaml` the error is written to stdout as a Problem object; with `table`, stderr gets a card with the code, cause, impact, remedy (the next command or step), and documentation URL plus the request ID; with `ndjson`, one line `code  description  documentation URL`. For the same errors from MCP tools, see [MCP error handling](mcp.md#error-handling).
 
 ```console
 $ codename plan show 00000000-0000-4000-8000-000000000049 2>&1; echo $?
 E-RES-001 Resource does not exist or is hidden
 Cause Resource does not exist or is hidden
 Impact The command could not complete
-Remedy Check the recovery steps for this code before retrying
+Remedy Confirm the ID in the selected environment's list; if it is not there, ask the owner to check the target and read access
 Details https://docs.codename.example/problems/E-RES-001
 Request 00000000-0000-4000-8000-000000000005
 4

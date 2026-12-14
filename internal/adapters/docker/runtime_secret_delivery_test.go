@@ -35,6 +35,7 @@ func secretPlacement() runtime.ResolvedPlacement {
 		{Key: "COMPAT_TOKEN", Version: work.ID{12}, Compat: true},
 		{Key: "FILE_TOKEN", Version: work.ID{13}},
 	}
+	in.Docker.Tmpfs = []string{"/tmp"}
 	return in
 }
 
@@ -285,6 +286,9 @@ func secretWorkloadCreation(t *testing.T, in runtime.ResolvedPlacement, canaries
 		}
 		const tmpfs = "nosuid,nodev,noexec,mode=0700,size=64m,uid=10000,gid=10000"
 		m := spec.HostConfig.Mounts[0]
+		if len(spec.HostConfig.Tmpfs) != 2 || spec.HostConfig.Tmpfs["/tmp"] != "rw,"+tmpfs {
+			t.Fatalf("선언한 tmpfs가 시크릿 tmpfs와 함께 병합되지 않았습니다: %v", spec.HostConfig.Tmpfs)
+		}
 		if spec.HostConfig.Tmpfs[runtime.WorkloadSecretDir] != tmpfs || !m.ReadOnly || m.Type != mount.TypeVolume ||
 			m.Source != secretWrapperName(in) || m.Target != runtime.WorkloadEntrypoint || m.VolumeOptions == nil ||
 			!m.VolumeOptions.NoCopy || m.VolumeOptions.Subpath != filepath.Base(runtime.WorkloadEntrypoint) {

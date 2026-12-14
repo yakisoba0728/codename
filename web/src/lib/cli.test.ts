@@ -6,8 +6,10 @@ import {
   bindBody,
   cli,
   domainCli,
+  envCreateBody,
   isUuid,
   notificationCli,
+  projectCreateBody,
   restoreCli,
   revokeBody,
   rollbackBody,
@@ -15,7 +17,9 @@ import {
   routeScope,
   secretCli,
   securityCli,
+  serverAddBody,
   setBody,
+  specApplyBody,
   testBody,
 } from "./cli";
 
@@ -245,5 +249,53 @@ describe("settings: notifications", () => {
       expect(setBody()).toContain('"baseGeneration"');
       expect(testBody()).toBe('{"baseGeneration":<n>}');
     });
+  });
+});
+
+describe("empty-state request bodies", () => {
+  /** A placeholder becomes a value that satisfies the schema (a name, an IP, a UUID, an image). */
+  function parse(body: string): Record<string, unknown> {
+    const filled = body
+      .replace("<placement-group-id>", "00000000-0000-4000-8000-000000000001")
+      .replace("<registry-host>/<repository>:<tag>", "registry.example.test/team/hello:workload")
+      .replace("<private-ip>", "100.64.0.12")
+      .replace("<name>", "node-1");
+    expect(filled).not.toMatch(/[<>]/);
+    return JSON.parse(filled) as Record<string, unknown>;
+  }
+
+  const keys = (value: unknown) => Object.keys(value as object).sort();
+
+  it("server.json has the required properties of ServerPlan and ServerSpec", () => {
+    // ServerPlan required: name, spec, baseGeneration. ServerSpec required: roles, network. PrivateNetwork required: provider (byo also takes privateAddress).
+    const body = parse(serverAddBody());
+    expect(keys(body)).toEqual(["baseGeneration", "name", "spec"]);
+    expect(keys(body.spec)).toEqual(["network", "roles"]);
+    expect(keys((body.spec as { network: unknown }).network)).toEqual(["privateAddress", "provider"]);
+    expect(serverAddBody()).toContain('"provider": "byo"');
+  });
+
+  it("project.json and env.json have the required properties of NamedPlan and EnvironmentPlan", () => {
+    // NamedPlan required: name, baseGeneration. EnvironmentPlan required: name, baseGeneration (protected is optional).
+    expect(keys(parse(projectCreateBody()))).toEqual(["baseGeneration", "name"]);
+    expect(keys(parse(envCreateBody()))).toEqual(["baseGeneration", "name"]);
+    expect(parse(projectCreateBody()).baseGeneration).toBe(0);
+  });
+
+  it("spec-plan.json has the required properties of SpecPlan and the one-service app of the first-deployment guide", () => {
+    // SpecPlan required: documents, baseGenerations. ApplicationDeclaration required: apiVersion, kind, metadata, spec. ApplicationSpec required: services, placements.
+    const body = parse(specApplyBody());
+    expect(keys(body)).toEqual(["baseGenerations", "documents"]);
+    expect(body.baseGenerations).toEqual({ "Application/hello": 0 });
+    const doc = (body.documents as Array<{ spec: { services: Record<string, unknown>; placements: unknown[] } }>)[0]!;
+    expect(keys(doc)).toEqual(["apiVersion", "kind", "metadata", "spec"]);
+    expect(keys(doc.spec)).toEqual(["placements", "services", "source"]);
+    expect(Object.keys(doc.spec.services)).toEqual(["web"]);
+    expect(keys(doc.spec.placements[0])).toEqual(["groupRef", "name", "replicas", "service"]);
+    expect(specApplyBody()).toContain('"port": 8080');
+  });
+
+  it("is pretty-printed with two spaces", () => {
+    expect(projectCreateBody()).toBe('{\n  "name": "<name>",\n  "baseGeneration": 0\n}');
   });
 });

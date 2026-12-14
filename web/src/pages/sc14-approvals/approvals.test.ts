@@ -38,12 +38,29 @@ describe("stateOf", () => {
     expect(stateOf(approval({ phase: "Approved", expiresAt: PAST }), plan(), NOW)).toBe("Expired");
   });
 
+  it.each(["Stale", "Expired", "Denied", "Applied"] as const)("marks a pending or approved request of a %s plan as Outdated", (phase) => {
+    expect(stateOf(approval({ expiresAt: FUTURE }), plan({ phase }), NOW)).toBe("Outdated");
+    expect(stateOf(approval({ phase: "Approved", expiresAt: FUTURE }), plan({ phase }), NOW)).toBe("Outdated");
+  });
+
+  it("is Outdated when the plan's own expiry has passed or its digest moved", () => {
+    expect(stateOf(approval({ expiresAt: FUTURE }), plan({ expiresAt: PAST }), NOW)).toBe("Outdated");
+    expect(stateOf(approval({ phase: "Approved", expiresAt: FUTURE }), plan({ digest: `sha256:${"cd".repeat(32)}` }), NOW)).toBe("Outdated");
+    expect(stateOf(approval({ expiresAt: FUTURE }), plan({ expiresAt: FUTURE }), NOW)).toBe("Pending");
+  });
+
+  it("keeps Superseded and the final states ahead of Outdated", () => {
+    expect(stateOf(approval({ expiresAt: FUTURE }), plan({ phase: "Superseded", expiresAt: PAST }), NOW)).toBe("Superseded");
+    expect(stateOf(approval({ phase: "Consumed", expiresAt: FUTURE }), plan({ phase: "Applied" }), NOW)).toBe("Consumed");
+    expect(stateOf(approval({ phase: "Denied", expiresAt: FUTURE }), plan({ phase: "Stale" }), NOW)).toBe("Denied");
+  });
+
   it("works without the plan", () => {
     expect(stateOf(approval({ expiresAt: FUTURE }), undefined, NOW)).toBe("Pending");
   });
 
   it("knows which states no longer act", () => {
-    expect(["Denied", "Superseded", "Consumed", "Expired"].every((s) => isSettled(s as never))).toBe(true);
+    expect(["Denied", "Superseded", "Outdated", "Consumed", "Expired"].every((s) => isSettled(s as never))).toBe(true);
     expect(isSettled("Pending")).toBe(false);
     expect(isSettled("Approved")).toBe(false);
   });
@@ -61,6 +78,7 @@ describe("filters", () => {
   it("reads the state from the query and ignores anything else", () => {
     expect(parseFilter({ status: "pending" })).toBe("pending");
     expect(parseFilter({ status: "superseded" })).toBe("superseded");
+    expect(parseFilter({ status: "outdated" })).toBe("outdated");
     expect(parseFilter({ status: "bogus" })).toBe("all");
     expect(parseFilter({})).toBe("all");
     expect(filterQuery("all")).toEqual({});

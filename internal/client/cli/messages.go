@@ -1,6 +1,9 @@
 package cli
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 type translation struct{ en, ko string }
 
@@ -20,6 +23,7 @@ var messages = map[string]translation{
 	"problem.remedy":        {"Remedy", "해결"},
 	"problem.remedy-value":  {"Check the recovery steps for this code before retrying", "다시 시도하기 전에 이 코드의 복구 절차를 확인하세요"},
 	"problem.details":       {"Details", "자세히"},
+	"problem.stream-cap":    {"Too many streams are open for this account. Close other `logs --follow` sessions or browser tabs, then retry after the Retry-After interval", "이 계정에 열린 스트림이 너무 많습니다. 다른 `logs --follow` 세션이나 브라우저 탭을 닫고 Retry-After 시간이 지난 뒤 다시 시도하세요"},
 	"problem.no-code":       {"no code", "코드 없음"},
 	"problem.remote-failed": {"The operation ended in failure", "작업이 실패로 끝났다"},
 	"problem.last-step":     {"Last step", "마지막 단계"},
@@ -63,12 +67,19 @@ var messages = map[string]translation{
 	"ui.plan-target":                                       {"Target", "대상"},
 	"help.root-usage":                                      {"usage: codename [flags] [command]", "사용법: codename [flags] [command]"},
 	"help.short-usage":                                     {"usage: codename --help", "사용법: codename --help"},
-	"help.mcp-usage":                                       {"usage: codename mcp serve", "사용법: codename mcp serve"},
+	"help.mcp-usage":                                       {"usage: codename mcp serve [--toolsets <list>] [--response-budget <bytes>]\n\nflags:", "사용법: codename mcp serve [--toolsets <목록>] [--response-budget <바이트>]\n\n플래그:"},
 	"help.credential-usage":                                {"usage: codename context credential set", "사용법: codename context credential set"},
 	"help.follows":                                         {"Follow-up API operations", "후속 API 작업"},
 	"help.confirm-prompt":                                  {"Apply this change? [y/N]", "이 변경을 적용할까요? [y/N]"},
 
 	"arguments":                    {"Invalid command or arguments. Use --help.", "명령 또는 인수가 잘못되었습니다. --help를 확인하세요."},
+	"arguments.unknown-command":    {"Unknown command %[1]q for %[2]q", "%[2]q에 없는 명령입니다: %[1]q"},
+	"arguments.unexpected":         {"Unexpected argument %[1]q for %[2]q", "%[2]q에 필요 없는 인수입니다: %[1]q"},
+	"arguments.unknown-flag":       {"Unknown flag %[1]s for %[2]q", "%[2]q에 없는 플래그입니다: %[1]s"},
+	"arguments.flag":               {"Invalid flag: %[1]s", "플래그가 잘못되었습니다: %[1]s"},
+	"arguments.help":               {"Run %[2]s --help", "%[2]s --help를 실행하세요"},
+	"remedy.output":                {"Use -o table, json, yaml, or ndjson", "-o에는 table, json, yaml, ndjson 중 하나를 쓰세요"},
+	"required.scope":               {"Pass %[1]s, set the global %[2]s flag or %[3]s, or select a saved context with codename context use <name>", "%[1]s를 지정하거나, 전역 %[2]s 플래그 또는 %[3]s를 설정하거나, codename context use <name>으로 저장 컨텍스트를 선택하세요"},
 	"required":                     {"Required input is missing", "필수 입력이 누락되었습니다"},
 	"invalid":                      {"Invalid input", "입력값이 잘못되었습니다"},
 	"body":                         {"Expected a complete and valid request on stdin", "표준 입력에 완전하고 유효한 요청이 필요합니다"},
@@ -86,9 +97,12 @@ var messages = map[string]translation{
 	"bootstrap.ca":                 {"The management server CA is unavailable", "관리 서버 CA를 사용할 수 없습니다"},
 	"bootstrap.context":            {"The saved context could not be selected", "저장 컨텍스트를 선택할 수 없습니다"},
 	"bootstrap.keyring":            {"Could not save the credential in the keyring", "키링에 자격을 저장할 수 없습니다"},
-	"bootstrap.mcp-args":           {"Invalid mcp arguments", "mcp 인수가 올바르지 않습니다"},
-	"bootstrap.mcp-credential":     {"MCP credentials are unavailable", "MCP 자격을 사용할 수 없습니다"},
-	"bootstrap.mcp-origin":         {"Invalid MCP management HTTPS origin", "MCP 관리 HTTPS 출처가 올바르지 않습니다"},
+	"help.mcp-toolsets":            {"Comma-separated tool sets: read, deploy, config, routes, servers, backups (default: read,deploy)", "쉼표로 구분한 도구 묶음: read, deploy, config, routes, servers, backups (기본값: read,deploy)"},
+	"help.mcp-response-budget":     {"Untrusted text budget per response in bytes, 1-65536 (default: 16384)", "응답 한 건의 비신뢰 텍스트 예산(바이트, 1~65536, 기본값: 16384)"},
+	"help.mcp-env":                 {"\nenvironment:\n  CODENAME_SERVER    management HTTPS origin; mcp serve reads it only from this variable or the saved context (the global --server flag is not accepted)\n  CODENAME_TOKEN     AI token (cdn_ai_…) issued by a human\n  CODENAME_CA_FILE   absolute path of a private CA bundle", "\n환경 변수:\n  CODENAME_SERVER    관리 HTTPS 출처. mcp serve는 이 변수나 저장 컨텍스트에서만 읽는다 (전역 --server 플래그는 받지 않음)\n  CODENAME_TOKEN     사람이 발급한 AI 토큰(cdn_ai_…)\n  CODENAME_CA_FILE   사설 CA 번들의 절대 경로"},
+	"bootstrap.mcp-args":           {"Invalid mcp arguments; see `codename mcp serve --help`", "mcp 인수가 올바르지 않습니다. `codename mcp serve --help`를 확인하세요"},
+	"bootstrap.mcp-credential":     {"MCP credentials are unavailable: set CODENAME_TOKEN to an AI token (cdn_ai_…) issued by a human, or save one with `codename context credential set`", "MCP 자격을 사용할 수 없습니다. 사람이 발급한 AI 토큰(cdn_ai_…)을 CODENAME_TOKEN에 지정하거나 `codename context credential set`으로 저장하세요"},
+	"bootstrap.mcp-origin":         {"Invalid MCP management HTTPS origin: set CODENAME_SERVER to an https:// URL or use a saved context with `server`", "MCP 관리 HTTPS 출처가 올바르지 않습니다. CODENAME_SERVER에 https:// 주소를 지정하거나 `server`가 있는 저장 컨텍스트를 사용하세요"},
 	"bootstrap.mcp-spec":           {"Could not read the embedded OpenAPI specification", "임베드된 OpenAPI 명세를 읽을 수 없습니다"},
 	"bootstrap.mcp-start":          {"Could not start MCP", "MCP를 시작할 수 없습니다"},
 	"diagnostic.args":              {"Invalid local diagnostic options. See --help.", "진단 옵션을 확인하세요. --help로 사용법을 볼 수 있습니다."},
@@ -147,6 +161,7 @@ var messages = map[string]translation{
 	"ui.read-request-input-from-file":                        {"Read JSON request from a file", "JSON 요청을 파일에서 읽기"},
 	"ui.read-totp-code-from-stdin":                           {"Read TOTP code from stdin", "TOTP 코드를 표준 입력에서 읽기"},
 	"ui.registered-secret-purpose":                           {"Registered secret purpose", "등록된 시크릿 용도"},
+	"ui.seconds":                                             {"seconds", "초"},
 	"ui.request":                                             {"Request", "요청"},
 	"ui.required-plan-id":                                    {"Required plan ID", "필수 계획 ID"},
 	"ui.required-resource-id":                                {"Required resource ID", "필수 리소스 ID"},
@@ -155,6 +170,9 @@ var messages = map[string]translation{
 	"ui.saved-context":                                       {"Saved context", "저장 컨텍스트"},
 	"ui.strong-digest-of-the-reviewed-plan":                  {"Strong digest of the reviewed plan", "검토한 계획의 강한 digest"},
 	"ui.usage":                                               {"Usage", "사용법"},
+	"ui.waiting-for-operation":                               {"Waiting for operation %s. If interrupted, resume with: codename operation wait %s", "작업 %s 완료를 기다리는 중입니다. 중단되면 다음으로 이어서 추적하세요: codename operation wait %s"},
+	"ui.progress-step":                                       {"step %d", "단계 %d"},
+	"ui.progress-gap":                                        {"Some progress records were skipped", "일부 진행 기록을 건너뛰었습니다"},
 	"ui.wait-for-the-operation":                              {"Wait for the operation", "작업 완료 대기"},
 	"ui.warning-the-management-endpoint-is-publicly-exposed": {"Warning: the management endpoint is publicly exposed.", "경고: 관리 엔드포인트가 공개되어 있습니다."},
 }
@@ -200,6 +218,14 @@ func Text(language, key string) string {
 }
 
 func (s *session) t(key string) string { return Text(s.language, key) }
+
+func (s *session) formatted(key string, args []any) string {
+	text := s.t(key)
+	if !strings.Contains(text, "%") {
+		return text
+	}
+	return fmt.Sprintf(text, args...)
+}
 
 func (s *session) message(en, ko string) string {
 	if s.language == "en" {
