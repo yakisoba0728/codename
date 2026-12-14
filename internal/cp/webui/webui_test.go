@@ -117,7 +117,7 @@ func TestIndexHeaders(t *testing.T) {
 	nonce := nonceInCSP.FindStringSubmatch(rec.Header().Get("Content-Security-Policy"))[1]
 	wantCSP := "default-src 'none'; script-src 'nonce-" + nonce + "' 'strict-dynamic'; style-src 'self' 'nonce-" + nonce + "'; " +
 		"img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; " +
-		"object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+		"object-src 'none'; require-trusted-types-for 'script'"
 	for name, want := range map[string]string{
 		"Content-Security-Policy":      wantCSP,
 		"Cache-Control":                "no-store",

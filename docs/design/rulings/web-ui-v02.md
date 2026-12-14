@@ -85,7 +85,6 @@
     ```
 
   - (2026-12-14 2차 보충으로 개정: `style-src 'self' 'nonce-<n>'`. `<n>`은 같은 응답의 `script-src` nonce다.)
-  - (2026-12-15 보안 검토 보충으로 개정: 끝에 `trusted-types 'none'`을 더한다.)
   - 함께 보내는 헤더는 다음과 같다.
     - `X-Frame-Options: DENY`
     - `X-Content-Type-Options: nosniff`
@@ -688,7 +687,7 @@ R-2(서빙·헤더, 2026-12-14 개정 `style-src` 포함)와 R-11(커밋된 번�
 
 ### 참고 반영
 
-- **Trusted Types 정책 제한(R-2 개정).** `require-trusted-types-for 'script'`만으로는 어떤 코드든 정책을 만들 수 있다. 모든 문자열을 통과시키는 `default` 정책도 만들 수 있어, 나중에 들어온 의존성이 TT 집행을 조용히 무력화할 수 있다. React는 정책이 필요 없고 번들에는 `createPolicy`가 없다. 그래서 `index.html`의 CSP 끝에 `trusted-types 'none'`을 더한다(`internal/cp/webui/webui.go`).
+- **Trusted Types 정책 제한(R-2 개정).** `require-trusted-types-for 'script'`만으로는 어떤 코드든 정책을 만들 수 있다. 모든 문자열을 통과시키는 `default` 정책도 만들 수 있어, 나중에 들어온 의존성이 TT 집행을 조용히 무력화할 수 있다. React는 정책이 필요 없고 번들에는 `createPolicy`가 없다. `index.html`의 CSP 끝에 `trusted-types 'none'`을 더해 보았지만 되돌렸다. CI의 정식 Chrome에서 로그인 화면이 깨끗하게 뜨지 않았다(R-6 브라우저 스모크 실패, 헤드리스 셸에서는 통과). 브라우저 자체 기능이 만드는 정책까지 막는 것으로 보인다. 정책 생성 제한은 「남은 것」으로 둔다. 대신 `createPolicy`는 소스 검사로 막는 것을 검토한다.
 - **검증 실패 요청의 감사 주체.** 요청 검증(본문·파라미터·`Accept`)에서 거부된 요청은 Bearer만 읽어 주체를 적었다. 이제 받아들인 요청과 같은 자격 읽기(`requestCredential`)를 쓴다. 쿠키 세션도 브라우저 검사를 통과할 때만 주체가 적힌다.
 - **소스 검사의 주석 생략(`web/scripts/check-source.mjs`).** 줄 머리가 `//`·`/*`·`*`인 줄을 통째로 건너뛰었다. 그래서 `/* … */ el.innerHTML = x;`처럼 주석 뒤에 이어진 코드와 `*`로 시작하는 연속 줄을 보지 않았다. 이제 TypeScript 파서로 주석만 공백으로 지우고(줄 바꿈은 남긴다) 남은 텍스트에 규칙을 적용한다. 파서가 주석을 문자열·정규식·JSX와 구별한다. CSS는 블록 주석을 같은 방식으로 지운다. 주석이 금지 구문을 이름으로 설명하는 것은 그대로 된다.
 
@@ -706,7 +705,8 @@ R-2(서빙·헤더, 2026-12-14 개정 `style-src` 포함)와 R-11(커밋된 번�
 ### 남은 것
 
 - 3번의 `doctor`·`getAccess` 경고와 운영 문서 반영
-- R-6 5·6항의 실제 브라우저 시험(`trusted-types 'none'`, `local` 루프백 이름의 `__Host-` 쿠키 포함)
+- R-6 5·6항의 실제 브라우저 시험(`local` 루프백 이름의 `__Host-` 쿠키 포함)
+- Trusted Types 정책 생성 제한: 정식 Chrome에서 콘솔 위반 없이 쓸 수 있는 형태(`trusted-types` 허용 목록 등)를 찾거나, `createPolicy`를 소스 검사로 막기
 
 ## 보충(2026-12-15): R-6 5~7 실제 브라우저 시험
 
