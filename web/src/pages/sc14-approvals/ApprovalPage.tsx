@@ -68,8 +68,9 @@ function ApprovalView({ org, detail }: { org: string; detail: ApprovalDetail }) 
   const state = stateOf(approval, plan, Date.now());
   return (
     <>
-      <Next org={org} detail={detail} state={state} />
+      {/* Same order as SC-08: what it is, then what to do, then the details. */}
       <Summary detail={detail} state={state} />
+      <Next org={org} detail={detail} state={state} />
       {plan ? <DiffSummary plan={plan} /> : null}
       {plan ? <Requirements requirements={plan.status.requiredApprovals} /> : null}
       <OperationSection plan={plan} state={state} />
