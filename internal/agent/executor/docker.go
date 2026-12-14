@@ -52,7 +52,7 @@ func (b DockerRevisionBinder) revision(wire *workcodec.SignedEnvelope, key work.
 	if input == nil || (input.GetServiceId() != resource && !legacy) || len(ports) != 1 ||
 		len(image.GetDigest()) != len(work.Digest{}) ||
 		input.GetKubernetesReplicas() != 0 || input.GetKubernetesStage() != workcodec.KubernetesStageUnspecified || input.GetExpectedActiveRevisionId() != "" ||
-		len(input.GetVolumes()) != 0 || unsupportedDockerSettings(wire) {
+		input.GetEnvironmentNetwork() != nil || unsupportedDockerSettings(wire) {
 		return runtime.DockerAction{}, workcodec.ErrWorkDenied
 	}
 	port, valid := boundedUint16(ports[0].GetPort())
@@ -85,7 +85,31 @@ func (b DockerRevisionBinder) revision(wire *workcodec.SignedEnvelope, key work.
 	if err := bindDockerSecrets(wire, placement.Docker, legacy); err != nil {
 		return runtime.DockerAction{}, err
 	}
+	placement.Docker.Availability = settings.GetAvailability()
+	if placement.Docker.Volumes, err = bindDockerVolumes(input.GetVolumes(), b.Target.TargetID, placement.Docker.Availability, legacy); err != nil {
+		return runtime.DockerAction{}, err
+	}
 	return runtime.NewDockerAction(placement)
+}
+
+// bindDockerVolumes accepts only single-writer claims pinned by the signer to this agent's own server.
+func bindDockerVolumes(mounts []*workcodec.DockerVolumeMount, target work.ID, availability string, legacy bool) ([]runtime.DockerVolume, error) {
+	if len(mounts) == 0 {
+		return nil, nil
+	}
+	if legacy || availability != "singleton" && availability != "stateful" {
+		return nil, workcodec.ErrWorkDenied
+	}
+	volumes := make([]runtime.DockerVolume, 0, len(mounts))
+	for _, mount := range mounts {
+		claim, claimErr := work.ParseID(mount.GetClaimId())
+		pinned, pinnedErr := work.ParseID(mount.GetPinnedTargetId())
+		if claimErr != nil || pinnedErr != nil || pinned != target || mount.GetReadOnly() {
+			return nil, workcodec.ErrWorkDenied
+		}
+		volumes = append(volumes, runtime.DockerVolume{ClaimID: claim, PinnedTargetID: pinned, MountPath: mount.GetMountPath()})
+	}
+	return volumes, nil
 }
 
 func bindDockerSecrets(wire *workcodec.SignedEnvelope, spec *runtime.DockerPlacement, legacy bool) error {
@@ -158,5 +182,13 @@ func unsupportedDockerSettings(wire *workcodec.SignedEnvelope) bool {
 	return settings.GetCpuRequestMillis() != 0 || settings.GetCpuLimitMillis() != 0 ||
 		settings.GetMemoryRequestBytes() != 0 || settings.GetMemoryLimitBytes() != 0 ||
 		len(settings.GetRequiredNodeLabels()) != 0 || len(settings.GetEnvironment()) != 0 || settings.GetReadiness() != nil || settings.GetLiveness() != nil ||
-		settings.GetStartup() != nil || settings.GetAvailability() != "" && settings.GetAvailability() != "stateless"
+		settings.GetStartup() != nil || len(settings.GetTmpfsPaths()) != 0 || !validDockerAvailability(settings.GetAvailability())
+}
+
+func validDockerAvailability(value string) bool {
+	switch value {
+	case "", "stateless", "replicated", "singleton", "stateful":
+		return true
+	}
+	return false
 }
