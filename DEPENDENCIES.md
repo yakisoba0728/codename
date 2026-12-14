@@ -58,26 +58,44 @@ MinIO 커뮤니티 포크 이미지 `pgsty/minio`(`RELEASE.2026-08-04T00-00-00Z`
 
 MPL-2.0 의존을 도입할 때는 고지 및 소스 제공 조건을 함께 확인한다.
 
-웹 UI(`web/`)의 npm 패키지 버전은 `web/package.json`과 `web/package-lock.json`이 기준이다. 버전은 정확히 고정하고, Dependabot이 매주 갱신 PR을 연다. 이 표에도 버전을 적지 않는다. `web/scripts/check-licenses.mjs`가 잠금 파일 전체를 허용 목록(Apache-2.0·BSD-2-Clause·BSD-3-Clause·ISC·MIT)과 대조한다. 런타임 의존성을 더하려면 새 판정이 필요하다([웹 UI 판정 보충](docs/design/rulings/web-ui-v02.md#보충2026-12-14-react-채택)).
+웹 UI(`web/`)의 npm 패키지 버전은 `web/package.json`과 `web/package-lock.json`이 기준이다. 버전은 정확히 고정하고, Dependabot이 매주 갱신 PR을 연다. 이 표에도 버전을 적지 않는다(라이선스 예외만 버전으로 심사한다). `web/scripts/check-licenses.mjs`가 잠금 파일 전체를 허용 목록(Apache-2.0·BSD-2-Clause·BSD-3-Clause·ISC·MIT)과 대조한다. 런타임 패키지 목록의 원본은 `web/scripts/runtime-packages.json`이다. 런타임 의존성을 더하려면 새 판정이 필요하다([React 채택](docs/design/rulings/web-ui-v02.md#보충2026-12-14-react-채택), [UI 컴포넌트 라이브러리 채택](docs/design/rulings/web-ui-v02.md#보충2026-12-14-2차-ui-컴포넌트-라이브러리-채택)).
 
 | 런타임 의존성 | 유지보수 | 용도와 대안 | 라이선스 |
 |---|---|---|---|
-| `react` | Meta | 화면 구성 요소와 상태 갱신. 직접 만든 DOM 계층을 대체한다. 라우터·상태 관리·데이터 패칭 라이브러리는 두지 않는다. | MIT |
+| `react` | Meta | 화면 구성 요소와 상태 갱신. 라우터·상태 관리·데이터 패칭 라이브러리는 두지 않는다. | MIT |
 | `react-dom` | Meta | 브라우저 DOM 렌더링. `dangerouslySetInnerHTML`은 쓰지 않는다. | MIT |
-| `scheduler` | Meta | `react-dom`의 전이 의존성. 직접 가져오지 않는다. | MIT |
+| `@radix-ui/react-dialog` | WorkOS(Radix) | 좁은 화면의 사이드바 시트. 포커스 가두기·스크롤 잠금·Escape 처리를 직접 만들지 않는다. | MIT |
+| `@radix-ui/react-dropdown-menu` | WorkOS(Radix) | 조직 전환 메뉴. 키보드 탐색과 ARIA 메뉴 역할을 맡는다. | MIT |
+| `@radix-ui/react-tooltip` | WorkOS(Radix) | 접은 사이드바와 아이콘 버튼의 설명. | MIT |
+| `@radix-ui/react-label`·`react-separator`·`react-slot` | WorkOS(Radix) | 폼 이름표, 구분선, `asChild`(링크를 버튼 모양으로). | MIT |
+| `lucide-react` | Lucide | 선 아이콘. 쓰는 아이콘만 번들에 들어간다. 손으로 그린 아이콘 파일을 대체한다. | ISC |
+| `class-variance-authority` | Joe Bell | shadcn/ui 부품의 변형 클래스. | Apache-2.0 |
+| `clsx`·`tailwind-merge` | Luke Edwards, Dany Castillo | 클래스 조합과 겹치는 Tailwind 클래스 정리(`cn`). | MIT |
+| `get-nonce` | Anton Korzunov | Radix 스크롤 잠금이 넣는 `<style>`에 CSP nonce를 넘긴다. Radix가 이미 끌어오는 패키지를 직접 지정한다. | MIT |
+| `pretendard` | Kil Hyung-jin | 한국어 글꼴. 패키지의 가변 글꼴 동적 서브셋(woff2)과 `@font-face` CSS를 고치지 않고 번들에 넣는다. 외부 글꼴 CDN을 쓰지 않는다. | OFL-1.1 |
+
+`scheduler`(`react-dom`), Radix 내부 패키지, `@floating-ui/*`, `react-remove-scroll` 계열, `tslib`는 위 패키지가 끌어오는 전이 런타임 의존성이다. 직접 가져오지 않는다. 빌드가 번들에 들어간 패키지의 라이선스 원문을 `dist/assets/third-party-licenses-<hash>.txt`에 모은다.
 
 | 개발 도구 | 유지보수 | 용도와 선택 근거 | 라이선스 |
 |---|---|---|---|
-| `vite` | Vite | 개발 서버·API 프록시와 출하 번들 빌드. 내장 esbuild JSX 변환을 쓰고 React 플러그인은 두지 않는다. Vite 8은 `lightningcss`(MPL-2.0)를 끌어오므로 7을 쓴다. | MIT |
+| `vite` | Vite | 개발 서버·API 프록시와 출하 번들 빌드. 내장 esbuild JSX 변환을 쓰고 React 플러그인은 두지 않는다. 7을 유지하고 8은 따로 심사한다. | MIT |
+| `tailwindcss`·`@tailwindcss/vite` | Tailwind Labs | `src/styles/globals.css`에서 해시 이름 스타일시트 하나를 만든다. 실행 중 CSS-in-JS를 대체한다. 기본 스타일 일부가 출하 CSS에 들어가므로 고지 파일에 적는다. | MIT |
+| `tw-animate-css` | Luca Bosin | shadcn/ui 부품의 열기·닫기 애니메이션 CSS. 출하 CSS에 들어가므로 고지 파일에 적는다. | MIT |
 | `typescript` | Microsoft | `tsc` 타입 검사. `openapi-typescript`의 피어 의존성 범위(5.x)에 맞춘다. | Apache-2.0 |
 | `vitest` | Vitest | 단위·화면 시험. Vite 설정과 변환을 그대로 쓴다. | MIT |
 | `happy-dom` | happy-dom | vitest의 DOM 환경. jsdom보다 의존성이 적다. | MIT |
 | `openapi-typescript` | openapi-ts | `api/openapi/openapi.yaml`에서 `web/src/api/schema.d.ts`를 생성한다. | MIT |
 | `@types/react`·`@types/react-dom`·`@types/node` | DefinitelyTyped | React와 Vite 설정 파일의 타입 정의. | MIT |
 
-개발 도구의 전이 의존성 중 허용 목록 밖은 다음 두 건뿐이다. 둘 다 `openapi-typescript` 생성기만 끌어오고, `web/dist/`에 들어가지 않는다. `check-licenses.mjs`가 경로와 정확한 버전으로 허용하고, `check-dist.mjs`가 산출물에 없음을 확인한다. 버전이 바뀌면 다시 심사한다([웹 UI 판정 5](docs/design/rulings/web-ui-v02.md#판정-5-생성기-전용-라이선스-예외)).
+허용 목록 밖은 다음뿐이다. `check-licenses.mjs`가 이름과 정확한 버전으로 허용하고, 버전이 바뀌면 실패한다. 그때 다시 심사한다. 빌드 전용 예외는 `check-dist.mjs`가 산출물에 없음을 확인한다([웹 UI 판정 5](docs/design/rulings/web-ui-v02.md#판정-5-생성기-전용-라이선스-예외), [2차 보충](docs/design/rulings/web-ui-v02.md#보충2026-12-14-2차-ui-컴포넌트-라이브러리-채택)).
 
-| 패키지 | 끌어오는 도구 | 라이선스와 판정 |
-|---|---|---|
-| `argparse@2.0.1` | `openapi-typescript` → `@redocly/openapi-core` → `js-yaml` | Python-2.0. 허용형 PSF 조건이고 카피레프트가 아니다. |
-| `type-fest@4.41.0` | `openapi-typescript` → `parse-json` | MIT OR CC0-1.0. MIT를 고른다. |
+| 패키지 | 끌어오는 도구 | 자리 | 라이선스와 판정 |
+|---|---|---|---|
+| `argparse@2.0.1` | `openapi-typescript` → `@redocly/openapi-core` → `js-yaml` | 생성기 전용 | Python-2.0. 허용형 PSF 조건이고 카피레프트가 아니다. |
+| `type-fest@4.41.0` | `openapi-typescript` → `parse-json` | 생성기 전용 | MIT OR CC0-1.0. MIT를 고른다. |
+| `lightningcss@1.33.0`과 플랫폼별 바이너리 11개 | `@tailwindcss/vite` → `@tailwindcss/node` | 빌드 전용 | MPL-2.0. 파일을 고치지 않고 배포물에 넣지 않는다. 만들어진 CSS는 이 도구의 파일이 아니다. |
+| `tslib@2.9.1` | `@radix-ui/react-dialog` → `react-remove-scroll` 계열 | 런타임 | 0BSD. 고지 의무도 없는 BSD 계열 허용형이다. 고지 파일에는 적는다. |
+| `tslib@2.8.1` | `@tailwindcss/oxide-wasm32-wasi`(묶음 안) | 빌드 전용, 선택 | 0BSD. Tailwind의 WASM 대체 경로다. |
+| `pretendard@1.3.9` | 직접 | 런타임(글꼴) | OFL-1.1. 글꼴 파일을 고치지 않으므로 예약 글꼴 이름 조건에 걸리지 않는다. 글꼴만 따로 팔지 않고, 고지를 스타일시트 주석과 고지 파일에 둔다. |
+
+`graceful-fs`는 4.2.12부터 BlueOak-1.0.0이다. Tailwind 빌드 도구(`enhanced-resolve`)가 끌어오므로 `web/package.json`의 `overrides`로 4.2.11(ISC)에 고정한다.
