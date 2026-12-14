@@ -87,8 +87,8 @@ ID는 `00000000-0000-4000-8000-000000000<종류><번호>` 꼴이다. 종류 한 
 | 대상 | 내용 |
 |---|---|
 | 조직 | `0a1` hanbit-labs(데이터 전부), `0a2` sandbox(빈 조직: 빈 상태) |
-| 서버 | `101`~`103` Ready(workload·builder, workload, edge), `104` Degraded(디스크), `105` Unknown, `106` Pending, `107` Lost, `108` Decommissioned |
-| 클러스터 | `201` prod-k3s Ready, `202` staging-k3s Progressing, `203` analytics-k8s Degraded |
+| 서버 | `101`~`103` Ready(workload·builder, workload, edge), `104` Degraded(디스크), `105` Unknown, `106` Pending, `107` Lost, `108` Decommissioned, `109`~`10b` seoul-k3s-01~03 Ready(prod-k3s 노드) |
+| 클러스터 | `201` prod-k3s Ready(노드 `109`~`10b`), `202` staging-k3s Progressing(노드 `105`와 인벤토리 밖 노드 둘), `203` analytics-k8s Degraded(인벤토리 밖 노드). 노드가 인벤토리 서버면 서버·클러스터 화면이 서로 링크한다 |
 | 프로젝트·환경 | `301` storefront(`401` production, `402` staging), `302` internal-tools(`403` production, `404` staging), `303` batch-jobs(`405` production, 앱 없음) |
 | 앱 | `501` web Ready, `502` api Progressing(배포 중), `503` admin Degraded(OOMKilled), `504`·`505` staging의 web·api(`505`는 마지막 배포가 빌드 실패), `506` wiki, `507` status-page Mixed, `508` wiki Pending(첫 배포 전) |
 | 작업 | `801` Shift(진행 중: 스트림이 열린 채 줄이 이어진다), `802` Succeeded, `803` Failed(`E-BUILD-001`), `804` RetryWait, `806` Queued, `807` PartiallyApplied, `808` Cancelled |
@@ -151,40 +151,42 @@ web/
 │   ├── api/                # 생성 타입, 타입 있는 클라이언트, 오류, NDJSON, 페이지 넘김
 │   ├── session/            # cookie(출하) / dev-bearer(개발 전용)
 │   ├── router/             # 해시 라우트 표, useRoute, navigate, <Link>
-│   ├── app/                # App(인증 흐름), Shell·Frame·AppSidebar·Breadcrumbs, 공개 상태 표지, 테마·언어 전환, 화면 표
+│   ├── app/                # App(인증 흐름), Shell·Frame·AppSidebar·Breadcrumbs(대상 이름), 공개 상태 표지, 테마·언어 전환, 화면 표
 │   ├── components/
 │   │   ├── ui/             # shadcn/ui 소스(button, card, sidebar, sheet, dropdown-menu, table …)
-│   │   └── *.tsx           # 우리 공통 부품(PageHeader, ProblemCard, EmptyState, NextStep, PhaseBadge, Facts, Command …)
+│   │   └── *.tsx           # 우리 공통 부품(아래 「공통 부품」)
 │   ├── hooks/              # useApi(로딩·오류·완료와 요청 취소), use-mobile(sidebar용)
 │   ├── i18n/               # 한국어·영어 문구(screens/에 화면별 문구)
-│   ├── lib/                # cn(utils), CSP nonce 전달(csp-nonce), 상태 색(phase)
+│   ├── lib/                # cn(utils), CSP nonce 전달(csp-nonce), 상태 색(phase), 화면에 보이는 CLI 명령(cli)
 │   ├── styles/globals.css  # Tailwind 진입점과 디자인 토큰(밝은·어두운 테마)
 │   └── pages/
-│       ├── sc01-overview/  # 참조 화면(완성): Page, 순수 집계, 시험
-│       ├── sc02-projects/ … sc08-change-plan/   # 스텁
+│       ├── sc01-overview/ … sc08-change-plan/   # 화면마다 Page, 순수 함수, 시험
 │       ├── sc11-setup/     # 정적 설치 안내(API 호출 0)
 │       ├── login/
 │       └── not-found/
-└── test/                   # 시험 도우미: 가짜 fetch, 픽스처, 렌더링
+└── test/                   # 시험 도우미: 가짜 fetch, 픽스처(fixtures.ts 하나), 렌더링
 ```
 
 v0.2 화면과 상태는 다음과 같다.
 
 | 화면 | 경로 | 상태 | 부르는 작업 |
 |---|---|---|---|
-| SC-01 개요·인벤토리 | `#/` | **완성(참조 화면)** | `listOrg`·`getAccess`(셸), `listServer`, `listCluster` |
-| SC-02 프로젝트·환경 | `#/orgs/:org/projects`, `…/projects/:project/envs/:env` | 스텁 | `listProject`, `listEnv`, `getEnv`, `listApp` |
-| SC-03 앱·서비스 상세 | `…/envs/:env/apps/:app`, `…/releases/:release` | 스텁 | `getApp`, `listRelease`, `listAssignment`, `getRelease` |
-| SC-04 서버·클러스터 | `#/orgs/:org/servers[/:server]`, `#/orgs/:org/clusters/:cluster` | 스텁 | `listServer`, `listCluster`, `getServer`, `getCluster` |
-| SC-05 배포 진행 | `#/operations[?org=&app=]`, `#/operations/:operation` | 스텁 | `listOperations`, `getOperation`, `streamOperation` |
-| SC-06 로그 | `…/apps/:app/logs` | 스텁 | `getAppLogs` |
-| SC-08 변경 차이 검토 | `#/change-plans/:plan` | 스텁 | `getChangePlan` |
+| SC-01 개요·인벤토리 | `#/` | 완성 | `listOrg`·`getAccess`(셸), `listServer`, `listCluster` |
+| SC-02 프로젝트·환경 | `#/orgs/:org/projects`, `…/projects/:project/envs/:env` | 완성 | `listProject`, `listEnv`, `getProject`, `getEnv`, `listApp`, `listRelease` |
+| SC-03 앱·서비스 상세 | `…/envs/:env/apps/:app`, `…/releases/:release` | 완성 | `getApp`, `listRelease`, `listRevision`, `listAssignment`, `getRelease`, `listTarget` |
+| SC-04 서버·클러스터 | `#/orgs/:org/servers[/:server]`, `#/orgs/:org/clusters/:cluster` | 완성 | `listServer`, `listCluster`, `getServer`, `getCluster` |
+| SC-05 배포 진행 | `#/operations[?org=&app=]`, `#/operations/:operation` | 완성 | `listOperations`, `getOperation`, `streamOperation`, `getApp`, `getRelease`, `listRoute` |
+| SC-06 로그 | `…/apps/:app/logs` | 완성 | `getApp`, `getAppLogs` |
+| SC-08 변경 차이 검토 | `#/change-plans/:plan` | 완성 | `getChangePlan`, 대상 이름용 `getApp`·`getServer`·`getCluster`·`getProject`·`getEnv` |
 | SC-11 설치 안내 | `#/setup` | 완성(정적) | 없음(R-3) |
 | SC-07 공개 상태 표지 | 공통 틀 | 완성 | `getAccess`(이동할 때마다 다시 읽음) |
+| 빵부스러기 | 공통 틀 | 완성 | `getProject`·`getEnv`·`getApp`·`getServer`·`getCluster`(이름 표시, 클라이언트마다 캐시) |
+
+v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubPage`, `stub.*` 문구)은 지웠다.
 
 ## 화면 추가 규칙
 
-스텁 화면을 구현하거나 새 화면을 더할 때 이 절을 따른다. `src/pages/sc01-overview`가 본보기다.
+새 화면을 더하거나 화면을 고칠 때 이 절을 따른다. 요약 화면은 `src/pages/sc01-overview`, 상세 화면은 `sc03-app`, 목록·스트림 화면은 `sc05-operations`가 본보기다.
 
 ### 파일 위치
 
@@ -194,7 +196,7 @@ v0.2 화면과 상태는 다음과 같다.
    - `XxxPage.tsx`: 컴포넌트. `PageProps<"라우트 이름">`을 받는다. 스타일은 Tailwind 클래스로 쓴다.
    - `xxx.ts`: 불러오기·집계 같은 순수 함수.
    - `XxxPage.test.tsx`: 시험.
-4. **문구.** 한 화면에서만 쓰는 문구는 `src/i18n/screens/<화면>.ts`에, 여러 화면이 함께 쓰는 문구는 `src/i18n/messages.ts`에 둔다. 화면 파일의 키는 그 파일의 `PREFIXES` 중 하나로 시작해야 하고, 다른 표의 키와 겹치면 안 된다(`messages.test.ts`가 막는다). `ko`에 키를 더하면 `en`에도 같은 키가 필요하다(tsc가 막는다). 한국어·영어를 함께 쓴다. phase·kind·오류 코드·명령·시각 같은 기계 값은 번역하지 않는다.
+4. **문구.** 한 화면에서만 쓰는 문구는 `src/i18n/screens/<화면>.ts`에, 여러 화면이 함께 쓰는 문구는 `src/i18n/messages.ts`에 둔다. 화면 파일의 키는 그 파일의 `PREFIXES` 중 하나로 시작해야 하고, 다른 표의 키와 겹치면 안 된다(`messages.test.ts`가 막는다). `ko`에 키를 더하면 `en`에도 같은 키가 필요하다(tsc가 막는다). 쓰는 법은 아래 「문구 규칙」이다.
 5. **링크.** 화면 사이 이동은 `<Link to={{ name: "server", params: { org, server } }}>`로만 한다. 문자열 `href`는 쓰지 않는다.
 
 ### API 부르기
@@ -216,7 +218,7 @@ v0.2 화면과 상태는 다음과 같다.
 
 - **목록.** 여러 페이지를 합칠 때는 `collectPages`를 쓴다. 상한에 걸려 `complete: false`이면 화면에 「일부만 집계」를 밝힌다.
 - **스트림.** NDJSON(`streamOperation`, `getAppLogs`)은 `client.stream(path, { path, query, signal })`을 `for await`로 읽는다. `end` 레코드에서 멈춘다. `end` 없이 끊기면 `ApiError(kind: "protocol")`가 난다. `reason: revoked`는 세션 회수나 대상 교체이므로 그 사유를 보여 준다.
-- **스키마 타입.** `src/api/types.ts`에서 가져온다. `schema.d.ts`는 손으로 고치지 않는다. OpenAPI가 바뀌면 `npm run generate`를 돌리고 결과를 같은 커밋에 넣는다.
+- **스키마 타입.** `src/api/types.ts`에서 가져온다. 화면 폴더에 같은 타입의 별칭(`type X = components["schemas"]…`)을 따로 두지 않는다. 필요한 타입이 없으면 `types.ts`에 더한다. `schema.d.ts`는 손으로 고치지 않는다. OpenAPI가 바뀌면 `npm run generate`를 돌리고 결과를 같은 커밋에 넣는다.
 - **세션과 헤더.** 클라이언트가 처리한다. 화면은 세션·토큰·헤더를 다루지 않는다. 401은 클라이언트가 셸에 알리고, 셸이 로그인 화면으로 돌린다.
 
 ### 처리할 상태
@@ -227,32 +229,76 @@ v0.2 화면과 상태는 다음과 같다.
 |---|---|
 | 로딩 | `<Loading>`(`role="status"`) |
 | 오류 | `<ProblemCard>`. 제목, 안정 코드(`E-…`), HTTP 상태, 요청 ID, 서버가 준 다음 조치, 다시 시도 버튼 |
-| 빈 상태 | `<EmptyState command="codename …">`. 왜 비었는지와 다음에 할 일(05 §1) |
+| 빈 상태 | `<EmptyState command={cli.…}>`. 왜 비었는지와 다음에 할 일(05 §1) |
 | 완료 | 데이터 |
 
 - **경로 바뀜.** `useApi`가 이전 요청을 취소하고, 늦게 온 응답을 버린다. 페이지는 경로마다 새로 마운트된다.
 - **접근성.** `PageHeader`의 `h1` 하나, 표에는 `caption`과 `th scope="col"`, 상태는 글자와 색을 함께 쓴다(`PhaseBadge`). 폼은 `ImeSafeForm`을 쓴다. 한국어 조합 중 Enter로 제출되지 않는다.
 - **모양.** 디자인 규칙은 아래 「디자인 규칙」을 따른다.
-- **시험.** `test/render.tsx`의 `renderPage`에 가짜 API 경로(`"GET /api/v1/…"`)를 주고 로딩·완료·빈 상태·오류(코드 표시와 다시 시도)를 확인한다. 픽스처는 `test/fixtures.ts`의 생성 타입 기반 함수로 만든다.
+- **시험.** `test/render.tsx`의 `renderPage`에 가짜 API 경로(`"GET /api/v1/…"`)를 주고 로딩·완료·빈 상태·오류(코드 표시와 다시 시도)를 확인한다. 픽스처는 아래 「시험 픽스처」를 따른다.
 - **눈으로 확인.** `npm run dev:mock`으로 네 상태를 직접 본다. 로딩은 `slow`, 빈 상태는 `empty`(또는 sandbox 조직), 오류는 `fail` 시나리오다(「개발용 목 API」). 목에 없는 데이터가 필요하면 「목에 데이터·작업 더하기」를 따른다.
 
 ### 디자인 규칙
 
-어두운 관리 콘솔(안쪽 사이드바, 빵부스러기 상단 막대, 카드, 표)이 기본 모양이다. SC-01 개요가 본보기다.
+어두운 관리 콘솔(안쪽 사이드바, 빵부스러기 상단 막대, 카드, 표)이 기본 모양이다. 모든 화면이 아래 「공통 부품」으로 같은 모양을 낸다.
 
 - **테마.** 어두운 테마가 기본이다(`index.html`의 `<html class="dark">`). 밝은 테마는 상단 버튼으로 바꾸고, 선택은 탭 메모리에만 둔다(`src/app/theme.ts`). 시스템 설정과 저장소는 쓰지 않는다.
 - **색.** `globals.css`의 토큰 클래스만 쓴다. `bg-card`, `text-muted-foreground`, `border` 같은 shadcn 토큰과 상태 토큰 `success`·`warning`·`info`·`destructive`다. `text-zinc-400`, `#…` 같은 값을 직접 적지 않는다. 두 테마에서 함께 확인한다.
-- **글꼴.** 본문은 Pretendard(`font-sans`), 기계 값(ID·phase·명령·경로)은 `font-mono`다. 한국어 줄바꿈은 `globals.css`의 `word-break: keep-all`이 맡는다.
-- **머리.** 화면은 `PageHeader`로 시작한다. `icon`(lucide 아이콘), `screen`(화면 ID), `description`, `actions`(새로 고침은 `Button variant="outline" size="sm"` + `RefreshCw`)를 준다.
+- **글꼴.** 본문은 Pretendard(`font-sans`), 기계 값(ID·phase·명령·경로)은 `font-mono`다. `--font-mono`는 일반 `monospace`를 Pretendard보다 앞에 둔다. 이름 있는 고정폭 글꼴이 없는 기기에서도 라틴 문자는 고정폭으로, 한글만 Pretendard로 그린다. 한국어 줄바꿈은 `globals.css`의 `word-break: keep-all`이 맡는다.
+- **머리.** 화면은 `PageHeader`로 시작한다. `icon`(lucide 아이콘), `screen`(화면 ID), `description`, `actions`(`RefreshButton`, 보조 화면은 `HeaderLink`)를 준다. 대상 하나를 보는 화면(환경·앱·릴리스·로그·서버·클러스터·작업·계획)은 제목이 대상 이름이고, 상태는 `badges`, 상위 화면은 `back`이다.
+- **빵부스러기.** 상단 막대는 조직 › 프로젝트 › 환경 › 앱, 또는 조직 › 서버·클러스터 › 대상을 이름으로 보인다(`src/app/Breadcrumbs.tsx`). 이름은 API 클라이언트마다 캐시하고, 읽지 못하면 줄인 ID를 보인다.
 - **묶음.**
-  - 정보 묶음은 `Card`(`CardHeader`·`CardTitle`·`CardDescription`·`CardContent`)다. 이름·값 목록은 `Facts`다.
-  - 목록은 `Card` 안의 `Table`이다. `caption`(필요하면 `sr-only`)과 `th scope="col"`을 둔다.
-  - 숫자 요약은 SC-01의 `StatCard`, 상태는 `PhaseBadge`, 수는 `Badge`다.
-  - 빈 상태는 `EmptyState`, 다음 할 일은 `NextStep`(명령이 있으면 `command`), 오류는 `ProblemCard`(`Alert variant="destructive"`)다. 로딩은 `Loading`(스피너 + 뼈대)이다.
+  - 정보 묶음은 `Section`이다. 이름·값 목록은 `Facts`다. `Card`를 직접 쓰는 곳은 묶음이 아닌 SC-01 `StatCard`, SC-06 조회 조건, SC-11 안내, 로그인뿐이다.
+  - 목록은 `Section flush` 안의 `DataTable`이다. 수는 `Section`의 `count`(읽을 글자는 `countLabel`)다.
+  - 숫자 요약은 SC-01의 `StatCard`, API phase는 `PhaseBadge`, phase가 아닌 상태는 `ToneBadge`다.
+  - 빈 상태는 `EmptyState`, 다음 할 일은 `NextStep`(명령은 `cli.*`), 오류는 `ProblemCard`(`Alert variant="destructive"`)다. 로딩은 `Loading`(스피너 + 뼈대)이다.
 - **아이콘.** `lucide-react`에서 이름으로 가져온다(`import { Server } from "lucide-react"`). 글자 없이 아이콘만 있는 버튼에는 `sr-only` 글자를 넣는다. 장식 아이콘은 lucide가 `aria-hidden`을 붙인다.
 - **버튼.** `Button`의 `variant`로 고른다. 주요 동작은 `default`, 보조는 `outline`, 도구 막대는 `ghost`, 아이콘만은 `size="icon-sm"`이다. 화면 이동은 `<Button asChild><Link …/></Button>`이다.
-- **간격.** 화면 본문은 `Shell`이 `max-w-6xl`과 여백을 준다. 화면 안의 묶음은 `gap-6`, 카드 안은 shadcn 기본 간격을 그대로 쓴다.
+- **간격.** 화면 본문은 `Shell`이 `max-w-6xl`과 여백을 준다. 화면 안의 묶음은 `gap-6`, `Section` 안은 `SectionBody`(`p-5`, `gap-4`)가 맞춘다.
 - **좁은 화면.** 768px 아래에서 사이드바는 시트가 된다. 표는 가로로 스크롤된다. 카드 격자는 `sm:`·`xl:` 열 수와 `@container`로 크기를 맞춘다.
+
+### 공통 부품
+
+`src/components/*.tsx`에 있다. 화면 폴더에 같은 역할의 부품을 새로 만들지 않는다. 변형이 필요하면 공통 부품에 prop을 더한다.
+
+| 부품 | 언제 쓰나 |
+|---|---|
+| `PageHeader` | 모든 화면의 머리. `title`, `screen`, `description`, `icon`, `badges`, `back`(상위 화면), `actions` |
+| `HeaderLink`, `RefreshButton` | 머리의 보조 화면 링크(로그, 배포 작업 등)와 새로 고침 |
+| `Section`, `SectionBody`, `SectionNote` | 화면 안의 묶음. 제목·설명·`icon`·`count`·`aside`(묶음 오른쪽의 상태 표시)를 받는다. 표만 담으면 `flush`, 안쪽 묶음은 `level={3}`. 덧붙이는 한 줄 설명은 `SectionNote` |
+| `DataTable` | 모든 표. `caption`(화면에서는 숨김), `columns`(`label`, `align`, `hidden`=`sr-only` 열 제목). 묶음 밖이나 `SectionBody` 안의 표는 `framed`, 좁은 화면 가로 스크롤 기준은 `minWidth` |
+| `Facts` | 이름·값 목록(요약 묶음) |
+| `ConditionsTable`, `ConditionsSection` | API `conditions`. 비어 있고 `none` 문구가 없으면 묶음을 그리지 않는다 |
+| `PhaseBadge`, `ToneBadge` | API phase는 글자 그대로 `PhaseBadge`로 보인다(색·아이콘은 `src/lib/phase.ts`의 한 표). 「확인 필요」「실시간」「되돌릴 수 없음」처럼 phase가 아닌 상태는 `ToneBadge tone="ok\|progress\|warn\|bad\|neutral"` |
+| `TextLink`, `RowLink` | 본문 링크, 표 행 끝의 「… 보기」 링크. 둘 다 `<Link>` 위에 있다 |
+| `Code`, `Dash`, `YesNo`, `Ident`, `Time` | 기계 값(`font-mono`), 값 없음(—), 예·아니요(글자+아이콘), UID(줄여 보이고 전체는 `title`), 시각(절대·상대·둘 다, 시간대 포함) |
+| `UntrustedText` | API가 준 이름·메시지·로그. 텍스트로만 그린다 |
+| `EmptyState`, `NextStep`, `NextSteps`, `Command` | 빈 상태, 다음 할 일(여럿이면 `NextSteps`로 묶는다), 복사할 명령. 명령 문자열은 아래 「CLI 명령」을 따른다 |
+| `PartialNote` | `collectPages`가 상한에 걸려 일부만 읽은 목록 |
+| `AsyncContent`, `Loading`, `ProblemCard` | 요청의 로딩·오류·빈 상태·완료 |
+
+### 문구 규칙
+
+- **말투.** 한국어는 「…합니다」체로 쓴다. 안내는 주어 없이 할 일을 쓴다(「CLI에서 계획을 만들어 검토한 뒤 적용합니다」). 영어는 같은 뜻의 평서문이다.
+- **용어.** operation은 작업, placement는 배치, target은 대상, release는 릴리스, revision은 리비전, change plan은 계획이다. 화면 이름(`screen.*`)도 이 용어를 따른다.
+- **같은 자리는 같은 말.** phase 열 제목은 「상태」(영어 `Phase`), 다른 화면으로 가는 링크는 「… 보기」(영어 `Open …`), 상위 화면으로 돌아가는 링크는 그 화면 이름이다.
+- **기계 값은 번역하지 않는다.** phase·kind·reason·오류 코드·명령·경로·ID는 원문 그대로다. 시각은 절대 시각과 시간대를 함께 보인다(05 §10).
+- **쓰지 않는 키는 지운다.** 화면을 고쳐 키가 남으면 `ko`·`en`에서 함께 지운다.
+
+### CLI 명령
+
+웹은 조회 전용이라 변경은 복사할 명령으로 안내한다. 화면에 보이는 명령은 모두 `src/lib/cli.ts`의 `cli.*`로 만든다. 화면에 명령 문자열을 직접 쓰지 않는다.
+
+- **근거는 구현이다.** 모양은 설계 문서의 예가 아니라 `internal/client/cli`를 따른다. ID는 UUID이고(이름 아님), 마지막 경로 ID는 위치 인자, 범위는 `--org`·`--project`·`--environment`다. plan-apply 명령은 `--dry-run --from-stdin < 본문.json`으로 계획만 만들고, 적용은 `codename plan apply <plan-id> --if-match '"<digest>"'`다. 앱이 없는 환경의 첫 단계는 `spec apply`다(`app deploy`는 있는 앱만 받는다).
+- **화면 값은 검사해서 넣는다.** 형식이 맞지 않는 ID·digest·서비스 이름은 `<org-id>` 같은 자리표시자가 된다. URL이나 API가 준 글자가 복사한 명령을 타고 셸에 들어가지 않는다.
+- **새 명령.** `cli.ts`에 빌더를 더하고 `cli.test.ts`에 시험을 더한다. 빌드한 `codename`으로 실행해 사용법 오류(종료 2)가 나지 않는지 확인한다.
+
+### 시험 픽스처
+
+- **한 파일.** 화면 시험의 픽스처는 모두 `test/fixtures.ts`에 둔다. 화면 폴더에 `testdata.ts` 같은 파일을 만들지 않는다.
+- **고정값.** 시각은 `T0`·`T1`, ID는 `ORG_ID`·`PROJECT_ID`·`ENV_ID`·`APP_ID`·`OP_ID`·`PLAN_ID` 같은 상수, 경로는 `ENV_PATH`·`APP_PATH`·`OP_PATH`를 쓴다.
+- **빌더.** `server`, `cluster`, `project`, `environment`, `application`, `release`, `operation`, `logRecord` 같은 함수가 생성 타입을 돌려준다. 바꿀 값만 인자나 `…With` 변형으로 준다. 새 빌더도 생성 타입을 돌려주고 기본값은 최소로 둔다.
+- **가짜 API.** 응답은 `test/fake-fetch.ts`의 `json`·`problem`·`ndjson`, 렌더링은 `test/render.tsx`의 `renderPage`·`renderApp`·`click`·`settle`이다. 등록하지 않은 경로는 404 `E-TEST-404`다.
 
 ### shadcn/ui 부품 더하기
 
