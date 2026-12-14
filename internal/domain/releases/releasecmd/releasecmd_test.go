@@ -233,6 +233,11 @@ func TestOnlyARunningDecisionAddsAReviewedStep(t *testing.T) {
 func TestRecordAppendsStartedRunsAndAdvancesStoredRuns(t *testing.T) {
 	l := ledger(idempotentMigrate)
 	start := decide(t, l, Request{Operation: current, Placement: first, Command: idempotentMigrate})
+	noDigest := start.Run
+	noDigest.Digest = work.Digest{}
+	if err := l.Record(noDigest); !errors.Is(err, errcode.RUN002) || len(l.Runs) != 0 {
+		t.Fatalf("recorded a run without a command digest: %+v, %v", l.Runs, err)
+	}
 	if err := l.Record(start.Run); err != nil || len(l.Runs) != 1 || l.Runs[0] != start.Run {
 		t.Fatalf("record start: %+v, %v", l.Runs, err)
 	}

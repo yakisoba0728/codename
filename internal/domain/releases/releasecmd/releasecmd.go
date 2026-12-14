@@ -285,7 +285,7 @@ func (l Ledger) validate(digest work.Digest, idempotent bool) error {
 	for index, run := range l.Runs {
 		number := uint64(index) + 1
 		if run.Number != number || run.ID != work.ReleaseRunID(l.Organization, l.Application, l.Revision, number) ||
-			run.Operation == (work.ID{}) || run.Placement == (work.ID{}) || !run.Phase.valid() {
+			run.Operation == (work.ID{}) || run.Placement == (work.ID{}) || run.Digest == (work.Digest{}) || !run.Phase.valid() {
 			return errcode.RUN002
 		}
 		if run.Digest != digest || run.Idempotent != idempotent {
