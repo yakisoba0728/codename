@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/codename-dev/codename/internal/cp/rest/internal/representation"
+	"github.com/codename-dev/codename/internal/cp/rest/pagination"
 	"github.com/codename-dev/codename/internal/domain/identity"
 	"github.com/codename-dev/codename/internal/domain/policy"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
@@ -130,9 +131,9 @@ func (s *strictServer) page(ctx context.Context, action string, filter any, size
 
 func (s *strictServer) pageMAC(binding, payload []byte) []byte {
 	mac := hmac.New(sha256.New, s.deps.HierarchyCursorKey[:])
-	mac.Write([]byte("codename/hierarchy-pagination/v1"))
-	mac.Write(binding)
-	mac.Write(payload)
+	pagination.WriteField(mac, "codename/hierarchy-pagination/v1")
+	pagination.WriteField(mac, binding)
+	pagination.WriteField(mac, payload)
 	return mac.Sum(nil)
 }
 

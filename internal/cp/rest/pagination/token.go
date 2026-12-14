@@ -19,7 +19,7 @@ type Binding struct {
 
 func (b Binding) tag(position []byte) []byte {
 	mac := hmac.New(sha256.New, b.Key[:])
-	_, _ = mac.Write([]byte(b.Domain))
+	WriteField(mac, b.Domain)
 	ref := b.Scope.Ref()
 	for _, id := range []work.ID{ref.InstallationID, ref.OrganizationID, ref.ProjectID, ref.EnvironmentID,
 		b.Filter, work.ID(b.Scope.Subject().ID())} {
