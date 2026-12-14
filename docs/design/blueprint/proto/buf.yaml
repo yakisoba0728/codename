@@ -1,0 +1,21 @@
+version: v2
+modules:
+  - path: .
+lint:
+  use:
+    - STANDARD
+  ignore_only:
+    RPC_REQUEST_STANDARD_NAME:
+      - codename/agent/v1/agent.proto
+    RPC_RESPONSE_STANDARD_NAME:
+      - codename/agent/v1/agent.proto
+breaking:
+  use:
+    - FILE
+    - FIELD_NO_DELETE_UNLESS_NAME_RESERVED
+    - FIELD_NO_DELETE_UNLESS_NUMBER_RESERVED
+  ignore_only:
+    # D-028이 이전 proof 필드를 교체하고 이름과 번호를 모두 예약한다.
+    FIELD_NO_DELETE:
+      - codename/agent/v1/agent.proto
+      - codename/agent/v1/enrollment.proto

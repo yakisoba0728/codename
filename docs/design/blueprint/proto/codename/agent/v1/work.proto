@@ -1,0 +1,332 @@
+syntax = "proto3";
+
+package codename.agent.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/codename-dev/codename/internal/gen/agent/v1;agentv1";
+
+enum TargetKind {
+  TARGET_KIND_UNSPECIFIED = 0;
+  TARGET_KIND_SERVER = 1;
+  TARGET_KIND_CLUSTER = 2;
+}
+
+enum AgentRole {
+  AGENT_ROLE_UNSPECIFIED = 0;
+  AGENT_ROLE_WORKLOAD = 1;
+  AGENT_ROLE_EDGE = 2;
+  AGENT_ROLE_BUILDER = 3;
+  AGENT_ROLE_CLUSTER_CONNECTOR = 4;
+}
+
+enum Action {
+  ACTION_UNSPECIFIED = 0;
+  ACTION_ENSURE_REVISION = 1;
+  ACTION_SET_REPLICAS = 2;
+  ACTION_RETIRE_REVISION = 3;
+  ACTION_ENSURE_VOLUME = 4;
+  ACTION_APPLY_ROUTE = 5;
+  ACTION_RUN_BUILD = 6;
+  ACTION_DELIVER_SECRET = 7;
+  ACTION_APPLY_AGENT_UPGRADE = 8;
+  ACTION_ENSURE_TUNNEL_CONNECTOR = 9;
+  ACTION_RETIRE_TUNNEL_CONNECTOR = 10;
+}
+
+// 서명 대상 바이트의 필드 순서는 청사진 §6이 정한다.
+message SignedEnvelope {
+  string installation_id = 1;
+  string org_id = 2;
+  string project_id = 3;
+  string environment_id = 4;
+  string agent_id = 5;
+  TargetKind target_kind = 6;
+  string target_id = 7;
+  AgentRole role = 8;
+  Action action = 9;
+  bytes input_digest = 10;
+  uint64 policy_generation = 11;
+  uint64 enrollment_generation = 12;
+  uint64 trust_generation = 13;
+  string operation_id = 14;
+  uint32 step = 15;
+  uint64 sequence = 16;
+  google.protobuf.Timestamp issued_at = 17;
+  google.protobuf.Timestamp expires_at = 18;
+  string key_id = 19;
+  bytes signature = 20;
+  bytes work_digest = 21;
+  bytes nonce = 22;
+  uint64 lease_fence = 23;
+  WorkInput input = 24;
+  uint32 signing_format = 25;
+  uint32 protocol_version = 26;
+  uint64 resource_generation = 27;
+  WorkScope scope = 28;
+  string resource_id = 29;
+  uint64 resource_fence = 30;
+  uint32 attempt = 31;
+}
+
+enum WorkScope {
+  WORK_SCOPE_UNSPECIFIED = 0;
+  WORK_SCOPE_INSTALLATION = 1;
+  WORK_SCOPE_ORGANIZATION = 2;
+  WORK_SCOPE_PROJECT = 3;
+  WORK_SCOPE_ENVIRONMENT = 4;
+}
+
+message WorkInput {
+  oneof action {
+    EnsureRevision ensure_revision = 1;
+    SetReplicas set_replicas = 2;
+    RetireRevision retire_revision = 3;
+    EnsureVolume ensure_volume = 4;
+    ApplyRoute apply_route = 5;
+    RunBuild run_build = 6;
+    DeliverSecret deliver_secret = 7;
+    ApplyAgentUpgrade apply_agent_upgrade = 8;
+    EnsureTunnelConnector ensure_tunnel_connector = 9;
+    RetireTunnelConnector retire_tunnel_connector = 10;
+  }
+}
+
+message EnsureRevision {
+  string application_id = 1;
+  string service_id = 2;
+  string revision_id = 3;
+  string placement_id = 4;
+  uint32 slot = 5;
+  ImageReference image = 6;
+  WorkloadSettings settings = 7;
+  repeated SecretVersionRef secrets = 8;
+  repeated VolumeMount volumes = 9;
+  repeated ServicePort ports = 10;
+  KubernetesRevisionStage kubernetes_stage = 11;
+  // SHIFT와 RESTART는 현재 안정 Service 선택자와 이 리비전을 대조한다.
+  string expected_active_revision_id = 12;
+  // 같은 리비전에서 다른 순번은 새 인스턴스 교체를 뜻한다. 기본 순번은 0이다.
+  uint64 restart_ordinal = 13;
+  // Kubernetes 복제 수 2~100은 협상한 커넥터에만 전달한다. 생략하면 기존 1개다.
+  uint32 kubernetes_replicas = 14;
+}
+
+enum KubernetesRevisionStage {
+  KUBERNETES_REVISION_STAGE_UNSPECIFIED = 0;
+  KUBERNETES_REVISION_STAGE_PREPARE = 1;
+  KUBERNETES_REVISION_STAGE_SHIFT = 2;
+  KUBERNETES_REVISION_STAGE_RESTART = 3;
+}
+
+message ImageReference {
+  string repository = 1;
+  bytes digest = 2;
+  string credential_version_id = 3;
+}
+
+message WorkloadSettings {
+  uint64 cpu_request_millis = 1;
+  uint64 memory_request_bytes = 2;
+  uint64 cpu_limit_millis = 3;
+  uint64 memory_limit_bytes = 4;
+  repeated EnvironmentEntry environment = 5;
+  ProbeSpec readiness = 6;
+  ProbeSpec liveness = 7;
+  ProbeSpec startup = 8;
+  string namespace = 9;
+  string availability = 10;
+  // K의 같음 비교 제약이다. 키 순으로 정렬하고 중복 키는 거부한다.
+  repeated NodeLabel required_node_labels = 11;
+}
+
+message NodeLabel {
+  string key = 1;
+  string value = 2;
+}
+
+message EnvironmentEntry {
+  string key = 1;
+  string value = 2;
+}
+
+message ServicePort {
+  string name = 1;
+  uint32 port = 2;
+  string protocol = 3;
+}
+
+message ProbeSpec {
+  string http_path = 1;
+  uint32 port = 2;
+  uint32 interval_seconds = 3;
+  uint32 timeout_seconds = 4;
+}
+
+message VolumeMount {
+  string claim_id = 1;
+  string mount_path = 2;
+  bool read_only = 3;
+}
+
+message SetReplicas {
+  string application_id = 1;
+  string service_id = 2;
+  string revision_id = 3;
+  string placement_id = 4;
+  uint32 replicas = 5;
+  string namespace = 6;
+}
+
+message RetireRevision {
+  string application_id = 1;
+  string service_id = 2;
+  string revision_id = 3;
+  string placement_id = 4;
+  uint32 slot = 5;
+  string namespace = 6;
+  uint32 drain_timeout_seconds = 7;
+  // 은퇴시킬 인스턴스의 적용 순번이다.
+  uint64 restart_ordinal = 8;
+}
+
+message EnsureVolume {
+  string claim_id = 1;
+  uint64 size_bytes = 2;
+  string owner_service_id = 3;
+  uint32 uid = 4;
+  uint32 gid = 5;
+}
+
+message ApplyRoute {
+  string route_id = 1;
+  string group_id = 2;
+  string host = 3;
+  RouteProfile profile = 4;
+  bool remove = 5;
+  repeated BackendEndpoint backends = 6;
+  string namespace = 7;
+  string gateway_name = 8;
+  string gateway_namespace = 9;
+  string tls_secret_name = 10;
+  // 채택 기준에서 처음 전환할 때 쓰는 현재 전체 구성의 SHA-256이다. 일반 전환에서는 비운다.
+  bytes expected_route_transition_digest = 11;
+  // K Gateway 프로필의 승인 listener(sectionName)다. signer가 cluster_bindings에서 채우고 에지·터널은 비운다.
+  string gateway_listener = 12;
+}
+
+message BackendEndpoint {
+  string uid = 1;
+  string private_address = 2;
+  uint32 port = 3;
+  string service_name = 4;
+  BackendHealth health = 5;
+  // S-3: 세 값은 모두 있거나 모두 비운다. 비어 있는 기존 백엔드는 채택 근거가 되지 않는다.
+  string revision_id = 6;
+  string placement_id = 7;
+  string workload_target_id = 8;
+  // K 안정 Service의 포트 이름이다. K에서는 port를 0으로 두고, 에지·터널은 비운다.
+  string port_name = 9;
+}
+
+message BackendHealth {
+  ProbeKind kind = 1;
+  string path = 2;
+  uint32 port = 3;
+  uint32 http_success_min = 4;
+  uint32 http_success_max = 5;
+  uint32 interval_millis = 6;
+  uint32 timeout_millis = 7;
+  bool weak = 8;
+}
+
+enum ProbeKind {
+  PROBE_KIND_UNSPECIFIED = 0;
+  PROBE_KIND_HTTP = 1;
+  PROBE_KIND_TCP = 2;
+}
+
+enum RouteProfile {
+  ROUTE_PROFILE_UNSPECIFIED = 0;
+  ROUTE_PROFILE_EDGE = 1;
+  ROUTE_PROFILE_TUNNEL = 2;
+  ROUTE_PROFILE_GATEWAY = 3;
+  ROUTE_PROFILE_INGRESS = 4;
+}
+
+message RunBuild {
+  string build_pool_id = 1;
+  string artifact_id = 2;
+  string source_ref = 3;
+  string source_commit = 4;
+  bytes context_digest = 5;
+  string context_relative_path = 6;
+  string dockerfile_relative_path = 7;
+  string stage_target = 8;
+  ImageReference destination = 9;
+  repeated EnvironmentEntry build_args = 10;
+  repeated SecretVersionRef secrets = 11;
+  string source_connection_id = 12;
+  string repository_id = 13;
+  bool verify_git_membership = 14;
+}
+
+message SecretVersionRef {
+  string version_id = 1;
+  string purpose = 2;
+  string key = 3;
+  SecretDeliveryMode delivery = 4;
+}
+
+enum SecretDeliveryMode {
+  SECRET_DELIVERY_MODE_UNSPECIFIED = 0;
+  SECRET_DELIVERY_MODE_FILE = 1;
+  SECRET_DELIVERY_MODE_COMPAT = 2;
+}
+
+message DeliverSecret {
+  SecretVersionRef secret = 1;
+  string destination_ref = 2;
+  bytes sealed_value = 3;
+  bytes delivery_key_id = 4;
+  string secret_id = 5;
+}
+
+// age로 암호화하는 머리에서 아래 식별자를 모두 대조한다.
+message SecretDeliveryBinding {
+  string installation_id = 1;
+  string org_id = 2;
+  string agent_id = 3;
+  uint64 enrollment_generation = 4;
+  bytes delivery_key_id = 5;
+  string secret_id = 6;
+  string secret_version_id = 7;
+  string purpose = 8;
+  string operation_id = 9;
+  uint32 step = 10;
+  string target_id = 11;
+}
+
+message ApplyAgentUpgrade {
+  string release_version = 1;
+  bytes binary_digest = 2;
+  bytes tuf_metadata_digest = 3;
+}
+
+message EnsureTunnelConnector {
+  string tunnel_id = 1;
+  string group_id = 2;
+  ImageReference image = 3;
+  SecretVersionRef connector_token = 4;
+  bytes sealed_value = 5;
+  bytes delivery_key_id = 6;
+  string secret_id = 7;
+  string remote_tunnel_id = 8;
+  string reconnect_session_id = 9;
+}
+
+message RetireTunnelConnector {
+  string tunnel_id = 1;
+  string group_id = 2;
+  string keep_version_id = 3;
+}

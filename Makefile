@@ -5,7 +5,7 @@ SHELL := bash
 
 export GOWORK := off
 export GOTOOLCHAIN := local
-BLUEPRINT_DIR ?= $(abspath ../final/blueprint)
+BLUEPRINT_DIR ?= $(abspath docs/design/blueprint)
 export BLUEPRINT_DIR
 
 TOOL := ./scripts/lab/install-tool

@@ -9,7 +9,7 @@ source=
 if [ "$#" -eq 1 ]; then
     source=$(cd "$1" && pwd)
 elif [ "$#" -ne 0 ]; then
-    echo '사용법: test/contract/check.sh [--contracts-only] [/경로/final/blueprint]' >&2
+    echo '사용법: test/contract/check.sh [--contracts-only] [docs/design/blueprint]' >&2
     exit 2
 fi
 cd "$(dirname "$0")/../.."

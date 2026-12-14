@@ -2,10 +2,10 @@
 
 `make test-suite SUITE=pg`는 잠금 파일의 PostgreSQL 18.7 이미지를 B2 `testkit.Postgres`의 격리 컨테이너에서 loopback으로 열고, 설치용 로그인으로 goose Up/Down/Up을 실행한다. 갱신된 D-059 SQL을 실제 역할별 로그인으로 실행하고 권한 레지스트리를 카탈로그와 대조한다. 이후 pgx 풀 하나에서 커밋·롤백·취소 후 PID가 같고 범위가 지워졌는지, 정리가 불명인 연결이 폐기되는지, 조직 경계와 복합 FK가 거부되는지 검사한다.
 
-소스 스냅숏 이관과 생성 순서는 다음과 같다. `BLUEPRINT_DIR`에는 설계 작업 폴더의 `final/blueprint` 절대 경로를 넘긴다. QA4 시드는 같은 설계 작업 폴더의 `review/`에서 읽는다.
+소스 스냅숏 이관과 생성 순서는 다음과 같다. `BLUEPRINT_DIR`의 기본값은 저장소의 `docs/design/blueprint`다. QA4 시드(`seed*.sql`)의 원천은 저장소 밖 설계 작업 폴더의 `review/qa-scripts`다. `QA_SCRIPTS_DIR`로 그 경로를 넘기면 함께 비교·갱신하고, 없으면 저장소에 고정된 사본을 그대로 쓴다.
 
 ```sh
-make sync-postgres BLUEPRINT_DIR=/path/to/final/blueprint
+make sync-postgres
 make check-generated
 make test-suite SUITE=pg
 ```

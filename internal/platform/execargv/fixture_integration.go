@@ -76,7 +76,7 @@ const webhookPeerImage = "docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6e
 func FixtureDockerLabels() map[string]string {
 	namespace, _ := os.Readlink("/proc/self/ns/pid")
 	return map[string]string{
-		"codename.example/fixture-project":       "codename-paas",
+		"codename.example/fixture-project":       "codename",
 		"codename.example/fixture-owner-pid":     strconv.Itoa(os.Getpid()),
 		"codename.example/fixture-created-at":    strconv.FormatInt(time.Now().Unix(), 10),
 		"codename.example/fixture-pid-namespace": namespace,

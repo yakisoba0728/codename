@@ -3,6 +3,9 @@ workdir: .
 excludeFiles:
   # Local agent worktrees hold a second copy of the module; the go tool skips dot directories.
   - '/\.claude/'
+  # Design records and the web UI are not part of the Go module's package graph.
+  - '/docs/'
+  - '/web/'
   # The external cross-layer test needs the TUF package's test-only signing fixture.
   - '/internal/platform/update/signed_transition_test\.go$'
   # The integration fixture provisions Docker and seals synthetic connector material.

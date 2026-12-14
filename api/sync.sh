@@ -6,7 +6,7 @@ if [ "${1:-}" = --check ]; then
     shift
 fi
 if [ "$#" -ne 1 ]; then
-    echo '사용법: api/sync.sh [--check] /경로/final/blueprint' >&2
+    echo '사용법: api/sync.sh [--check] docs/design/blueprint' >&2
     exit 2
 fi
 source=$(cd "$1" && pwd)

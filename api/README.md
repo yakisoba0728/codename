@@ -1,8 +1,8 @@
 # REST·에이전트 계약
 
-`api/sync.sh /경로/final/blueprint`로 청사진의 OpenAPI·proto 및 서명 픽스처를 이관한다. 이 명령은 §5 작업표를 대조하고 CLI·MCP 기준 목록을 갱신한 뒤 코드를 생성하고 계약 게이트를 실행한다. 원천은 읽기 전용이다.
+`api/sync.sh docs/design/blueprint`로 청사진의 OpenAPI·proto 및 서명 픽스처를 이관한다. 이 명령은 §5 작업표를 대조하고 CLI·MCP 기준 목록을 갱신한 뒤 코드를 생성하고 계약 게이트를 실행한다. 원천은 읽기 전용이다.
 
-- `api/sync.sh --check /경로/final/blueprint`는 원천 바이트를 비교한다.
+- `api/sync.sh --check docs/design/blueprint`는 원천 바이트를 비교한다.
 - `api/generate.sh`는 저장소의 잠금 파일에 지정한 oapi-codegen·Buf·protoc 플러그인으로 REST 클라이언트, strict 서버와 미노출 404 응답, Connect·protobuf 코드를 생성한다.
 - `api/generate.sh --check`는 임시 경로에 생성한 파일을 커밋 대상 디렉터리와 비교한다.
 - `test/contract/check.sh`는 Go 계약 시험, Buf lint·breaking, 패리티와 생성 차이를 확인한다. 청사진 경로를 인수로 주면 원천 바이트와 §5 작업표도 대조한다.
