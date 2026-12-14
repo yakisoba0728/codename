@@ -11,35 +11,20 @@ import {
   policyScope,
   problemOf,
 } from "./backups";
+import { backup, backupPolicy } from "../../../test/fixtures";
 
 const U = (n: number) => `00000000-0000-4000-8000-0000000000${n.toString(16).padStart(2, "0")}`;
 const T = "2026-12-14T00:00:00Z";
 
-function policyOf(n: number, name: string, checkpoint = false, destination = U(1)): BackupPolicy {
-  return {
-    apiVersion: "codename.example/v1alpha1",
-    kind: "BackupPolicy",
-    metadata: { uid: U(n), name, generation: 1, resourceVersion: "1", createdAt: T, updatedAt: T },
-    spec: {
-      targetRef: U(99),
-      schedule: "daily",
-      destinationRef: destination,
-      retentionDays: 7,
-      ...(checkpoint ? { recoveryCheckpoint: { destinationRef: U(2), credentialRef: U(3) } } : {}),
-    },
-    status: { phase: "Ready", observedGeneration: 1, conditions: [] },
-  };
-}
+const policyOf = (n: number, name: string, checkpoint = false, destination = U(1)): BackupPolicy =>
+  backupPolicy(U(n), name, {
+    targetRef: U(99),
+    destinationRef: destination,
+    ...(checkpoint ? { checkpoint: { destinationRef: U(2), credentialRef: U(3) } } : {}),
+  });
 
-function backupOf(n: number, policy: number, status: Partial<Backup["status"]> = {}, createdAt = T): Backup {
-  return {
-    apiVersion: "codename.example/v1alpha1",
-    kind: "Backup",
-    metadata: { uid: U(n), name: `b${n}`, generation: 1, resourceVersion: "1", createdAt, updatedAt: createdAt },
-    spec: { policyRef: U(policy), targetRef: U(99) },
-    status: { phase: "Succeeded", observedGeneration: 1, conditions: [], ...status },
-  };
-}
+const backupOf = (n: number, policy: number, status: Partial<Backup["status"]> = {}, createdAt = T): Backup =>
+  backup(U(n), `b${n}`, U(policy), status, createdAt, U(99));
 
 const NOW = Date.parse("2026-12-15T00:00:00Z");
 

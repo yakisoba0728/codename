@@ -3,7 +3,7 @@ import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { APP_ID, ENV_ID, ORG_ID, PROJECT_ID, application } from "../../../test/fixtures";
 import { DomainsPage } from "./DomainsPage";
-import { APPS_PATH, ROUTES_PATH, ROUTE_ID, TUNNELS_PATH, TUNNEL_ID, condition, routeWith, tunnelWith } from "./testing";
+import { APPS_PATH, ROUTES_PATH, ROUTE_ID, TUNNELS_PATH, TUNNEL_ID, condition, routeWith, tunnelWith } from "../../../test/fixtures";
 
 const params = { org: ORG_ID, project: PROJECT_ID, env: ENV_ID };
 const render = (routes: Parameters<typeof renderPage>[1]["routes"], query: Record<string, string> = {}) =>

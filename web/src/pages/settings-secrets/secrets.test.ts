@@ -1,31 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { needsAttention, scopeOf, sortSecrets, summarize, usedByOf, versionOf } from "./secrets";
 import type { SecretRef } from "../../api/types";
+import { secretRef } from "../../../test/fixtures";
 
-const ORG = "00000000-0000-4000-8000-0000000000a1";
 const PROJECT = "00000000-0000-4000-8000-000000000301";
 const ENV = "00000000-0000-4000-8000-000000000401";
 const APP = "00000000-0000-4000-8000-000000000501";
 const SECRET = "00000000-0000-4000-8000-000000000f40";
 
-function secret(name: string, extra: Partial<SecretRef["status"]> = {}, metadata: Partial<SecretRef["metadata"]> = {}, key = "DATABASE_URL"): SecretRef {
-  return {
-    apiVersion: "codename.example/v1alpha1",
-    kind: "SecretRef",
-    metadata: {
-      uid: SECRET,
-      name,
-      generation: 1,
-      resourceVersion: "1",
-      createdAt: "2026-12-01T00:00:00Z",
-      updatedAt: "2026-12-10T00:00:00Z",
-      org: ORG,
-      ...metadata,
-    },
-    spec: { key },
-    status: { phase: "Ready", observedGeneration: 1, conditions: [], ...extra },
-  };
-}
+const secret = (name: string, extra: Partial<SecretRef["status"]> = {}, metadata: Partial<SecretRef["metadata"]> = {}, key = "DATABASE_URL"): SecretRef =>
+  secretRef(SECRET, name, key, extra, metadata);
 
 describe("secret helpers", () => {
   it("takes the narrowest scope the secret carries", () => {

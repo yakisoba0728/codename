@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { isEnabled, sortChannels, splitEvents, summarize } from "./notifications";
 import type { NotificationSummary } from "../../api/types";
+import { notification } from "../../../test/fixtures";
 
 const ID = "00000000-0000-4000-8000-0000000a1e01";
-const channel = (name: string, extra: Partial<NotificationSummary> = {}): NotificationSummary => ({ uid: ID, name, eventTypes: [], ...extra });
+const channel = (name: string, extra: Partial<NotificationSummary> = {}): NotificationSummary => notification(ID, name, extra);
 
 describe("notification helpers", () => {
   it("treats a channel as enabled unless the API says otherwise", () => {

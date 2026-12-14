@@ -11,7 +11,7 @@ import {
   stateOf,
   subjectLink,
 } from "./approvals";
-import { approval, APP_ID, NOW, plan } from "./approvals.fixtures";
+import { approval, APPROVAL_APP_ID as APP_ID, APPROVAL_NOW as NOW, changePlan as plan } from "../../../test/fixtures";
 
 const PAST = "2026-12-15T02:00:00Z";
 const FUTURE = "2026-12-15T04:00:00Z";

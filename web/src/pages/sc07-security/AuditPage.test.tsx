@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AuditEntry } from "@/api/types";
 import { json, problem } from "../../../test/fake-fetch";
-import { ORG_ID } from "../../../test/fixtures";
+import { auditEntry, ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { AuditPage } from "./AuditPage";
 
@@ -9,17 +9,8 @@ const AUDIT = `GET /api/v1/organizations/${ORG_ID}/audit`;
 const U = (kind: string, n: number) => `00000000-0000-4000-8000-00000000${kind}${n.toString(16).padStart(3, "0")}`;
 const HOSTILE = `<img src=x onerror="alert(1)">`;
 
-function entry(n: number, rest: Partial<AuditEntry> = {}): AuditEntry {
-  return {
-    uid: U("f", n),
-    at: `2026-12-14T0${n % 10}:00:00Z`,
-    action: "createToken",
-    result: "completed",
-    requestId: U("e", n),
-    actorRef: U("a", 1),
-    ...rest,
-  };
-}
+const entry = (n: number, rest: Partial<AuditEntry> = {}): AuditEntry =>
+  auditEntry(U("f", n), `2026-12-14T0${n % 10}:00:00Z`, { requestId: U("e", n), actorRef: U("a", 1), ...rest });
 
 const render = (routes: Parameters<typeof renderPage>[1]["routes"], query: Record<string, string> = {}) =>
   renderPage(<AuditPage params={{ org: ORG_ID }} query={query} />, { routes });

@@ -9,7 +9,7 @@ import {
   sortRoutes,
   tlsRowOf,
 } from "./domains";
-import { condition, routeWith } from "./testing";
+import { condition, routeWith } from "../../../test/fixtures";
 
 const NOW = Date.parse("2026-12-15T00:00:00Z");
 const inDays = (days: number) => new Date(NOW + days * 86_400_000).toISOString();

@@ -1,59 +1,41 @@
 import { describe, expect, it } from "vitest";
 import { json, problem } from "../../../test/fake-fetch";
+import { backup, backupDestination, backupPolicy } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { BackupsPage } from "./BackupsPage";
 
 const U = (n: number) => `00000000-0000-4000-8000-0000000000${n.toString(16).padStart(2, "0")}`;
 const T = "2026-12-14T00:00:00Z";
-const meta = (n: number, name: string) => ({ uid: U(n), name, generation: 1, resourceVersion: "1", createdAt: T, updatedAt: T });
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
 
 const POLICIES = {
   items: [
-    {
-      apiVersion: "codename.example/v1alpha1",
-      kind: "BackupPolicy",
-      metadata: meta(10, "cp-daily"),
-      spec: { targetRef: U(90), schedule: "daily", destinationRef: U(1), retentionDays: 30, recoveryCheckpoint: { destinationRef: U(2), credentialRef: U(3) } },
-      status: { phase: "Ready", observedGeneration: 1, conditions: [] },
-    },
-    {
-      apiVersion: "codename.example/v1alpha1",
-      kind: "BackupPolicy",
-      metadata: meta(11, "shop-db"),
-      spec: { targetRef: U(91), schedule: "daily", destinationRef: U(4), retentionDays: 14 },
-      status: { phase: "Degraded", observedGeneration: 1, conditions: [] },
-    },
+    backupPolicy(U(10), "cp-daily", { targetRef: U(90), destinationRef: U(1), retentionDays: 30, checkpoint: { destinationRef: U(2), credentialRef: U(3) } }),
+    backupPolicy(U(11), "shop-db", { targetRef: U(91), destinationRef: U(4), retentionDays: 14 }, "Degraded"),
   ],
 };
 const BACKUPS = {
   items: [
-    {
-      apiVersion: "codename.example/v1alpha1",
-      kind: "Backup",
-      metadata: meta(20, "cp-verified"),
-      spec: { policyRef: U(10), targetRef: U(90) },
-      status: { phase: "Verified", observedGeneration: 1, conditions: [], completedAt: hoursAgo(6), verifiedAt: hoursAgo(5), artifactDigest: `sha256:${"ab".repeat(32)}` },
-    },
-    {
-      apiVersion: "codename.example/v1alpha1",
-      kind: "Backup",
-      metadata: meta(21, "shop-failed"),
-      spec: { policyRef: U(11), targetRef: U(91) },
-      status: {
+    backup(U(20), "cp-verified", U(10), { phase: "Verified", completedAt: hoursAgo(6), verifiedAt: hoursAgo(5), artifactDigest: `sha256:${"ab".repeat(32)}` }, T, U(90)),
+    backup(
+      U(21),
+      "shop-failed",
+      U(11),
+      {
         phase: "Failed",
-        observedGeneration: 1,
         conditions: [{ type: "Uploaded", status: "False", reason: "Unreachable", message: "<b>upload refused</b>", lastTransitionTime: T }],
         completedAt: hoursAgo(3),
       },
-    },
+      T,
+      U(91),
+    ),
   ],
 };
 const DESTINATIONS = {
   items: [
-    { uid: U(1), name: "cp-backups", bucket: "cp-bkt", prefix: "seoul/", checkedAt: hoursAgo(2) },
-    { uid: U(2), name: "cp-checkpoints", bucket: "cp-chk", checkedAt: hoursAgo(1) },
-    { uid: U(4), name: "app-dumps", bucket: "app-bkt" },
+    backupDestination(U(1), "cp-backups", { bucket: "cp-bkt", prefix: "seoul/", checkedAt: hoursAgo(2) }),
+    backupDestination(U(2), "cp-checkpoints", { bucket: "cp-chk", checkedAt: hoursAgo(1) }),
+    backupDestination(U(4), "app-dumps", { bucket: "app-bkt" }),
   ],
 };
 
