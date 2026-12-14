@@ -5,7 +5,7 @@
 ## 개요
 
 - **라우트**는 호스트 이름 하나를 앱의 서비스·포트 하나에 연결하는 선언입니다. `host`, `applicationRef`, `service`, `port`와 노출 방식(`exposure`), DNS 방식(`dns`), 대상 배치 그룹(`routing`)으로 구성됩니다.
-- **노출 방식**은 `exposure.mode`로 정합니다. 이 문서는 서버의 에지(Traefik)가 직접 받는 `edge`만 설명합니다. 공인 IP가 없는 호스트를 위한 `tunnel`(Cloudflare Tunnel)은 별도 안내서가 준비되는 대로 안내합니다.
+- **노출 방식**은 `exposure.mode`로 정합니다. 이 문서는 서버의 에지(Traefik)가 직접 받는 `edge`만 설명합니다. 공인 IP가 없는 호스트를 위한 `tunnel`(Cloudflare Tunnel)은 [Cloudflare Tunnel](cloudflare-tunnel.md)과 [사설 접속과 터널 선택](private-networking.md)을 보십시오.
 - **DNS 방식**은 `dns.mode`로 정합니다. `manual`은 DNS를 직접 편집하고, `managed`는 Cloudflare 공급자 계정이 레코드를 관리합니다.
 - **TLS 종단**은 경로에 따라 다릅니다. `edge`는 서버의 에지가 Let's Encrypt(HTTP-01)로 인증서를 받아 종단합니다. 따라서 발급을 위해 에지 호스트의 80/tcp가 인터넷에서 닿아야 합니다. 종단 위치는 `route show`의 `status.tlsTermination`(`edge` 또는 `cloudflare`)에 나타납니다. 자세한 비교는 [개념](concepts.md#공개-경로)을 봅니다.
 - **접근 프로필과의 관계**: `codename status`가 보여 주는 `accessProfile`(`local`·`tailscale`·`lan`·`public`)은 컨트롤 플레인 **관리 출처**의 수신 방식입니다. 앱 라우트의 설정이 아니며, 라우트는 `exposure`와 `dns`로 따로 정합니다. 관리 출처가 비공개여도 앱은 공개 도메인으로 연결할 수 있습니다.
@@ -28,7 +28,7 @@ Codename이 DNS를 쓰지 않으므로 공급자 계정이 필요 없습니다. 
 
 **1. API 토큰을 만듭니다.** Cloudflare에서 승인할 존에만 `DNS Edit` 권한을 준 API 토큰을 발급합니다. 다른 존이나 다른 권한이 토큰 정책에 섞여 있으면 연결을 거부합니다(`E-PROVIDER-001`). 계정 수준에는 `Account API Tokens Read`만 허용합니다. 앱 전용 존을 쓰고, 가능하면 전용 Cloudflare 계정을 권합니다.
 
-**2. 토큰을 비밀로 등록합니다.** 용도가 `provider-cloudflare`인 조직 범위 비밀로 저장합니다. 프로젝트·환경은 지정하지 않습니다. 값은 stdin으로만 받습니다. 사람이 적용할 때는 동작별 MFA가 필요합니다([CLI 사용법](cli.md#사람-세션과-동작별-mfa)).
+**2. 토큰을 비밀로 등록합니다.** 용도가 `provider-cloudflare`인 조직 범위 비밀로 저장합니다. 프로젝트·환경은 지정하지 않습니다. 값은 stdin으로만 받습니다(자세한 내용은 [환경 변수와 시크릿](secrets.md)). 사람이 적용할 때는 동작별 MFA가 필요합니다([CLI 사용법](cli.md#사람-세션과-동작별-mfa)).
 
 ```bash
 codename secret set CLOUDFLARE_API_TOKEN --purpose provider-cloudflare --base-generation 0 \
