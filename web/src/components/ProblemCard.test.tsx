@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, errorFromResponse } from "@/api/errors";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { problem } from "../../test/fake-fetch";
+import { track } from "../../test/roots";
 import { ProblemCard } from "./ProblemCard";
 
 const DETAIL = "secret detail text";
@@ -12,7 +13,7 @@ async function render(error: unknown, props: { headingLevel?: 2 | 3 } = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   await act(async () =>
-    createRoot(container).render(
+    track(createRoot(container)).render(
       <I18nProvider locale="ko">
         <ProblemCard error={error} onRetry={() => undefined} {...props} />
       </I18nProvider>,
