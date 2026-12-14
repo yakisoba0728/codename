@@ -78,15 +78,21 @@ func (s *VolumeSnapshot) Held() error { return s.held }
 // while the service runs again. A failed restart is reported by Held, not here.
 func (s *VolumeSnapshot) DumpVolume(ctx context.Context, out io.Writer) (runtime.VolumeEvidence, error) {
 	e, input, name := s.executor, s.request.Placement, volumeName(s.request.Claim)
+	// Hold the writer-transition lock so an apply cannot restart a writer mid-copy.
+	root, lock, err := e.lock(ctx)
+	if err != nil {
+		return runtime.VolumeEvidence{}, err
+	}
+	defer func() { _ = root.Close(); _ = lock.Close() }()
 	if err := e.requireVolume(ctx, input, s.request.Claim); err != nil {
 		return runtime.VolumeEvidence{}, err
 	}
 	stopped, err := e.stopWriters(ctx, input, name)
 	var evidence runtime.VolumeEvidence
 	if err == nil {
-		err = e.withVolumeHelper(ctx, s.request, s.request.Claim, true, func(helper string) error {
-			evidence, err = e.readVolume(ctx, helper, s.request.Claim, out)
-			return err
+		err = e.withVolumeHelper(ctx, s.request, s.request.Claim, true, func(helper string) (readErr error) {
+			evidence, readErr = e.readVolume(ctx, helper, s.request.Claim, out)
+			return readErr
 		})
 	}
 	s.held = e.startWriters(ctx, stopped)
