@@ -10,6 +10,7 @@ Docker 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트롤 플�
 - [빠른 시작](docs/quickstart.md): 설치 → 첫 관리자 → 서버 추가 → 첫 앱 → 도메인·TLS → 로그
 - [개념](docs/concepts.md): 조직·프로젝트·환경·앱, 릴리스, 계획과 승인, AI·MCP 안전장치
 - [웹 콘솔](docs/web-console.md), [CLI 사용법](docs/cli.md), [MCP 사용법](docs/mcp.md)
+- 공인 IP 없이 쓰기(알파 `preview`): [사설 접속과 터널 선택](docs/private-networking.md), [Cloudflare Tunnel](docs/cloudflare-tunnel.md), [Tailscale](docs/tailscale.md)
 - 운영: [업그레이드](docs/upgrade.md), [복구](docs/recovery.md), [오류 코드별 조치](docs/problems.md)
 - [지원과 상용 제공](docs/support.md), [자주 묻는 질문](docs/faq.md)
 
@@ -28,11 +29,6 @@ Docker 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트롤 플�
 | `web/` | 웹 콘솔(v0.2, React·Vite). 조회 전용이며 변경은 CLI·MCP로 한다. 빌드 결과를 `codename-server`에 내장해 관리 출처에서 제공한다. 승격 조건(판정 web-ui-v02 R-6)은 브라우저 시험으로 확인한다. 개발 안내는 [`web/README.md`](web/README.md), 사용 안내는 [`docs/web-console.md`](docs/web-console.md) |
 | `docs/` | 사용자 문서. 설치·운영·CLI·MCP·웹 콘솔·지원 안내. 시작은 [`docs/README.md`](docs/README.md) |
 | `docs/design/` | 설계 원본. 결정 로그, PRD, 아키텍처, 보안, 구현 청사진, 설계 판정(`rulings/`) |
-
-## 사용 안내
-
-- 설치 순서: [컨트롤 플레인](docs/control-plane-install.md), [첫 관리자](docs/first-admin.md), [노드](docs/node-install.md), [첫 앱 배포](docs/first-deployment.md).
-- 공인 IP 없이 쓰기(알파 `preview`): [사설 접속과 터널 선택](docs/private-networking.md), [Cloudflare Tunnel로 앱 공개](docs/cloudflare-tunnel.md), [Tailscale로 서버 연결·관리](docs/tailscale.md).
 
 ## 개발
 
