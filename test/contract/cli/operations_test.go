@@ -114,7 +114,7 @@ func failedOperationOptions(t *testing.T, code string) cli.Options {
 
 // R-1 (wave3 residuals): the human card of a Failed operation without a
 // problem body shows "no code" in the code's place, the operation, its last
-// step and failure class, and points at operation get. It never claims the
+// step and failure class, and points at operation show. It never claims the
 // result is unknown (E-WORK-002), and the exit stays 8.
 func TestWaitShowsAFailureWithoutCode(t *testing.T) {
 	options := optionsFor(t, func(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +130,7 @@ func TestWaitShowsAFailureWithoutCode(t *testing.T) {
 	}, map[string]string{})
 	result := invoke(t, options, "operation", "wait", appID)
 	requireStatus(t, result, 8)
-	for _, want := range []string{"no code", appID, "codename operation get " + appID, "user_health", "2"} {
+	for _, want := range []string{"no code", appID, "codename operation show " + appID, "user_health", "2"} {
 		if !strings.Contains(result.errout, want) {
 			t.Errorf("failure card lacks %q: %+v", want, result)
 		}

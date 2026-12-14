@@ -24,7 +24,7 @@
   - 작업 ID
   - 마지막 단계(예: `Verify`)
   - `failureClass`(있을 때)
-  - 안내: 「작업이 실패로 끝났다. `codename operation get <작업 ID>`로 사유를 확인하라」
+  - 안내: 「작업이 실패로 끝났다. `codename operation show <작업 ID>`로 사유를 확인하라」(2026-12-15 정정: 명령 트리에 `operation get`은 없고 `operation show`다. 05 §3.4)
 - **`-o json`·`yaml`.** 문제 본문을 만들어 내지 않는다. 받은 종결 `Operation` 문서를 그대로 내보낸다. 자동화는 종료 8과 `status.phase`로 분기한다.
 - **모르는 코드.** `status.problem.code`가 CLI 레지스트리에 없는 코드(새 서버 등)이면, 받은 문자열을 그대로 표기하고 종료 8이다.
 - **`PartiallyApplied`·`Held`.** 지금처럼 `E-WORK-002`다. 이번 판정의 범위가 아니다.
