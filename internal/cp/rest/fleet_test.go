@@ -51,6 +51,7 @@ func TestFleetCursorBindsActorScopeOperationAndFilters(t *testing.T) {
 		{"actor", "listServer", func(q *ports.FleetQuery) { q.Scope = otherActorScope }},
 		{"operation", "listAgent", func(_ *ports.FleetQuery) {}},
 		{"filter", "listServer", func(q *ports.FleetQuery) { q.Role = "edge" }},
+		{"application", "listServer", func(q *ports.FleetQuery) { q.Application = work.ID{8} }},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			query := input

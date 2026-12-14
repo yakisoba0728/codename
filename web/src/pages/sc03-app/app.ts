@@ -60,12 +60,13 @@ function listRevisions(client: ApiClient, scope: AppScope, signal: AbortSignal) 
   );
 }
 
-function listAssignments(client: ApiClient, scope: EnvScope, signal: AbortSignal) {
+/** The app's assignments only (applicationRef), not the whole environment's. */
+function listAssignments(client: ApiClient, scope: AppScope, signal: AbortSignal) {
   return collectPages(
     (pageToken) =>
       client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/assignments", {
         path: envPath(scope),
-        query: { pageSize: PAGE, pageToken },
+        query: { pageSize: PAGE, pageToken, applicationRef: scope.app },
         signal,
       }),
     5,
@@ -173,9 +174,7 @@ export interface PlacementRow {
  * a name but no UID; ReleaseSpec.placementRefs and AssignmentSpec.placementRef
  * have a UID but no name), and the real API's assignment names are UUIDs, so
  * a UID cannot be matched to a declared placement. Nothing is guessed: the
- * declared placements are shown on their own (see AppPage). Assignments are
- * listed for the whole environment, so only the ones that point at one of
- * this app's placement UIDs are used.
+ * declared placements are shown on their own (see AppPage).
  */
 export function placementReview(releases: readonly Release[], assignments: readonly Assignment[]): PlacementRow[] {
   const latest = currentRelease(releases);

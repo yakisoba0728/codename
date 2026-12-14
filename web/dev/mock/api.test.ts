@@ -175,6 +175,23 @@ describe("dev mock: lists", () => {
     const order = releases.items.map((r) => `${r.metadata.createdAt} ${r.metadata.uid}`);
     expect(order).toEqual([...order].sort().reverse());
   });
+
+  it("lists one app's assignments", async () => {
+    const { client, session } = setup();
+    await signIn(client, session);
+    const path = { orgId: ID.org.main, projectId: ID.project.storefront, environmentId: ID.env.storefrontProd };
+    const all = await collectPages((pageToken) =>
+      client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/assignments", { path, query: { pageToken } }),
+    );
+    const mine = await client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/assignments", {
+      path,
+      query: { applicationRef: ID.app.shopWeb },
+    });
+    const ids = new Set(all.items.map((a) => a.metadata.uid));
+    expect(mine.items.length).toBeGreaterThan(0);
+    expect(mine.items.length).toBeLessThan(all.items.length);
+    expect(mine.items.every((a) => ids.has(a.metadata.uid))).toBe(true);
+  });
 });
 
 describe("dev mock: fixtures", () => {

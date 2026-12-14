@@ -1148,6 +1148,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/PageSize'
       - $ref: '#/components/parameters/PageToken'
+      - $ref: '#/components/parameters/ApplicationRef'
       - $ref: '#/components/parameters/GroupRef'
       - $ref: '#/components/parameters/TargetFilter'
       - $ref: '#/components/parameters/AcceptLanguage'

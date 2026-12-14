@@ -82,7 +82,7 @@ func (s *strictServer) getAssignment(ctx context.Context, req server.GetAssignme
 
 func (s *strictServer) listAssignment(ctx context.Context, req server.ListAssignmentRequestObject) (server.ListAssignmentResponseObject, error) {
 	f, p := s.deps.Fleet, req.Params
-	items, next, err := fleetList(ctx, f, "listAssignment", fleetRead{org: req.OrgId, project: req.ProjectId, environment: req.EnvironmentId, size: p.PageSize, token: p.PageToken, group: p.GroupRef, target: p.TargetRef},
+	items, next, err := fleetList(ctx, f, "listAssignment", fleetRead{org: req.OrgId, project: req.ProjectId, environment: req.EnvironmentId, size: p.PageSize, token: p.PageToken, application: p.ApplicationRef, group: p.GroupRef, target: p.TargetRef},
 		f.Reader.FleetAssignments, fleetAssignmentView, fleetAssignmentVersion)
 	return server.ListAssignment200JSONResponse{Items: items, NextPageToken: next}, err
 }

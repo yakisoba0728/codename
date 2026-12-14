@@ -128,7 +128,7 @@ func (store *Store) FleetAssignments(ctx context.Context, query ports.FleetQuery
 		rows, err := tx.queries.ReadFleetAssignments(ctx, sqlgen.ReadFleetAssignmentsParams{
 			OrgID: tx.org(), ProjectID: postgresID(ref.ProjectID), EnvironmentID: postgresID(ref.EnvironmentID),
 			ID: postgresID(query.ID), AfterID: postgresID(query.After), PageLimit: query.Limit,
-			GroupID: postgresID(query.Group), TargetID: postgresID(query.Target),
+			ApplicationID: postgresID(query.Application), GroupID: postgresID(query.Group), TargetID: postgresID(query.Target),
 		})
 		if err != nil {
 			return nil, err

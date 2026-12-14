@@ -6564,6 +6564,9 @@ type ListAssignmentParams struct {
 	// PageToken 같은 범위·정렬·필터에 결속된 다음 페이지 토큰.
 	PageToken *PageToken `form:"pageToken,omitempty" json:"pageToken,omitempty"`
 
+	// ApplicationRef 앱 범위 필터.
+	ApplicationRef *ApplicationRef `form:"applicationRef,omitempty" json:"applicationRef,omitempty"`
+
 	// GroupRef 배치 그룹 필터.
 	GroupRef *GroupRef `form:"groupRef,omitempty" json:"groupRef,omitempty"`
 
@@ -20403,6 +20406,18 @@ func NewListAssignmentRequest(server string, orgId OrgId, projectId ProjectId, e
 		if params.PageToken != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pageToken", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ApplicationRef != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "applicationRef", *params.ApplicationRef, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

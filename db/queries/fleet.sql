@@ -123,6 +123,7 @@ JOIN runtime_reservations r ON r.org_id = a.org_id AND r.target_id = a.target_id
 WHERE a.org_id = sqlc.arg(org_id) AND a.project_id = sqlc.arg(project_id) AND a.environment_id = sqlc.arg(environment_id)
   AND (sqlc.narg(id)::uuid IS NULL OR a.id = sqlc.narg(id))
   AND (sqlc.narg(after_id)::uuid IS NULL OR a.id > sqlc.narg(after_id))
+  AND (sqlc.narg(application_id)::uuid IS NULL OR a.application_id = sqlc.narg(application_id))
   AND (sqlc.narg(group_id)::uuid IS NULL OR a.group_id = sqlc.narg(group_id))
   AND (sqlc.narg(target_id)::uuid IS NULL OR a.target_id = sqlc.narg(target_id))
 ORDER BY a.id LIMIT sqlc.arg(page_limit);

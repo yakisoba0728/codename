@@ -351,13 +351,16 @@ route("get", "/api/v1/organizations/{orgId}/placement-groups/{placementGroupId}"
 route("get", "/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/assignments", "listAssignment", (ctx) => {
   const { orgId, projectId, environmentId } = ctx.path;
   environment(ctx.world, orgId, projectId, environmentId);
+  const applicationRef = ctx.query("applicationRef");
   const groupRef = ctx.query("groupRef");
   const targetRef = ctx.query("targetRef");
+  const appOf = new Map(ctx.world.placements.map((p) => [p.uid, p.applicationRef]));
   const groupOf = new Map(ctx.world.placements.map((p) => [p.uid, p.groupRef]));
   const serverOfTarget = targetRef === undefined ? undefined : (ctx.world.targets.find((t) => t.metadata.uid === targetRef)?.spec.serverRef ?? targetRef);
   return ctx.page(
     ctx.world.assignments
       .filter(inEnv(orgId, projectId, environmentId))
+      .filter((a) => applicationRef === undefined || appOf.get(a.spec.placementRef) === applicationRef)
       .filter((a) => groupRef === undefined || groupOf.get(a.spec.placementRef) === groupRef)
       .filter((a) => serverOfTarget === undefined || a.spec.serverRef === serverOfTarget)
       .sort(byName),

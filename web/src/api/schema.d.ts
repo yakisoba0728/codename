@@ -5866,6 +5866,8 @@ export interface operations {
                 pageSize?: components["parameters"]["PageSize"];
                 /** @description 같은 범위·정렬·필터에 결속된 다음 페이지 토큰. */
                 pageToken?: components["parameters"]["PageToken"];
+                /** @description 앱 범위 필터. */
+                applicationRef?: components["parameters"]["ApplicationRef"];
                 /** @description 배치 그룹 필터. */
                 groupRef?: components["parameters"]["GroupRef"];
                 /** @description 서버 또는 클러스터의 실행 대상 필터. */

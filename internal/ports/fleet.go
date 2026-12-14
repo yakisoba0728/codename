@@ -10,11 +10,11 @@ import (
 )
 
 type FleetQuery struct {
-	Scope         TenantScope
-	ID, After     work.ID
-	Group, Target work.ID
-	Runtime, Role string
-	Limit         int32
+	Scope                      TenantScope
+	ID, After                  work.ID
+	Application, Group, Target work.ID
+	Runtime, Role              string
+	Limit                      int32
 }
 
 type FleetObject struct {

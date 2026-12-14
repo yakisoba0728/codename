@@ -593,9 +593,10 @@ JOIN runtime_reservations r ON r.org_id = a.org_id AND r.target_id = a.target_id
 WHERE a.org_id = $1 AND a.project_id = $2 AND a.environment_id = $3
   AND ($4::uuid IS NULL OR a.id = $4)
   AND ($5::uuid IS NULL OR a.id > $5)
-  AND ($6::uuid IS NULL OR a.group_id = $6)
-  AND ($7::uuid IS NULL OR a.target_id = $7)
-ORDER BY a.id LIMIT $8
+  AND ($6::uuid IS NULL OR a.application_id = $6)
+  AND ($7::uuid IS NULL OR a.group_id = $7)
+  AND ($8::uuid IS NULL OR a.target_id = $8)
+ORDER BY a.id LIMIT $9
 `
 
 type ReadFleetAssignmentsParams struct {
@@ -604,6 +605,7 @@ type ReadFleetAssignmentsParams struct {
 	EnvironmentID pgtype.UUID
 	ID            pgtype.UUID
 	AfterID       pgtype.UUID
+	ApplicationID pgtype.UUID
 	GroupID       pgtype.UUID
 	TargetID      pgtype.UUID
 	PageLimit     int32
@@ -629,6 +631,7 @@ func (q *Queries) ReadFleetAssignments(ctx context.Context, arg ReadFleetAssignm
 		arg.EnvironmentID,
 		arg.ID,
 		arg.AfterID,
+		arg.ApplicationID,
 		arg.GroupID,
 		arg.TargetID,
 		arg.PageLimit,

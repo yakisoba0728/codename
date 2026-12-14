@@ -28,7 +28,7 @@ describe("placementReview", () => {
     expect(rows.every((r) => r.assignments.length === 0)).toBe(true);
   });
 
-  it("ignores assignments of other apps in the environment", () => {
+  it("joins an assignment to a placement only by placementRef", () => {
     const foreign = { ...ASSIGNMENTS[0]!, spec: { ...ASSIGNMENTS[0]!.spec, placementRef: "00000000-0000-4000-8000-0000000000d9" } };
     const rows = placementReview([newRelease()], [...ASSIGNMENTS, foreign]);
     expect(rows.flatMap((r) => r.assignments)).toHaveLength(ASSIGNMENTS.length);
