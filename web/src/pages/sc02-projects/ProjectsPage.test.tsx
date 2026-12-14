@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { ProjectsPage } from "./ProjectsPage";
-import { environment, ORG_ID, project } from "./testdata";
+import { environment, ORG_ID, project } from "../../../test/fixtures";
 
 const PROJECTS = `GET /api/v1/organizations/${ORG_ID}/projects`;
 const ENVS = (projectId: string) => `GET /api/v1/organizations/${ORG_ID}/projects/${projectId}/environments`;

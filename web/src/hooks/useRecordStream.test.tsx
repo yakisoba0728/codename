@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/errors";
 import type { StreamRecord } from "../api/types";
 import { settle } from "../../test/render";
-import { endRecord, logRecord } from "../../test/operations-fixtures";
+import { endRecord, logRecord } from "../../test/fixtures";
 import { useRecordStream, type DataRecord, type RecordStream } from "./useRecordStream";
 
 type Open = (cursor: string | undefined, signal: AbortSignal) => AsyncGenerator<StreamRecord, void, undefined>;

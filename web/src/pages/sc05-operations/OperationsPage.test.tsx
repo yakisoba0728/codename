@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { json, problem } from "../../../test/fake-fetch";
-import { APP, ENV, ORG, OP, PROJECT, operation } from "../../../test/operations-fixtures";
+import { APP_ID, ENV_ID, ORG_ID, OP_ID, PROJECT_ID, operation } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { OperationsPage } from "./OperationsPage";
 
@@ -25,25 +25,25 @@ describe("SC-05 operation list", () => {
     expect(rows[0]?.textContent).toContain("deploy");
     expect(rows[0]?.textContent).toContain("Application");
     const hrefs = [...(rows[0]?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));
-    expect(hrefs).toContain(`#/operations/${OP}`);
-    expect(hrefs).toContain(`#/orgs/${ORG}/projects/${PROJECT}/envs/${ENV}/apps/${APP}`);
+    expect(hrefs).toContain(`#/operations/${OP_ID}`);
+    expect(hrefs).toContain(`#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/${APP_ID}`);
     expect(rows[1]?.textContent).toContain("Failed");
     expect(page.container.querySelector("th[scope=col]")).not.toBeNull();
   });
 
   it("sends the org and app query values and the phase group as filters", async () => {
-    const page = await renderPage(<OperationsPage params={{}} query={{ org: ORG, app: APP, phase: "attention" }} />, {
+    const page = await renderPage(<OperationsPage params={{}} query={{ org: ORG_ID, app: APP_ID, phase: "attention" }} />, {
       routes: { [LIST]: json({ items: [operation({ phase: "Failed" })] }) },
     });
     const url = new URL(page.calls[0]?.url ?? "", "http://ui.test");
-    expect(url.searchParams.get("organizationRef")).toBe(ORG);
-    expect(url.searchParams.get("applicationRef")).toBe(APP);
+    expect(url.searchParams.get("organizationRef")).toBe(ORG_ID);
+    expect(url.searchParams.get("applicationRef")).toBe(APP_ID);
     expect(url.searchParams.getAll("phase")).toEqual(["Failed", "PartiallyApplied", "Held"]);
     // The chips are links that keep the other filters.
     const current = page.container.querySelector('a[aria-current="true"]');
     expect(current?.textContent).toBe("실패·보류");
     const all = [...page.container.querySelectorAll("nav a")].find((a) => a.textContent === "전체");
-    expect(all?.getAttribute("href")).toBe(`#/operations?org=${ORG}&app=${APP}`);
+    expect(all?.getAttribute("href")).toBe(`#/operations?org=${ORG_ID}&app=${APP_ID}`);
   });
 
   it("says so when nothing was accepted, and when a filter matches nothing", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endpoint, operation, progress, release, REV_NEW, REV_OLD } from "../../../test/operations-fixtures";
+import { endpoint, operation, progress, rolloutRelease, REV_NEW, REV_OLD } from "../../../test/fixtures";
 import {
   buildTimeline,
   durationParts,
@@ -92,7 +92,7 @@ describe("buildTimeline", () => {
 
 describe("traffic and advice", () => {
   it("counts targets by the revision they serve", () => {
-    const r = release([
+    const r = rolloutRelease([
       endpoint("t1", REV_NEW),
       endpoint("t2", REV_OLD),
       endpoint("t3", REV_NEW, { serving: false, ready: false }),

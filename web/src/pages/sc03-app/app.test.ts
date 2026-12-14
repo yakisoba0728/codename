@@ -9,7 +9,7 @@ import {
   rollbackCandidates,
   serviceHealth,
 } from "./app";
-import { application, ASSIGNMENTS, newRelease, oldRelease, PLACEMENT_API, PLACEMENT_WORKER, REV_NEW, REV_OLD } from "./test-data";
+import { application, ASSIGNMENTS, newRelease, oldRelease, PLACEMENT_API, PLACEMENT_WORKER, REV_NEW, REV_OLD } from "../../../test/fixtures";
 
 describe("placementNameOf", () => {
   it("names a placement after the assignments called placement-slot, preferring the longest match", () => {

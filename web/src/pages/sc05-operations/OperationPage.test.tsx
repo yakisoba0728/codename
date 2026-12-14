@@ -1,33 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { json, ndjson, problem, type Reply } from "../../../test/fake-fetch";
 import {
-  APP,
+  APP_ID,
   APP_PATH,
-  ENV,
-  OP,
+  ENV_ID,
+  OP_ID,
   OP_PATH,
-  ORG,
-  PLAN,
-  PROJECT,
-  RELEASE,
+  ORG_ID,
+  PLAN_ID,
+  PROJECT_ID,
+  RELEASE_NEW,
   REV_NEW,
   REV_OLD,
-  app,
+  appWithServices,
   endRecord,
   endpoint,
   line,
   logRecord,
   operation,
   progress,
-  release,
+  rolloutRelease,
   route,
-} from "../../../test/operations-fixtures";
+} from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { OperationPage } from "./OperationPage";
 
 // Built from pieces: the source check forbids a literal markup element in sources.
 const HOSTILE = ["<", 'script>alert("x")</', "script> https://evil.example/login"].join("");
-const ROUTES_PATH = `/api/v1/organizations/${ORG}/projects/${PROJECT}/environments/${ENV}/routes`;
+const ROUTES_PATH = `/api/v1/organizations/${ORG_ID}/projects/${PROJECT_ID}/environments/${ENV_ID}/routes`;
 const get = (path: string) => `GET ${path}`;
 
 const history = [
@@ -41,11 +41,11 @@ const history = [
 
 function running(extra: Record<string, Reply> = {}) {
   return {
-    [get(OP_PATH)]: json(operation({ phase: "Shift", status: { step: 6, attempt: 1, releaseRef: RELEASE }, planRef: PLAN })),
+    [get(OP_PATH)]: json(operation({ phase: "Shift", status: { step: 6, attempt: 1, releaseRef: RELEASE_NEW }, planRef: PLAN_ID })),
     [get(`${OP_PATH}/stream`)]: ndjson(history),
-    [get(APP_PATH)]: json(app()),
-    [get(`${APP_PATH}/releases/${RELEASE}`)]: json(
-      release(
+    [get(APP_PATH)]: json(appWithServices()),
+    [get(`${APP_PATH}/releases/${RELEASE_NEW}`)]: json(
+      rolloutRelease(
         [endpoint("00000000-0000-4000-8000-000000000a01", REV_NEW), endpoint("00000000-0000-4000-8000-000000000a02", REV_OLD, { ready: false })],
         [{ placementRef: "00000000-0000-4000-8000-000000000b01", activeRevision: REV_OLD, lastHealthyRevision: REV_OLD }],
       ),
@@ -57,7 +57,7 @@ function running(extra: Record<string, Reply> = {}) {
 
 describe("SC-05 operation", () => {
   it("shows received, steps, targets, traffic, the URL evidence and the rollback path", async () => {
-    const page = await renderPage(<OperationPage params={{ operation: OP }} query={{}} />, { routes: running() });
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, { routes: running() });
     const text = page.text();
     expect(text).toContain("deploy-api-r15");
     // steps follow the stream: Build was never recorded, so it is not applicable
@@ -77,16 +77,16 @@ describe("SC-05 operation", () => {
     expect(text).toContain("이미지 게시 완료");
     // neighbours: app (by name), change plan, release
     const hrefs = [...page.container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    expect(hrefs).toContain(`#/orgs/${ORG}/projects/${PROJECT}/envs/${ENV}/apps/${APP}`);
-    expect(hrefs).toContain(`#/change-plans/${PLAN}`);
-    expect(hrefs).toContain(`#/orgs/${ORG}/projects/${PROJECT}/envs/${ENV}/apps/${APP}/releases/${RELEASE}`);
+    expect(hrefs).toContain(`#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/${APP_ID}`);
+    expect(hrefs).toContain(`#/change-plans/${PLAN_ID}`);
+    expect(hrefs).toContain(`#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/${APP_ID}/releases/${RELEASE_NEW}`);
     // the stream asked for logs and nothing is a control that changes state
     expect(page.calls.find((c) => c.path.endsWith("/stream"))?.url).toContain("includeLogs=true");
     expect(page.calls.every((c) => c.method === "GET")).toBe(true);
   });
 
   it("shows failure evidence as text and the rollback command", async () => {
-    const page = await renderPage(<OperationPage params={{ operation: OP }} query={{}} />, {
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
       routes: running({
         [get(OP_PATH)]: json(
           operation({
@@ -133,7 +133,7 @@ describe("SC-05 operation", () => {
 
   it("explains a revoked stream with its reason and offers to reconnect", async () => {
     let opened = 0;
-    const page = await renderPage(<OperationPage params={{ operation: OP }} query={{}} />, {
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
       routes: running({
         [get(`${OP_PATH}/stream`)]: () => {
           opened++;
@@ -152,11 +152,11 @@ describe("SC-05 operation", () => {
   it("reloads from a fresh snapshot when the server no longer has the cursor", async () => {
     let streams = 0;
     let reads = 0;
-    const page = await renderPage(<OperationPage params={{ operation: OP }} query={{}} />, {
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
       routes: running({
         [get(OP_PATH)]: () => {
           reads++;
-          return json(operation({ phase: "Shift", status: { step: 6, releaseRef: RELEASE } }));
+          return json(operation({ phase: "Shift", status: { step: 6, releaseRef: RELEASE_NEW } }));
         },
         [get(`${OP_PATH}/stream`)]: (request) => {
           streams++;
@@ -174,7 +174,7 @@ describe("SC-05 operation", () => {
   });
 
   it("falls back to the steps alone when the account may not read operation logs", async () => {
-    const page = await renderPage(<OperationPage params={{ operation: OP }} query={{}} />, {
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
       routes: running({
         [get(`${OP_PATH}/stream`)]: (request) =>
           request.url.includes("includeLogs=true") ? problem(403, "E-AUTH-002", "logs:read가 필요합니다") : ndjson(history.filter((l) => !l.includes('"log"'))),
@@ -185,7 +185,7 @@ describe("SC-05 operation", () => {
   });
 
   it("says a non-app operation has no targets or URL", async () => {
-    const page = await renderPage(<OperationPage params={{ operation: OP }} query={{}} />, {
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
       routes: running({
         [get(OP_PATH)]: json(operation({ phase: "Queued", type: "serverAdd", subject: { kind: "Server", uid: "00000000-0000-4000-8000-000000000108" } })),
       }),
@@ -196,7 +196,7 @@ describe("SC-05 operation", () => {
 
   it("shows the error code and retries when the operation cannot be read", async () => {
     let fail = true;
-    const page = await renderPage(<OperationPage params={{ operation: OP }} query={{}} />, {
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
       routes: running({ [get(OP_PATH)]: () => (fail ? problem(404, "E-RES-001", "작업을 찾을 수 없습니다") : json(operation())) }),
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-RES-001");
@@ -208,7 +208,7 @@ describe("SC-05 operation", () => {
   });
 
   it("renders a loading state first", async () => {
-    const page = await renderPage(<OperationPage params={{ operation: OP }} query={{}} />, {
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
       routes: running({ [get(OP_PATH)]: () => new Promise<Response>(() => undefined) }),
     });
     expect(page.container.querySelector('[role="status"]')?.textContent).toBe("불러오는 중…");

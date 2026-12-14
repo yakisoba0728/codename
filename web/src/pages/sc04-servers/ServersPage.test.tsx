@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { ServersPage } from "./ServersPage";
-import { clusterWith, condition, ORG_ID, serverWith } from "./testdata";
+import { clusterWith, condition, ORG_ID, serverWith } from "../../../test/fixtures";
 
 const SERVERS = `GET /api/v1/organizations/${ORG_ID}/servers`;
 const CLUSTERS = `GET /api/v1/organizations/${ORG_ID}/clusters`;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { EnvironmentPage } from "./EnvironmentPage";
-import { application, ENV_ID, environment, ORG_ID, PROJECT_ID, project, release } from "./testdata";
+import { envApp, ENV_ID, environment, ORG_ID, PROJECT_ID, project, release } from "../../../test/fixtures";
 
 const BASE = `/api/v1/organizations/${ORG_ID}/projects/${PROJECT_ID}`;
 const ENV = `GET ${BASE}/environments/${ENV_ID}`;
@@ -32,15 +32,15 @@ describe("SC-02 environment", () => {
         ),
         [APPS]: json({
           items: [
-            application("a1", "web", "Ready", { web: { replicas: 2, ready: 2 } }),
-            application("a2", "api", "Degraded", { api: { replicas: 3, ready: 1 }, worker: { type: "worker", replicas: 1 } }),
-            application("a3", "wiki", "Pending", { wiki: { replicas: 1 } }),
+            envApp("a1", "web", "Ready", { web: { replicas: 2, ready: 2 } }),
+            envApp("a2", "api", "Degraded", { api: { replicas: 3, ready: 1 }, worker: { type: "worker", replicas: 1 } }),
+            envApp("a3", "wiki", "Pending", { wiki: { replicas: 1 } }),
           ],
         }),
         [RELEASES("a1")]: json({
           items: [
-            release("r1", "web-r11", "rev11", "Reconciled", "2026-12-01T00:00:00Z"),
-            release("r2", "web-r12", "rev12", "Ready", "2026-12-13T00:00:00Z"),
+            release("r1", "web-r11", "rev11", "2026-12-01T00:00:00Z", { phase: "Reconciled" }),
+            release("r2", "web-r12", "rev12", "2026-12-13T00:00:00Z", { phase: "Ready" }),
           ],
         }),
         [RELEASES("a2")]: () => problem(503, "E-SYS-002", "later"),

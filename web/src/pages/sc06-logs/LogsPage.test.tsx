@@ -1,13 +1,13 @@
 import { act } from "react";
 import { describe, expect, it } from "vitest";
 import { json, ndjson, problem, type RecordedRequest } from "../../../test/fake-fetch";
-import { APP, APP_PATH, ENV, ORG, PROJECT, app, endRecord, gapRecord, line, logRecord } from "../../../test/operations-fixtures";
+import { APP_ID, APP_PATH, ENV_ID, ORG_ID, PROJECT_ID, appWithServices, endRecord, gapRecord, line, logRecord } from "../../../test/fixtures";
 import { click, renderPage, settle } from "../../../test/render";
 import { MAX_ITEMS } from "./logs";
 import { LogsPage } from "./LogsPage";
 
 const LOGS = `GET ${APP_PATH}/logs`;
-const params = { org: ORG, project: PROJECT, env: ENV, app: APP };
+const params = { org: ORG_ID, project: PROJECT_ID, env: ENV_ID, app: APP_ID };
 // Built from pieces: the source check forbids a literal markup element in sources.
 const HOSTILE = ["<", 'script>alert("x")</', "script> https://evil.example/login"].join("");
 const base = "2026-12-15T00:00:";
@@ -33,7 +33,7 @@ function jsonPage(extra: Record<string, unknown> = {}) {
   };
 }
 
-const routes = (logs: (r: RecordedRequest) => Response) => ({ [`GET ${APP_PATH}`]: json(app()), [LOGS]: logs });
+const routes = (logs: (r: RecordedRequest) => Response) => ({ [`GET ${APP_PATH}`]: json(appWithServices()), [LOGS]: logs });
 
 describe("SC-06 logs", () => {
   it("renders every line as text and marks truncated lines, gaps and redacted values", async () => {
@@ -189,7 +189,7 @@ describe("SC-06 logs", () => {
     let fail = true;
     const failed = await renderPage(<LogsPage params={params} query={{}} />, {
       routes: {
-        [`GET ${APP_PATH}`]: () => (fail ? problem(404, "E-RES-001", "앱을 찾을 수 없습니다") : json(app())),
+        [`GET ${APP_PATH}`]: () => (fail ? problem(404, "E-RES-001", "앱을 찾을 수 없습니다") : json(appWithServices())),
         [LOGS]: () => json(jsonPage()),
       },
     });

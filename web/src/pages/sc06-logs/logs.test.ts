@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gapRecord, logRecord } from "../../../test/operations-fixtures";
+import { gapRecord, logRecord } from "../../../test/fixtures";
 import {
   appendBatch,
   customRange,

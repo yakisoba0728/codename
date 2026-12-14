@@ -3,24 +3,24 @@ import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { AppPage } from "./AppPage";
 import {
-  APP,
+  APP_ID,
   APP_PATH,
   application,
   ASSIGNMENTS,
-  ENV,
+  ENV_ID,
   ENV_PATH,
   newRelease,
   oldRelease,
-  ORG,
-  PROJECT,
+  ORG_ID,
+  PROJECT_ID,
   RELEASE_NEW,
   REV_NEW,
   REV_OLD,
   revision,
-  SERVER,
-} from "./test-data";
+  SERVER_ID,
+} from "../../../test/fixtures";
 
-const PARAMS = { org: ORG, project: PROJECT, env: ENV, app: APP };
+const PARAMS = { org: ORG_ID, project: PROJECT_ID, env: ENV_ID, app: APP_ID };
 const routes = (over: Record<string, Response | (() => Response | Promise<Response>)> = {}) => ({
   [`GET ${APP_PATH}`]: json(application()),
   [`GET ${APP_PATH}/releases`]: json({ items: [newRelease(), oldRelease()] }),
@@ -55,11 +55,11 @@ describe("SC-03 app", () => {
   it("links to the release, logs, operations (org and app query), environment and servers", async () => {
     const p = await page();
     const hrefs = [...p.container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    expect(hrefs).toContain(`#/orgs/${ORG}/projects/${PROJECT}/envs/${ENV}/apps/${APP}/releases/${RELEASE_NEW}`);
-    expect(hrefs).toContain(`#/orgs/${ORG}/projects/${PROJECT}/envs/${ENV}/apps/${APP}/logs`);
-    expect(hrefs).toContain(`#/operations?org=${ORG}&app=${APP}`);
-    expect(hrefs).toContain(`#/orgs/${ORG}/projects/${PROJECT}/envs/${ENV}`);
-    expect(hrefs).toContain(`#/orgs/${ORG}/servers/${SERVER}`);
+    expect(hrefs).toContain(`#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/${APP_ID}/releases/${RELEASE_NEW}`);
+    expect(hrefs).toContain(`#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/${APP_ID}/logs`);
+    expect(hrefs).toContain(`#/operations?org=${ORG_ID}&app=${APP_ID}`);
+    expect(hrefs).toContain(`#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}`);
+    expect(hrefs).toContain(`#/orgs/${ORG_ID}/servers/${SERVER_ID}`);
   });
 
   it("is read-only: no control other than refresh, copy and navigation", async () => {

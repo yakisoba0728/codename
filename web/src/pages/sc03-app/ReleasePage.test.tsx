@@ -3,32 +3,32 @@ import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { ReleasePage } from "./ReleasePage";
 import {
-  APP,
+  APP_ID,
   APP_PATH,
   application,
   ASSIGNMENTS,
-  ENV,
+  ENV_ID,
   ENV_PATH,
   newRelease,
-  ORG,
-  PROJECT,
+  ORG_ID,
+  PROJECT_ID,
   RELEASE_NEW,
   REV_NEW,
   REV_OLD,
   revision,
-  SERVER,
-  TARGET,
+  SERVER_ID,
+  TARGET_ID,
   target,
-} from "./test-data";
+} from "../../../test/fixtures";
 
-const PARAMS = { org: ORG, project: PROJECT, env: ENV, app: APP, release: RELEASE_NEW };
+const PARAMS = { org: ORG_ID, project: PROJECT_ID, env: ENV_ID, app: APP_ID, release: RELEASE_NEW };
 const RELEASE_PATH = `${APP_PATH}/releases/${RELEASE_NEW}`;
 const routes = (over: Record<string, () => Response | Promise<Response>> | Record<string, Response> = {}) => ({
   [`GET ${RELEASE_PATH}`]: json(newRelease()),
   [`GET ${APP_PATH}`]: json(application()),
   [`GET ${APP_PATH}/revisions`]: json({ items: [revision(REV_NEW, "api-v2"), revision(REV_OLD, "api-v1")] }),
   [`GET ${ENV_PATH}/assignments`]: json({ items: ASSIGNMENTS }),
-  [`GET /api/v1/organizations/${ORG}/targets`]: json({ items: [target()] }),
+  [`GET /api/v1/organizations/${ORG_ID}/targets`]: json({ items: [target()] }),
   ...over,
 });
 const page = (over?: Parameters<typeof routes>[0]) => renderPage(<ReleasePage params={PARAMS} query={{}} />, { routes: routes(over) });
@@ -53,10 +53,10 @@ describe("SC-03 release", () => {
     expect(text).toContain("safe");
     expect(text).toContain("롤백 후보입니다");
     const hrefs = [...p.container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    expect(hrefs).toContain(`#/orgs/${ORG}/servers/${SERVER}`);
-    expect(hrefs).toContain(`#/orgs/${ORG}/projects/${PROJECT}/envs/${ENV}/apps/${APP}`);
-    expect(hrefs).toContain(`#/operations?org=${ORG}&app=${APP}`);
-    expect(text).toContain(TARGET);
+    expect(hrefs).toContain(`#/orgs/${ORG_ID}/servers/${SERVER_ID}`);
+    expect(hrefs).toContain(`#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/${APP_ID}`);
+    expect(hrefs).toContain(`#/operations?org=${ORG_ID}&app=${APP_ID}`);
+    expect(text).toContain(TARGET_ID);
   });
 
   it("is read-only: only refresh and copy buttons", async () => {
@@ -84,7 +84,7 @@ describe("SC-03 release", () => {
       [`GET ${APP_PATH}`]: down,
       [`GET ${APP_PATH}/revisions`]: down,
       [`GET ${ENV_PATH}/assignments`]: down,
-      [`GET /api/v1/organizations/${ORG}/targets`]: down,
+      [`GET /api/v1/organizations/${ORG_ID}/targets`]: down,
     });
     expect(p.container.querySelector('[role="alert"]')).toBeNull();
     expect(p.text()).toContain("이름 미확인 배치");

@@ -12,7 +12,7 @@ import {
   serverRuntimes,
   sortByPhase,
 } from "./servers";
-import { clusterWith, condition, ORG_ID, serverWith } from "./testdata";
+import { clusterWith, condition, ORG_ID, serverWith } from "../../../test/fixtures";
 
 describe("sortByPhase", () => {
   it("puts attention phases first, history last, and breaks ties by name", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { environment, PROJECT_ID } from "./testdata";
+import { environment, PROJECT_ID } from "../../../test/fixtures";
 import { isProduction, sortEnvironments } from "./projects";
 
 describe("isProduction", () => {
