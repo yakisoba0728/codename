@@ -58,6 +58,7 @@ operation_history=0
 server_metrics=0
 notifications=0
 backup_schedule=0
+audit_history=0
 if has_migration transition_adoptions; then adoption=1; fi
 if has_migration agent_renewal_replay; then renewal=1; fi
 if has_migration scope_user_deletion_review; then user_deletion_review=1; fi
@@ -70,9 +71,10 @@ if has_migration operation_history_index; then operation_history=1; fi
 if has_migration server_metrics; then server_metrics=1; fi
 if has_migration operation_notifications; then notifications=1; fi
 if has_migration backup_schedule_reads; then backup_schedule=1; fi
+if has_migration audit_history_index; then audit_history=1; fi
 awk -v adoption="$adoption" -v renewal="$renewal" -v user_deletion_review="$user_deletion_review" \
     -v deferred_trigger="$deferred_trigger" -v journal_proof="$journal_proof" -v route_history="$route_history" \
-    -v release_ordinal="$release_ordinal" -v replicas="$replicas" -v operation_history="$operation_history" -v server_metrics="$server_metrics" -v notifications="$notifications" -v backup_schedule="$backup_schedule" '
+    -v release_ordinal="$release_ordinal" -v replicas="$replicas" -v operation_history="$operation_history" -v server_metrics="$server_metrics" -v notifications="$notifications" -v backup_schedule="$backup_schedule" -v audit_history="$audit_history" '
     /^-- 0152 · S-3 / { adoption_section++; omit = !adoption }
     /^-- 0153 · D-054 / { renewal_section++; omit = !renewal }
     /^-- 0154 · S-2b / { review_section++; omit = !user_deletion_review }
@@ -85,10 +87,11 @@ awk -v adoption="$adoption" -v renewal="$renewal" -v user_deletion_review="$user
     /^-- [0-9]+ · 서버 하트비트의 최신 자원 관측$/ { server_metrics_section++; omit = !server_metrics }
     /^-- [0-9]+ · 작업 상태 전환과 채널별 운영 알림$/ { notifications_section++; omit = !notifications }
     /^-- [0-9]+ · F-BAK-011 / { backup_schedule_section++; omit = !backup_schedule }
+    /^-- [0-9]+ · 조직별 감사 이력의 시간순 페이지$/ { audit_history_section++; omit = !audit_history }
     /^-- [+]goose Down$/ { down++; omit = 0 }
     !omit
     END { if (adoption_section != 1 || renewal_section != 1 || review_section != 1 || deferred_section != 1 || journal_section != 1 ||
-        route_history_section != 1 || release_ordinal_section != 1 || replicas_section != 1 || history_section != 1 || server_metrics_section != 1 || notifications_section != 1 || backup_schedule_section != 1 || down != 1) exit 1 }
+        route_history_section != 1 || release_ordinal_section != 1 || replicas_section != 1 || history_section != 1 || server_metrics_section != 1 || notifications_section != 1 || backup_schedule_section != 1 || audit_history_section != 1 || down != 1) exit 1 }
 ' "$blueprint/schema/0001_init.sql" > "$scratch/fresh/0001_init.sql"
 
 image=postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328

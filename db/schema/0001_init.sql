@@ -4155,6 +4155,9 @@ CREATE TRIGGER enqueue_operation_notifications AFTER INSERT OR UPDATE OF phase, 
 -- API 예약기는 정책·예정 시각 하나에 예약 기록과 작업을 한 문장으로 수락하고, 수락한 예약을 다시 읽는다.
 GRANT SELECT ON scheduled_actions TO codename_api;
 
+-- 0167 · 조직별 감사 이력의 시간순 페이지
+CREATE INDEX audit_events_public_history ON audit_events (org_id, occurred_at DESC, public_id DESC);
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;

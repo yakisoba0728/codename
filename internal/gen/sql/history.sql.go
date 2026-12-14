@@ -12,16 +12,34 @@ import (
 )
 
 const readAuditHistory = `-- name: ReadAuditHistory :many
-SELECT a.public_id, a.subject_actor, coalesce(a.plan_id, o.plan_id)::uuid AS plan_id,
-       a.request_id, a.action, a.result, a.occurred_at, a.safe_fields
-FROM audit_events a
-LEFT JOIN operations o ON o.org_id = a.org_id AND o.id = a.operation_id
-WHERE a.org_id = $1
-AND ($2::text = '' OR a.action = $2)
-AND ($3::timestamptz IS NULL OR a.occurred_at >= $3)
-AND ($4::timestamptz IS NULL OR a.occurred_at < $4)
-AND ($5::timestamptz IS NULL OR (a.occurred_at, a.public_id) < ($5, $6::uuid))
-ORDER BY a.occurred_at DESC, a.public_id DESC LIMIT $7
+WITH history AS NOT MATERIALIZED (
+    SELECT a.public_id, a.subject_actor, a.operation_id, a.plan_id, a.request_id, a.action, a.result, a.occurred_at, a.safe_fields
+    FROM audit_events a
+    WHERE a.org_id = $1
+    AND ($2::text = '' OR a.action = $2)
+    AND a.occurred_at >= greatest($3::timestamptz, '-infinity'::timestamptz)
+    AND ($4::timestamptz IS NULL OR a.occurred_at < $4)
+), page AS (
+    (
+        SELECT public_id, subject_actor, operation_id, plan_id, request_id, action, result, occurred_at, safe_fields FROM history
+        WHERE occurred_at = $6::timestamptz AND public_id < $7::uuid
+        ORDER BY occurred_at DESC, public_id DESC LIMIT $5
+    )
+    UNION ALL
+    (
+        SELECT public_id, subject_actor, operation_id, plan_id, request_id, action, result, occurred_at, safe_fields FROM history
+        WHERE occurred_at <= least('infinity'::timestamptz,
+            $6::timestamptz - interval '1 microsecond',
+            $4::timestamptz - interval '1 microsecond')
+        ORDER BY occurred_at DESC, public_id DESC LIMIT $5
+    )
+    ORDER BY occurred_at DESC, public_id DESC LIMIT $5
+)
+SELECT p.public_id, p.subject_actor, coalesce(p.plan_id, o.plan_id)::uuid AS plan_id,
+       p.request_id, p.action, p.result, p.occurred_at, p.safe_fields
+FROM page p
+LEFT JOIN operations o ON o.org_id = $1 AND o.id = p.operation_id
+ORDER BY p.occurred_at DESC, p.public_id DESC
 `
 
 type ReadAuditHistoryParams struct {
@@ -29,9 +47,9 @@ type ReadAuditHistoryParams struct {
 	ActionFilter string
 	FromAt       pgtype.Timestamptz
 	UntilAt      pgtype.Timestamptz
+	PageLimit    int32
 	BeforeAt     pgtype.Timestamptz
 	BeforeID     pgtype.UUID
-	PageLimit    int32
 }
 
 type ReadAuditHistoryRow struct {
@@ -45,15 +63,16 @@ type ReadAuditHistoryRow struct {
 	SafeFields   []byte
 }
 
+// Keep both parts of the cursor indexable under RLS even with a generic plan.
 func (q *Queries) ReadAuditHistory(ctx context.Context, arg ReadAuditHistoryParams) ([]ReadAuditHistoryRow, error) {
 	rows, err := q.db.Query(ctx, readAuditHistory,
 		arg.OrgID,
 		arg.ActionFilter,
 		arg.FromAt,
 		arg.UntilAt,
+		arg.PageLimit,
 		arg.BeforeAt,
 		arg.BeforeID,
-		arg.PageLimit,
 	)
 	if err != nil {
 		return nil, err
