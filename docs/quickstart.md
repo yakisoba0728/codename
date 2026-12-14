@@ -132,8 +132,12 @@ jq -n --arg server "$SERVER_ID" \
 
 ### 등록 토큰과 승인
 
+`token create`는 동작별 MFA(TOTP)를 요청합니다. 토큰은 소유자 전용 임시 디렉터리에 한 번만 기록합니다.
+
 ```bash
 # 관리 호스트: 서버 UUID는 위에서 지정한 SERVER_ID
+umask 077
+work=$(mktemp -d)
 codename token create --kind enrollment --target-kind Server --target-id "$SERVER_ID" \
   --roles workload --ttl 10m --credential-file "$work/token" -o json
 
