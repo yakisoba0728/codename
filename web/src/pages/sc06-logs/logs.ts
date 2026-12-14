@@ -2,11 +2,9 @@
 // into one bounded, ordered list, and flags for truncated or redacted lines.
 // No React here, so each piece has a unit test.
 import type { ApiClient } from "@/api/client";
-import type { Schemas } from "@/api/types";
+import type { GapRecord, LogPage, LogRecord } from "@/api/types";
 
-export type LogRecord = Schemas["LogRecord"];
-export type GapRecord = Schemas["GapRecord"];
-export type LogPage = Schemas["LogPage"];
+export type { GapRecord, LogPage, LogRecord };
 
 /** One row of the log view: a line the app wrote, or a stretch nobody observed. */
 export type LogItem = { kind: "log"; record: LogRecord } | { kind: "gap"; record: GapRecord };

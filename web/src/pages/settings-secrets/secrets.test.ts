@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { secretCli, bindBody, revokeBody } from "./commands";
-import { needsAttention, scopeOf, sortSecrets, summarize, usedByOf, versionOf, type SecretRef } from "./secrets";
+import { needsAttention, scopeOf, sortSecrets, summarize, usedByOf, versionOf } from "./secrets";
+import type { SecretRef } from "../../api/types";
 
 const ORG = "00000000-0000-4000-8000-0000000000a1";
 const PROJECT = "00000000-0000-4000-8000-000000000301";

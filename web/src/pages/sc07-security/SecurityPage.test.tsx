@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "@/api/types";
+import type { TokenMetadata } from "@/api/types";
 import { json, problem } from "../../../test/fake-fetch";
 import { access, ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
@@ -10,7 +10,7 @@ const TOKENS = `GET /api/v1/organizations/${ORG_ID}/tokens`;
 const T = (n: number) => `00000000-0000-4000-8000-00000000a${n.toString(16).padStart(3, "0")}`;
 const FUTURE = "2999-01-01T00:00:00Z";
 
-const tokens: Schemas["TokenMetadata"][] = [
+const tokens: TokenMetadata[] = [
   { uid: T(1), kind: "pat", expiresAt: "2000-01-01T00:00:00Z", scopes: ["projects:read"] },
   {
     uid: T(2),

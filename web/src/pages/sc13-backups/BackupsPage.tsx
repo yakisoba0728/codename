@@ -39,13 +39,11 @@ import {
   policyName,
   problemOf,
   STALE_DAYS,
-  type Backup,
-  type BackupDestination,
-  type BackupPolicy,
   type BackupsData,
   type Scope,
 } from "./backups";
 import { backupCli, restoreCli } from "./commands";
+import type { Backup, BackupDestinationSummary, BackupPolicy } from "@/api/types";
 
 /** How many backups of one group the table lists; the rest is in the CLI. */
 const BACKUP_ROWS = 20;
@@ -181,7 +179,7 @@ function ScopeSection({ scope, data }: { scope: Scope; data: BackupsData }) {
   );
 }
 
-function PoliciesTable({ policies, destinations }: { policies: readonly BackupPolicy[]; destinations: readonly BackupDestination[] }) {
+function PoliciesTable({ policies, destinations }: { policies: readonly BackupPolicy[]; destinations: readonly BackupDestinationSummary[] }) {
   const { t } = useI18n();
   return (
     <Section icon={ListChecks} title={t("backups.policiesTitle")} count={policies.length} level={3} flush>
@@ -311,7 +309,7 @@ function BackupsTable({ backups, policies }: { backups: readonly Backup[]; polic
 // ---------------------------------------------------------------------------
 // Destinations
 
-function DestinationBadge({ destination, now }: { destination: BackupDestination; now: number }) {
+function DestinationBadge({ destination, now }: { destination: BackupDestinationSummary; now: number }) {
   const { t } = useI18n();
   const state = destinationState(destination, now);
   return state === "verified" ? (

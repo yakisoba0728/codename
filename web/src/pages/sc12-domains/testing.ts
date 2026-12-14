@@ -1,9 +1,8 @@
 // Builders for SC-12 tests. test/fixtures.ts is outside this screen's files, so
 // the route, tunnel and provider-account builders live here; fold them into it
 // when the screens are merged. Imported only by *.test.ts(x) files.
-import type { Condition, Route } from "../../api/types";
+import type { Condition, ProviderAccount, Route, Tunnel } from "../../api/types";
 import { APP_ID, ENV_ID, ENV_PATH, ORG_ID, PROJECT_ID, T0, condition } from "../../../test/fixtures";
-import type { ProviderAccount, Tunnel } from "./types";
 
 export const ROUTE_ID = "00000000-0000-4000-8000-0000000000f1";
 export const TUNNEL_ID = "00000000-0000-4000-8000-0000000000f3";

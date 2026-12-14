@@ -32,8 +32,8 @@ import {
   sortChannels,
   splitEvents,
   summarize,
-  type Notification,
 } from "./notifications";
+import type { NotificationSummary } from "@/api/types";
 
 export function NotificationsPage({ params }: PageProps<"notifications">) {
   const { client } = useAppContext();
@@ -73,7 +73,7 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
   );
 }
 
-function Summary({ channels }: { channels: readonly Notification[] }) {
+function Summary({ channels }: { channels: readonly NotificationSummary[] }) {
   const { t, formatNumber } = useI18n();
   const summary = summarize(channels);
   return (
@@ -92,7 +92,7 @@ function Summary({ channels }: { channels: readonly Notification[] }) {
   );
 }
 
-function ChannelsTable({ channels }: { channels: readonly Notification[] }) {
+function ChannelsTable({ channels }: { channels: readonly NotificationSummary[] }) {
   const { t, formatNumber } = useI18n();
   const rows = sortChannels(channels);
   return (
@@ -161,7 +161,7 @@ function Events({ events }: { events: readonly string[] }) {
   );
 }
 
-function Delivery({ channel }: { channel: Notification }) {
+function Delivery({ channel }: { channel: NotificationSummary }) {
   const { t } = useI18n();
   const status = channel.lastDeliveryStatus;
   if (status === undefined) return <span className="text-muted-foreground">{t("notifications.noDelivery")}</span>;
@@ -186,7 +186,7 @@ function JsonBody({ children }: { children: string }) {
 }
 
 /** Setting a channel and sending a test are CLI commands (the web UI is read-only). */
-function ChangeSteps({ org, channels }: { org: string; channels: readonly Notification[] }) {
+function ChangeSteps({ org, channels }: { org: string; channels: readonly NotificationSummary[] }) {
   const { t } = useI18n();
   const failing = sortChannels(channels).find((c) => c.lastDeliveryStatus === "failed");
   return (

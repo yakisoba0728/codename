@@ -37,9 +37,9 @@ import {
   parseAuditFilters,
   subjectRoute,
   toRange,
-  type AuditEntry,
   type AuditFilters,
 } from "./security";
+import type { AuditEntry } from "@/api/types";
 
 /** The CLI takes full timestamps, so a plain date becomes the same UTC range the page queries. */
 function commandFilters(filters: AuditFilters) {

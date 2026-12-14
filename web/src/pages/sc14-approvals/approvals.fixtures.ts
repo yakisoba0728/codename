@@ -3,7 +3,7 @@
 // builders live next to the screen.
 import type { ChangePlan } from "@/api/types";
 import { ENV_ID, ORG_ID, PROJECT_ID } from "../../../test/fixtures";
-import type { Approval } from "./approvals";
+import type { Approval } from "@/api/types";
 
 export const NOW = Date.parse("2026-12-15T03:00:00Z");
 export const APPROVAL_ID = "00000000-0000-4000-8000-0000000000f1";

@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "../../api/types";
+import type { SecretRef } from "../../api/types";
 import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { APP_ID, ENV_ID, ORG_ID, PROJECT_ID } from "../../../test/fixtures";
 import { SecretsPage } from "./SecretsPage";
 
-type SecretRef = Schemas["SecretRef"];
 
 const SECRETS = `GET /api/v1/organizations/${ORG_ID}/secret-refs`;
 const PROJECTS = `GET /api/v1/organizations/${ORG_ID}/projects`;

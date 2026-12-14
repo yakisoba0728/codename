@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "@/api/types";
+import type { AuditEntry } from "@/api/types";
 import { json, problem } from "../../../test/fake-fetch";
 import { ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
@@ -9,7 +9,7 @@ const AUDIT = `GET /api/v1/organizations/${ORG_ID}/audit`;
 const U = (kind: string, n: number) => `00000000-0000-4000-8000-00000000${kind}${n.toString(16).padStart(3, "0")}`;
 const HOSTILE = `<img src=x onerror="alert(1)">`;
 
-function entry(n: number, rest: Partial<Schemas["AuditEntry"]> = {}): Schemas["AuditEntry"] {
+function entry(n: number, rest: Partial<AuditEntry> = {}): AuditEntry {
   return {
     uid: U("f", n),
     at: `2026-12-14T0${n % 10}:00:00Z`,

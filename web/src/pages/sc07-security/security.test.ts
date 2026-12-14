@@ -7,8 +7,8 @@ import {
   subjectRoute,
   toRange,
   tokenState,
-  type TokenMetadata,
 } from "./security";
+import type { TokenMetadata } from "@/api/types";
 
 const NOW = Date.parse("2026-12-15T00:00:00Z");
 const token = (uid: string, rest: Partial<TokenMetadata>): TokenMetadata => ({

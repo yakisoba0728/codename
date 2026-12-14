@@ -1,18 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "../../api/types";
+import type { NotificationSummary } from "../../api/types";
 import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { ORG_ID } from "../../../test/fixtures";
 import { NotificationsPage } from "./NotificationsPage";
 
-type Notification = Schemas["NotificationSummary"];
 
 const LIST = `GET /api/v1/organizations/${ORG_ID}/notifications`;
 const render = (routes: Parameters<typeof renderPage>[1]["routes"]) =>
   renderPage(<NotificationsPage params={{ org: ORG_ID }} query={{}} />, { routes });
 
 const id = (n: number) => `00000000-0000-4000-8000-0000000a1e${n.toString(16).padStart(2, "0")}`;
-const channel = (n: number, name: string, extra: Partial<Notification> = {}): Notification => ({
+const channel = (n: number, name: string, extra: Partial<NotificationSummary> = {}): NotificationSummary => ({
   uid: id(n),
   name,
   eventTypes: ["example.codename.release.failed"],

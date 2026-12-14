@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Backup, BackupDestination, BackupPolicy } from "./backups";
+import type { Backup, BackupDestinationSummary, BackupPolicy } from "../../api/types";
 import {
   backupFromQuery,
   backupsOfScope,
@@ -77,7 +77,7 @@ describe("SC-13 helpers", () => {
   });
 
   it("derives the destination state from checkedAt alone", () => {
-    const d = (checkedAt?: string): BackupDestination => ({ uid: U(1), name: "d", bucket: "b", ...(checkedAt ? { checkedAt } : {}) });
+    const d = (checkedAt?: string): BackupDestinationSummary => ({ uid: U(1), name: "d", bucket: "b", ...(checkedAt ? { checkedAt } : {}) });
     expect(destinationState(d(), NOW)).toBe("unverified");
     expect(destinationState(d("2026-12-14T00:00:00Z"), NOW)).toBe("verified");
     expect(destinationState(d("2026-12-01T00:00:00Z"), NOW)).toBe("stale");

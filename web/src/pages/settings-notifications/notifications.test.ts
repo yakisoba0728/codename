@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { notificationCli, setBody, testBody } from "./commands";
-import { isEnabled, sortChannels, splitEvents, summarize, type Notification } from "./notifications";
+import { isEnabled, sortChannels, splitEvents, summarize } from "./notifications";
+import type { NotificationSummary } from "../../api/types";
 
 const ORG = "00000000-0000-4000-8000-0000000000a1";
 const ID = "00000000-0000-4000-8000-0000000a1e01";
-const channel = (name: string, extra: Partial<Notification> = {}): Notification => ({ uid: ID, name, eventTypes: [], ...extra });
+const channel = (name: string, extra: Partial<NotificationSummary> = {}): NotificationSummary => ({ uid: ID, name, eventTypes: [], ...extra });
 
 describe("notification helpers", () => {
   it("treats a channel as enabled unless the API says otherwise", () => {

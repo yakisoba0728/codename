@@ -3,11 +3,8 @@
 // (CP) policy (05 §5.5); a backup belongs to the scope of its policy.
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
-import type { Condition, Schemas } from "../../api/types";
+import type { Backup, BackupDestinationSummary, BackupPolicy, Condition } from "../../api/types";
 
-export type Backup = Schemas["Backup"];
-export type BackupPolicy = Schemas["BackupPolicy"];
-export type BackupDestination = Schemas["BackupDestinationSummary"];
 export type Scope = "cp" | "app";
 
 /** A destination whose last successful check is older than this is shown as stale. */
@@ -16,7 +13,7 @@ export const STALE_DAYS = 7;
 export interface BackupsData {
   policies: Collected<BackupPolicy>;
   backups: Collected<Backup>;
-  destinations: Collected<BackupDestination>;
+  destinations: Collected<BackupDestinationSummary>;
 }
 
 export async function loadBackups(client: ApiClient, signal: AbortSignal): Promise<BackupsData> {
@@ -66,7 +63,7 @@ export function lastCompleted(backups: readonly Backup[]): Backup | undefined {
 export type DestinationState = "verified" | "stale" | "unverified";
 
 /** `checkedAt` is the only verification fact the API gives: none means never verified. */
-export function destinationState(destination: BackupDestination, now: number): DestinationState {
+export function destinationState(destination: BackupDestinationSummary, now: number): DestinationState {
   if (destination.checkedAt === undefined) return "unverified";
   const age = now - Date.parse(destination.checkedAt);
   return age > STALE_DAYS * 86_400_000 ? "stale" : "verified";
@@ -79,7 +76,7 @@ export interface DestinationUse {
   checkpoints: BackupPolicy[];
 }
 
-export function destinationUse(destination: BackupDestination, policies: readonly BackupPolicy[]): DestinationUse {
+export function destinationUse(destination: BackupDestinationSummary, policies: readonly BackupPolicy[]): DestinationUse {
   return {
     policies: policies.filter((p) => p.spec.destinationRef === destination.uid),
     checkpoints: policies.filter((p) => p.spec.recoveryCheckpoint?.destinationRef === destination.uid),
@@ -101,7 +98,7 @@ export function backupFromQuery(query: Readonly<Record<string, string>>): string
 export const policyName = (policies: readonly BackupPolicy[], uid: string): string | undefined =>
   policies.find((p) => p.metadata.uid === uid)?.metadata.name;
 
-export const destinationName = (destinations: readonly BackupDestination[], uid: string): string | undefined =>
+export const destinationName = (destinations: readonly BackupDestinationSummary[], uid: string): string | undefined =>
   destinations.find((d) => d.uid === uid)?.name;
 
 /** The first condition that is not True: the reason a backup needs a look. */
