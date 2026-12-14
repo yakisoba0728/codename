@@ -4,6 +4,7 @@
 // built files.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 
 const runtime = JSON.parse(readFileSync("scripts/runtime-packages.json", "utf8"));
 
@@ -65,17 +66,45 @@ function walk(dir) {
   });
 }
 
+// Blanks every comment but keeps its line breaks, so a comment may name a
+// forbidden construct to explain a rule while code that shares a line with a
+// comment is still checked. The TypeScript parser tells comments from strings,
+// regular expressions and JSX.
+function withoutComments(file, text) {
+  const blank = (comment) => comment.replace(/[^\n]/g, " ");
+  if (file.endsWith(".css")) return text.replace(/\/\*[^]*?\*\//g, blank);
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+  const comments = new Map();
+  const visit = (node) => {
+    for (const range of [
+      ...(ts.getLeadingCommentRanges(text, node.pos) ?? []),
+      ...(ts.getTrailingCommentRanges(text, node.end) ?? []),
+    ]) {
+      comments.set(range.pos, range.end);
+    }
+    node.getChildren(source).forEach(visit);
+  };
+  visit(source);
+  let result = "";
+  let at = 0;
+  for (const [pos, end] of [...comments].sort(([a], [b]) => a - b)) {
+    result += text.slice(at, pos) + blank(text.slice(pos, end));
+    at = end;
+  }
+  return result + text.slice(at);
+}
+
 const failures = [];
 const files = [...walk("src"), ...walk("test")].filter((f) => /\.(ts|tsx|css)$/.test(f) && !f.endsWith(".d.ts"));
 
 for (const file of files) {
   const text = readFileSync(file, "utf8");
   const isTest = file.startsWith("test/") || /\.test\.tsx?$/.test(file);
-  const lines = text.split("\n");
-  // Whole-line comments may name a forbidden construct to explain the rule.
+  const lines = withoutComments(file, text).split("\n");
   const report = (pattern, label) => {
     lines.forEach((line, i) => {
-      if (!/^\s*(\/\/|\/?\*)/.test(line) && pattern.test(line)) failures.push(`${file}:${i + 1}: ${label}`);
+      if (pattern.test(line)) failures.push(`${file}:${i + 1}: ${label}`);
     });
   };
   if (file.endsWith(".css")) {

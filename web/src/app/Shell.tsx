@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { ProblemCard } from "@/components/ProblemCard";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -29,7 +30,7 @@ interface Props {
  */
 export function Shell({ route, location, title, nav, onToggleLocale, children }: Props) {
   const { t } = useI18n();
-  const { access, orgs } = useAppContext();
+  const { access, orgs, signOut, signOutError } = useAppContext();
   const mainRef = useRef<HTMLElement>(null);
   const first = useRef(true);
 
@@ -66,6 +67,12 @@ export function Shell({ route, location, title, nav, onToggleLocale, children }:
           </div>
         </header>
         <InstanceAlerts access={access} />
+        {signOutError === undefined ? null : (
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 pt-4 md:px-6 lg:px-8">
+            <p className="text-sm font-medium text-destructive">{t("app.signOutFailed")}</p>
+            <ProblemCard error={signOutError} onRetry={signOut} />
+          </div>
+        )}
         <main id="main" ref={mainRef} tabIndex={-1} className="flex flex-1 flex-col outline-none">
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6 lg:p-8">{children}</div>
         </main>

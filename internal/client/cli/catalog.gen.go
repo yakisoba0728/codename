@@ -568,7 +568,7 @@ var operations = []operation{
 			}
 			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 		}},
-	{Operation: Operation{ID: "listAssignment", Command: "assignment list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"group-ref", "groupRef", "uid"}, {"target-ref", "targetRef", "uid"}}, body: false, headers: []string(nil),
+	{Operation: Operation{ID: "listAssignment", Command: "assignment list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"application-ref", "applicationRef", "uid"}, {"group-ref", "groupRef", "uid"}, {"target-ref", "targetRef", "uid"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
 			params, err := decode[client.ListAssignmentParams](input.params)
 			if err != nil {

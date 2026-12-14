@@ -273,10 +273,28 @@ func applicationView(ref model.ScopeRef, row ports.HierarchyRecord) (server.Appl
 	if err := json.Unmarshal(row.Spec, &body.Spec); err != nil {
 		return server.Application{}, err
 	}
+	body.Status.Placements = applicationPlacements(body.Spec, row.Placements)
 	// Rollout status can change without a new application spec version.
 	version, err := representation.Version(body)
 	body.Metadata.ResourceVersion = version
 	return body, err
+}
+
+// applicationPlacements names the declared placements' server-assigned IDs in
+// spec order, so a client can read a Release's or an Assignment's
+// placementRef as a placement name. A declared placement without a stored ID
+// is left out; nil when none has one.
+func applicationPlacements(spec server.ApplicationSpec, ids map[string]work.ID) *[]server.ApplicationPlacementRef {
+	placements := make([]server.ApplicationPlacementRef, 0, len(spec.Placements))
+	for _, placement := range spec.Placements {
+		if id, ok := ids[placement.Name]; ok {
+			placements = append(placements, server.ApplicationPlacementRef{Name: placement.Name, PlacementRef: server.UID(id)})
+		}
+	}
+	if len(placements) == 0 {
+		return nil
+	}
+	return &placements
 }
 
 // retainedConditionMessage bounds the RetainedInstances message to the

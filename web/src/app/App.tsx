@@ -30,7 +30,7 @@ type Auth =
   | { status: "unknown" }
   | { status: "signed-out" }
   | { status: "error"; error: unknown }
-  | { status: "signed-in"; context: SignedIn };
+  | { status: "signed-in"; context: SignedIn; signOutError?: unknown };
 
 export function App({ session, fetch, locale: initialLocale }: AppProps) {
   const [locale, setLocale] = useState<Locale>(() => initialLocale ?? preferredLocale());
@@ -130,9 +130,12 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
   }, [signedIn, route.name]);
 
   const handleSignOut = useCallback(() => {
-    signOut(client, session)
-      .catch(() => undefined) // The local session is gone either way.
-      .finally(() => setAuth({ status: "signed-out" }));
+    const failed = (signOutError: unknown) =>
+      setAuth((current) => (current.status === "signed-in" ? { ...current, signOutError } : current));
+    failed(undefined);
+    // A cookie session that did not end stays signed in, so a shared browser
+    // is not left with a live session behind the login form.
+    signOut(client, session).then(() => setAuth({ status: "signed-out" }), failed);
   }, [client, session]);
 
   const context = useMemo<AppContextValue | null>(() => {
@@ -147,6 +150,7 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
       orgsComplete: orgs.complete,
       currentOrg: orgs.items.find((o) => o.metadata.uid === wanted) ?? orgs.items[0],
       signOut: handleSignOut,
+      signOutError: auth.signOutError,
     };
   }, [auth, client, routeOrg, lastOrg, handleSignOut]);
 

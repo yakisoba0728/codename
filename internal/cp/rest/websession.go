@@ -23,7 +23,9 @@ import (
 //     management Origin and the CSRF token.
 //   - A cookie with Authorization, or a second cookie of the same name, is
 //     E-AUTH-001. Fetch metadata, Origin and CSRF failures are E-AUTH-002.
-//   - Bearer requests are unchanged.
+//   - Bearer requests are unchanged. A web session is stored bound to the
+//     cookie transport and the management origin, so its token is no bearer
+//     credential and a bearer session cannot travel in the cookie.
 const (
 	sessionCookieName  = "__Host-codename-session"
 	sessionCookieAttrs = "; Path=/; Secure; HttpOnly; SameSite=Strict"
@@ -41,10 +43,16 @@ type loginRequest struct {
 	header   http.Header
 }
 
-// webSession reports whether the request authenticated with the session cookie.
-func webSession(ctx context.Context) bool {
-	web, _ := ctx.Value(webSessionKey{}).(bool)
-	return web
+// webSessionOrigin returns the management origin of the web session the request
+// authenticated with, or "" for a bearer request. finishLogin sets it for the
+// cookie transport before the session exists.
+func webSessionOrigin(ctx context.Context) string {
+	origin, _ := ctx.Value(webSessionKey{}).(string)
+	return origin
+}
+
+func withWebOrigin(ctx context.Context, origin string) context.Context {
+	return context.WithValue(ctx, webSessionKey{}, origin)
 }
 
 // acceptsScheme reports whether an operation lists the security scheme.
@@ -102,7 +110,7 @@ func (s *strictServer) checkWebRequest(r *http.Request) error {
 
 // requestCredential returns the credential a request presents: the bearer
 // token, or the session token carried by the web cookie. A cookie credential
-// marks the returned context as a web session.
+// marks the returned context with the web session's origin.
 func (s *strictServer) requestCredential(ctx context.Context, listener surface, op operation, r *http.Request) (context.Context, secretvalue.Value, error) {
 	cookies := sessionCookieValues(r.Header)
 	switch {
@@ -129,7 +137,7 @@ func (s *strictServer) requestCredential(ctx context.Context, listener surface, 
 			return ctx, secretvalue.Value{}, err
 		}
 	}
-	return context.WithValue(ctx, webSessionKey{}, true), token, nil
+	return withWebOrigin(ctx, s.config.ManagementOrigin), token, nil
 }
 
 func csrfValue(header http.Header) string {
@@ -141,16 +149,19 @@ func csrfValue(header http.Header) string {
 }
 
 // repeatCredential reads the credential again for a check that repeats while
-// a stream is open. The headers are the ones the stream was opened with.
-func (s *strictServer) repeatCredential(web bool, header http.Header) (secretvalue.Value, error) {
-	if !web {
-		return bearer(header)
+// a stream is open. The headers are the ones the stream was opened with, and
+// origin is the web session's origin, or "" for a bearer stream.
+func (s *strictServer) repeatCredential(ctx context.Context, origin string, header http.Header) (context.Context, secretvalue.Value, error) {
+	if origin == "" {
+		token, err := bearer(header)
+		return ctx, token, err
 	}
 	cookies := sessionCookieValues(header)
 	if len(cookies) != 1 || s.deps.Identity == nil {
-		return secretvalue.Value{}, errcode.AUTH001
+		return ctx, secretvalue.Value{}, errcode.AUTH001
 	}
-	return s.deps.Identity.service.OpenWebSession(cookies[0], s.config.ManagementOrigin)
+	token, err := s.deps.Identity.service.OpenWebSession(cookies[0], origin)
+	return withWebOrigin(ctx, origin), token, err
 }
 
 // checkWebLogin admits finishLogin's cookie transport only on a same-origin
@@ -197,10 +208,11 @@ func clearedSessionCookie() *string {
 // webCSRFToken returns the CSRF token of the web session that authenticated
 // the request, or nil for a bearer request.
 func (s *strictServer) webCSRFToken(ctx context.Context) (*string, error) {
-	if !webSession(ctx) || s.deps.Identity == nil {
+	origin := webSessionOrigin(ctx)
+	if origin == "" || s.deps.Identity == nil {
 		return nil, nil
 	}
-	csrf, err := s.deps.Identity.service.WebCSRFToken(authSession(ctx).token, s.config.ManagementOrigin)
+	csrf, err := s.deps.Identity.service.WebCSRFToken(authSession(ctx).token, origin)
 	if err != nil {
 		return nil, err
 	}

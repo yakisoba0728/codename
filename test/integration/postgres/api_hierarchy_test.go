@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -340,7 +342,18 @@ to_jsonb((SELECT group_id FROM codename.placements WHERE org_id=$1 AND id=$2))) 
 	require(t, err)
 	h.call(t, false, "GET", h.environment+"/applications", h.token, nil, 200, &server.ApplicationPage{})
 	h.call(t, false, "GET", h.environment+"/applications", h.readOnly, nil, 404, nil)
-	h.call(t, false, "GET", h.application, h.token, nil, 200, &server.Application{})
+	var app server.Application
+	h.call(t, false, "GET", h.application, h.token, nil, 200, &app)
+	want := []server.ApplicationPlacementRef{{Name: "default", PlacementRef: server.UID(h.placement)}}
+	if app.Status == nil || app.Status.Placements == nil || !reflect.DeepEqual(*app.Status.Placements, want) {
+		t.Fatalf("application placements = %+v, want %+v", app.Status, want)
+	}
+	var apps server.ApplicationPage
+	h.call(t, false, "GET", h.environment+"/applications", h.token, nil, 200, &apps)
+	if i := slices.IndexFunc(apps.Items, func(a server.Application) bool { return a.Metadata.Uid == app.Metadata.Uid }); i < 0 ||
+		!reflect.DeepEqual(apps.Items[i].Status.Placements, app.Status.Placements) {
+		t.Fatal("list and get name the placements differently")
+	}
 	h.call(t, false, "GET", h.application, h.readOnly, nil, 404, nil)
 	h.call(t, false, "GET", h.environment+"/applications/"+newFixtureID(t).String(), h.token, nil, 404, nil)
 	h.call(t, false, "GET", h.environment+"/applications/not-a-uuid", h.token, nil, 400, nil)

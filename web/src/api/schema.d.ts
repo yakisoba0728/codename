@@ -1235,7 +1235,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** 허용된 Revision 목록을 조회한다. */
+        /**
+         * 허용된 Revision 목록을 조회한다.
+         * @description 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Revision이다.
+         */
         get: operations["listRevision"];
         put?: never;
         post?: never;
@@ -1289,7 +1292,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** 허용된 Release 목록을 조회한다. */
+        /**
+         * 허용된 Release 목록을 조회한다.
+         * @description 최신 기록부터 돌려준다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이다. 다음 페이지 토큰도 같은 순서를 잇는다. 그래서 `pageSize=1`의 첫 항목이 가장 최근에 만든 Release이다.
+         */
         get: operations["listRelease"];
         put?: never;
         post?: never;
@@ -3488,6 +3494,12 @@ export interface components {
             observedGeneration: number;
             conditions: components["schemas"]["Condition"][];
             services?: components["schemas"]["ServiceObservation"][];
+            /** @description 앱이 선언한 배치의 이름과 서버가 정한 배치 UID. `spec.placements[]` 순서를 따른다. Release·Assignment의 `placementRef`를 배치 이름으로 읽는 데 쓴다. 서버가 채우는 읽기 전용 값이며 `ApplicationSpec`에는 없다. */
+            placements?: components["schemas"]["ApplicationPlacementRef"][];
+        };
+        ApplicationPlacementRef: {
+            name: components["schemas"]["Name"];
+            placementRef: components["schemas"]["UID"];
         };
         Application: {
             apiVersion: components["schemas"]["APIVersion"];
@@ -5860,6 +5872,8 @@ export interface operations {
                 pageSize?: components["parameters"]["PageSize"];
                 /** @description 같은 범위·정렬·필터에 결속된 다음 페이지 토큰. */
                 pageToken?: components["parameters"]["PageToken"];
+                /** @description 앱 범위 필터. */
+                applicationRef?: components["parameters"]["ApplicationRef"];
                 /** @description 배치 그룹 필터. */
                 groupRef?: components["parameters"]["GroupRef"];
                 /** @description 서버 또는 클러스터의 실행 대상 필터. */

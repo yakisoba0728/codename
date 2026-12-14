@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"iter"
 	"maps"
 	"slices"
@@ -128,6 +129,15 @@ func readHierarchyApplications(ctx context.Context, q *sqlgen.Queries, input por
 	for _, row := range rows {
 		record := ports.HierarchyRecord{ID: row.ID.Bytes, Name: row.Name, Generation: row.Generation,
 			Version: row.Version, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time, Spec: row.Spec, Phase: row.Phase, ObservedGeneration: row.ObservedGeneration}
+		if len(row.PlacementNames) != len(row.PlacementIds) {
+			return nil, databaseError("could not read application placements", errors.New("placement names and IDs differ in length"))
+		}
+		if len(row.PlacementNames) != 0 {
+			record.Placements = make(map[string]work.ID, len(row.PlacementNames))
+			for i, name := range row.PlacementNames {
+				record.Placements[name] = row.PlacementIds[i].Bytes
+			}
+		}
 		if len(row.RetainedCheckpoint) != 0 {
 			var state releases.State
 			if err := json.Unmarshal(row.RetainedCheckpoint, &state); err != nil {

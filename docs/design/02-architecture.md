@@ -1251,6 +1251,7 @@ OpenAPI에 필요한 전체 `operationId`, 경로 템플릿과 오류 숫자는 
 | 서비스 `schedule`, `timezone` | A.3 | 컨테이너 예약의 시간 규칙 | GA(v0.8) | D-017, F-DEP-020 | 등록 |
 | 서비스 `files` | A.3 | 일반 앱 설정 파일. 네이티브 Compose 필드와 독립 | Next | F-ENV-007, D-003 | 예약 |
 | `Application.spec.placements[]`의 `name`, `service`, `groupRef`, `replicas` | A.3 | 앱 내 배치 이름, 서비스 연결, 그룹, 정상 복제 수 | Alpha | D-007, D-012 | 등록 |
+| `Application.status.placements[]`의 `name`, `placementRef` | A.3 | 선언한 배치 이름과 서버가 정한 배치 UID의 대응. `spec.placements[]` 순서이고 서버가 채우는 읽기 전용 값이라 `ApplicationSpec`에는 없다. Release·Assignment의 `placementRef`를 이름으로 읽는 데 쓴다 | Alpha | D-007, D-012, [2026-12-15 보충](rulings/web-ui-v02.md#보충2026-12-15-웹-화면의-가산-계약-보강1차) | 등록 |
 | 배치의 `scheduling.require`, `scheduling.serverRef`, `scheduling.spread`, `scheduling.maxPerServer` | A.3 | 필수 라벨, 명시 서버 pin, 분산 축, 호스트당 상한 | Alpha | D-007, D-012, F-PLC-001~003 | 등록 |
 | 배치의 `rollout.mode`, `minReadySeconds`, `drainTimeout` | A.3 | 트래픽 단계 방식, 지속 준비와 drain 한도. 기본값은 둘 다 10초이고 스펙에 써넣지 않는다. 지속 준비는 런타임과 무관하게 CP가 서명 보고로 판정하고 K는 `Deployment.spec.minReadySeconds`를 렌더하지 않는다(§6.3). 알파 Docker는 `drainTimeout` 1~15초만 받고 16~300초는 계획에서 `E-REQ-006`으로 거부한다(K는 1~300초) | Alpha | D-007, D-012, F-DEP-001~003 | 등록 |
 | `Application.spec.extensions.docker`, `swarm`, `kubernetes` | A.3 | 타입 있는 런타임 설정 네임스페이스. 허용 스키마·능력 필요 | Alpha(구조) | D-007, D-017, D-045, 01 A-11 | 등록 |

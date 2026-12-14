@@ -62,8 +62,22 @@ func (store *Store) FleetServers(ctx context.Context, query ports.FleetQuery) ([
 			Roles: row.Roles, Network: row.NetworkProvider, PrivateAddress: row.PrivateAddress, Labels: row.Labels,
 			Connection: ports.FleetConnection(row.ConnectionState), Metrics: fleetServerMetrics(row),
 			IsolationDegraded: row.IsolationDegraded, OpenTailnetAccepted: row.OpenTailnetAccepted,
-			LastSeen: fleetTime(row.LastSeenAt), Decommissioned: fleetTime(row.DecommissionedAt)}
+			LastSeen: fleetTime(row.LastSeenAt), Decommissioned: fleetTime(row.DecommissionedAt),
+			SessionCapabilities: fleetSessionCapabilities(row)}
 	})
+}
+
+// fleetSessionCapabilities reports what the connected agent session confirmed
+// at its hello. The checkpoint resets these flags for every new session.
+func fleetSessionCapabilities(row sqlgen.ReadFleetServersRow) []string {
+	if row.DecommissionedAt.Valid || ports.FleetConnection(row.ConnectionState) != ports.FleetConnectionConnected {
+		return nil
+	}
+	var keys []string
+	if row.RestartCapable {
+		keys = append(keys, work.CapabilityRestart)
+	}
+	return keys
 }
 
 func fleetServerMetrics(row sqlgen.ReadFleetServersRow) *ports.FleetServerMetrics {
@@ -128,7 +142,7 @@ func (store *Store) FleetAssignments(ctx context.Context, query ports.FleetQuery
 		rows, err := tx.queries.ReadFleetAssignments(ctx, sqlgen.ReadFleetAssignmentsParams{
 			OrgID: tx.org(), ProjectID: postgresID(ref.ProjectID), EnvironmentID: postgresID(ref.EnvironmentID),
 			ID: postgresID(query.ID), AfterID: postgresID(query.After), PageLimit: query.Limit,
-			GroupID: postgresID(query.Group), TargetID: postgresID(query.Target),
+			ApplicationID: postgresID(query.Application), GroupID: postgresID(query.Group), TargetID: postgresID(query.Target),
 		})
 		if err != nil {
 			return nil, err

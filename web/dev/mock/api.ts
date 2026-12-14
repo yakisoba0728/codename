@@ -157,7 +157,9 @@ function application(w: World, p: { orgId: string; projectId: string; environmen
   return find(w.applications, p.appId, "앱", inEnv(p.orgId, p.projectId, p.environmentId));
 }
 const byName = <T extends { metadata: { name: string } }>(a: T, b: T) => a.metadata.name.localeCompare(b.metadata.name);
-const newestFirst = <T extends { metadata: { createdAt: string } }>(a: T, b: T) => b.metadata.createdAt.localeCompare(a.metadata.createdAt);
+// listRelease and listRevision promise newest first: createdAt descending, ties by uid descending.
+const newestFirst = <T extends { metadata: { createdAt: string; uid: string } }>(a: T, b: T) =>
+  b.metadata.createdAt.localeCompare(a.metadata.createdAt) || b.metadata.uid.localeCompare(a.metadata.uid);
 
 function oneOf<T extends string>(name: string, value: string | undefined, allowed: readonly T[]): T | undefined {
   if (value === undefined) return undefined;
@@ -349,13 +351,16 @@ route("get", "/api/v1/organizations/{orgId}/placement-groups/{placementGroupId}"
 route("get", "/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/assignments", "listAssignment", (ctx) => {
   const { orgId, projectId, environmentId } = ctx.path;
   environment(ctx.world, orgId, projectId, environmentId);
+  const applicationRef = ctx.query("applicationRef");
   const groupRef = ctx.query("groupRef");
   const targetRef = ctx.query("targetRef");
+  const appOf = new Map(ctx.world.placements.map((p) => [p.uid, p.applicationRef]));
   const groupOf = new Map(ctx.world.placements.map((p) => [p.uid, p.groupRef]));
   const serverOfTarget = targetRef === undefined ? undefined : (ctx.world.targets.find((t) => t.metadata.uid === targetRef)?.spec.serverRef ?? targetRef);
   return ctx.page(
     ctx.world.assignments
       .filter(inEnv(orgId, projectId, environmentId))
+      .filter((a) => applicationRef === undefined || appOf.get(a.spec.placementRef) === applicationRef)
       .filter((a) => groupRef === undefined || groupOf.get(a.spec.placementRef) === groupRef)
       .filter((a) => serverOfTarget === undefined || a.spec.serverRef === serverOfTarget)
       .sort(byName),

@@ -143,6 +143,10 @@ type IssuedSession struct {
 }
 
 func (s *Service) FinishLogin(ctx context.Context, challengeToken secretvalue.Value, factor Factor, evidence secretvalue.Value) (IssuedSession, error) {
+	return s.finishLogin(ctx, challengeToken, factor, evidence, nil)
+}
+
+func (s *Service) finishLogin(ctx context.Context, challengeToken secretvalue.Value, factor Factor, evidence secretvalue.Value, binding [][]byte) (IssuedSession, error) {
 	action := model.Action("finishLogin")
 	if factor == RecoveryCode {
 		action = "recoverAccount"
@@ -151,7 +155,7 @@ func (s *Service) FinishLogin(ctx context.Context, challengeToken secretvalue.Va
 	if err != nil {
 		return IssuedSession{}, s.reject(ctx, action, model.SubjectID{}, err)
 	}
-	return s.issueSession(ctx, action, func(ctx context.Context, rows Rows, session *Session) error {
+	return s.issueSession(ctx, action, binding, func(ctx context.Context, rows Rows, session *Session) error {
 		return s.completeLogin(ctx, rows, session, mac, factor, evidence)
 	})
 }
@@ -236,12 +240,14 @@ func bumpGeneration(user *User) error {
 	return nil
 }
 
-func (s *Service) issueSession(ctx context.Context, action model.Action, prepare func(context.Context, Rows, *Session) error) (IssuedSession, error) {
+// issueSession stores a new session under the lookup MAC of its token and
+// binding. Only a lookup with the same binding finds it again.
+func (s *Service) issueSession(ctx context.Context, action model.Action, binding [][]byte, prepare func(context.Context, Rows, *Session) error) (IssuedSession, error) {
 	id, err := s.newID()
 	if err != nil {
 		return IssuedSession{}, err
 	}
-	token, mac := s.credential(sessionPrefix)
+	token, mac := s.credential(sessionPrefix, binding...)
 	session := Session{HumanSession: ports.HumanSession{ID: id}, MAC: mac}
 	err = s.mutate(ctx, action, model.SubjectID{}, func(ctx context.Context, rows Rows) (model.SubjectID, error) {
 		if err := prepare(ctx, rows, &session); err != nil {
@@ -291,7 +297,11 @@ func checkSession(ctx context.Context, rows userReader, session Session, now tim
 }
 
 func (s *Service) AuthenticateSession(ctx context.Context, token secretvalue.Value) (ports.HumanSession, error) {
-	mac, err := s.credentialMAC(sessionPrefix, token)
+	return s.authenticateSession(ctx, token, nil)
+}
+
+func (s *Service) authenticateSession(ctx context.Context, token secretvalue.Value, binding [][]byte) (ports.HumanSession, error) {
+	mac, err := s.credentialMAC(sessionPrefix, token, binding...)
 	if err != nil {
 		return ports.HumanSession{}, rejectedCredential("malformed")
 	}
@@ -354,7 +364,7 @@ func (s *Service) rotateSession(ctx context.Context, action model.Action, token 
 	if err != nil {
 		return IssuedSession{}, s.reject(ctx, action, model.SubjectID{}, err)
 	}
-	return s.issueSession(ctx, action, func(ctx context.Context, rows Rows, next *Session) error {
+	return s.issueSession(ctx, action, nil, func(ctx context.Context, rows Rows, next *Session) error {
 		old, err := rows.SessionByMAC(ctx, mac)
 		if err != nil {
 			return err
@@ -385,8 +395,12 @@ func (s *Service) rotateSession(ctx context.Context, action model.Action, token 
 }
 
 func (s *Service) RevokeSession(ctx context.Context, token secretvalue.Value) error {
+	return s.revokeSession(ctx, token, nil)
+}
+
+func (s *Service) revokeSession(ctx context.Context, token secretvalue.Value, binding [][]byte) error {
 	const action = "logout"
-	mac, err := s.credentialMAC(sessionPrefix, token)
+	mac, err := s.credentialMAC(sessionPrefix, token, binding...)
 	if err != nil {
 		return s.reject(ctx, action, model.SubjectID{}, err)
 	}

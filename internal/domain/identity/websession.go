@@ -1,21 +1,26 @@
 package identity
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/base64"
 	"strings"
 
+	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/work"
+	"github.com/codename-dev/codename/internal/ports"
 )
 
 // The web UI carries the human session token in an HttpOnly __Host- cookie
 // (ruling web-ui-v02 R-1). The cookie value appends a tag that binds the token
-// to the management origin that issued it, so a cookie from an earlier origin
-// stops authenticating once the origin changes (SEC-REQ-028). The session
-// itself stays in the same store, with the same expiry and revocation, as a
-// bearer session.
+// to the management origin that issued it, and the session is stored under a
+// lookup MAC bound to the web transport and that origin. The token taken out
+// of a cookie is therefore no bearer credential, and once the origin changes
+// neither the cookie nor the session authenticates again (SEC-REQ-028). The
+// session otherwise shares the store, expiry and revocation of a bearer
+// session.
 //
 // The CSRF token is derived from the same token and origin. It is bound to the
 // session, needs no storage, stays the same for the session's lifetime and
@@ -23,6 +28,44 @@ import (
 // getSession, which only a same-origin script can call and read.
 
 const webSessionSeparator = "."
+
+// webSessionBinding keys a session's store lookup to the web transport on
+// origin. An empty origin binds nothing and finds no session.
+func webSessionBinding(origin string) ([][]byte, error) {
+	if origin == "" {
+		return nil, errcode.AUTH001
+	}
+	return [][]byte{[]byte("web"), []byte(origin)}, nil
+}
+
+// FinishWebLogin is FinishLogin for the web transport on origin.
+func (s *Service) FinishWebLogin(ctx context.Context, challengeToken secretvalue.Value, factor Factor, evidence secretvalue.Value, origin string) (IssuedSession, error) {
+	binding, err := webSessionBinding(origin)
+	if err != nil {
+		return IssuedSession{}, errcode.New(errcode.PLATFORM001, err)
+	}
+	return s.finishLogin(ctx, challengeToken, factor, evidence, binding)
+}
+
+// AuthenticateWebSession is AuthenticateSession for a token opened from a web
+// cookie on origin. It finds only sessions FinishWebLogin issued on origin.
+func (s *Service) AuthenticateWebSession(ctx context.Context, token secretvalue.Value, origin string) (ports.HumanSession, error) {
+	binding, err := webSessionBinding(origin)
+	if err != nil {
+		return ports.HumanSession{}, rejectedCredential("malformed")
+	}
+	return s.authenticateSession(ctx, token, binding)
+}
+
+// RevokeWebSession is RevokeSession for a token opened from a web cookie on
+// origin.
+func (s *Service) RevokeWebSession(ctx context.Context, token secretvalue.Value, origin string) error {
+	binding, err := webSessionBinding(origin)
+	if err != nil {
+		return s.reject(ctx, "logout", model.SubjectID{}, err)
+	}
+	return s.revokeSession(ctx, token, binding)
+}
 
 // webBinding keys a purpose to one session token and one origin. The token
 // enters through its store lookup MAC, which already validates its format.

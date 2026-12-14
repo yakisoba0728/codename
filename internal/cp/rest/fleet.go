@@ -51,13 +51,13 @@ func (f *Fleet) authorizeRead(ctx context.Context, action model.Action, scope po
 }
 
 type fleetRead struct {
-	org, project, environment server.UID
-	id                        work.ID
-	size                      *int
-	token                     *string
-	group, target             *server.UID
-	runtime                   *server.Runtime
-	role                      *server.Role
+	org, project, environment  server.UID
+	id                         work.ID
+	size                       *int
+	token                      *string
+	application, group, target *server.UID
+	runtime                    *server.Runtime
+	role                       *server.Role
 }
 
 func fleetQuery(ctx context.Context, f *Fleet, action model.Action, input fleetRead) (ports.FleetQuery, error) {
@@ -68,7 +68,8 @@ func fleetQuery(ctx context.Context, f *Fleet, action model.Action, input fleetR
 	if err := f.authorizeRead(ctx, action, scope, input.id); err != nil {
 		return ports.FleetQuery{}, err
 	}
-	query := ports.FleetQuery{Scope: scope, ID: input.id, Group: uidValue(input.group), Target: uidValue(input.target), Limit: 1}
+	query := ports.FleetQuery{Scope: scope, ID: input.id, Application: uidValue(input.application), Group: uidValue(input.group),
+		Target: uidValue(input.target), Limit: 1}
 	if input.runtime != nil {
 		query.Runtime = string(*input.runtime)
 	}
@@ -97,7 +98,7 @@ func (f *Fleet) cursorMAC(action model.Action, query ports.FleetQuery, data []by
 	pagination.WriteField(mac, action)
 	ref := query.Scope.Ref()
 	for _, id := range []work.ID{ref.InstallationID, ref.OrganizationID, ref.ProjectID, ref.EnvironmentID,
-		work.ID(query.Scope.Subject().ID()), query.Group, query.Target} {
+		work.ID(query.Scope.Subject().ID()), query.Application, query.Group, query.Target} {
 		_, _ = mac.Write(id[:])
 	}
 	_, _ = mac.Write([]byte{byte(query.Scope.Subject().Kind())})

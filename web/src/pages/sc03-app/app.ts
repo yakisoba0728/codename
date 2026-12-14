@@ -60,12 +60,13 @@ function listRevisions(client: ApiClient, scope: AppScope, signal: AbortSignal) 
   );
 }
 
-function listAssignments(client: ApiClient, scope: EnvScope, signal: AbortSignal) {
+/** The app's assignments only (applicationRef), not the whole environment's. */
+function listAssignments(client: ApiClient, scope: AppScope, signal: AbortSignal) {
   return collectPages(
     (pageToken) =>
       client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/assignments", {
         path: envPath(scope),
-        query: { pageSize: PAGE, pageToken },
+        query: { pageSize: PAGE, pageToken, applicationRef: scope.app },
         signal,
       }),
     5,
@@ -81,7 +82,7 @@ function getApplication(client: ApiClient, scope: AppScope, signal: AbortSignal)
 
 export interface AppDetail {
   app: Application;
-  /** Newest first. */
+  /** Newest first, as listRelease returns them. */
   releases: Collected<Release>;
   /** Undefined when the list could not be read. */
   revisions: Collected<Revision> | undefined;
@@ -106,7 +107,7 @@ export async function loadAppDetail(client: ApiClient, scope: AppScope, signal: 
     loadServerNames(client, scope.org, signal),
     loadGroupNames(client, scope.org, signal),
   ]);
-  return { app, releases: { ...releases, items: newestFirst(releases.items) }, revisions, assignments, serverNames, groupNames };
+  return { app, releases, revisions, assignments, serverNames, groupNames };
 }
 
 export interface ReleaseScope extends AppScope {
@@ -145,18 +146,24 @@ export async function loadReleaseDetail(client: ApiClient, scope: ReleaseScope, 
   };
 }
 
-export function newestFirst<T extends { metadata: { createdAt: string } }>(items: readonly T[]): T[] {
-  return [...items].sort((a, b) => Date.parse(b.metadata.createdAt) - Date.parse(a.metadata.createdAt));
+/**
+ * The newest release, which is the one the app is converging on. listRelease
+ * returns newest first (createdAt, then uid, descending), so it is the first.
+ */
+export function currentRelease(releases: readonly Release[]): Release | undefined {
+  return releases[0];
 }
 
-/** The newest release, which is the one the app is converging on. */
-export function currentRelease(releases: readonly Release[]): Release | undefined {
-  return newestFirst(releases)[0];
+/** Placement UID → declared placement name, from ApplicationStatus.placements. */
+export function placementNames(app: Application | undefined): ReadonlyMap<string, string> {
+  return new Map((app?.status.placements ?? []).map((p) => [p.placementRef, p.name]));
 }
 
 export interface PlacementRow {
   /** The placement's UID, from the app's releases (ReleaseSpec.placementRefs). */
   ref: string;
+  /** The declared name (ApplicationStatus.placements); undefined for a placement the app no longer declares. */
+  name: string | undefined;
   /** False for a placement only older releases carry. */
   inCurrentRelease: boolean;
   /** The assignments (slots) that point at this placement, by slot. */
@@ -167,18 +174,15 @@ export interface PlacementRow {
 
 /**
  * The placement review: one row per placement UID the app's releases carry,
- * with where it is placed (assignments) and which revision the current
- * release says is active and last healthy.
+ * with its declared name, where it is placed (assignments) and which revision
+ * the current release says is active and last healthy.
  *
- * The contract names a placement only by UID (Application.spec.placements has
- * a name but no UID; ReleaseSpec.placementRefs and AssignmentSpec.placementRef
- * have a UID but no name), and the real API's assignment names are UUIDs, so
- * a UID cannot be matched to a declared placement. Nothing is guessed: the
- * declared placements are shown on their own (see AppPage). Assignments are
- * listed for the whole environment, so only the ones that point at one of
- * this app's placement UIDs are used.
+ * Names come from ApplicationStatus.placements, which pairs each declared
+ * placement name with its UID. A UID only older releases carry, for a
+ * placement the app no longer declares, has no name and is shown as a UID.
  */
-export function placementReview(releases: readonly Release[], assignments: readonly Assignment[]): PlacementRow[] {
+export function placementReview(app: Application, releases: readonly Release[], assignments: readonly Assignment[]): PlacementRow[] {
+  const names = placementNames(app);
   const latest = currentRelease(releases);
   const current = new Set(latest?.spec.placementRefs ?? []);
   const refs: string[] = [...current];
@@ -189,6 +193,7 @@ export function placementReview(releases: readonly Release[], assignments: reado
     const state = latest?.status.placements?.find((p) => p.placementRef === ref);
     return {
       ref,
+      name: names.get(ref),
       inCurrentRelease: current.has(ref),
       assignments: assignments.filter((a) => a.spec.placementRef === ref).sort(bySlot),
       activeRevision: state?.activeRevision,

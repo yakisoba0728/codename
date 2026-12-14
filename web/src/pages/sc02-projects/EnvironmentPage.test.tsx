@@ -37,11 +37,9 @@ describe("SC-02 environment", () => {
             envApp("a3", "wiki", "Pending", { wiki: { replicas: 1 } }),
           ],
         }),
+        // listRelease returns newest first; the screen asks for one item and shows it.
         [RELEASES("a1")]: json({
-          items: [
-            release("r1", "web-r11", "rev11", "2026-12-01T00:00:00Z", { phase: "Reconciled" }),
-            release("r2", "web-r12", "rev12", "2026-12-13T00:00:00Z", { phase: "Ready" }),
-          ],
+          items: [release("r2", "web-r12", "rev12", "2026-12-13T00:00:00Z", { phase: "Ready" })],
         }),
         [RELEASES("a2")]: () => problem(503, "E-SYS-002", "later"),
         [RELEASES("a3")]: json({ items: [] }),
@@ -64,6 +62,8 @@ describe("SC-02 environment", () => {
     expect(rows[0]?.textContent).toContain("web");
     expect(rows[0]?.textContent).toContain("2/2 준비");
     expect(rows[0]?.textContent).toContain("web-r12");
+    const releaseCall = rendered.calls.find((c) => c.path.endsWith("/applications/a1/releases"));
+    expect(new URL(releaseCall?.url ?? "", "http://x").searchParams.get("pageSize")).toBe("1");
     expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe(`#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/a1`);
     const releaseLink = rows[0]?.querySelectorAll("a")[1];
     expect(releaseLink?.getAttribute("href")).toBe(

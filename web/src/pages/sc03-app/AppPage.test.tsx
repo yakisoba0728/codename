@@ -73,6 +73,11 @@ describe("SC-03 app", () => {
     expect(lists("/servers")).toBe(1);
     expect(lists("/placement-groups")).toBe(1);
     expect(p.calls.some((c) => /\/servers\/[^/]+$/.test(c.path))).toBe(false);
+    // Assignments are listed for this app only, not for the whole environment.
+    const assignments = p.calls.find((c) => c.path.endsWith("/assignments"));
+    expect(new URL(assignments?.url ?? "", "http://x").searchParams.get("applicationRef")).toBe(PARAMS.app);
+    // The review names its placements from ApplicationStatus.placements.
+    expect(p.text()).toContain("api-seoul");
     // Assignment names are UIDs and slots start at 1.
     expect(p.text()).toContain("슬롯 1");
     expect(p.text()).not.toContain("슬롯 0");

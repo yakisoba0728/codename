@@ -6,7 +6,8 @@ SELECT s.id, s.name::text AS name, s.roles::text[] AS roles, s.network_provider,
             WHEN peer.connected THEN 'connected'
             WHEN peer.lost THEN 'lost'
             ELSE 'unknown' END::text AS connection_state,
-       peer.metrics_at, peer.server_cpu_millicores, peer.server_memory_bytes, peer.server_disk_bytes
+       peer.metrics_at, peer.server_cpu_millicores, peer.server_memory_bytes, peer.server_disk_bytes,
+       coalesce(peer.restart_capable, false)::boolean AS restart_capable
 FROM servers s
 LEFT JOIN targets target ON target.org_id = s.org_id AND target.server_id = s.id
 -- A target may have several approved roles. Prefer a live session, then the most
@@ -23,7 +24,9 @@ LEFT JOIN LATERAL (
                  AND cp.server_metrics_observed_at > statement_timestamp() - interval '30 seconds'
                  AND cp.server_metrics_observed_at <= statement_timestamp() + interval '5 seconds'
                 THEN cp.server_metrics_observed_at END::timestamptz AS metrics_at,
-           cp.server_cpu_millicores, cp.server_memory_bytes, cp.server_disk_bytes
+           cp.server_cpu_millicores, cp.server_memory_bytes, cp.server_disk_bytes,
+           -- Reset on every new session; set when this session confirmed rollout.restart.
+           cp.restart_capable
     FROM agents a
     JOIN organizations o ON o.id = a.org_id
     JOIN installations i ON i.id = o.installation_id AND i.trust_generation = a.trust_generation
@@ -123,6 +126,7 @@ JOIN runtime_reservations r ON r.org_id = a.org_id AND r.target_id = a.target_id
 WHERE a.org_id = sqlc.arg(org_id) AND a.project_id = sqlc.arg(project_id) AND a.environment_id = sqlc.arg(environment_id)
   AND (sqlc.narg(id)::uuid IS NULL OR a.id = sqlc.narg(id))
   AND (sqlc.narg(after_id)::uuid IS NULL OR a.id > sqlc.narg(after_id))
+  AND (sqlc.narg(application_id)::uuid IS NULL OR a.application_id = sqlc.narg(application_id))
   AND (sqlc.narg(group_id)::uuid IS NULL OR a.group_id = sqlc.narg(group_id))
   AND (sqlc.narg(target_id)::uuid IS NULL OR a.target_id = sqlc.narg(target_id))
 ORDER BY a.id LIMIT sqlc.arg(page_limit);
