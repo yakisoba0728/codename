@@ -308,6 +308,41 @@ VALUES ($1,$2,$3,decode(repeat('33',32),'hex'),$4,'Organization',$1,'planProject
 	f.call(t, false, "GET", path+otherOperation.String(), session, nil, 404, nil)
 	f.call(t, false, "GET", path+otherOperation.String(), token, nil, 404, nil)
 	f.call(t, false, "GET", path+newFixtureID(t).String(), token, nil, 404, nil)
+	f.checkForeignOperationPlans(t, admin, session, otherOperation, otherOrg)
+}
+
+// checkForeignOperationPlans proves the ID-only plan routes answer a non-member exactly as for an unknown operation and
+// leave the foreign organization's audit trail and plans untouched.
+func (f *apiFixture) checkForeignOperationPlans(t *testing.T, admin *pgx.Conn, session string, foreign, otherOrg work.ID) {
+	t.Helper()
+	count := func() (events, plans int) {
+		require(t, admin.QueryRow(f.ctx, "SELECT (SELECT count(*) FROM codename.audit_events WHERE org_id=$1), (SELECT count(*) FROM codename.change_plans WHERE org_id=$1)",
+			otherOrg.String()).Scan(&events, &plans))
+		return events, plans
+	}
+	events, plans := count()
+	bodies := map[string]any{
+		"resolve-held":     map[string]any{"baseGeneration": 1, "resolution": "skip", "reason": "cross-org probe"},
+		"adopt-transition": map[string]any{"baseGeneration": 1, "reason": "cross-org probe", "resourceRef": newFixtureID(t).String(), "targetRef": newFixtureID(t).String()},
+	}
+	for route, body := range bodies {
+		answer := func(id string) (int, string) {
+			result := f.send(f.ctx, false, "POST", "/api/v1/operations/"+id+"/"+route+"/plan", session, body, map[string]string{"Idempotency-Key": rand.Text()})
+			require(t, result.err)
+			var problem server.Problem
+			require(t, json.Unmarshal(result.body, &problem))
+			return result.status, problem.Code
+		}
+		status, code := answer(foreign.String())
+		unknownStatus, unknownCode := answer(newFixtureID(t).String())
+		if status != 404 || code != "E-RES-001" || status != unknownStatus || code != unknownCode {
+			t.Fatalf("%s of a foreign operation answered HTTP %d %s, unknown operation HTTP %d %s; want 404 E-RES-001 for both",
+				route, status, code, unknownStatus, unknownCode)
+		}
+	}
+	if afterEvents, afterPlans := count(); afterEvents != events || afterPlans != plans {
+		t.Fatalf("foreign organization gained %d audit events and %d plans from a non-member", afterEvents-events, afterPlans-plans)
+	}
 }
 
 func forgedPAT() string {

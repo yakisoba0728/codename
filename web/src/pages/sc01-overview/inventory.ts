@@ -2,8 +2,9 @@
 // the component makes it testable without rendering.
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
-import type { Cluster, Condition, Organization, Server } from "../../api/types";
+import type { Cluster, Condition, Operation, Organization, Server } from "../../api/types";
 import { ATTENTION_PHASES } from "../../lib/phase";
+import { ATTENTION_PHASES as ATTENTION_OPERATION_PHASES, PHASE_GROUPS } from "../sc05-operations/operations";
 
 export interface OrgInventory {
   org: Organization;
@@ -125,5 +126,51 @@ export function summarize(inventory: OrgInventory): InventorySummary {
     attention,
     complete: inventory.servers.complete && inventory.clusters.complete,
     counted: inventory.servers.items.length + inventory.clusters.items.length,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Recent and failing operations
+
+export const RECENT_OPERATIONS = 5;
+const RECENT_PAGE_SIZE = 20;
+const FAILING_PAGE_SIZE = 100;
+
+export interface OperationActivity {
+  /** The newest operations of the organization, newest first. */
+  recent: Operation[];
+  /** Operations in the attention group (Failed, PartiallyApplied, Held). */
+  failing: number;
+  /** True when more exist than one page returned; `failing` is then a lower bound. */
+  failingMore: boolean;
+}
+
+/** The newest `n` operations by creation time. The list order is not part of the contract. */
+export function recentOperations(items: readonly Operation[], n: number): Operation[] {
+  const time = (op: Operation) => {
+    const value = Date.parse(op.metadata.createdAt);
+    return Number.isNaN(value) ? -Infinity : value;
+  };
+  return [...items].sort((a, b) => time(b) - time(a)).slice(0, n);
+}
+
+/** Operations in the attention group; a server that ignored the phase filter cannot inflate the count. */
+export function failingCount(items: readonly Operation[]): number {
+  return items.filter((op) => ATTENTION_OPERATION_PHASES.has(op.status.phase)).length;
+}
+
+/** One request for the recent operations and one for the attention-group count of an organization. */
+export async function loadActivity(client: ApiClient, orgId: string, signal: AbortSignal): Promise<OperationActivity> {
+  const [recent, failing] = await Promise.all([
+    client.get("/api/v1/operations", { query: { organizationRef: orgId, pageSize: RECENT_PAGE_SIZE }, signal }),
+    client.get("/api/v1/operations", {
+      query: { organizationRef: orgId, phase: [...(PHASE_GROUPS.attention ?? [])], pageSize: FAILING_PAGE_SIZE },
+      signal,
+    }),
+  ]);
+  return {
+    recent: recentOperations(recent.items, RECENT_OPERATIONS),
+    failing: failingCount(failing.items),
+    failingMore: failing.nextPageToken !== undefined,
   };
 }

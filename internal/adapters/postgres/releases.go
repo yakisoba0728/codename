@@ -136,10 +136,20 @@ func (s *Store) ReleaseOperation(ctx context.Context, installation ports.ID, act
 		if err != nil {
 			return databaseError("could not locate release operation", err)
 		}
-		ports.ObserveAuditOrganization(ctx, org.Bytes)
 		if err := q.SetTenantScope(ctx, sqlgen.SetTenantScopeParams{OrgID: org, SubjectID: postgresID(ports.ID(actor.ID()))}); err != nil {
 			return databaseError("could not bind release operation scope", err)
 		}
+		// Only human sessions reach an operation by ID alone (the ID-only plan routes are human-mfa); other principals come
+		// from ApplyChangePlan and re-read the operation they just created in their own organization.
+		if actor.Kind() == model.SubjectHuman {
+			_, err := q.AuthorizedOrganization(ctx, sqlgen.AuthorizedOrganizationParams{
+				InstallationID: postgresID(installation), ID: org, UserID: postgresID(work.ID(actor.ID())),
+			})
+			if err != nil {
+				return unknownOperation(err)
+			}
+		}
+		ports.ObserveAuditOrganization(ctx, org.Bytes)
 		row, err := q.ReadReleaseOperation(ctx, sqlgen.ReadReleaseOperationParams{
 			OrgID: org, ID: target, InstallationID: postgresID(installation), ActorID: postgresID(work.ID(actor.ID())),
 		})

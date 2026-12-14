@@ -1364,7 +1364,7 @@ CREATE TABLE webhook_deliveries (
     source_id uuid NOT NULL,
     id uuid NOT NULL DEFAULT gen_random_uuid(),
     delivery_id uuid NOT NULL,
-    event_type text NOT NULL CHECK (event_type IN ('ping','push')),
+    event_type text NOT NULL CHECK (event_type IN ('ping','push','pull_request')),
     raw_body bytea NOT NULL CHECK (octet_length(raw_body) BETWEEN 1 AND 1048576),
     body_digest sha256_digest GENERATED ALWAYS AS (sha256(raw_body)) STORED,
     signature_header text NOT NULL CHECK (signature_header ~ '^sha256=[a-f0-9]{64}$'),
@@ -4154,6 +4154,150 @@ CREATE TRIGGER enqueue_operation_notifications AFTER INSERT OR UPDATE OF phase, 
 -- 0163 · F-BAK-011 일일 백업 예약 실행
 -- API 예약기는 정책·예정 시각 하나에 예약 기록과 작업을 한 문장으로 수락하고, 수락한 예약을 다시 읽는다.
 GRANT SELECT ON scheduled_actions TO codename_api;
+
+-- 0164 · 경로 변경 운영 알림 계열
+-- 경로 변경은 배포·백업처럼 계열 전용 알림을 받는다.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION enqueue_operation_notifications() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, codename AS $fn$
+DECLARE
+    family text;
+    transition record;
+    generic text;
+    specific text;
+    recovery text;
+BEGIN
+    IF NEW.action IN ('planNotificationSet', 'planNotificationTest')
+        OR (TG_OP = 'UPDATE' AND (NEW.finished_at IS NULL OR OLD.finished_at IS NOT NULL)) THEN
+        RETURN NEW;
+    END IF;
+    family := CASE
+        WHEN NEW.action IN ('planAppDeploy','planReleaseRollback') THEN 'deployment'
+        WHEN NEW.action IN ('planBackupCreate','planBackupVerify') THEN 'backup'
+        WHEN NEW.action IN ('planRouteSet','planRouteDelete') THEN 'route'
+    END;
+    -- Keep the same queued and terminal facts as ReadEventHistory, including
+    -- operations that are already terminal when inserted.
+    FOR transition IN
+        SELECT * FROM (VALUES
+            ('queued', CASE WHEN TG_OP = 'INSERT' THEN NEW.created_at END),
+            (CASE NEW.phase WHEN 'Succeeded' THEN 'succeeded' WHEN 'Cancelled' THEN 'cancelled'
+                            ELSE 'failed' END, NEW.finished_at)
+        ) AS changes(kind, at) WHERE at IS NOT NULL
+    LOOP
+        generic := 'example.codename.operation.' || transition.kind;
+        specific := 'example.codename.' || family || '.' || transition.kind;
+        recovery := NULL;
+        IF transition.kind = 'succeeded' AND family IS NOT NULL AND EXISTS (
+            SELECT FROM notification_channels c WHERE c.org_id=NEW.org_id AND c.enabled
+              AND 'example.codename.' || family || '.recovered' = ANY(c.event_types)
+        ) THEN
+            -- A successful rollback can recover a deployment. Archive creation
+            -- and verification have different subjects and recover separately.
+            -- A route is keyed by its own identity, and a set recovers only a set.
+            SELECT CASE WHEN previous.phase <> 'Succeeded' THEN 'example.codename.' || family || '.recovered' END
+            INTO recovery FROM operations previous
+            WHERE previous.org_id=NEW.org_id AND previous.subject_id=NEW.subject_id AND previous.id<>NEW.id
+              AND previous.trust_generation=NEW.trust_generation AND previous.finished_at<=NEW.finished_at
+              AND previous.phase IN ('Succeeded','Failed','PartiallyApplied')
+              AND (previous.action=NEW.action OR (family='deployment' AND previous.action IN ('planAppDeploy','planReleaseRollback')))
+            ORDER BY previous.finished_at DESC, previous.id DESC LIMIT 1;
+        END IF;
+        INSERT INTO outbox (org_id, id, operation_id, event_kind, dedup_key, payload, trust_generation, created_at)
+        SELECT NEW.org_id, gen_random_uuid(), NEW.id, 'operation.notification',
+            NEW.id::text || '/' || transition.kind || '/' || c.id::text,
+            jsonb_build_object('channel', c.id, 'generation', c.generation,
+                'type', CASE WHEN recovery = ANY(c.event_types) THEN recovery
+                             WHEN specific = ANY(c.event_types) THEN specific ELSE generic END),
+            NEW.trust_generation, transition.at
+        FROM notification_channels c
+        WHERE c.org_id = NEW.org_id AND c.enabled
+          AND (recovery = ANY(c.event_types) OR specific = ANY(c.event_types) OR generic = ANY(c.event_types))
+        ON CONFLICT DO NOTHING;
+        IF FOUND THEN
+            INSERT INTO dispatch_organizations (org_id, installation_id, next_check_at)
+            SELECT id, installation_id, clock_timestamp() FROM organizations WHERE id = NEW.org_id
+            ON CONFLICT DO NOTHING;
+        END IF;
+    END LOOP;
+    RETURN NEW;
+END;
+$fn$;
+-- +goose StatementEnd
+-- 0166 · F-PRV-001 PR 프리뷰 그룹과 풀 리퀘스트 상태
+CREATE TABLE preview_groups (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    application_id uuid NOT NULL,
+    placement_group_id uuid NOT NULL,
+    runtime runtime_kind GENERATED ALWAYS AS ('docker') STORED,
+    ttl_seconds integer NOT NULL DEFAULT 259200 CHECK (ttl_seconds BETWEEN 3600 AND 2592000),
+    max_active integer NOT NULL DEFAULT 5 CHECK (max_active BETWEEN 1 AND 100),
+    generation generation_no NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (org_id, id),
+    UNIQUE (org_id, source_id),
+    FOREIGN KEY (org_id, source_id) REFERENCES source_connections (org_id, id),
+    FOREIGN KEY (org_id, application_id) REFERENCES applications (org_id, id),
+    FOREIGN KEY (org_id, placement_group_id, runtime) REFERENCES placement_groups (org_id, id, runtime)
+);
+CREATE TABLE preview_pulls (
+    org_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    number integer NOT NULL CHECK (number BETWEEN 1 AND 2147483647),
+    phase text NOT NULL DEFAULT 'absent' CHECK (phase IN ('absent', 'active', 'retired')),
+    candidate_generation bigint NOT NULL DEFAULT 0 CHECK (candidate_generation >= 0),
+    head_sha text CHECK (head_sha ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'),
+    reason text CHECK (reason IN ('closed', 'fork', 'base-branch', 'expired')),
+    observed_fence_no seq_no NOT NULL DEFAULT 0,
+    lookup_fence_no seq_no NOT NULL DEFAULT 0,
+    lookup_expires_at timestamptz,
+    lookup_pending boolean NOT NULL DEFAULT false,
+    expires_at timestamptz,
+    PRIMARY KEY (org_id, group_id, number),
+    FOREIGN KEY (org_id, group_id) REFERENCES preview_groups (org_id, id),
+    CONSTRAINT preview_pull_fence_active CHECK (lookup_expires_at IS NULL OR lookup_fence_no > 0),
+    CONSTRAINT preview_pull_absent CHECK ((phase = 'absent') = (candidate_generation = 0)),
+    CONSTRAINT preview_pull_active CHECK ((phase = 'active') = (expires_at IS NOT NULL AND head_sha IS NOT NULL)),
+    CONSTRAINT preview_pull_retired CHECK ((phase = 'retired') = (reason IS NOT NULL))
+);
+CREATE INDEX preview_pulls_active ON preview_pulls (org_id, group_id) WHERE phase = 'active';
+CREATE TABLE preview_work (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    group_id uuid NOT NULL,
+    number integer NOT NULL,
+    effect text NOT NULL CHECK (effect IN ('deploy', 'retire')),
+    candidate_generation bigint NOT NULL CHECK (candidate_generation > 0),
+    head_sha text CHECK (head_sha ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'),
+    reason text CHECK (reason IN ('closed', 'fork', 'base-branch', 'expired')),
+    observed_fence_no seq_no NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    operation_id uuid,
+    consumed_at timestamptz,
+    PRIMARY KEY (org_id, id),
+    UNIQUE (org_id, group_id, number, effect, candidate_generation),
+    FOREIGN KEY (org_id, group_id, number) REFERENCES preview_pulls (org_id, group_id, number),
+    FOREIGN KEY (org_id, operation_id) REFERENCES operations (org_id, id),
+    CONSTRAINT preview_work_deploy CHECK ((effect = 'deploy') = (head_sha IS NOT NULL)),
+    CONSTRAINT preview_work_retire CHECK ((effect = 'retire') = (reason IS NOT NULL))
+);
+CREATE INDEX preview_work_unconsumed ON preview_work (org_id, created_at, id) WHERE consumed_at IS NULL;
+ALTER TABLE preview_groups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE preview_groups FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON preview_groups TO codename_api
+    USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
+ALTER TABLE preview_pulls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE preview_pulls FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON preview_pulls TO codename_api
+    USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
+ALTER TABLE preview_work ENABLE ROW LEVEL SECURITY;
+ALTER TABLE preview_work FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON preview_work TO codename_api
+    USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
+GRANT SELECT, INSERT, UPDATE ON preview_groups, preview_pulls, preview_work TO codename_api;
+GRANT SELECT ON preview_groups, preview_pulls, preview_work TO codename_backup;
 
 -- 0167 · 조직별 감사 이력의 시간순 페이지
 CREATE INDEX audit_events_public_history ON audit_events (org_id, occurred_at DESC, public_id DESC);

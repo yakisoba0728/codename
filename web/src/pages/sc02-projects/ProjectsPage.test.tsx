@@ -72,7 +72,7 @@ describe("SC-02 projects", () => {
     let fail = true;
     const rendered = await renderPage(page(), {
       routes: {
-        [PROJECTS]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })),
+        [PROJECTS]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })),
       },
     });
     const alert = rendered.container.querySelector('[role="alert"]');

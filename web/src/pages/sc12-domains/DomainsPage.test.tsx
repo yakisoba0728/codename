@@ -3,7 +3,7 @@ import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { APP_ID, ENV_ID, ORG_ID, PROJECT_ID, application } from "../../../test/fixtures";
 import { DomainsPage } from "./DomainsPage";
-import { APPS_PATH, ROUTES_PATH, ROUTE_ID, TUNNELS_PATH, TUNNEL_ID, condition, routeWith, tunnelWith } from "./testing";
+import { APPS_PATH, ROUTES_PATH, ROUTE_ID, TUNNELS_PATH, TUNNEL_ID, condition, routeWith, tunnelWith } from "../../../test/fixtures";
 
 const params = { org: ORG_ID, project: PROJECT_ID, env: ENV_ID };
 const render = (routes: Parameters<typeof renderPage>[1]["routes"], query: Record<string, string> = {}) =>
@@ -128,7 +128,7 @@ describe("SC-12 domains", () => {
     let fail = true;
     const page = await render({
       ...base,
-      [ROUTES_PATH]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })),
+      [ROUTES_PATH]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })),
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-SYS-002");
     fail = false;

@@ -7,3 +7,4 @@
 - CI `web` 잡이 다시 빌드해 이 디렉터리와 바이트 단위로 대조한다. 다르면 실패한다.
 - Go 빌드는 Node 없이 커밋된 `dist/`만 `go:embed`한다.
 - 근거: [웹 UI v0.2 판정](../../../docs/design/rulings/web-ui-v02.md) R-2, R-11.
+- `.js`, `.css`, `.txt` 에셋은 시작할 때 한 번 gzip으로 압축해 두고, 클라이언트가 받아들이면 `Content-Encoding: gzip`으로 보낸다. `index.html`은 응답마다 nonce가 달라지므로 압축하지 않는다.

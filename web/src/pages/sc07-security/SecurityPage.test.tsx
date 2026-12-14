@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "@/api/types";
+import type { TokenMetadata } from "@/api/types";
 import { json, problem } from "../../../test/fake-fetch";
-import { access, ORG_ID } from "../../../test/fixtures";
+import { access, ENV_ID, ORG_ID, PROJECT_ID, token } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { SecurityPage } from "./SecurityPage";
 
@@ -10,17 +10,16 @@ const TOKENS = `GET /api/v1/organizations/${ORG_ID}/tokens`;
 const T = (n: number) => `00000000-0000-4000-8000-00000000a${n.toString(16).padStart(3, "0")}`;
 const FUTURE = "2999-01-01T00:00:00Z";
 
-const tokens: Schemas["TokenMetadata"][] = [
-  { uid: T(1), kind: "pat", expiresAt: "2000-01-01T00:00:00Z", scopes: ["projects:read"] },
-  {
-    uid: T(2),
+const tokens: TokenMetadata[] = [
+  token(T(1), { expiresAt: "2000-01-01T00:00:00Z", scopes: ["projects:read"] }),
+  token(T(2), {
     kind: "ai",
     expiresAt: FUTURE,
-    projectRef: "00000000-0000-4000-8000-000000000301",
-    environmentRef: "00000000-0000-4000-8000-000000000401",
+    projectRef: PROJECT_ID,
+    environmentRef: ENV_ID,
     scopes: ["applications:read", "releases:read", "logs:read", "audit:read", "projects:read"],
-  },
-  { uid: T(3), kind: "ci", expiresAt: FUTURE, revokedAt: "2026-12-01T00:00:00Z" },
+  }),
+  token(T(3), { kind: "ci", expiresAt: FUTURE, revokedAt: "2026-12-01T00:00:00Z" }),
 ];
 
 const render = (routes: Parameters<typeof renderPage>[1]["routes"]) =>
@@ -90,7 +89,7 @@ describe("SC-07 security and access", () => {
     let calls = 0;
     const page = await render({
       [ACCESS]: json(access()),
-      [TOKENS]: () => (++calls === 1 ? problem(503, "E-PLATFORM-002", "unavailable") : json({ items: tokens })),
+      [TOKENS]: () => (++calls === 1 ? problem(503, "E-PLATFORM-002", "unavailable", { retryable: true }) : json({ items: tokens })),
     });
     expect(page.text()).toContain("E-PLATFORM-002");
     const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("다시 시도"));

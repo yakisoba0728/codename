@@ -80,7 +80,7 @@ const PRESET_LABEL: Readonly<Record<Preset, MessageKey>> = {
   "24h": "logs.preset24h",
 };
 
-export function LogsPage({ params }: PageProps<"logs">) {
+export function LogsPage({ params, query }: PageProps<"logs">) {
   const { client } = useAppContext();
   const { t } = useI18n();
   const scope: AppScope = { org: params.org, project: params.project, env: params.env, app: params.app };
@@ -111,6 +111,7 @@ export function LogsPage({ params }: PageProps<"logs">) {
             scope={scope}
             appName={data.metadata.name}
             services={Object.keys(data.spec.services).sort()}
+            initialService={query.service}
           />
         )}
       </AsyncContent>
@@ -118,9 +119,17 @@ export function LogsPage({ params }: PageProps<"logs">) {
   );
 }
 
-function LogsView({ scope, appName, services }: { scope: AppScope; appName: string; services: string[] }) {
+interface LogsViewProps {
+  scope: AppScope;
+  appName: string;
+  services: string[];
+  /** From the URL: used only when it is one of the app's declared services. */
+  initialService: string | undefined;
+}
+
+function LogsView({ scope, appName, services, initialService }: LogsViewProps) {
   const { t } = useI18n();
-  const [service, setService] = useState("");
+  const [service, setService] = useState(() => (initialService !== undefined && services.includes(initialService) ? initialService : ""));
   const [choice, setChoice] = useState<RangeChoice>({ kind: "preset", preset: "15m" });
   const [follow, setFollow] = useState(false);
   const canFollow = choice.kind === "preset";

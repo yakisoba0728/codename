@@ -98,7 +98,7 @@ describe("SC-03 release", () => {
     const p = await page({ [`GET ${RELEASE_PATH}`]: () => (fail ? problem(404, "E-RES-001", "릴리스를 찾을 수 없습니다") : json(newRelease())) });
     expect(p.container.querySelector('[role="alert"]')?.textContent).toContain("E-RES-001");
     fail = false;
-    const retry = [...p.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");
+    const retry = [...p.container.querySelectorAll("button")].find((b) => b.textContent === "다시 불러오기");
     await click(retry as HTMLButtonElement);
     expect(p.container.querySelector("h1")?.textContent).toBe("api-r2");
   });

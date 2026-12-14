@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -38,6 +39,7 @@ import (
 	"github.com/codename-dev/codename/internal/transport/cpipc"
 	"github.com/codename-dev/codename/internal/transport/egress"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func (f *apiFixture) checkWebhookProcess(t *testing.T, admin *pgx.Conn, installation work.ID, root, directory, management, bootstrap, keyFile, dsnFile string) {
@@ -141,6 +143,7 @@ WHERE o.org_id=$1 AND g.source_id=$2`, f.org.String(), source.String()).Scan(&bu
 	afterEdit := newFixtureID(t)
 	f.sendWebhookProcess(t, "http://"+address+updated, key, strings.Replace(body, "refs/heads/main", "refs/heads/next", 1), afterEdit)
 	assertFixtureWebhookDelivery(t, f.ctx, admin, f.org, source, afterEdit)
+	assertWebhookEventTypes(t, f.ctx, admin, f.org, source)
 	t.Run("SourceOutputParity", func(t *testing.T) {
 		sourceAPI.checkWebhookSourceOutputs(t, source, hookPath, key, privateKey.String(), version.String())
 	})
@@ -165,6 +168,20 @@ WHERE o.org_id=$1 AND g.source_id=$2`, f.org.String(), source.String()).Scan(&bu
 	defer withoutHooks()
 	f.waitReady(t)
 	sourceAPI.checkWebhookSourceReads(t, source, "", key, privateKey.String(), version.String())
+}
+
+func assertWebhookEventTypes(t *testing.T, ctx context.Context, admin *pgx.Conn, org, source work.ID) {
+	t.Helper()
+	insert := func(event string) error {
+		_, err := admin.Exec(ctx, `INSERT INTO codename.webhook_deliveries (org_id,source_id,delivery_id,event_type,raw_body,signature_header)
+VALUES ($1,$2,$3,$4,'{}',$5)`, org, source, newFixtureID(t), event, "sha256="+strings.Repeat("a", 64))
+		return err
+	}
+	require(t, insert("pull_request"))
+	var check *pgconn.PgError
+	if err := insert("issues"); !errors.As(err, &check) || check.Code != "23514" {
+		t.Fatalf("an issues delivery was not rejected by the event type check: %v", err)
+	}
 }
 
 func (f *apiFixture) checkConditionalPollIntake(t *testing.T, admin *pgx.Conn, source work.ID, sha string,

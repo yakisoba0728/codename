@@ -33,13 +33,20 @@ func (c *Client) WithReadToken(ctx context.Context, source Source, appJWT secret
 }
 
 func (c *Client) withReadToken(ctx context.Context, source Source, appJWT secretvalue.Value, use func(Repository, secretvalue.Value, time.Time) error) error {
+	return c.withScopedToken(ctx, source, appJWT, "contents", use)
+}
+
+// withScopedToken issues an installation token that can only read scope (and
+// the implied metadata) of the approved repository.
+func (c *Client) withScopedToken(ctx context.Context, source Source, appJWT secretvalue.Value, scope string,
+	use func(Repository, secretvalue.Value, time.Time) error) error {
 	if !source.valid() {
 		return ErrInput
 	}
 	address := fmt.Sprintf("%s/app/installations/%d/access_tokens", githubread.APIOrigin, source.InstallationID)
 	body, err := json.Marshal(tokenRequest{
 		RepositoryIDs: []int64{source.RepositoryID},
-		Permissions:   map[string]string{"contents": "read"},
+		Permissions:   map[string]string{scope: "read"},
 	})
 	if err != nil {
 		return err
@@ -55,7 +62,7 @@ func (c *Client) withReadToken(ctx context.Context, source Source, appJWT secret
 	}
 	now := time.Now()
 	if !githubread.ValidToken(issued.Token) || !issued.ExpiresAt.After(now) ||
-		issued.ExpiresAt.After(now.Add(time.Hour+time.Minute)) || !readPermissions(issued.Permissions) ||
+		issued.ExpiresAt.After(now.Add(time.Hour+time.Minute)) || !readPermissions(issued.Permissions, scope) ||
 		(issued.Repositories != nil && (len(issued.Repositories) != 1 || issued.Repositories[0].ID != source.RepositoryID)) {
 		return ErrResponse
 	}
@@ -73,13 +80,13 @@ func (c *Client) withReadToken(ctx context.Context, source Source, appJWT secret
 	return use(repo, token, issued.ExpiresAt)
 }
 
-func readPermissions(permissions map[string]string) bool {
+func readPermissions(permissions map[string]string, scope string) bool {
 	for name, permission := range permissions {
-		if (name != "contents" && name != "metadata") || permission != "read" {
+		if (name != scope && name != "metadata") || permission != "read" {
 			return false
 		}
 	}
-	return permissions["contents"] == "read"
+	return permissions[scope] == "read"
 }
 
 // WithBuildReadToken checks the application's repository claim before exposing material for delivery.

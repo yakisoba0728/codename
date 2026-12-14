@@ -109,6 +109,25 @@ describe("SC-06 logs", () => {
     expect(Date.parse(url.searchParams.get("until") ?? "") - Date.parse(url.searchParams.get("from") ?? "")).toBe(6 * 3600_000);
   });
 
+  it("preselects the service from the URL only when the app declares it", async () => {
+    const open = async (service: string) => {
+      const page = await renderPage(<LogsPage params={params} query={{ service }} />, { routes: routes(() => json(jsonPage())) });
+      const select = page.container.querySelector("select") as HTMLSelectElement;
+      const sent = new URL(page.calls.filter((c) => c.path.endsWith("/logs")).at(-1)?.url ?? "", "http://ui.test").searchParams.get("service");
+      return { select, sent, text: page.text() };
+    };
+    const known = await open("worker");
+    expect(known.select.value).toBe("worker");
+    expect(known.sent).toBe("worker");
+
+    for (const bad of ["billing", "web;rm -rf /"]) {
+      const ignored = await open(bad);
+      expect(ignored.select.value).toBe("");
+      expect(ignored.sent).toBeNull();
+      expect(ignored.text).not.toContain(bad);
+    }
+  });
+
   it("refuses a custom range longer than a day", async () => {
     const page = await renderPage(<LogsPage params={params} query={{}} />, { routes: routes(() => json(jsonPage())) });
     await click(button(page, "직접 지정"));
@@ -210,14 +229,14 @@ describe("SC-06 logs", () => {
     });
     expect(failed.container.querySelector('[role="alert"]')?.textContent).toContain("E-RES-001");
     fail = false;
-    await click(button(failed, "다시 시도"));
+    await click(button(failed, "다시 불러오기"));
     expect(failed.container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("shows a problem from the log request with its code and retries", async () => {
     let fail = true;
     const page = await renderPage(<LogsPage params={params} query={{}} />, {
-      routes: routes(() => (fail ? problem(503, "E-PLATFORM-002", "제어 평면을 사용할 수 없습니다") : json(jsonPage()))),
+      routes: routes(() => (fail ? problem(503, "E-PLATFORM-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json(jsonPage()))),
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-PLATFORM-002");
     // the controls stay while the lines are unavailable

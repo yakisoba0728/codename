@@ -174,18 +174,15 @@ func (p reconnectPolicy) replacement(ctx context.Context, attempt func() (*renew
 			delay = 0
 		}
 		if delay > 0 {
+			wait := p.spread(delay)
 			// The reason is a fixed label, never the raw error.
 			slog.WarnContext(ctx, "renewal candidate session ended; connecting again",
-				"reason", session.FailureReason(err), "retry_in", delay)
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil, ctx.Err()
-			case <-timer.C:
+				"reason", session.FailureReason(err), "retry_in", wait)
+			if err := sleep(ctx, wait); err != nil {
+				return nil, err
 			}
 		}
-		delay = min(max(2*delay, p.first), p.max)
+		delay = p.grow(delay)
 	}
 }
 

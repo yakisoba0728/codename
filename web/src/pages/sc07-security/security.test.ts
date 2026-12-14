@@ -7,16 +7,10 @@ import {
   subjectRoute,
   toRange,
   tokenState,
-  type TokenMetadata,
 } from "./security";
+import { token } from "../../../test/fixtures";
 
 const NOW = Date.parse("2026-12-15T00:00:00Z");
-const token = (uid: string, rest: Partial<TokenMetadata>): TokenMetadata => ({
-  uid,
-  kind: "pat",
-  expiresAt: "2026-12-20T00:00:00Z",
-  ...rest,
-});
 
 describe("token state", () => {
   it("tells active, expired and revoked apart; revoked wins", () => {

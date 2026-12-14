@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -57,6 +58,9 @@ type Options struct {
 	ConfirmChange    func(context.Context) (bool, error)
 	ReadJoinTOTP     func(context.Context) (string, error)
 	ReadTOTP         func(context.Context) (string, error)
+	// Version overrides the module build version (linker-provided); empty or "dev" keeps the build info.
+	Version       string
+	ReadBuildInfo func() (*debug.BuildInfo, bool)
 }
 
 type Connection struct {
@@ -184,6 +188,10 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 	}
 	state.addContexts(ctx, root)
 	state.addHumanCommands(ctx, root)
+	state.addVersion(root)
+	state.addLocalCommands(root)
+	state.addCompletion(root)
+	addFlagCompletions(root)
 	return root, state
 }
 

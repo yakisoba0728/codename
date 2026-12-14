@@ -60,8 +60,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
+      - id: go
+        uses: ./.github/actions/setup-go
+        with:
+          cache-name: lint
       - run: make lint vet arch-lint
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-paths }}
+          key: ${{ steps.go.outputs.cache-key }}
 
   generated:
     needs: changes
@@ -72,8 +80,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
+      - id: go
+        uses: ./.github/actions/setup-go
+        with:
+          cache-name: generated
       - run: make build check-generated
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-paths }}
+          key: ${{ steps.go.outputs.cache-key }}
 
   test:
     name: test (${{ matrix.shard }}/2)
@@ -89,13 +105,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
+      - id: go
+        uses: ./.github/actions/setup-go
+        with:
+          cache-name: test-${{ matrix.shard }}
       - name: go test -race
         env:
           SHARD: ${{ matrix.shard }}
         run: |
           mapfile -t packages < <(go list ./... | awk -v shard="$SHARD" 'NR % 2 == shard')
           go test -race -count=1 "${packages[@]}"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-paths }}
+          key: ${{ steps.go.outputs.cache-key }}
 
   # 웹 UI(web/): 생성 타입 차이·라이선스·소스 규칙·tsc·vitest, 출하 번들 빌드와 산출물 검사,
   # 다시 빌드한 결과를 커밋된 내장 번들(internal/cp/webui/dist, dist.sha256)과 바이트 단위로 대조
