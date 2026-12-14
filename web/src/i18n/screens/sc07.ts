@@ -67,7 +67,7 @@ const ko = {
   "audit.description": "조직에서 일어난 요청과 그 결과입니다. 누가 무엇을 어디에 했는지, 허용·거부·실패와 요청 ID를 보여 줍니다.",
   "audit.openSecurity": "보안·접속",
   "audit.filterTitle": "조회 조건",
-  "audit.filterAction": "작업",
+  "audit.filterAction": "동작",
   "audit.filterActionHint": "예: createToken",
   "audit.filterFrom": "시작 날짜(UTC)",
   "audit.filterUntil": "끝 날짜(UTC)",
@@ -76,7 +76,7 @@ const ko = {
   "audit.title": "감사 항목",
   "audit.colTime": "시각",
   "audit.colActor": "행위자",
-  "audit.colAction": "작업",
+  "audit.colAction": "동작",
   "audit.colTarget": "대상",
   "audit.colResult": "결과",
   "audit.colRequest": "요청 ID",
@@ -92,7 +92,7 @@ const ko = {
   "audit.loadingMore": "불러오는 중",
   "audit.loadMoreFailed": "다음 항목을 불러오지 못했습니다. 다시 시도합니다.",
   "audit.endNote": "마지막 항목입니다.",
-  "audit.partial": "항목이 많아 앞쪽 {count}개까지만 불러옵니다. 기간이나 작업으로 좁히거나 CLI의 audit list를 씁니다.",
+  "audit.partial": "항목이 많아 앞쪽 {count}개까지만 불러옵니다. 기간이나 동작으로 좁히거나 CLI의 audit list를 씁니다.",
   "audit.nextCli": "CLI에서 같은 조건으로 조회합니다.",
 } as const;
 

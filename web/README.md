@@ -1,6 +1,6 @@
-# 웹 UI (v0.2)
+# 웹 UI (v0.2·v0.3)
 
-v0.2 웹 1차(설치·서버·앱·배포·로그)의 React 앱이다. 조회 전용이고, 변경은 CLI·MCP의 계획 → 검토 → 적용으로 한다.
+웹 1차(v0.2: 설치·서버·앱·배포·로그)와 v0.3 화면(보안·감사, 도메인·터널, 백업·복원, 승인함, 시크릿·알림 설정, 명령 팔레트)의 React 앱이다. 조회 전용이고, 변경은 CLI·MCP의 계획 → 검토 → 적용으로 한다.
 
 - 규칙의 근거는 [웹 UI v0.2 판정](../docs/design/rulings/web-ui-v02.md)이다. React 채택은 같은 문서의 「보충(2026-12-14): React 채택」, UI 부품(shadcn/ui·Tailwind CSS·Pretendard)과 CSP `style-src` nonce는 「보충(2026-12-14, 2차): UI 컴포넌트 라이브러리 채택」이다.
 - 화면 목록은 [05 §9](../docs/design/05-ux.md#9-웹-ui-정보-구조와-핵심-화면), 보안 규칙은 [03 §3.3·§3.5](../docs/design/03-security.md#35-관리-origin과-웹훅)다.
@@ -96,6 +96,13 @@ $ CODENAME_MOCK_SCENARIO="latency=800&exposure=public" npm run dev:mock
 | 인벤토리 | `listServer`(`role`·`runtime`·`groupRef`), `getServer`, `listCluster`, `getCluster`, `listTarget`, `getTarget`, `listPlacementGroup`, `getPlacementGroup`, `listAssignment`, `getAssignment` |
 | 앱 | `listApp`, `getApp`, `listRevision`, `getRevision`, `listRelease`, `getRelease`, `listRoute`, `getRoute` |
 | 작업·로그·계획 | `listOperations`(`organizationRef`·`projectRef`·`environmentRef`·`applicationRef`·`targetRef`·`phase`·`from`·`until`), `getOperation`, `streamOperation`(NDJSON, `cursor`·`includeLogs`·`limit`), `getAppLogs`(JSON 또는 NDJSON, `service`·`from`·`until`·`limit`·`cursor`·`follow`), `getChangePlan` |
+| v0.3 보안·감사(`dev/mock/v03/security.ts`) | `listTokens`, `listAudit` |
+| v0.3 도메인·터널(`v03/domains.ts`) | `listTunnel`, `getTunnel`, `listProviderAccount`, `getProviderAccount`. 라우트는 위 `listRoute`·`getRoute`가 `fixtures.ts`의 데이터로 답한다 |
+| v0.3 백업(`v03/backups.ts`) | `listBackupPolicy`, `getBackupPolicy`, `listBackup`, `getBackup`, `listBackupDestination`, `getBackupDestination` |
+| v0.3 승인(`v03/approvals.ts`) | `listApproval`, `getApproval`. 승인이 가리키는 계획은 `fixtures.ts`에 있다 |
+| v0.3 설정(`v03/settings.ts`) | `listSecrets`, `getSecret`, `listNotification`, `getNotification` |
+
+v0.3 모듈은 `api.ts`가 넘기는 `route()`로 자기 작업만 등록한다(같은 계약 검사). 먼저 등록한 작업이 이기므로 `api.ts`가 답하는 작업(라우트·계획)의 데이터는 모듈이 아니라 `fixtures.ts`에 둔다. 그래야 시간이 지나 목 세계를 다시 만들어도 사라지지 않는다.
 
 ### 데모 데이터
 
@@ -109,10 +116,12 @@ ID는 `00000000-0000-4000-8000-000000000<종류><번호>` 꼴이다. 종류 한 
 | 프로젝트·환경 | `301` storefront(`401` production, `402` staging), `302` internal-tools(`403` production, `404` staging), `303` batch-jobs(`405` production, 앱 없음) |
 | 앱 | `501` web Ready, `502` api Progressing(배포 중), `503` admin Degraded(OOMKilled), `504`·`505` staging의 web·api(`505`는 마지막 배포가 빌드 실패), `506` wiki, `507` status-page Mixed, `508` wiki Pending(첫 배포 전) |
 | 작업 | `801` Shift(진행 중: 스트림이 열린 채 줄이 이어진다), `802` Succeeded, `803` Failed(`E-BUILD-001`), `804` RetryWait, `806` Queued, `807` PartiallyApplied, `808` Cancelled |
-| 변경 계획 | `901` Applied(`801`의 계획), `902` AwaitingApproval(`508`의 첫 배포), `903` Expired(파괴적 서버 제거), `904` Planned(도메인 소유권 TXT) |
+| 변경 계획 | `901` Applied(`801`의 계획), `902` AwaitingApproval(`508`의 첫 배포), `903` Expired(파괴적 서버 제거), `904` Planned(도메인 소유권 TXT), `905` Superseded·`906` Denied·`907` Ready(SC-14 승인용) |
+| 라우트(SC-12) | storefront production의 `f21` shop·`f22` api(정상), `f23` wiki(터널), `f24` beta(소유권 TXT 대기), `f25` admin(소유권 실패), `f26` partners(인증서 발급 실패), `f27` static(인증서 곧 만료·DNS 관측값 차이) |
+| v0.3 기타 | 터널 `f30`~`f33`, 공급자 계정 `f40`·`f41`, 승인 `f71`~`f77`(대기·대체됨·승인됨·거부됨·사용됨·만료됨). 백업·토큰·감사·시크릿·알림은 각 `v03` 모듈의 상수를 본다 |
 | 로그 | 앱마다 간격·서비스가 다르다. `503`에는 여러 줄·잘린 줄·가린 값·HTML/URL처럼 보이는 줄, `505`에는 관측 공백(`gap`)이 있다 |
 
-예: SC-03 `#/orgs/00000000-0000-4000-8000-0000000000a1/projects/00000000-0000-4000-8000-000000000301/envs/00000000-0000-4000-8000-000000000401/apps/00000000-0000-4000-8000-000000000502`, SC-05 `#/operations/00000000-0000-4000-8000-000000000801`, SC-08 `#/change-plans/00000000-0000-4000-8000-000000000902`.
+예: SC-03 `#/orgs/00000000-0000-4000-8000-0000000000a1/projects/00000000-0000-4000-8000-000000000301/envs/00000000-0000-4000-8000-000000000401/apps/00000000-0000-4000-8000-000000000502`, SC-05 `#/operations/00000000-0000-4000-8000-000000000801`, SC-08 `#/change-plans/00000000-0000-4000-8000-000000000902`, SC-12 `#/orgs/…a1/projects/…301/envs/…401/domains`, SC-14 `#/orgs/…a1/approvals/00000000-0000-4000-8000-000000000f71`.
 
 ### 시나리오 전환
 
@@ -156,7 +165,8 @@ web/
 │   ├── api.ts              # 작업별 route, 페이지 넘김, NDJSON 스트림, problem+json
 │   ├── fixtures.ts         # 생성 타입으로 쓴 데모 데이터(buildWorld, ID)
 │   ├── scenario.ts         # 시나리오 전환(/__mock/scenario, CODENAME_MOCK_SCENARIO)
-│   └── api.test.ts         # 실제 클라이언트로 부르는 시험
+│   ├── api.test.ts         # 실제 클라이언트로 부르는 시험
+│   └── v03/                # v0.3 화면의 작업(security, domains, backups, approvals, settings)과 그 시험
 ├── scripts/
 │   ├── runtime-packages.json # 런타임 패키지 목록(직접·React·UI 키트·글꼴)
 │   ├── check-generated.mjs # schema.d.ts가 OpenAPI와 같은지
@@ -169,16 +179,20 @@ web/
 │   ├── session/            # cookie(출하) / dev-bearer(개발 전용)
 │   ├── router/             # 해시 라우트 표, useRoute, navigate, <Link>
 │   ├── app/                # App(인증 흐름), Shell·Frame·AppSidebar·Breadcrumbs·names(대상 이름), 공개 상태 표지, 테마·언어 전환, 화면 표
+│   │   ├── navigation.ts   # 메뉴 목록 하나(사이드바 묶음과 팔레트의 화면 항목이 여기서 나온다)
+│   │   └── palette/        # 명령 팔레트(SC-09): 항목·검색 순수 함수(items), Dialog 안의 목록(CommandPalette)
 │   ├── components/
-│   │   ├── ui/             # shadcn/ui 소스(button, card, sidebar, sheet, dropdown-menu, table …)
+│   │   ├── ui/             # shadcn/ui 소스(button, card, sidebar, sheet, dialog, dropdown-menu, table …)
 │   │   └── *.tsx           # 우리 공통 부품(아래 「공통 부품」)
 │   ├── hooks/              # useApi(로딩·오류·완료와 요청 취소), use-mobile(sidebar용)
 │   ├── i18n/               # 한국어·영어 문구(screens/에 화면별 문구)
-│   ├── lib/                # cn(utils), CSP nonce 전달(csp-nonce), 상태 색(phase), 화면에 보이는 CLI 명령(cli)
+│   ├── lib/                # cn(utils), CSP nonce 전달(csp-nonce), 상태 색(phase), 화면에 보이는 모든 CLI 명령(cli)
 │   ├── styles/globals.css  # Tailwind 진입점과 디자인 토큰(밝은·어두운 테마)
 │   └── pages/
 │       ├── sc01-overview/ … sc08-change-plan/   # 화면마다 Page, 순수 함수, 시험
 │       ├── sc11-setup/     # 정적 설치 안내(API 호출 0)
+│       ├── sc07-security/ sc12-domains/ sc13-backups/ sc14-approvals/   # v0.3 화면
+│       ├── settings-secrets/ settings-notifications/                     # 조직 설정(v0.3)
 │       ├── login/
 │       └── not-found/
 └── test/                   # 시험 도우미: 가짜 fetch, 픽스처(fixtures.ts 하나), 렌더링
@@ -201,6 +215,20 @@ v0.2 화면과 상태는 다음과 같다.
 
 v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubPage`, `stub.*` 문구)은 지웠다.
 
+v0.3 화면은 다음과 같다. 모두 조회 전용이고, 변경은 `cli.ts`의 명령으로 안내한다.
+
+| 화면 | 경로 | 부르는 작업 |
+|---|---|---|
+| SC-07 보안·접속 | `#/orgs/:org/security` | `getAccess`, `listTokens` |
+| SC-07 감사 기록 | `#/orgs/:org/audit[?action=&from=&until=]` | `listAudit`(필터는 URL 쿼리, 날짜는 UTC) |
+| SC-12 도메인 | `…/envs/:env/domains[?route=]` | `listRoute`, 이름용 `listApp`·`listTunnel` |
+| SC-12 터널 | `#/orgs/:org/tunnels[/:tunnel]` | `listTunnel`, `getTunnel`, `listProviderAccount`, `getProviderAccount`, 이름용 `listProject`·`listEnv`·`listRoute` |
+| SC-13 백업·복원 | `#/backups[?backup=]` | `listBackupPolicy`, `listBackup`, `listBackupDestination`, `getBackup`(설치 범위, 조직 없음) |
+| SC-14 승인함 | `#/orgs/:org/approvals[/:approval]` | `listApproval`, `getApproval`, 승인이 가리키는 `getChangePlan` |
+| 설정: 시크릿 | `#/orgs/:org/secrets` | `listSecrets`(메타데이터만, 값 없음), 이름용 `listProject`·`listEnv`·`listApp` |
+| 설정: 알림 | `#/orgs/:org/notifications` | `listNotification`(목적지 URL·자격 없음) |
+| SC-09 명령 팔레트 | 공통 틀(`Ctrl K`·`⌘K`) | 메뉴 화면(`navigation.ts`), 최근 방문, 조직의 `listServer`·`listCluster`·`listProject`·`listEnv`·`listApp`·`listOperations` 앞쪽. 이동만 한다 |
+
 ## 화면 추가 규칙
 
 새 화면을 더하거나 화면을 고칠 때 이 절을 따른다. 요약 화면은 `src/pages/sc01-overview`, 상세 화면은 `sc03-app`, 목록·스트림 화면은 `sc05-operations`가 본보기다.
@@ -208,7 +236,7 @@ v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubP
 ### 파일 위치
 
 1. **라우트.** `src/router/routes.ts`의 `ROUTES`에 패턴을 더한다(`/orgs/:org/...`). 매개변수 타입은 패턴에서 자동으로 나온다.
-2. **화면 표.** `src/app/screens.tsx`의 `SCREENS`에 한 줄을 더한다. 화면 ID(05 §9), 제목 키, 왼쪽 메뉴 항목, 페이지 컴포넌트를 적는다.
+2. **화면 표.** `src/app/screens.tsx`의 `SCREENS`에 한 줄을 더한다. 화면 ID(05 §9), 제목 키, 왼쪽 메뉴 항목, 페이지 컴포넌트를 적는다. 메뉴에 새 항목이 필요하면 `src/app/navigation.ts`의 `navGroups`에만 더한다. 사이드바와 명령 팔레트가 같은 목록을 쓴다.
 3. **페이지 폴더.** `src/pages/scNN-이름/`에 다음을 둔다.
    - `XxxPage.tsx`: 컴포넌트. `PageProps<"라우트 이름">`을 받는다. 스타일은 Tailwind 클래스로 쓴다.
    - `xxx.ts`: 불러오기·집계 같은 순수 함수.
@@ -235,7 +263,7 @@ v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubP
 
 - **목록.** 여러 페이지를 합칠 때는 `collectPages`를 쓴다. 상한에 걸려 `complete: false`이면 화면에 「일부만 집계」를 밝힌다.
 - **스트림.** NDJSON(`streamOperation`, `getAppLogs`)은 `client.stream(path, { path, query, signal })`을 `for await`로 읽는다. `end` 레코드에서 멈춘다. `end` 없이 끊기면 `ApiError(kind: "protocol")`가 난다. `reason: revoked`는 세션 회수나 대상 교체이므로 그 사유를 보여 준다.
-- **스키마 타입.** `src/api/types.ts`에서 가져온다. 화면 폴더에 같은 타입의 별칭(`type X = components["schemas"]…`)을 따로 두지 않는다. 필요한 타입이 없으면 `types.ts`에 더한다. `schema.d.ts`는 손으로 고치지 않는다. OpenAPI가 바뀌면 `npm run generate`를 돌리고 결과를 같은 커밋에 넣는다.
+- **스키마 타입.** `src/api/types.ts`에서 가져온다(v0.3: `TokenMetadata`, `AuditEntry`, `Tunnel`, `ProviderAccount`, `Backup`, `BackupPolicy`, `BackupDestinationSummary`, `Approval`, `SecretRef`, `NotificationSummary`, `SubjectRef` 등). 화면 폴더에 같은 타입의 별칭(`type X = components["schemas"]…`)을 따로 두지 않는다. 필요한 타입이 없으면 `types.ts`에 더한다. `schema.d.ts`는 손으로 고치지 않는다. OpenAPI가 바뀌면 `npm run generate`를 돌리고 결과를 같은 커밋에 넣는다.
 - **세션과 헤더.** 클라이언트가 처리한다. 화면은 세션·토큰·헤더를 다루지 않는다. 401은 클라이언트가 셸에 알리고, 셸이 로그인 화면으로 돌린다.
 
 ### 처리할 상태
@@ -262,7 +290,7 @@ v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubP
 - **테마.** 어두운 테마가 기본이다(`index.html`의 `<html class="dark">`). 밝은 테마는 상단 버튼으로 바꾸고, 선택은 탭 메모리에만 둔다(`src/app/theme.ts`). 시스템 설정과 저장소는 쓰지 않는다.
 - **색.** `globals.css`의 토큰 클래스만 쓴다. `bg-card`, `text-muted-foreground`, `border` 같은 shadcn 토큰과 상태 토큰 `success`·`warning`·`info`·`destructive`다. `text-zinc-400`, `#…` 같은 값을 직접 적지 않는다. 두 테마에서 함께 확인한다.
 - **글꼴.** 본문은 Pretendard(`font-sans`), 기계 값(ID·phase·명령·경로)은 `font-mono`다. `--font-mono`는 일반 `monospace`를 Pretendard보다 앞에 둔다. 이름 있는 고정폭 글꼴이 없는 기기에서도 라틴 문자는 고정폭으로, 한글만 Pretendard로 그린다. 한국어 줄바꿈은 `globals.css`의 `word-break: keep-all`이 맡는다.
-- **머리.** 화면은 `PageHeader`로 시작한다. `icon`(lucide 아이콘), `screen`(화면 ID), `description`, `actions`(`RefreshButton`, 보조 화면은 `HeaderLink`)를 준다. 대상 하나를 보는 화면(환경·앱·릴리스·로그·서버·클러스터·작업·계획)은 제목이 대상 이름이고, 상태는 `badges`, 상위 화면은 `back`이다.
+- **머리.** 화면은 `PageHeader`로 시작한다. `icon`(lucide 아이콘, 메뉴에 있는 화면은 `navigation.ts`의 같은 아이콘), `screen`(화면 ID), `description`, `actions`(`RefreshButton`, 보조 화면은 `HeaderLink`)를 준다. 대상 하나를 보는 화면(환경·앱·릴리스·로그·서버·클러스터·작업·계획)은 제목이 대상 이름이고, 상태는 `badges`, 상위 화면은 `back`이다.
 - **빵부스러기.** 상단 막대는 조직 › 프로젝트 › 환경 › 앱, 또는 조직 › 서버·클러스터 › 대상을 이름으로 보인다(`src/app/Breadcrumbs.tsx`). 이름은 API 클라이언트마다 캐시하고(`src/app/names.ts`, SC-08의 대상·범위 이름도 같은 캐시), 읽지 못하면 줄인 ID를 보인다.
 - **UID만 주는 참조의 이름.** 계약은 서버·배치 그룹·대상을 UID로만 가리키지만(`AssignmentSpec.serverRef`, `Placement.groupRef`, 릴리스 끝점의 `targetRef`, 파드의 `nodeRef`) 이름은 같은 범위에서 읽힌다. 화면은 UID마다 요청하지 않고 목록을 한 번씩만 읽어(`src/api/names.ts`의 `loadServerNames`·`loadGroupNames`·`loadTargets`, 쪽 수 상한 3) 이름을 `NamedRef`로 보인다. UID는 이름 아래에 그대로 남아 복사할 수 있고, 목록을 읽지 못하면 UID만 보인다.
 - **배치 이름.** 릴리스·배정의 `placementRef`는 UID다. 이름은 `getApp`의 `ApplicationStatus.placements[]`(`{name, placementRef}`)에서 읽는다. 배정 이름(실제 서버에서는 UUID)으로 추측하지 않는다. 앱이 더는 선언하지 않는 배치는 이름이 없어 `PlacementRef`가 「배치」+줄인 UID로 보인다.
@@ -273,6 +301,7 @@ v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubP
   - 목록은 `Section flush` 안의 `DataTable`이다. 수는 `Section`의 `count`(읽을 글자는 `countLabel`)다.
   - 숫자 요약은 SC-01의 `StatCard`, API phase는 `PhaseBadge`, phase가 아닌 상태는 `ToneBadge`다.
   - 빈 상태는 `EmptyState`, 다음 할 일은 `NextStep`(명령은 `cli.*`), 오류는 `ProblemCard`(`Alert variant="destructive"`)다. 로딩은 `Loading`(스피너 + 뼈대)이다.
+- **묶음 순서.** 요약 → 표 → 조건(`ConditionsSection`) → 다음 할 일(`NextSteps`, CLI 명령) 순이다. 화면 첫머리의 다음 할 일은 「CLI에서 … 합니다. 웹은 조회 전용입니다」 같은 화면 전체 안내 하나만 둔다(SC-04·SC-14).
 - **아이콘.** `lucide-react`에서 이름으로 가져온다(`import { Server } from "lucide-react"`). 글자 없이 아이콘만 있는 버튼에는 `sr-only` 글자를 넣는다. 장식 아이콘은 lucide가 `aria-hidden`을 붙인다.
 - **버튼.** `Button`의 `variant`로 고른다. 주요 동작은 `default`, 보조는 `outline`, 도구 막대는 `ghost`, 아이콘만은 `size="icon-sm"`이다. 화면 이동은 `<Button asChild><Link …/></Button>`이다.
 - **간격.** 화면 본문은 `Shell`이 `max-w-6xl`과 여백을 준다. 화면 안의 묶음은 `gap-6`, `Section` 안은 `SectionBody`(`p-5`, `gap-4`)가 맞춘다.
@@ -309,7 +338,7 @@ v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubP
 
 ### CLI 명령
 
-웹은 조회 전용이라 변경은 복사할 명령으로 안내한다. 화면에 보이는 명령은 모두 `src/lib/cli.ts`의 `cli.*`로 만든다. 화면에 명령 문자열을 직접 쓰지 않는다.
+웹은 조회 전용이라 변경은 복사할 명령으로 안내한다. 화면에 보이는 명령은 모두 `src/lib/cli.ts`에서 만든다. v0.2 화면은 `cli.*`, v0.3은 영역별 객체(`securityCli`, `domainCli`, `backupCli`·`restoreCli`, `approvalCli`, `secretCli`, `notificationCli`)와 본문 도우미(`rotateBody`, `bindBody`·`revokeBody`, `setBody`·`testBody`, `rollbackBody`)다. 화면 폴더에 `commands.ts`를 두거나 명령 문자열을 직접 쓰지 않는다. 시험은 `cli.test.ts` 하나다.
 
 - **근거는 구현이다.** 모양은 설계 문서의 예가 아니라 `internal/client/cli`를 따른다. ID는 UUID이고(이름 아님), 마지막 경로 ID는 위치 인자, 범위는 `--org`·`--project`·`--environment`다. plan-apply 명령은 `--dry-run --from-stdin < 본문.json`으로 계획만 만들고, 적용은 `codename plan apply <plan-id> --if-match '"<digest>"'`다. 앱이 없는 환경의 첫 단계는 `spec apply`다(`app deploy`는 있는 앱만 받는다).
 - **화면 값은 검사해서 넣는다.** 형식이 맞지 않는 ID·digest·서비스 이름은 `<org-id>` 같은 자리표시자가 된다. URL이나 API가 준 글자가 복사한 명령을 타고 셸에 들어가지 않는다.
@@ -320,6 +349,7 @@ v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubP
 - **한 파일.** 화면 시험의 픽스처는 모두 `test/fixtures.ts`에 둔다. 화면 폴더에 `testdata.ts` 같은 파일을 만들지 않는다.
 - **고정값.** 시각은 `T0`·`T1`, ID는 `ORG_ID`·`PROJECT_ID`·`ENV_ID`·`APP_ID`·`OP_ID`·`PLAN_ID` 같은 상수, 경로는 `ENV_PATH`·`APP_PATH`·`OP_PATH`를 쓴다.
 - **빌더.** `server`, `cluster`, `project`, `environment`, `application`, `release`, `operation`, `logRecord` 같은 함수가 생성 타입을 돌려준다. 바꿀 값만 인자나 `…With` 변형으로 준다. 새 빌더도 생성 타입을 돌려주고 기본값은 최소로 둔다.
+- **v0.3 빌더.** `routeWith`·`tunnelWith`·`accountWith`(SC-12), `approval`·`changePlan`과 `APPROVAL_NOW` 기준 시각(SC-14), `token`·`auditEntry`(SC-07), `backupPolicy`·`backup`·`backupDestination`(SC-13), `secretRef`·`notification`(설정). 화면 시험은 필요하면 이를 감싸는 한 줄 도우미만 둔다.
 - **가짜 API.** 응답은 `test/fake-fetch.ts`의 `json`·`problem`·`ndjson`, 렌더링은 `test/render.tsx`의 `renderPage`·`renderApp`·`click`·`settle`이다. 등록하지 않은 경로는 404 `E-TEST-404`다.
 
 ### shadcn/ui 부품 더하기

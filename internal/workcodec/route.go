@@ -84,8 +84,10 @@ func DecodeEdgeRoute(input *agentv1.WorkInput, resource work.ResourceRef) (work.
 		return work.EdgeRouteAction{}, ErrWorkDenied
 	}
 	group, err := work.ParseID(route.GroupId)
+	// Every consumer of a route host requires an application hostname, so the decoder rejects IPs and
+	// single-label names here instead of leaving that to the executor.
 	host, hostErr := validate.DNSName(route.Host)
-	if err != nil || group == (work.ID{}) || hostErr != nil || host != route.Host {
+	if err != nil || group == (work.ID{}) || hostErr != nil || host != route.Host || !validate.ApplicationHostname(route.Host) {
 		return work.EdgeRouteAction{}, ErrWorkDenied
 	}
 	intent := work.RouteIntent{Resource: resource, Hostname: work.ApprovedHostname(host)}

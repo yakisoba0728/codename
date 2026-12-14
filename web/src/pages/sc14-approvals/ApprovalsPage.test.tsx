@@ -3,7 +3,7 @@ import { json, problem } from "../../../test/fake-fetch";
 import { ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { ApprovalsPage } from "./ApprovalsPage";
-import { approval, DIGEST, plan } from "./approvals.fixtures";
+import { approval, changePlan as plan, PLAN_DIGEST as DIGEST } from "../../../test/fixtures";
 
 const LIST = `GET /api/v1/organizations/${ORG_ID}/approvals`;
 const planRoute = (id: string) => `GET /api/v1/change-plans/${id}`;
@@ -125,7 +125,7 @@ describe("SC-14 approval inbox", () => {
 
   it("shows the error code and retries", async () => {
     let fail = true;
-    const page = await render({ [LIST]: () => (fail ? problem(503, "E-PLATFORM-002", "unavailable") : json({ items: [] })) });
+    const page = await render({ [LIST]: () => (fail ? problem(503, "E-PLATFORM-002", "unavailable", { retryable: true }) : json({ items: [] })) });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-PLATFORM-002");
     fail = false;
     const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");

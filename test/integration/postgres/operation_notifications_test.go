@@ -427,6 +427,43 @@ func TestOperationNotificationRecovery(t *testing.T) {
 	require(t, err)
 	receiver.receive(t, archive, "example.codename.backup.recovered")
 
+	// Route operations recover per route and per action. A route-specific
+	// type outranks the generic one, and a deployment subscription sees nothing.
+	_, err = admin.Exec(ctx, `INSERT INTO codename.notification_channels (org_id,id,name,endpoint,event_types)
+		VALUES ($1,gen_random_uuid(),'route',$2,ARRAY['example.codename.route.recovered',
+			'example.codename.route.failed','example.codename.operation.failed'])`, work.ID(org), notificationURL)
+	require(t, err)
+	route := newFixtureID(t)
+	failedSet := insert(route, "planRouteSet", "Failed")
+	insert(route, "planRouteDelete", "Succeeded")
+	insert(newFixtureID(t), "planRouteSet", "Succeeded")
+	recoveredSet := insert(route, "planRouteSet", "Succeeded")
+	insert(route, "planRouteSet", "Succeeded")
+	routeTypes := func(operation work.ID) (types []string) {
+		rows, err := admin.Query(ctx, `SELECT payload->>'type' FROM codename.outbox
+			WHERE operation_id=$1 AND event_kind='operation.notification' ORDER BY 1`, operation)
+		require(t, err)
+		defer rows.Close()
+		for rows.Next() {
+			var kind string
+			require(t, rows.Scan(&kind))
+			types = append(types, kind)
+		}
+		return types
+	}
+	if got := routeTypes(failedSet); len(got) != 1 || got[0] != "example.codename.route.failed" {
+		t.Fatalf("route failure was queued as %v", got)
+	}
+	if got := routeTypes(recoveredSet); len(got) != 1 || got[0] != "example.codename.route.recovered" {
+		t.Fatalf("route recovery was queued as %v", got)
+	}
+	var routeRecoveries int
+	require(t, admin.QueryRow(ctx, `SELECT count(*) FROM codename.outbox
+		WHERE event_kind='operation.notification' AND payload->>'type'='example.codename.route.recovered'`).Scan(&routeRecoveries))
+	if routeRecoveries != 1 {
+		t.Fatalf("expected one route recovery, got %d", routeRecoveries)
+	}
+
 	_, err = admin.Exec(ctx, `INSERT INTO codename.notification_channels (org_id,id,name,endpoint,event_types)
 		VALUES ($1,gen_random_uuid(),'lifecycle',$2,ARRAY['example.codename.operation.queued',
 			'example.codename.deployment.cancelled','example.codename.operation.cancelled'])`, work.ID(org), notificationURL)

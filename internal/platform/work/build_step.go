@@ -31,9 +31,15 @@ func BuildStepPosition(step StepNumber) (build StepNumber, attempt uint32, index
 func NextBuildStep(build StepNumber) StepNumber { return build + buildRoundSize }
 
 func BuildArtifactID(org, operation, plan ID) ID {
-	preimage := append([]byte("codename/runbuild/artifact/v1\x00"), org[:]...)
-	preimage = append(preimage, operation[:]...)
-	preimage = append(preimage, plan[:]...)
+	return derivedID("runbuild/artifact", org[:], operation[:], plan[:])
+}
+
+// derivedID returns a version 8 UUID bound to the purpose and the fixed-width parts.
+func derivedID(purpose string, parts ...[]byte) ID {
+	preimage := []byte("codename/" + purpose + "/v1\x00")
+	for _, part := range parts {
+		preimage = append(preimage, part...)
+	}
 	digest := sha256.Sum256(preimage)
 	result := ID(digest[:16])
 	result[6] = result[6]&0x0f | 0x80

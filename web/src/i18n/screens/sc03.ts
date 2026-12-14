@@ -98,7 +98,9 @@ const ko = {
   "appDetail.revisionsUnavailable": "리비전 목록을 불러오지 못해 리비전은 UID로 표시합니다.",
   "appDetail.nextFirstDeploy": "아직 배포하지 않은 앱입니다. 첫 배포는 계획을 만들어 검토한 뒤 적용합니다.",
   "appDetail.nextChange": "앱 변경(배포·롤백·스케일)은 CLI의 계획 → 검토 → 적용으로 합니다.",
-  "appDetail.nextRollback": "되돌리려면 rollback.json에 대상 배치의 ID를 넣고 먼저 계획만 만들어 검토합니다.",
+  "appDetail.nextRollback": "{count}개 배치를 이전 정상 리비전으로 되돌릴 수 있습니다. 릴리스에서 배치 ID를 확인해 rollback.json에 넣고 먼저 계획만 만들어 검토합니다.",
+  "appDetail.nextNoRollback": "되돌릴 이전 정상 리비전이 기록된 배치가 없습니다. 바꾸려면 새로 배포합니다(계획 → 검토 → 적용).",
+  "appDetail.openServiceLogs": "로그 보기",
 
   // --- ReleasePage -----------------------------------------------------------
   "release.description": "한 릴리스의 리비전, 대상·배치별 상태, 시각, 롤백 방법입니다.",
@@ -251,7 +253,9 @@ const en: Record<keyof typeof ko, string> = {
   "appDetail.revisionsUnavailable": "Revisions could not be loaded, so they are shown by UID.",
   "appDetail.nextFirstDeploy": "This app has not been deployed. Create a plan for the first deploy, review it, then apply.",
   "appDetail.nextChange": "Change the app (deploy, rollback, scale) from the CLI: plan → review → apply.",
-  "appDetail.nextRollback": "To go back, put the target placement's ID in rollback.json and create a plan to review first.",
+  "appDetail.nextRollback": "{count} placement(s) can roll back to their previous healthy revision. Find the placement ID in the release, put it in rollback.json and create a plan to review first.",
+  "appDetail.nextNoRollback": "No placement has an earlier healthy revision recorded to go back to. To change the app, deploy again (plan → review → apply).",
+  "appDetail.openServiceLogs": "View logs",
 
   // --- ReleasePage -----------------------------------------------------------
   "release.description": "One release: its revision, per-target and per-placement state, timing and how to roll back.",

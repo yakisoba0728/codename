@@ -22,6 +22,7 @@ var (
 type scopedCall = githubread.Call
 type Repository = githubread.Repository
 type PollResult = githubread.PollResult
+type PullRequest = githubread.PullRequest
 
 type Client struct {
 	send       scopedCall
@@ -97,6 +98,18 @@ func (c *Client) VerifyCommit(ctx context.Context, source Source, appJWT secretv
 	return c.withSource(ctx, source, appJWT, func(endpoint string, token secretvalue.Value) error {
 		return c.reader.VerifyCommit(ctx, source.Branch, endpoint, token, candidate)
 	})
+}
+
+// PullRequest re-reads a pull request of the approved repository for preview
+// admission with a token that can read pull requests only.
+func (c *Client) PullRequest(ctx context.Context, source Source, appJWT secretvalue.Value, number int) (PullRequest, error) {
+	var pull PullRequest
+	err := c.withScopedToken(ctx, source, appJWT, "pull_requests", func(repo Repository, token secretvalue.Value, _ time.Time) error {
+		var err error
+		pull, err = c.reader.PullRequest(ctx, repo.Endpoint(), token, number)
+		return err
+	})
+	return pull, err
 }
 
 func (c *Client) withSource(ctx context.Context, source Source, appJWT secretvalue.Value, use func(string, secretvalue.Value) error) error {

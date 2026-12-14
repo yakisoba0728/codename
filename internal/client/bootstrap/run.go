@@ -3,7 +3,6 @@ package bootstrap
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -58,8 +57,6 @@ func run(ctx context.Context, args []string, options Options, credentials creden
 	localArgs := withoutLanguageFlag(args)
 	store := &contextStore{dir: options.ConfigDir}
 	switch {
-	case len(localArgs) > 0 && localArgs[0] == "version":
-		return options.version(localArgs[1:])
 	case len(localArgs) > 0 && (localArgs[0] == "doctor" || localArgs[0] == "support-bundle"):
 		return options.diagnostics(ctx, store, localArgs)
 	case len(localArgs) > 0 && localArgs[0] == "mcp":
@@ -115,7 +112,7 @@ func (options Options) cli(ctx context.Context, args []string, store *contextSto
 func (options Options) cliWiring(store *contextStore, credentials credentialStore, addCleanup func(func())) cli.Options {
 	return cli.Options{
 		Stdin: options.Stdin, Stdout: options.Stdout, Stderr: options.Stderr,
-		Getenv: options.Getenv, Contexts: store,
+		Getenv: options.Getenv, Contexts: store, Version: options.Version,
 		SaveSession: func(ctx context.Context, saved cli.SavedContext, link cli.Connection, value secretvalue.Value) error {
 			return store.saveSession(ctx, saved, link, credentials, value)
 		},
@@ -164,7 +161,7 @@ func (options Options) cliWiring(store *contextStore, credentials credentialStor
 func (options Options) localCLIHelp(ctx context.Context, localArgs []string, wiring cli.Options, exit int) {
 	help := len(localArgs) == 0 || slices.Equal(localArgs, []string{"--help"}) || slices.Equal(localArgs, []string{"-h"})
 	if help && exit == 0 {
-		_, _ = fmt.Fprintln(options.Stdout, "  version\n  doctor\n  support-bundle\n  mcp serve\n  context credential set")
+		_, _ = fmt.Fprintln(options.Stdout, "  doctor\n  support-bundle\n  mcp serve\n  context credential set")
 	}
 	if exit == 2 && len(localArgs) == 1 && !strings.HasPrefix(localArgs[0], "-") {
 		root := cli.New(ctx, wiring)
@@ -199,37 +196,6 @@ func selectContext(ctx context.Context, store *contextStore, getenv func(string)
 		name = active
 	}
 	return store.Load(ctx, name)
-}
-
-func (options Options) version(args []string) int {
-	format := options.Getenv("CODENAME_OUTPUT")
-	switch {
-	case len(args) == 0:
-	case slices.Equal(args, []string{"--help"}), slices.Equal(args, []string{"-h"}):
-		_, _ = fmt.Fprintln(options.Stdout, options.text("help.version-usage"))
-		return 0
-	case len(args) == 2 && (args[0] == "-o" || args[0] == "--output"):
-		format = args[1]
-	default:
-		return options.fail(2, "bootstrap.version-args")
-	}
-	version := options.Version
-	if version == "" {
-		version = "dev"
-	}
-	var err error
-	switch format {
-	case "json":
-		err = json.NewEncoder(options.Stdout).Encode(map[string]string{"version": version})
-	case "", "table":
-		_, err = fmt.Fprintln(options.Stdout, "codename", version)
-	default:
-		return options.fail(2, "bootstrap.version-format")
-	}
-	if err != nil {
-		return options.fail(1, "bootstrap.version-output")
-	}
-	return 0
 }
 
 func (options Options) fail(code int, message string) int {

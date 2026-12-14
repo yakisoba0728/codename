@@ -3,7 +3,15 @@ import { json, problem } from "../../../test/fake-fetch";
 import { ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { ApprovalPage } from "./ApprovalPage";
-import { approval, APPROVAL_ID, APP_ID, DIGEST, OP_ID, PLAN_ID, plan } from "./approvals.fixtures";
+import {
+  approval,
+  APPROVAL_APP_ID as APP_ID,
+  APPROVAL_ID,
+  APPROVAL_PLAN_ID as PLAN_ID,
+  changePlan as plan,
+  OP_ID,
+  PLAN_DIGEST as DIGEST,
+} from "../../../test/fixtures";
 
 const ONE = `GET /api/v1/organizations/${ORG_ID}/approvals/${APPROVAL_ID}`;
 const PLAN = `GET /api/v1/change-plans/${PLAN_ID}`;
@@ -109,7 +117,7 @@ describe("SC-14 approval request", () => {
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-RES-001");
     fail = false;
-    const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");
+    const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 불러오기");
     await click(retry as HTMLButtonElement);
     expect(page.container.querySelector('[role="alert"]')).toBeNull();
     expect(page.text()).toContain("Pending");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "@/api/types";
+import type { AuditEntry } from "@/api/types";
 import { json, problem } from "../../../test/fake-fetch";
-import { ORG_ID } from "../../../test/fixtures";
+import { auditEntry, ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { AuditPage } from "./AuditPage";
 
@@ -9,17 +9,8 @@ const AUDIT = `GET /api/v1/organizations/${ORG_ID}/audit`;
 const U = (kind: string, n: number) => `00000000-0000-4000-8000-00000000${kind}${n.toString(16).padStart(3, "0")}`;
 const HOSTILE = `<img src=x onerror="alert(1)">`;
 
-function entry(n: number, rest: Partial<Schemas["AuditEntry"]> = {}): Schemas["AuditEntry"] {
-  return {
-    uid: U("f", n),
-    at: `2026-12-14T0${n % 10}:00:00Z`,
-    action: "createToken",
-    result: "completed",
-    requestId: U("e", n),
-    actorRef: U("a", 1),
-    ...rest,
-  };
-}
+const entry = (n: number, rest: Partial<AuditEntry> = {}): AuditEntry =>
+  auditEntry(U("f", n), `2026-12-14T0${n % 10}:00:00Z`, { requestId: U("e", n), actorRef: U("a", 1), ...rest });
 
 const render = (routes: Parameters<typeof renderPage>[1]["routes"], query: Record<string, string> = {}) =>
   renderPage(<AuditPage params={{ org: ORG_ID }} query={query} />, { routes });
@@ -103,7 +94,7 @@ describe("SC-07 audit log", () => {
       [AUDIT]: (request) => {
         const token = new URL(request.url, "http://ui.test").searchParams.get("pageToken");
         if (!token) return json({ items: [entry(1)], nextPageToken: "next-1" });
-        return ++second === 1 ? problem(503, "E-PLATFORM-002") : json({ items: [entry(2)] });
+        return ++second === 1 ? problem(503, "E-PLATFORM-002", undefined, { retryable: true }) : json({ items: [entry(2)] });
       },
     });
     const more = () => [...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("더 보기"))!;
@@ -127,7 +118,7 @@ describe("SC-07 audit log", () => {
     let calls = 0;
     const page = await render({ [AUDIT]: () => (++calls === 1 ? problem(403, "E-AUTHZ-001", "forbidden") : json({ items: [entry(1)] })) });
     expect(page.text()).toContain("E-AUTHZ-001");
-    const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("다시 시도"));
+    const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("다시 불러오기"));
     await click(retry!);
     expect(page.container.querySelectorAll("tbody tr")).toHaveLength(1);
   });

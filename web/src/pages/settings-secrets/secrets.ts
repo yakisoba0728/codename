@@ -4,11 +4,8 @@
 // and this screen renders none of the free-form fields beyond these.
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
-import type { Schemas } from "../../api/types";
+import type { SecretRef, SubjectRef } from "../../api/types";
 import { ATTENTION_PHASES } from "../../lib/phase";
-
-export type SecretRef = Schemas["SecretRef"];
-export type SubjectRef = Schemas["SubjectRef"];
 
 /** An app that is known by name: where it lives and what it is called. */
 export interface AppInfo {

@@ -4,24 +4,36 @@
 // keeping their own copy. Sections: IDs and paths, shell (access, session,
 // organization), inventory (servers, clusters), projects and environments,
 // app detail (apps, revisions, releases, assignments, targets), operations
-// and streams.
+// and streams; v0.3: routes and tunnels (SC-12), approvals (SC-14), tokens and
+// audit (SC-07), backups (SC-13), secrets and notifications (settings).
 import type {
   AccessStatus,
   Application,
+  Approval,
   Assignment,
+  AuditEntry,
+  Backup,
+  BackupDestinationSummary,
+  BackupPolicy,
+  ChangePlan,
   Cluster,
   Condition,
   Environment,
+  NotificationSummary,
   Operation,
   Organization,
   Project,
+  ProviderAccount,
   Release,
   Revision,
   Route,
   Schemas,
+  SecretRef,
   Server,
   SessionStatus,
   Target,
+  TokenMetadata,
+  Tunnel,
 } from "../src/api/types";
 
 type S = Schemas;
@@ -488,3 +500,240 @@ export const endRecord = (reason: S["StreamEnd"]["reason"], extra: Partial<S["St
 
 /** One NDJSON line. */
 export const line = (record: unknown): string => `${JSON.stringify(record)}\n`;
+
+// ---------------------------------------------------------------------------
+// v0.3: routes and tunnels (SC-12). The route builder takes every field of the
+// spec and status; the provider account is the tunnel's Cloudflare account.
+
+export const ROUTE_ID = "00000000-0000-4000-8000-0000000000f1";
+export const TUNNEL_ID = "00000000-0000-4000-8000-0000000000f3";
+export const ACCOUNT_ID = "00000000-0000-4000-8000-0000000000f4";
+export const ROUTES_PATH = `GET ${ENV_PATH}/routes`;
+export const APPS_PATH = `GET ${ENV_PATH}/applications`;
+export const TUNNELS_PATH = `GET /api/v1/organizations/${ORG_ID}/tunnels`;
+export const ACCOUNTS_PATH = `GET /api/v1/organizations/${ORG_ID}/provider-accounts`;
+
+interface RouteOptions {
+  uid?: string;
+  host?: string;
+  phase?: Route["status"]["phase"];
+  spec?: Partial<Route["spec"]>;
+  status?: Partial<Omit<Route["status"], "phase">>;
+  conditions?: Condition[];
+}
+
+/** A route in the demo environment; every field of spec and status can be replaced. */
+export function routeWith(options: RouteOptions = {}): Route {
+  return {
+    apiVersion: "codename.example/v1alpha1",
+    kind: "Route",
+    metadata: {
+      uid: options.uid ?? ROUTE_ID,
+      name: "shop",
+      generation: 2,
+      resourceVersion: "1",
+      createdAt: T0,
+      updatedAt: T0,
+      org: ORG_ID,
+      project: PROJECT_ID,
+      environment: ENV_ID,
+    },
+    spec: {
+      host: options.host ?? "shop.example.com",
+      applicationRef: APP_ID,
+      service: "web",
+      port: "http",
+      exposure: { mode: "edge" },
+      dns: { mode: "manual" },
+      routing: { mode: "single", groupRefs: [GROUP_ID] },
+      ...options.spec,
+    },
+    status: { phase: options.phase ?? "Ready", observedGeneration: 2, conditions: options.conditions ?? [], ...options.status },
+  } as Route;
+}
+
+export function tunnelWith(
+  uid: string,
+  name: string,
+  phase: Tunnel["status"]["phase"],
+  status: Partial<Omit<Tunnel["status"], "phase">> = {},
+  spec: Partial<Tunnel["spec"]> = {},
+): Tunnel {
+  return {
+    apiVersion: "codename.example/v1alpha1",
+    kind: "Tunnel",
+    metadata: { uid, name, generation: 3, resourceVersion: "1", createdAt: T0, updatedAt: T0, org: ORG_ID },
+    spec: { groupRef: GROUP_ID, providerAccountRef: ACCOUNT_ID, ...spec },
+    status: { phase, observedGeneration: 3, conditions: [], ...status },
+  };
+}
+
+export function accountWith(type: ProviderAccount["spec"]["type"] = "cloudflare", phase: ProviderAccount["status"]["phase"] = "Ready"): ProviderAccount {
+  return {
+    apiVersion: "codename.example/v1alpha1",
+    kind: "ProviderAccount",
+    metadata: { uid: ACCOUNT_ID, name: "acct", generation: 1, resourceVersion: "1", createdAt: T0, updatedAt: T0, org: ORG_ID },
+    spec: { type, accountId: "acct-1234", credentialRef: "00000000-0000-4000-8000-0000000000f5" },
+    status: { phase, observedGeneration: 1, conditions: [] },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// v0.3: approvals (SC-14). An approval and the change plan it is bound to; the
+// times are relative to APPROVAL_NOW, the clock the approval tests fake.
+
+export const APPROVAL_NOW = Date.parse("2026-12-15T03:00:00Z");
+export const APPROVAL_ID = "00000000-0000-4000-8000-0000000000f1";
+export const APPROVAL_PLAN_ID = "00000000-0000-4000-8000-000000000902";
+export const APPROVAL_APP_ID = "00000000-0000-4000-8000-000000000508";
+export const PLAN_DIGEST = `sha256:${"ab".repeat(32)}`;
+
+const fromNow = (seconds: number) => new Date(APPROVAL_NOW + seconds * 1000).toISOString();
+
+export function changePlan(status: Partial<ChangePlan["status"]> = {}, name = "first-deploy-wiki", planId = APPROVAL_PLAN_ID): ChangePlan {
+  return {
+    apiVersion: "codename.example/v1alpha1",
+    kind: "ChangePlan",
+    metadata: {
+      uid: planId,
+      name,
+      generation: 1,
+      resourceVersion: "1",
+      createdAt: fromNow(-3600),
+      updatedAt: fromNow(-3000),
+      org: ORG_ID,
+      project: PROJECT_ID,
+      environment: ENV_ID,
+    },
+    spec: { subjectRef: { kind: "Application", uid: APPROVAL_APP_ID } },
+    status: {
+      phase: "AwaitingApproval",
+      observedGeneration: 1,
+      conditions: [],
+      digest: PLAN_DIGEST,
+      diff: [
+        { path: "/spec/services/wiki", change: "add", after: { untrusted: true, source: "plan", text: "type: web", truncated: false } },
+        { path: "/spec/services/wiki/image", change: "replace", before: { untrusted: true, source: "plan", text: "a", truncated: false }, after: { untrusted: true, source: "plan", text: "b", truncated: false } },
+      ],
+      impact: "rolling",
+      risk: "change",
+      irreversible: false,
+      expiresAt: fromNow(1200),
+      baseGeneration: 3,
+      requiredApprovals: [
+        { kind: "person", count: 1 },
+        { kind: "fresh-mfa", count: 1 },
+      ],
+      ...status,
+    } as ChangePlan["status"],
+  };
+}
+
+export function approval(
+  status: Partial<Approval["status"]> = {},
+  options: { id?: string; planRef?: string; planDigest?: string; name?: string } = {},
+): Approval {
+  return {
+    apiVersion: "codename.example/v1alpha1",
+    kind: "Approval",
+    metadata: {
+      uid: options.id ?? APPROVAL_ID,
+      name: options.name ?? "approval-first-deploy-wiki",
+      generation: 1,
+      resourceVersion: "11",
+      createdAt: fromNow(-2400),
+      updatedAt: fromNow(-2400),
+      org: ORG_ID,
+    },
+    spec: { planRef: options.planRef ?? APPROVAL_PLAN_ID, planDigest: options.planDigest ?? PLAN_DIGEST },
+    status: { phase: "Pending", observedGeneration: 1, conditions: [], expiresAt: fromNow(1200), ...status },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// v0.3: tokens and audit (SC-07), backups (SC-13), secrets and notifications.
+
+/** Token metadata; the API never returns the token value. */
+export function token(uid: string, rest: Partial<TokenMetadata> = {}): TokenMetadata {
+  return { uid, kind: "pat", expiresAt: "2026-12-20T00:00:00Z", ...rest };
+}
+
+export function auditEntry(uid: string, at: string, rest: Partial<AuditEntry> = {}): AuditEntry {
+  return { uid, at, action: "createToken", result: "completed", requestId: uid, ...rest };
+}
+
+/** A backup policy; `checkpoint` makes it the control-plane policy (it carries a recovery checkpoint). */
+export function backupPolicy(
+  uid: string,
+  name: string,
+  spec: Partial<BackupPolicy["spec"]> & { checkpoint?: { destinationRef: string; credentialRef: string } } = {},
+  phase: BackupPolicy["status"]["phase"] = "Ready",
+): BackupPolicy {
+  const { checkpoint, ...rest } = spec;
+  return {
+    apiVersion: API_VERSION,
+    kind: "BackupPolicy",
+    metadata: { uid, name, generation: 1, resourceVersion: "1", createdAt: T0, updatedAt: T0 },
+    spec: {
+      targetRef: "00000000-0000-4000-8000-000000000099",
+      schedule: "daily",
+      destinationRef: "00000000-0000-4000-8000-000000000001",
+      retentionDays: 7,
+      ...(checkpoint !== undefined ? { recoveryCheckpoint: checkpoint } : {}),
+      ...rest,
+    },
+    status: { phase, observedGeneration: 1, conditions: [] },
+  };
+}
+
+export function backup(
+  uid: string,
+  name: string,
+  policyRef: string,
+  status: Partial<Backup["status"]> = {},
+  createdAt = T0,
+  targetRef = "00000000-0000-4000-8000-000000000099",
+): Backup {
+  return {
+    apiVersion: API_VERSION,
+    kind: "Backup",
+    metadata: { uid, name, generation: 1, resourceVersion: "1", createdAt, updatedAt: createdAt },
+    spec: { policyRef, targetRef },
+    status: { phase: "Succeeded", observedGeneration: 1, conditions: [], ...status },
+  };
+}
+
+export function backupDestination(uid: string, name: string, rest: Partial<BackupDestinationSummary> = {}): BackupDestinationSummary {
+  return { uid, name, bucket: "b", ...rest };
+}
+
+/** A secret reference: metadata only, never a value. */
+export function secretRef(
+  uid: string,
+  name: string,
+  key = "DATABASE_URL",
+  status: Partial<SecretRef["status"]> = {},
+  metadata: Partial<SecretRef["metadata"]> = {},
+): SecretRef {
+  return {
+    apiVersion: API_VERSION,
+    kind: "SecretRef",
+    metadata: {
+      uid,
+      name,
+      generation: 1,
+      resourceVersion: "1",
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-10T00:00:00Z",
+      org: ORG_ID,
+      ...metadata,
+    },
+    spec: { key },
+    status: { phase: "Ready", observedGeneration: 1, conditions: [], ...status },
+  };
+}
+
+/** A notification channel summary; it never carries the endpoint URL or a credential. */
+export function notification(uid: string, name: string, rest: Partial<NotificationSummary> = {}): NotificationSummary {
+  return { uid, name, eventTypes: [], ...rest };
+}

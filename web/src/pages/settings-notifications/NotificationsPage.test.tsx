@@ -1,25 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "../../api/types";
+import type { NotificationSummary } from "../../api/types";
 import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
-import { ORG_ID } from "../../../test/fixtures";
+import { notification, ORG_ID } from "../../../test/fixtures";
 import { NotificationsPage } from "./NotificationsPage";
-
-type Notification = Schemas["NotificationSummary"];
 
 const LIST = `GET /api/v1/organizations/${ORG_ID}/notifications`;
 const render = (routes: Parameters<typeof renderPage>[1]["routes"]) =>
   renderPage(<NotificationsPage params={{ org: ORG_ID }} query={{}} />, { routes });
 
 const id = (n: number) => `00000000-0000-4000-8000-0000000a1e${n.toString(16).padStart(2, "0")}`;
-const channel = (n: number, name: string, extra: Partial<Notification> = {}): Notification => ({
-  uid: id(n),
-  name,
-  eventTypes: ["example.codename.release.failed"],
-  enabled: true,
-  generation: 1,
-  ...extra,
-});
+const channel = (n: number, name: string, extra: Partial<NotificationSummary> = {}): NotificationSummary =>
+  notification(id(n), name, { eventTypes: ["example.codename.release.failed"], enabled: true, generation: 1, ...extra });
 
 describe("notifications screen", () => {
   it("lists channels with their events and last delivery, failures first", async () => {
@@ -88,7 +80,7 @@ describe("notifications screen", () => {
 
   it("shows the error code and retries", async () => {
     let fail = true;
-    const page = await render({ [LIST]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })) });
+    const page = await render({ [LIST]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })) });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-SYS-002");
     fail = false;
     const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");

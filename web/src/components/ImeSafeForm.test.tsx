@@ -9,7 +9,7 @@ async function renderForm(onSubmit: () => void) {
   await act(async () =>
     createRoot(container).render(
       <ImeSafeForm onSubmit={onSubmit}>
-        <input name="q" />
+        <input name="q" aria-label="q" />
       </ImeSafeForm>,
     ),
   );

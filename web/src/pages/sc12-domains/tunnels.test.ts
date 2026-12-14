@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canRotate, connectorState, isRotating, sortTunnels } from "./tunnels";
-import { tunnelWith } from "./testing";
+import { tunnelWith } from "../../../test/fixtures";
 
 describe("tunnel helpers", () => {
   it("orders failed and disconnected tunnels first, deleted last", () => {

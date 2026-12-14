@@ -210,7 +210,7 @@ describe("SC-05 operation", () => {
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-RES-001");
     fail = false;
-    const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");
+    const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 불러오기");
     await click(retry as HTMLButtonElement);
     expect(page.container.querySelector('[role="alert"]')).toBeNull();
     expect(page.text()).toContain("deploy-api-r15");

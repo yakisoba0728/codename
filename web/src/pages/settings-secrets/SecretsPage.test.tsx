@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "../../api/types";
+import type { SecretRef } from "../../api/types";
 import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
-import { APP_ID, ENV_ID, ORG_ID, PROJECT_ID } from "../../../test/fixtures";
+import { APP_ID, ENV_ID, ORG_ID, PROJECT_ID, secretRef } from "../../../test/fixtures";
 import { SecretsPage } from "./SecretsPage";
-
-type SecretRef = Schemas["SecretRef"];
 
 const SECRETS = `GET /api/v1/organizations/${ORG_ID}/secret-refs`;
 const PROJECTS = `GET /api/v1/organizations/${ORG_ID}/projects`;
@@ -14,24 +12,8 @@ const APPS = `GET /api/v1/organizations/${ORG_ID}/projects/${PROJECT_ID}/environ
 const render = (routes: Parameters<typeof renderPage>[1]["routes"]) =>
   renderPage(<SecretsPage params={{ org: ORG_ID }} query={{}} />, { routes });
 
-function secret(n: number, name: string, key: string, status: Partial<SecretRef["status"]> = {}, metadata: Partial<SecretRef["metadata"]> = {}): SecretRef {
-  return {
-    apiVersion: "codename.example/v1alpha1",
-    kind: "SecretRef",
-    metadata: {
-      uid: `00000000-0000-4000-8000-000000000f${n.toString(16).padStart(2, "0")}`,
-      name,
-      generation: 1,
-      resourceVersion: "1",
-      createdAt: "2026-12-01T00:00:00Z",
-      updatedAt: "2026-12-10T00:00:00Z",
-      org: ORG_ID,
-      ...metadata,
-    },
-    spec: { key },
-    status: { phase: "Ready", observedGeneration: 1, conditions: [], ...status },
-  };
-}
+const secret = (n: number, name: string, key: string, status: Partial<SecretRef["status"]> = {}, metadata: Partial<SecretRef["metadata"]> = {}): SecretRef =>
+  secretRef(`00000000-0000-4000-8000-000000000f${n.toString(16).padStart(2, "0")}`, name, key, status, metadata);
 
 const names = {
   [PROJECTS]: json({ items: [{ metadata: { uid: PROJECT_ID, name: "storefront" } }] }),
@@ -130,7 +112,7 @@ describe("secrets screen", () => {
 
   it("shows the error code and retries", async () => {
     let fail = true;
-    const page = await render({ [SECRETS]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })) });
+    const page = await render({ [SECRETS]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })) });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-SYS-002");
     fail = false;
     const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");

@@ -3,7 +3,7 @@ import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { ENV_ID, ORG_ID, PROJECT_ID, environment, project } from "../../../test/fixtures";
 import { TunnelPage } from "./TunnelPage";
-import { ACCOUNT_ID, TUNNEL_ID, accountWith, condition, routeWith, tunnelWith } from "./testing";
+import { ACCOUNT_ID, TUNNEL_ID, accountWith, condition, routeWith, tunnelWith } from "../../../test/fixtures";
 
 const ORG = `/api/v1/organizations/${ORG_ID}`;
 const TUNNEL = `GET ${ORG}/tunnels/${TUNNEL_ID}`;
@@ -119,7 +119,7 @@ describe("SC-12 tunnel detail", () => {
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-RES-001");
     fail = false;
-    await click([...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도") as HTMLButtonElement);
+    await click([...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 불러오기") as HTMLButtonElement);
     expect(page.container.querySelector("h1")?.textContent).toContain("t");
   });
 

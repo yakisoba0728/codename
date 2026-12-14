@@ -1,0 +1,4 @@
+go test fuzz v1
+string("se\x1b[")
+string("secret-long")
+uint16(5)

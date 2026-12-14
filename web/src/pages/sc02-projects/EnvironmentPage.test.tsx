@@ -105,7 +105,7 @@ describe("SC-02 environment", () => {
     expect(alert?.textContent).toContain("E-RES-001");
 
     fail = false;
-    const retry = [...rendered.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");
+    const retry = [...rendered.container.querySelectorAll("button")].find((b) => b.textContent === "다시 불러오기");
     await click(retry as HTMLButtonElement);
     expect(rendered.container.querySelector('[role="alert"]')).toBeNull();
     expect(rendered.text()).toContain("staging");

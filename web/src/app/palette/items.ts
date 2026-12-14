@@ -1,27 +1,14 @@
 // Pure logic for the command palette (SC-09): what can be opened, how a query
 // narrows it, and how the objects of an organization are read. No React here.
 // The palette only navigates, so every item is a route reference.
-import {
-  Activity,
-  ArchiveRestore,
-  BellRing,
-  BookOpen,
-  Cable,
-  ClipboardCheck,
-  FolderKanban,
-  KeyRound,
-  LayoutDashboard,
-  ScrollText,
-  Server as ServerIcon,
-  ShieldCheck,
-  type LucideIcon,
-} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import type { ApiClient } from "../../api/client";
 import { isAbortError } from "../../api/errors";
 import { collectPages, type Collected } from "../../api/paging";
 import type { Application, Cluster, Environment, Operation, Project, Server } from "../../api/types";
 import type { MessageKey } from "../../i18n/messages";
 import { href, type RouteRef } from "../../router/routes";
+import { navEntries } from "../navigation";
 
 export type ItemKind = "screen" | "server" | "cluster" | "project" | "environment" | "app" | "operation";
 
@@ -80,27 +67,9 @@ export interface ScreenEntry {
   icon: LucideIcon;
 }
 
-/** The sidebar's screens, in its order. Organization screens need an organization. */
+/** The sidebar's screens, in its order (src/app/navigation.ts). Organization screens need an organization. */
 export function screenEntries(orgId: string | undefined): ScreenEntry[] {
-  const orgScreens: ScreenEntry[] = orgId
-    ? [
-        { label: "nav.projects", icon: FolderKanban, to: { name: "projects", params: { org: orgId } } },
-        { label: "screen.servers", icon: ServerIcon, to: { name: "servers", params: { org: orgId } } },
-        { label: "screen.tunnels", icon: Cable, to: { name: "tunnels", params: { org: orgId } } },
-        { label: "screen.operations", icon: Activity, to: { name: "operations", query: { org: orgId } } },
-        { label: "screen.approvals", icon: ClipboardCheck, to: { name: "approvals", params: { org: orgId } } },
-        { label: "screen.security", icon: ShieldCheck, to: { name: "security", params: { org: orgId } } },
-        { label: "screen.audit", icon: ScrollText, to: { name: "audit", params: { org: orgId } } },
-        { label: "screen.secrets", icon: KeyRound, to: { name: "secrets", params: { org: orgId } } },
-        { label: "screen.notifications", icon: BellRing, to: { name: "notifications", params: { org: orgId } } },
-      ]
-    : [{ label: "screen.operations", icon: Activity, to: { name: "operations" } }];
-  return [
-    { label: "nav.overview", icon: LayoutDashboard, to: { name: "overview" } },
-    ...orgScreens,
-    { label: "screen.backups", icon: ArchiveRestore, to: { name: "backups" } },
-    { label: "nav.setup", icon: BookOpen, to: { name: "setup" } },
-  ];
+  return navEntries(orgId).map(({ label, icon, to }) => ({ label, icon, to }));
 }
 
 // ---------------------------------------------------------------------------
