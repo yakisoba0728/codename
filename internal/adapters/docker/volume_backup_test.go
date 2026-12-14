@@ -152,6 +152,18 @@ func TestVolumeSnapshotRefusesForeignWritersAndRestartsAfterCopyFailure(t *testi
 	if _, err := snapshot.DumpVolume(t.Context(), io.Discard); !errors.Is(err, errcode.RES002) {
 		t.Fatalf("foreign writer err = %v", err)
 	}
+	executor = fakeExecutor(t,
+		volumeListing(t, volumeJSON(input, sourceClaim)),
+		exchange{method: http.MethodGet, path: "/containers/json", status: http.StatusOK,
+			body: jsonBody(t, []map[string]any{{"Id": "r", "Labels": resourceLabels(input), "State": "restarting"}})},
+	)
+	snapshot, err = executor.VolumeSnapshot(volumeRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := snapshot.DumpVolume(t.Context(), io.Discard); !errors.Is(err, errcode.RES002) {
+		t.Fatalf("restarting writer err = %v", err)
+	}
 
 	executor = fakeExecutor(t,
 		volumeListing(t, volumeJSON(input, sourceClaim)),

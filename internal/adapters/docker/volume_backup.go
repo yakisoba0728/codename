@@ -22,7 +22,10 @@ var ErrWritersHeld = errors.New("volume writers held after backup")
 
 const volumeHelperLabel = "codename.example/volume-helper"
 
-var helperEntrypoint = []string{"/dev/null"}
+var (
+	helperEntrypoint = []string{"/dev/null"}
+	inactiveStates   = []container.ContainerState{container.StateCreated, container.StateExited, container.StateDead}
+)
 
 // VolumeRequest names one managed volume. Image must already be on the node:
 // the helper container that mounts the volume is created from it but never started.
@@ -197,7 +200,8 @@ func (e *Executor) requireVolume(ctx context.Context, input runtime.ResolvedPlac
 }
 
 // stopWriters stops every running container that mounts the volume. A
-// container outside this placement makes the volume unsupported.
+// container outside this placement, or one the daemon may start or resume
+// on its own during the copy, makes the volume unsupported.
 func (e *Executor) stopWriters(ctx context.Context, input runtime.ResolvedPlacement, name string) ([]string, error) {
 	list, err := e.engine.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("volume", name)})
 	if err != nil {
@@ -211,6 +215,8 @@ func (e *Executor) stopWriters(ctx context.Context, input runtime.ResolvedPlacem
 		}
 		if item.State == container.StateRunning {
 			running = append(running, item.ID)
+		} else if !slices.Contains(inactiveStates, item.State) {
+			return nil, conflict()
 		}
 	}
 	for index, id := range running {
