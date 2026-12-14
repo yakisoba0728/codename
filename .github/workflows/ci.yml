@@ -143,12 +143,22 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
+      - name: 러너의 Chrome을 쓰기 제한 경로로 복사
+        run: |
+          # 실행 경계(execargv)는 상위 디렉터리에 그룹·기타 쓰기가 있는 실행 파일을 거부한다. 러너의 /opt는 0777이다.
+          source=/opt/google/chrome
+          target="$HOME/.codename-ci/chrome"
+          [[ -x $source/chrome ]] || { echo "러너에 Chrome이 없습니다: $source/chrome"; exit 1; }
+          rm -rf -- "$target"
+          install -d -m 0755 "$target"
+          cp -a --no-preserve=ownership -- "$source/." "$target/"
+          chmod -R go-w -- "$target"
+          python3 -I tools/quality/executable-paths.py "$target"
+          printf 'CODENAME_TEST_BROWSER=%s\n' "$target/chrome" >> "$GITHUB_ENV"
       - name: 브라우저 스모크 (러너의 Chrome)
-        env:
-          CODENAME_TEST_BROWSER: /opt/google/chrome/chrome
         run: |
           # 변수가 없으면 시험이 건너뛰므로, 실행 파일이 없으면 여기서 실패한다.
-          [[ -x $CODENAME_TEST_BROWSER ]] || { echo "러너에 Chrome이 없습니다: $CODENAME_TEST_BROWSER"; exit 1; }
+          [[ -x $CODENAME_TEST_BROWSER ]] || { echo "복사한 Chrome이 없습니다: $CODENAME_TEST_BROWSER"; exit 1; }
           go test -tags=integration -count=1 -v -run '^TestWebUIBrowserSmoke$' ./internal/cp/rest
 
   # 브랜치 보호에는 이 잡 하나만 필수로 등록한다.
