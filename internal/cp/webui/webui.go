@@ -156,14 +156,17 @@ func acceptsGzip(values []string) bool {
 	return wildcard > 0
 }
 
-// codingWeight is 0 for an explicit q of zero, 1 otherwise.
+// codingWeight is 0 for an explicit q of zero, 1 otherwise. The q parameter
+// is honored wherever it appears among the `;`-separated parameters.
 func codingWeight(params string) int {
-	key, q, ok := strings.Cut(params, "=")
-	if !ok || !strings.EqualFold(strings.TrimSpace(key), "q") {
-		return 1
-	}
-	if f, err := strconv.ParseFloat(strings.TrimSpace(q), 64); err == nil && f <= 0 {
-		return 0
+	for _, param := range strings.Split(params, ";") {
+		key, q, ok := strings.Cut(param, "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(key), "q") {
+			continue
+		}
+		if f, err := strconv.ParseFloat(strings.TrimSpace(q), 64); err == nil && f <= 0 {
+			return 0
+		}
 	}
 	return 1
 }

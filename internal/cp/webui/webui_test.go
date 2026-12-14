@@ -284,7 +284,7 @@ func TestBuildRejectsUnsafeIndex(t *testing.T) {
 // once decoded; everything else is exactly the identity response.
 func TestAssetContentEncoding(t *testing.T) {
 	h := newHandlers(t)
-	for _, accept := range []string{"gzip", "GZIP", "br, gzip;q=0.5", "*", "identity, *;q=0.1", "gzip;q=0, *"} {
+	for _, accept := range []string{"gzip", "GZIP", "br, gzip;q=0.5", "*", "identity, *;q=0.1", "gzip;q=0, *", "gzip;foo=1;q=0.5", "gzip;foo=1", "*;foo=1;q=0.5"} {
 		wantGzip := accept != "gzip;q=0, *"
 		t.Run("accept="+accept, func(t *testing.T) {
 			for name, file := range h.assets {
@@ -298,7 +298,7 @@ func TestAssetContentEncoding(t *testing.T) {
 			}
 		})
 	}
-	for _, accept := range []string{"", "identity", "gzip;q=0", "gzip; q=0.0", "br", "deflate, br", "x-gzip"} {
+	for _, accept := range []string{"", "identity", "gzip;q=0", "gzip; q=0.0", "gzip;q=0.000", "GZIP;Q=0", "gzip;foo=1;q=0", "gzip; foo=1 ; q=0.0", "*;foo=1;q=0", "br", "deflate, br", "x-gzip"} {
 		t.Run("identity accept="+accept, func(t *testing.T) {
 			for name, file := range h.assets {
 				assertIdentityResponse(t, name, getEncoded(h.Asset, name, accept), file.body, compressible[name[strings.LastIndex(name, "."):]])
