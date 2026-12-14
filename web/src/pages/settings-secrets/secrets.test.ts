@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { needsAttention, scopeOf, sortSecrets, summarize, usedByOf, versionOf } from "./secrets";
+import { loadSecrets, MAX_PROJECTS, needsAttention, scopeOf, sortSecrets, summarize, usedByOf, versionOf } from "./secrets";
+import { createClient } from "../../api/client";
 import type { SecretRef } from "../../api/types";
-import { secretRef } from "../../../test/fixtures";
+import { createDevBearerSession } from "../../session/dev-bearer";
+import { fakeFetch, json } from "../../../test/fake-fetch";
+import { environment, ORG_ID, project, secretRef } from "../../../test/fixtures";
 
 const PROJECT = "00000000-0000-4000-8000-000000000301";
 const ENV = "00000000-0000-4000-8000-000000000401";
@@ -43,5 +46,44 @@ describe("secret helpers", () => {
     expect(sortSecrets(list).map((s) => s.metadata.name)).toEqual(["a", "c", "b", "d"]);
     expect(needsAttention(list[1] as SecretRef)).toBe(true);
     expect(summarize(list)).toEqual({ total: 4, needsAttention: 2, unused: 2 });
+  });
+});
+
+describe("loadSecrets", () => {
+  it("bounds the requests in flight and still names the first projects", async () => {
+    const orgPath = `/api/v1/organizations/${ORG_ID}`;
+    const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const projects = Array.from({ length: 120 }, (_, i) => project(uid(i + 1), `p${i}`));
+    let inFlight = 0;
+    let peak = 0;
+    const slow = (body: unknown) => async () => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight--;
+      return json(body);
+    };
+    const routes: Parameters<typeof fakeFetch>[0] = {
+      [`GET ${orgPath}/secret-refs`]: json({
+        items: [secretRef(SECRET, "db", "DATABASE_URL", { usedBy: [{ kind: "Application", uid: APP }] }, { project: projects[0]?.metadata.uid })],
+      }),
+      [`GET ${orgPath}/projects`]: slow({ items: projects }),
+    };
+    const envReads = new Set<string>();
+    for (const p of projects) {
+      const projectId = p.metadata.uid;
+      const envId = uid(1000 + Number(projectId.slice(-12)));
+      routes[`GET ${orgPath}/projects/${projectId}/environments`] = async () => {
+        envReads.add(projectId);
+        return slow({ items: [environment(envId, "prod", projectId)] })();
+      };
+      routes[`GET ${orgPath}/projects/${projectId}/environments/${envId}/applications`] = slow({ items: [] });
+    }
+    const client = createClient({ session: createDevBearerSession(), fetch: fakeFetch(routes).fetch });
+    const data = await loadSecrets(client, ORG_ID, new AbortController().signal);
+    expect(peak).toBeLessThanOrEqual(6);
+    expect(envReads.size).toBe(MAX_PROJECTS);
+    expect(data.projects.get(uid(1))).toBe("p0");
+    expect(data.projects.has(uid(MAX_PROJECTS + 1))).toBe(false);
   });
 });

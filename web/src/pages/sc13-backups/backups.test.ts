@@ -10,6 +10,8 @@ import {
   policiesOfScope,
   policyScope,
   problemOf,
+  restoreSource,
+  type BackupsData,
 } from "./backups";
 import { backup, backupPolicy } from "../../../test/fixtures";
 
@@ -51,13 +53,50 @@ describe("SC-13 helpers", () => {
 
   it("finds the last verified and last completed backups", () => {
     const backups = [
-      backupOf(1, 10, { completedAt: "2026-12-13T00:00:00Z", verifiedAt: "2026-12-13T01:00:00Z" }),
+      backupOf(1, 10, { phase: "Verified", completedAt: "2026-12-13T00:00:00Z", verifiedAt: "2026-12-13T01:00:00Z" }),
       backupOf(2, 10, { completedAt: "2026-12-14T00:00:00Z" }),
-      backupOf(3, 10, { completedAt: "2026-12-12T00:00:00Z", verifiedAt: "2026-12-12T01:00:00Z" }),
+      backupOf(3, 10, { phase: "Verified", completedAt: "2026-12-12T00:00:00Z", verifiedAt: "2026-12-12T01:00:00Z" }),
     ];
     expect(lastVerified(backups)?.metadata.name).toBe("b1");
     expect(lastCompleted(backups)?.metadata.name).toBe("b2");
     expect(lastVerified([backupOf(4, 10)])).toBeUndefined();
+  });
+
+  it("does not count a failed re-verification as the last verified backup", () => {
+    const failedLater = backupOf(1, 10, { phase: "VerifyFailed", verifiedAt: "2026-12-10T00:00:00Z" });
+    const verifiedEarlier = backupOf(2, 10, { phase: "Verified", verifiedAt: "2026-12-01T00:00:00Z" });
+    expect(lastVerified([failedLater, verifiedEarlier])?.metadata.name).toBe("b2");
+    expect(lastVerified([failedLater])).toBeUndefined();
+  });
+
+  it("compares times as instants, not strings, when fractions differ in length", () => {
+    const whole = backupOf(1, 10, { phase: "Verified", verifiedAt: "2026-12-14T00:00:03Z", completedAt: "2026-12-14T00:00:03Z" });
+    const fraction = backupOf(2, 10, { phase: "Verified", verifiedAt: "2026-12-14T00:00:03.5Z", completedAt: "2026-12-14T00:00:03.5Z" });
+    expect(lastVerified([fraction, whole])?.metadata.name).toBe("b2");
+    expect(lastCompleted([fraction, whole])?.metadata.name).toBe("b2");
+    const older = backupOf(3, 10, {}, "2026-12-14T00:00:03Z");
+    const newer = backupOf(4, 10, {}, "2026-12-14T00:00:03.5Z");
+    expect(backupsOfScope([older, newer], [cp], "cp").map((b) => b.metadata.name)).toEqual(["b4", "b3"]);
+  });
+
+  it("allows a CP restore only from a verified CP backup that has a digest", () => {
+    const digest = `sha256:${"ab".repeat(32)}`;
+    const items = [
+      backupOf(1, 11, { phase: "Verified", artifactDigest: digest }),
+      backupOf(2, 10, { phase: "Failed", artifactDigest: digest }),
+      backupOf(3, 10, { phase: "VerifyFailed", artifactDigest: digest }),
+      backupOf(4, 10, { phase: "Running" }),
+      backupOf(5, 10, { phase: "Verified" }),
+      backupOf(6, 10, { phase: "Verified", artifactDigest: digest }),
+    ];
+    const data: BackupsData = {
+      policies: { items: [cp, app], complete: true },
+      backups: { items, complete: true },
+      destinations: { items: [], complete: true },
+    };
+    for (const n of [1, 2, 3, 4, 5]) expect(restoreSource(data, U(n))).toBeUndefined();
+    expect(restoreSource(data, undefined)).toBeUndefined();
+    expect(restoreSource(data, U(6))?.metadata.name).toBe("b6");
   });
 
   it("derives the destination state from checkedAt alone", () => {

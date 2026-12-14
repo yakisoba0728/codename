@@ -95,6 +95,34 @@ describe("SC-13 backups and restore", () => {
     expect(page.container.querySelectorAll("h1")).toHaveLength(1);
   });
 
+  const withBackups = (items: unknown[]) => ({ ...ROUTES, "GET /api/v1/backups": json({ items }) });
+  const appBackup = backup(U(22), "shop-ok", U(11), { phase: "Verified", verifiedAt: hoursAgo(1), artifactDigest: `sha256:${"cd".repeat(32)}` }, T, U(91));
+
+  it("keeps the digest placeholder and says why when the selected backup is app data", async () => {
+    const page = await render(
+      { ...withBackups([...BACKUPS.items, appBackup]), [`GET /api/v1/backups/${U(22)}`]: json(appBackup) },
+      { backup: U(22) },
+    );
+    const text = page.text();
+    expect(text).toContain("codename-server restore --from <archive-digest>");
+    expect(text).not.toContain(`--from sha256:${"cd".repeat(32)}`);
+    expect(text).toContain("앱 데이터 백업이라 컨트롤 플레인 복원에 쓸 수 없습니다");
+    expect(text).toContain(`codename backup verify ${U(22)} `);
+  });
+
+  it("does not offer an unverified CP backup as a restore source and shows its verify command", async () => {
+    const failed = backup(U(23), "cp-verify-failed", U(10), { phase: "VerifyFailed", verifiedAt: hoursAgo(9), artifactDigest: `sha256:${"ef".repeat(32)}` }, T, U(90));
+    const page = await render(
+      { ...withBackups([...BACKUPS.items, failed]), [`GET /api/v1/backups/${U(23)}`]: json(failed) },
+      { backup: U(23) },
+    );
+    const text = page.text();
+    expect(text).toContain("codename-server restore --from <archive-digest>");
+    expect(text).not.toContain(`--from sha256:${"ef".repeat(32)}`);
+    expect(text).toContain("현재 검증된 컨트롤 플레인 백업이 아니라");
+    expect(text).toContain(`codename backup verify ${U(23)} `);
+  });
+
   it("shows the failure message of an unreadable backup id", async () => {
     const page = await render({ ...ROUTES, [`GET /api/v1/backups/${U(30)}`]: problem(404, "E-RES-001") }, { backup: U(30) });
     expect(page.text()).toContain("E-RES-001");

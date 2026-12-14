@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { Link } from "@/router/Link";
 import {
   countByState,
+  expiryInstants,
   FILTER_ORDER,
   filterQuery,
   isSettled,
@@ -44,6 +45,7 @@ import {
 } from "./approvals";
 import { DiffCounts, RequiredKinds, RiskBadge, Target } from "./parts";
 import { approvalCli } from "@/lib/cli";
+import { useExpiryClock } from "./useExpiryClock";
 
 export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
   const { client } = useAppContext();
@@ -51,6 +53,7 @@ export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
   const org = params.org;
   const filter = parseFilter(query);
   const list = useApi((signal) => loadApprovals(client, org, signal), [client, org]);
+  const now = useExpiryClock(list.status === "ready" ? expiryInstants(list.data.items) : []);
 
   return (
     <>
@@ -71,7 +74,6 @@ export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
         }
       >
         {(data) => {
-          const now = Date.now();
           const rows = sortEntries(data.items, now).filter((e) => matchesFilter(stateOf(e.approval, e.plan, now), filter));
           return (
             <>
@@ -122,6 +124,7 @@ const STATE_BY_FILTER = {
   approved: "Approved",
   denied: "Denied",
   superseded: "Superseded",
+  outdated: "Outdated",
   expired: "Expired",
   consumed: "Consumed",
 } as const;

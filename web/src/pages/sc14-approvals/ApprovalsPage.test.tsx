@@ -80,6 +80,20 @@ describe("SC-14 approval inbox", () => {
     expect(links.find((a) => a.getAttribute("aria-current") === "true")?.textContent).toContain("대기 중");
   });
 
+  it("keeps a request of a stale plan out of pending and shows it as outdated", async () => {
+    const stale = () => ({
+      ...routes(),
+      [planRoute(PLAN_A)]: json(plan({ phase: "Stale", expiresAt: FUTURE }, "wiki-first-deploy", PLAN_A)),
+    });
+    const pending = await render(stale(), { status: "pending" });
+    expect(rows(pending)).toHaveLength(0);
+    expect(pending.container.querySelector("nav")?.textContent).toContain("계획 만료1");
+    const outdated = await render(stale(), { status: "outdated" });
+    expect(rows(outdated)).toHaveLength(1);
+    expect(rows(outdated)[0]?.textContent).toContain("wiki-first-deploy");
+    expect(rows(outdated)[0]?.textContent).toContain("Outdated");
+  });
+
   it("says so when no request has the chosen state", async () => {
     const page = await render(routes(), { status: "denied" });
     expect(page.container.querySelector("table")).toBeNull();
