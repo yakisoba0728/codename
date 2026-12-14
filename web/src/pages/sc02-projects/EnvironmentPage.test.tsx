@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { json, problem } from "../../../test/fake-fetch";
+import { click, renderPage } from "../../../test/render";
+import { EnvironmentPage } from "./EnvironmentPage";
+import { application, ENV_ID, environment, ORG_ID, PROJECT_ID, project, release } from "./testdata";
+
+const BASE = `/api/v1/organizations/${ORG_ID}/projects/${PROJECT_ID}`;
+const ENV = `GET ${BASE}/environments/${ENV_ID}`;
+const APPS = `GET ${BASE}/environments/${ENV_ID}/applications`;
+const RELEASES = (app: string) => `GET ${BASE}/environments/${ENV_ID}/applications/${app}/releases`;
+const PROJECT = `GET ${BASE}`;
+const page = () => <EnvironmentPage params={{ org: ORG_ID, project: PROJECT_ID, env: ENV_ID }} query={{}} />;
+
+describe("SC-02 environment", () => {
+  it("shows the environment, its apps with services, and the current release", async () => {
+    const rendered = await renderPage(page(), {
+      routes: {
+        [PROJECT]: json(project(PROJECT_ID, "storefront")),
+        [ENV]: json(
+          environment(ENV_ID, "production", PROJECT_ID, "Degraded", {
+            protected: true,
+            conditions: [
+              {
+                type: "Reconciled",
+                status: "False",
+                reason: "AppDegraded",
+                message: "<b>web</b> is degraded",
+                lastTransitionTime: "2026-12-14T00:00:00Z",
+              },
+            ],
+          }),
+        ),
+        [APPS]: json({
+          items: [
+            application("a1", "web", "Ready", { web: { replicas: 2, ready: 2 } }),
+            application("a2", "api", "Degraded", { api: { replicas: 3, ready: 1 }, worker: { type: "worker", replicas: 1 } }),
+            application("a3", "wiki", "Pending", { wiki: { replicas: 1 } }),
+          ],
+        }),
+        [RELEASES("a1")]: json({
+          items: [
+            release("r1", "web-r11", "rev11", "Reconciled", "2026-12-01T00:00:00Z"),
+            release("r2", "web-r12", "rev12", "Ready", "2026-12-13T00:00:00Z"),
+          ],
+        }),
+        [RELEASES("a2")]: () => problem(503, "E-SYS-002", "later"),
+        [RELEASES("a3")]: json({ items: [] }),
+      },
+    });
+
+    const text = rendered.text();
+    expect(text).toContain("storefront");
+    expect(text).toContain("운영");
+    expect(text).toContain("Degraded");
+    // condition messages are text, never markup
+    expect(text).toContain("<b>web</b> is degraded");
+    expect(rendered.container.querySelector("b")).toBeNull();
+
+    const rows = rendered.container.querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.textContent).toContain("web");
+    expect(rows[0]?.textContent).toContain("2/2 준비");
+    expect(rows[0]?.textContent).toContain("web-r12");
+    expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe(`#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/a1`);
+    const releaseLink = rows[0]?.querySelectorAll("a")[1];
+    expect(releaseLink?.getAttribute("href")).toBe(
+      `#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/a1/releases/r2`,
+    );
+    expect(rows[1]?.textContent).toContain("1/3 준비");
+    expect(rows[1]?.textContent).toContain("worker");
+    // one app's releases failing does not fail the screen
+    expect(rows[1]?.textContent).toContain("릴리스를 읽지 못했습니다");
+    expect(rows[2]?.textContent).toContain("릴리스 없음");
+    expect(rows[2]?.textContent).toContain("1 목표");
+  });
+
+  it("points an empty environment at connecting a server and deploying", async () => {
+    const rendered = await renderPage(page(), {
+      routes: {
+        [PROJECT]: json(project(PROJECT_ID, "batch-jobs")),
+        [ENV]: json(environment(ENV_ID, "production", PROJECT_ID, "Pending")),
+        [APPS]: json({ items: [] }),
+      },
+    });
+    const text = rendered.text();
+    expect(text).toContain("아직 앱이 없습니다");
+    expect(text).toContain("codename app deploy --dry-run");
+    expect(text).toContain("codename server add");
+    expect(rendered.container.querySelector("table")).toBeNull();
+  });
+
+  it("shows the error code and retries", async () => {
+    let fail = true;
+    const rendered = await renderPage(page(), {
+      routes: {
+        [PROJECT]: json(project(PROJECT_ID, "storefront")),
+        [ENV]: () => (fail ? problem(404, "E-RES-001", "환경을 찾을 수 없습니다") : json(environment(ENV_ID, "staging", PROJECT_ID))),
+        [APPS]: json({ items: [] }),
+      },
+    });
+    const alert = rendered.container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("E-RES-001");
+
+    fail = false;
+    const retry = [...rendered.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");
+    await click(retry as HTMLButtonElement);
+    expect(rendered.container.querySelector('[role="alert"]')).toBeNull();
+    expect(rendered.text()).toContain("staging");
+    expect(rendered.text()).not.toContain("운영");
+  });
+
+  it("renders a loading state first", async () => {
+    const rendered = await renderPage(page(), {
+      routes: {
+        [PROJECT]: () => new Promise<Response>(() => undefined),
+        [ENV]: () => new Promise<Response>(() => undefined),
+        [APPS]: () => new Promise<Response>(() => undefined),
+      },
+    });
+    expect(rendered.container.querySelector('[role="status"]')?.textContent).toBe("불러오는 중…");
+  });
+});
