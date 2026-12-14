@@ -134,7 +134,7 @@ describe("dev mock: lists", () => {
     const path = { orgId: ID.org.main };
     const all = await client.get("/api/v1/organizations/{orgId}/servers", { path, query: { pageSize: 100 } });
     expect(all.nextPageToken).toBeUndefined();
-    expect(all.items).toHaveLength(11);
+    expect(all.items).toHaveLength(8);
 
     const first = await client.get("/api/v1/organizations/{orgId}/servers", { path, query: { pageSize: 3 } });
     expect(first.items).toHaveLength(3);
@@ -202,12 +202,15 @@ describe("dev mock: fixtures", () => {
     for (const a of w.assignments) {
       expect(placements).toContain(a.spec.placementRef);
       expect(servers).toContain(a.spec.serverRef);
+      // Contract-shaped, as the real API returns it: named by its own UID, slots from 1 (AssignmentSpec.slot minimum: 1).
+      expect(a.metadata.name).toBe(a.metadata.uid);
+      expect(a.spec.slot).toBeGreaterThanOrEqual(1);
+    }
+    // `runtime.*` is not a capability key of the contract; the mock must not teach the screens to read it.
+    for (const item of [...w.servers, ...w.clusters]) {
+      expect(Object.keys(item.status.capabilities ?? {}).filter((key) => key.startsWith("runtime."))).toEqual([]);
     }
     for (const g of w.groups) for (const t of g.spec.targetRefs) expect(t.kind === "Server" ? servers : clusters).toContain(t.uid);
-    // Cluster nodes that are also inventory servers link the two screens.
-    const prod = w.clusters.find((c) => c.metadata.uid === ID.cluster.prodK3s);
-    for (const node of prod?.status.nodes ?? []) expect(servers).toContain(node);
-    expect(w.clusters.filter((c) => (c.status.nodes ?? []).some((n) => servers.has(n)))).toHaveLength(2);
     for (const o of w.operations) {
       expect(subjects).toContain(o.spec.subjectRef.uid);
       if (o.status.releaseRef) expect(releases).toContain(o.status.releaseRef);

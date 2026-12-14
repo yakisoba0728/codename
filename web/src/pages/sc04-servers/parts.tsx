@@ -43,7 +43,7 @@ export function CapabilitiesTable({
   const { t } = useI18n();
   const entries = sortedCapabilities(capabilities);
   return (
-    <Section icon={ShieldCheck} title={title} description={description} count={entries.length} flush>
+    <Section icon={ShieldCheck} title={title} description={description} count={entries.length > 0 ? entries.length : undefined} flush>
       {entries.length === 0 ? (
         <SectionBody>
           <SectionNote>{noneText}</SectionNote>
@@ -101,7 +101,7 @@ export function ExclusionsList({
 }) {
   const { t } = useI18n();
   return (
-    <Section icon={TriangleAlert} title={title} description={description} count={reasons.length}>
+    <Section icon={TriangleAlert} title={title} description={description} count={reasons.length > 0 ? reasons.length : undefined}>
       {reasons.length === 0 ? (
         <SectionNote>{noneText}</SectionNote>
       ) : (

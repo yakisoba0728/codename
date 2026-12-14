@@ -6,9 +6,7 @@ import {
   APP_ID,
   APP_PATH,
   application,
-  ASSIGNMENTS,
   ENV_ID,
-  ENV_PATH,
   newRelease,
   ORG_ID,
   PLACEMENT_API,
@@ -18,7 +16,6 @@ import {
   REV_OLD,
   revision,
   SERVER_ID,
-  TARGET_ID,
   target,
 } from "../../../test/fixtures";
 
@@ -28,7 +25,6 @@ const routes = (over: Record<string, () => Response | Promise<Response>> | Recor
   [`GET ${RELEASE_PATH}`]: json(newRelease()),
   [`GET ${APP_PATH}`]: json(application()),
   [`GET ${APP_PATH}/revisions`]: json({ items: [revision(REV_NEW, "api-v2"), revision(REV_OLD, "api-v1")] }),
-  [`GET ${ENV_PATH}/assignments`]: json({ items: ASSIGNMENTS }),
   [`GET /api/v1/organizations/${ORG_ID}/targets`]: json({ items: [target()] }),
   ...over,
 });
@@ -42,9 +38,13 @@ describe("SC-03 release", () => {
     expect(text).toContain("api-v2");
     expect(text).toContain("abcdef1234567890abcdef1234567890abcdef12");
     expect(text).toContain("sha256:0123456789abcdef");
-    // Placement rows are named through the assignments and show active vs last healthy.
-    expect(text).toContain("api-seoul");
-    expect(text).toContain("worker-seoul");
+    // Placement rows carry the placement UID under a neutral label (the API has no placement name) and show active vs last healthy.
+    expect(text).toContain("배치");
+    expect(p.container.querySelector(`[title="${PLACEMENT_API}"]`)).not.toBeNull();
+    expect(text).not.toContain("api-seoul");
+    // The target is shown by name (a server target is named after its server), with the UID kept.
+    expect(text).toContain("seoul-app-01");
+    expect(p.container.querySelector(`[title="${SERVER_ID}"]`)).not.toBeNull();
     expect(text).toContain("활성과 마지막 정상이 다름");
     expect(text).toContain("Shift");
     expect(text).toContain("받는 중");
@@ -59,7 +59,6 @@ describe("SC-03 release", () => {
     expect(hrefs).toContain(`#/orgs/${ORG_ID}/servers/${SERVER_ID}`);
     expect(hrefs).toContain(`#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/${APP_ID}`);
     expect(hrefs).toContain(`#/operations?org=${ORG_ID}&app=${APP_ID}`);
-    expect(text).toContain(TARGET_ID);
   });
 
   it("is read-only: only refresh and copy buttons", async () => {
@@ -86,11 +85,10 @@ describe("SC-03 release", () => {
     const p = await page({
       [`GET ${APP_PATH}`]: down,
       [`GET ${APP_PATH}/revisions`]: down,
-      [`GET ${ENV_PATH}/assignments`]: down,
-      [`GET /api/v1/organizations/${ORG_ID}/targets`]: down,
+          [`GET /api/v1/organizations/${ORG_ID}/targets`]: down,
     });
     expect(p.container.querySelector('[role="alert"]')).toBeNull();
-    expect(p.text()).toContain("이름 미확인 배치");
+    expect(p.container.querySelector(`[title="${PLACEMENT_API}"]`)).not.toBeNull();
     expect(p.text()).toContain("대상 종류 미확인");
     expect(p.text()).toContain("앱 선언을 불러오지 못해");
   });

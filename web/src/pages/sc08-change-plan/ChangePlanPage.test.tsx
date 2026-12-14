@@ -91,7 +91,25 @@ describe("SC-08 change review", () => {
     expect(page.container.querySelector('a[href$="/apps/' + APP_ID + '"]')?.getAttribute("href")).toBe(
       `#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/${APP_ID}`,
     );
-    expect(page.calls.map((c) => c.path)).toEqual([ROUTE.slice(4)]);
+    // The plan is read once; the only other requests are the name lookups of its target and scope (all GET).
+    expect(page.calls.filter((c) => c.path === ROUTE.slice(4))).toHaveLength(1);
+    expect(page.calls.every((c) => c.method === "GET")).toBe(true);
+  });
+
+  it("names the target and the scope when the names can be read, keeping the IDs", async () => {
+    const ORG = `/api/v1/organizations/${ORG_ID}`;
+    const meta = (uid: string, name: string) => ({ uid, name, org: ORG_ID, generation: 1, resourceVersion: "1", createdAt: "2026-12-14T00:00:00Z", updatedAt: "2026-12-14T00:00:00Z" });
+    const page = await renderPage(<ChangePlanPage params={{ plan: PLAN_ID }} query={{}} />, {
+      routes: {
+        [ROUTE]: json(plan()),
+        [`GET ${ORG}/projects/${PROJECT_ID}`]: json({ metadata: meta(PROJECT_ID, "storefront") }),
+        [`GET ${ORG}/projects/${PROJECT_ID}/environments/${ENV_ID}`]: json({ metadata: meta(ENV_ID, "staging") }),
+        [`GET ${ORG}/projects/${PROJECT_ID}/environments/${ENV_ID}/applications/${APP_ID}`]: json({ metadata: meta(APP_ID, "wiki") }),
+      },
+    });
+    const text = page.text();
+    for (const name of ["wiki", "storefront", "staging", "acme"]) expect(text).toContain(name);
+    for (const uid of [APP_ID, PROJECT_ID, ENV_ID, ORG_ID]) expect(page.container.querySelector(`[title="${uid}"]`)).not.toBeNull();
   });
 
   it("groups the differences by target and marks each change with a word", async () => {
@@ -105,7 +123,7 @@ describe("SC-08 change review", () => {
     expect(text).toContain("/spec/services/wiki/image");
     expect(text).toContain("old-image");
     expect(text).toContain("new-image");
-    expect(text).toContain("근거 출처: registry");
+    expect(text).toContain("출처: registry");
     expect(text).toContain("일부 생략");
     expect(text).toContain("이전 값 없음");
     expect(text).toContain("이후 값 없음");

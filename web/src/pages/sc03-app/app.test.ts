@@ -3,7 +3,6 @@ import {
   currentRelease,
   currentRevisions,
   envSummary,
-  placementNameOf,
   placementReview,
   replicaTotals,
   rollbackCandidates,
@@ -11,34 +10,43 @@ import {
 } from "./app";
 import { application, ASSIGNMENTS, newRelease, oldRelease, PLACEMENT_API, PLACEMENT_WORKER, REV_NEW, REV_OLD } from "../../../test/fixtures";
 
-describe("placementNameOf", () => {
-  it("names a placement after the assignments called placement-slot, preferring the longest match", () => {
-    expect(placementNameOf(["api-seoul-0", "api-seoul-1"], ["api", "api-seoul"])).toBe("api-seoul");
-    expect(placementNameOf(["x-3"], ["api-seoul"])).toBeUndefined();
-    expect(placementNameOf(["a.b-0"], ["a.b", "axb"])).toBe("a.b");
-  });
-});
-
 describe("placementReview", () => {
-  it("joins declared placements, assignments and the newest release's revisions", () => {
-    const rows = placementReview(application(), [oldRelease(), newRelease()], ASSIGNMENTS);
-    expect(rows.map((r) => r.spec?.name)).toEqual(["api-seoul", "worker-seoul"]);
-    expect(rows[0]?.ref).toBe(PLACEMENT_API);
-    expect(rows[0]?.assignments.map((a) => a.spec.slot)).toEqual([0, 1]);
+  it("lists the placement UIDs of the releases, newest release first, with their assignments and revisions", () => {
+    const rows = placementReview([newRelease(), oldRelease()], ASSIGNMENTS);
+    // Rows are UIDs: the contract gives a placement no name, and an assignment's name is its own UID.
+    expect(rows.map((r) => r.ref)).toEqual([PLACEMENT_API, PLACEMENT_WORKER]);
+    expect(rows[0]?.assignments.map((a) => a.spec.slot)).toEqual([1, 2]);
     expect(rows[0]?.activeRevision).toBe(REV_NEW);
     expect(rows[0]?.lastHealthyRevision).toBe(REV_OLD);
-    expect(rows[1]?.ref).toBe(PLACEMENT_WORKER);
+    expect(rows.every((r) => r.inCurrentRelease)).toBe(true);
   });
 
-  it("keeps declared placements of an app that was never deployed, without servers", () => {
-    const rows = placementReview(application(), [], []);
-    expect(rows).toHaveLength(2);
-    expect(rows.every((r) => r.ref === undefined && r.assignments.length === 0)).toBe(true);
+  it("never guesses a placement from an assignment name", () => {
+    // A name shaped like "<placement>-<slot>" means nothing: only placementRef joins an assignment to a placement.
+    const lookalike = { ...ASSIGNMENTS[0]!, metadata: { ...ASSIGNMENTS[0]!.metadata, name: "api-seoul-1" }, spec: { ...ASSIGNMENTS[0]!.spec, placementRef: "other" } };
+    const rows = placementReview([newRelease()], [lookalike]);
+    expect(rows.every((r) => r.assignments.length === 0)).toBe(true);
   });
 
-  it("lists a release placement that no declaration matches", () => {
-    const rows = placementReview(application(), [newRelease()], []);
-    expect(rows.filter((r) => r.spec === undefined).map((r) => r.ref)).toEqual([PLACEMENT_API, PLACEMENT_WORKER]);
+  it("ignores assignments of other apps in the environment", () => {
+    const foreign = { ...ASSIGNMENTS[0]!, spec: { ...ASSIGNMENTS[0]!.spec, placementRef: "00000000-0000-4000-8000-0000000000d9" } };
+    const rows = placementReview([newRelease()], [...ASSIGNMENTS, foreign]);
+    expect(rows.flatMap((r) => r.assignments)).toHaveLength(ASSIGNMENTS.length);
+  });
+
+  it("has no rows for an app that was never deployed", () => {
+    expect(placementReview([], [])).toEqual([]);
+  });
+
+  it("keeps a placement only an older release carries, marked as not current", () => {
+    const older = oldRelease();
+    older.spec.placementRefs = [...older.spec.placementRefs, "00000000-0000-4000-8000-0000000000d8"];
+    const rows = placementReview([newRelease(), older], []);
+    expect(rows.map((r) => [r.ref, r.inCurrentRelease])).toEqual([
+      [PLACEMENT_API, true],
+      [PLACEMENT_WORKER, true],
+      ["00000000-0000-4000-8000-0000000000d8", false],
+    ]);
   });
 });
 
