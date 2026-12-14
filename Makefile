@@ -13,7 +13,7 @@ SUITE_RUNNER := python3 -I scripts/lab/suite.py
 TAGS := integration,e2e,deploy,cpperformance,k3s_inventory
 
 .PHONY: help check lint vet build test arch-lint generate check-generated check-contracts vuln \
-	sync-postgres gen-sql test-suite test-postgres test-docker test-k3s test-build test-e2e test-release \
+	web-dist check-web-dist sync-postgres gen-sql test-suite test-postgres test-docker test-k3s test-build test-e2e test-release \
 	test-migrations-equivalence release-local-candidate
 
 help: ## 타깃 목록
@@ -45,6 +45,12 @@ test: ## 단위 시험 (-race)
 arch-lint: ## 패키지 의존 방향과 배포 바이너리 전이 의존
 	@arch=$$($(TOOL) go-arch-lint); GOFLAGS=-tags=integration "$$arch" check --arch-file .go-arch-lint.yml
 	CGO_ENABLED=0 python3 -I tools/quality/binary-deps.py
+
+web-dist: ## 웹 번들을 다시 빌드해 internal/cp/webui/dist와 dist.sha256 갱신 (web/src나 package-lock.json을 바꾼 커밋마다)
+	cd web && npm ci --ignore-scripts && npm run build && node scripts/embed-dist.mjs
+
+check-web-dist: ## web/dist(방금 빌드한 결과)가 커밋된 internal/cp/webui/dist와 같은지 (Node 필요, CI web 잡이 사용)
+	cd web && node scripts/embed-dist.mjs --check
 
 generate: ## OpenAPI·protobuf·sqlc 생성물 갱신
 	api/generate.sh
