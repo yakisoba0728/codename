@@ -14,6 +14,7 @@
 - 전이의 입력은 공급자 API에서 다시 읽은 PR 상태다(열림 여부, base·head 저장소 ID, base 브랜치, head 커밋). 페이로드의 `head.sha`를 그대로 배포하지 않는다(`SEC-REQ-015`의 "Git 확인 후 큐 등록").
 - 관측 순서는 CP가 PR별 잠금 안에서 붙이는 관측 시각이다. 이전 관측보다 늦지 않은 관측은 효과가 없다. GitHub의 배달 순서와 `updated_at`(초 단위)은 순서 기준으로 쓰지 않는다.
 - 관련 없는 action(`labeled`, `assigned` 등)은 진위를 확인한 뒤 작업 없이 끝낸다. `opened`·`synchronize`·`reopened`·`closed`·`edited`만 다시 읽기를 일으킨다. `edited`는 base 브랜치 교체를 잡기 위해서다.
+- **「사용자 확인 필요」**: 다시 읽기는 `GET /repos/{owner}/{repo}/pulls/{number}`이고 GitHub App에 `Pull requests: read` 권한과 `Pull request` 이벤트 구독이 더 필요하다. 설치 토큰은 호출마다 따로 발급해 그 권한(과 함께 붙는 `metadata: read`)만 갖게 한다. 기존 소스 읽기 토큰의 `contents: read` 범위는 넓히지 않는다. ref만 읽는 방식(`refs/pull/<n>/head`)은 열림 여부·base 브랜치·head 저장소를 알 수 없어 포크를 가르지 못하므로 쓰지 않는다.
 
 ## 2. 대상 자격
 
@@ -57,7 +58,7 @@ draft 여부는 보지 않는다. 포크 PR은 접수 단계와 다시 읽은 �
 
 ## 남은 연결 작업
 
-도메인 핵심(`internal/domain/supply/preview`)과 `pull_request` 배달 검증만 이 단계에서 구현한다. 다음은 순서대로 남는다.
+이 단계에서 구현한 것은 도메인 핵심(`internal/domain/supply/preview`), `pull_request` 배달 검증(`supply.VerifyGitHubPullRequest`), PR 다시 읽기(`github.Client.PullRequest`)다. 수신 경로는 아직 `pull_request` 이벤트를 받지 않는다. 다음은 순서대로 남는다.
 
 1. REST 수신이 `pull_request` 이벤트를 받고 배달 inbox에 기록한다(계약은 추가만).
 2. 프리뷰 그룹·PR 상태 표와 세대 라벨(이관, RLS, 권한 표), PR별 잠금 안의 다시 읽기.
