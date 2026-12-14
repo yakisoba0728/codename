@@ -282,8 +282,6 @@ components:
     - internal/runtimeplan/swarm/**
   node-secrets:
     in: internal/agent/secretfiles
-  node-network:
-    in: internal/agent/isolation
   testkit:
     in:
     - internal/testkit
@@ -366,9 +364,6 @@ vendors:
     - github.com/google/jsonschema-go/**
   container-registry:
     in: github.com/google/go-containerregistry/**
-  metrics:
-    in:
-    - github.com/prometheus/client_golang/**
   semver:
     in: golang.org/x/mod/semver
   sigstore-signature:
@@ -477,7 +472,6 @@ deps:
     canUse:
     - chi
     - openapi
-    - metrics
     - yaml
     - jsonschema
   cp-gateway:
@@ -563,7 +557,6 @@ deps:
     - kubernetes-planner
     - swarm-planner
     - node-secrets
-    - node-network
     - workcodec
   agent-session:
     mayDependOn:
@@ -902,7 +895,6 @@ deps:
     - cp-signer
     - cp-gateway
     - gen-sql
-    - node-network
     - node-secrets
     canUse:
     - crypto
@@ -1071,10 +1063,6 @@ deps:
     - runtime-ports
     canUse:
     - crypto
-  node-network:
-    mayDependOn:
-    - runtime-ports
-    - exec
   testkit:
     mayDependOn:
     - exec
