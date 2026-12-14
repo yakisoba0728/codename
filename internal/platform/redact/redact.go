@@ -13,8 +13,10 @@ const Mask = "[REDACTED]"
 var (
 	terminal   = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\|$)|[PX^_][^\x1b]*(?:\x1b\\|$)|[ -/]*[@-Z\\-_])`)
 	privateKey = regexp.MustCompile(`(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
-	header     = regexp.MustCompile(`(?im)\b(?:proxy-authorization|authorization|set-cookie|cookie)[ \t]*:[^\r\n]*(?:\r?\n[ \t][^\r\n]*)*`)
-	credential = regexp.MustCompile(`(?i)(?:[a-z][a-z0-9+.-]*://[^\s/@]+@|\b(?:bearer|basic)\s+[^\s,;]+|\b(?:access[_-]?token|api[_-]?key|client[_-]?secret|password|passwd|token|secret)\b["']?\s*[:=]\s*(?:"[^"\r\n]*(?:"|$)|'[^'\r\n]*(?:'|$)|[^\s&,;]+)|\b(?:cdn_(?:ci|pat)_|tskey-|ghp_|gho_|github_pat_)[a-z0-9_-]+)`)
+	// privateKeyTail matches a key whose "-----BEGIN " prefix was damaged by an overlapping escape sequence.
+	privateKeyTail = regexp.MustCompile(`(?is)(?:-----BEGIN [^-\r\n]*)?[^\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
+	header         = regexp.MustCompile(`(?im)\b(?:proxy-authorization|authorization|set-cookie|cookie)[ \t]*:[^\r\n]*(?:\r?\n[ \t][^\r\n]*)*`)
+	credential     = regexp.MustCompile(`(?i)(?:[a-z][a-z0-9+.-]*://[^\s/@]+@|\b(?:bearer|basic)\s+[^\s,;]+|\b(?:access[_-]?token|api[_-]?key|client[_-]?secret|password|passwd|token|secret)\b["']?\s*[:=]\s*(?:"[^"\r\n]*(?:"|$)|'[^'\r\n]*(?:'|$)|[^\s&,;]+)|\b(?:cdn_(?:ci|pat)_|tskey-|ghp_|gho_|github_pat_)[a-z0-9_-]+)`)
 )
 
 // Redactor combines common credential patterns with caller-provided exact secret values.
@@ -76,7 +78,9 @@ func (redactor Redactor) redact(value string) string {
 	// An escape sequence glued to the BEGIN line (ESC [ -----B) would otherwise swallow the header and hide the key.
 	value = replace(privateKey, value, Mask)
 	value = replace(terminal, value, "")
-	value = replace(privateKey, value, Mask)
+	// Escape sequences may overlap ("ESC [ -----BEG ESC [0m IN"), so stripping one can leave the BEGIN literal split.
+	// Anchor on the footer of the marker instead, which stays contiguous in what that example leaves behind.
+	value = replace(privateKeyTail, value, Mask)
 	value = header.ReplaceAllString(value, Mask)
 	value = credential.ReplaceAllString(value, Mask)
 	return credential.ReplaceAllString(clean(value), Mask)

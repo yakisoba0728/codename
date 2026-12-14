@@ -86,3 +86,16 @@ func TestText_PrivateKeyBehindEscapeSequence(t *testing.T) {
 		}
 	}
 }
+
+func TestText_PrivateKeyBehindOverlappingEscapes(t *testing.T) {
+	for _, in := range []string{
+		"\x1b[ -----BEG\x1b[0mIN RSA PRIVATE KEY-----\nkeymaterial\n-----END RSA PRIVATE KEY-----",
+		"\x1b[ -----BEG\x1b[0mIN RSA PRIVATE KEY-----\nkeymaterial",
+	} {
+		for name, got := range map[string]string{"Text": (Redactor{}).Text(in, 256), "Tail": (Redactor{}).Tail(in, 256)} {
+			if strings.Contains(got, "keymaterial") || strings.Contains(got, "PRIVATE KEY") {
+				t.Errorf("%s of %q kept the key: %q", name, in, got)
+			}
+		}
+	}
+}

@@ -88,6 +88,7 @@ func FuzzRedact(f *testing.F) {
 		"proxy-authorization: basic credentials", "bearer token-value", "https://user:password@example.com/a",
 		`"password": "with space"`, "token=abcd&foo=bar", "k=tskey-thing", "ghp_abcdef0123", "pass\x00word=secret",
 		"-----BEGIN PRIVATE KEY-----\nkeymaterial\n-----END PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----\nkeymaterial",
+		"\x1b[ -----BEG\x1b[0mIN RSA PRIVATE KEY-----\nkeymaterial\n-----END RSA PRIVATE KEY-----",
 		"safe\u202etext", "\xffé", "line one\r\nline two\rline three\n",
 	} {
 		f.Add(seed, "secret-long", uint16(64))
