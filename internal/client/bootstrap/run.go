@@ -161,7 +161,7 @@ func (options Options) cliWiring(store *contextStore, credentials credentialStor
 func (options Options) localCLIHelp(ctx context.Context, localArgs []string, wiring cli.Options, exit int) {
 	help := len(localArgs) == 0 || slices.Equal(localArgs, []string{"--help"}) || slices.Equal(localArgs, []string{"-h"})
 	if help && exit == 0 {
-		_, _ = fmt.Fprintln(options.Stdout, "  doctor\n  support-bundle\n  mcp serve\n  context credential set")
+		_, _ = fmt.Fprintln(options.Stdout, "  mcp serve\n  context credential set")
 	}
 	if exit == 2 && len(localArgs) == 1 && !strings.HasPrefix(localArgs[0], "-") {
 		root := cli.New(ctx, wiring)
