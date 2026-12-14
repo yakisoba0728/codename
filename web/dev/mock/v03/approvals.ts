@@ -3,101 +3,35 @@
 // routes in api.ts) and keep this module's demo data here, not in
 // fixtures.ts, so screens can be built in parallel.
 //
-// An Approval only names its plan, so the demo plans an approval needs that
-// fixtures.ts does not have (a superseded, a denied and a ready one) are added
-// to the world the first time an approval route runs. The existing demo plans
-// (fixtures: 901 Applied, 902 AwaitingApproval, 903 Expired, 904 Planned) get
-// one approval each where it fits.
+// An Approval only names its plan. The plans live in fixtures.ts (901 Applied,
+// 902 AwaitingApproval, 903 Expired, 904 Planned, and 905 Superseded, 906
+// Denied, 907 Ready for the approvals), so they survive the world rebuilding.
 import type { Schemas } from "../../../src/api/types";
-import { KINDS, hex, ID, SUBJECT, uid, untrusted, type ChangePlan, type World } from "../fixtures";
+import { KINDS, ID, SUBJECT, uid, type World } from "../fixtures";
 import type { RouteFn } from "../api";
 import { notFound } from "../contract";
 
 type Approval = Schemas["Approval"];
 
-/** Demo approval IDs: kind "f" (other), numbers 0x31 and up. */
+/** Demo approval IDs: kind "f" (other), numbers 0x71 and up (0x30s are the tunnels). */
 export const APPROVAL_ID = {
-  wikiPending: uid(KINDS.other, 0x31),
-  webSuperseded: uid(KINDS.other, 0x32),
-  adminApproved: uid(KINDS.other, 0x33),
-  edgeDenied: uid(KINDS.other, 0x34),
-  apiConsumed: uid(KINDS.other, 0x35),
-  serverRemoveExpired: uid(KINDS.other, 0x36),
-  routeLapsed: uid(KINDS.other, 0x37),
+  wikiPending: uid(KINDS.other, 0x71),
+  webSuperseded: uid(KINDS.other, 0x72),
+  adminApproved: uid(KINDS.other, 0x73),
+  edgeDenied: uid(KINDS.other, 0x74),
+  apiConsumed: uid(KINDS.other, 0x75),
+  serverRemoveExpired: uid(KINDS.other, 0x76),
+  routeLapsed: uid(KINDS.other, 0x77),
 } as const;
 
-/** Demo plans added to the world; numbers continue the change-plan IDs of fixtures.ts (0x01–0x04). */
+/** The demo plans only the approvals use (fixtures.ts: 905 Superseded, 906 Denied, 907 Ready). */
 export const EXTRA_PLAN_ID = {
-  webSuperseded: uid(KINDS.changePlan, 0x05),
-  edgeDenied: uid(KINDS.changePlan, 0x06),
-  adminReady: uid(KINDS.changePlan, 0x07),
+  webSuperseded: ID.plan.webSuperseded,
+  edgeDenied: ID.plan.edgeDenied,
+  adminReady: ID.plan.adminReady,
 } as const;
 
 const API_VERSION = "codename.example/v1alpha1" as const;
-const STOREFRONT = { org: ID.org.main, project: ID.project.storefront, environment: ID.env.storefrontProd };
-
-function extraPlans(now: number): ChangePlan[] {
-  const at = (secondsAgo: number) => new Date(now - secondsAgo * 1000).toISOString();
-  const plan = (
-    id: string,
-    name: string,
-    subjectRef: ChangePlan["spec"]["subjectRef"],
-    scope: Partial<ChangePlan["metadata"]>,
-    createdAgo: number,
-    status: Omit<ChangePlan["status"], "observedGeneration" | "conditions" | "digest">,
-  ): ChangePlan => ({
-    apiVersion: API_VERSION,
-    kind: "ChangePlan",
-    metadata: { uid: id, name, generation: 1, resourceVersion: "1", createdAt: at(createdAgo), updatedAt: at(Math.min(createdAgo, 300)), ...scope },
-    spec: { subjectRef },
-    status: { observedGeneration: 1, conditions: [], digest: `sha256:${hex(`plan:${name}`, 64)}`, ...status },
-  });
-  return [
-    plan(EXTRA_PLAN_ID.webSuperseded, "deploy-web-r13", { kind: "Application", uid: ID.app.shopWeb }, STOREFRONT, 50 * 60, {
-      phase: "Superseded",
-      diff: [
-        {
-          path: "/spec/services/web/image",
-          change: "replace",
-          before: untrusted("plan", `registry.hanbit.example/storefront/web@sha256:${hex("web-r12", 64)}`),
-          after: untrusted("plan", `registry.hanbit.example/storefront/web@sha256:${hex("web-r13", 64)}`),
-        },
-      ],
-      impact: "rolling",
-      risk: "change",
-      irreversible: false,
-      expiresAt: at(-30 * 60),
-      baseGeneration: 12,
-      requiredApprovals: [
-        { kind: "person", count: 1 },
-        { kind: "fresh-mfa", count: 1 },
-      ],
-    }),
-    plan(EXTRA_PLAN_ID.edgeDenied, "rotate-edge-certificate", { kind: "Server", uid: ID.server.seoulEdge01 }, { org: ID.org.main }, 3 * 3600, {
-      phase: "Denied",
-      diff: [
-        { path: "/spec/tls/certificate", change: "replace", before: untrusted("plan", "serial 0A:4F"), after: untrusted("plan", "serial 0B:12") },
-        { path: "/spec/tls/chain", change: "replace", before: untrusted("plan", "2 certificates"), after: untrusted("plan", "3 certificates") },
-      ],
-      impact: "instant",
-      risk: "sensitive",
-      irreversible: false,
-      expiresAt: at(-1 * 3600),
-      baseGeneration: 3,
-      requiredApprovals: [{ kind: "fresh-mfa", count: 1 }],
-    }),
-    plan(EXTRA_PLAN_ID.adminReady, "restart-admin-r7", { kind: "Application", uid: ID.app.shopAdmin }, STOREFRONT, 25 * 60, {
-      phase: "Ready",
-      diff: [{ path: "/spec/services/admin/replicas", change: "replace", before: untrusted("plan", "1"), after: untrusted("plan", "2") }],
-      impact: "rolling",
-      risk: "change",
-      irreversible: false,
-      expiresAt: at(-50 * 60),
-      baseGeneration: 7,
-      requiredApprovals: [{ kind: "person", count: 1 }],
-    }),
-  ];
-}
 
 interface ApprovalSeed {
   id: string;
@@ -123,10 +57,8 @@ const SEEDS: readonly ApprovalSeed[] = [
   { id: APPROVAL_ID.routeLapsed, planRef: ID.plan.routeSet, phase: "Pending", createdAgo: 15 * 60, expiresIn: -5 * 60 },
 ];
 
-/** Adds the demo plans (once per world) and returns the approvals of the world's time. */
+/** The approvals of the world's time. */
 function approvals(world: World): Approval[] {
-  const have = new Set(world.changePlans.map((p) => p.metadata.uid));
-  for (const plan of extraPlans(world.now)) if (!have.has(plan.metadata.uid)) world.changePlans.push(plan);
   const at = (secondsAgo: number) => new Date(world.now - secondsAgo * 1000).toISOString();
   return SEEDS.map((seed) => {
     const plan = world.changePlans.find((p) => p.metadata.uid === seed.planRef);

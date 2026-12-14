@@ -1,7 +1,9 @@
 // Mock handlers for the v0.3 read-only screens: domains and tunnels (SC-12).
 // Registers the tunnel and provider-account reads, which api.ts does not answer;
 // listRoute/getRoute are answered by api.ts from the routes in fixtures.ts
-// (shop and api: edge, wiki: the tunnel below), which first-registered wins.
+// (shop and api: edge, wiki: the tunnel below; beta, admin, partners and static
+// show pending and failed ownership, a failed and an expiring certificate, and
+// DNS drift). Route states belong there, not here.
 import type { Schemas } from "../../../src/api/types";
 import type { RouteFn } from "../api";
 import { notFound } from "../contract";

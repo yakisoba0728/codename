@@ -108,6 +108,10 @@ export const ID = {
     wikiFirstDeploy: uid(KINDS.changePlan, 2),
     serverRemove: uid(KINDS.changePlan, 3),
     routeSet: uid(KINDS.changePlan, 4),
+    /** SC-14: the plans of the superseded, denied and approved demo approvals. */
+    webSuperseded: uid(KINDS.changePlan, 5),
+    edgeDenied: uid(KINDS.changePlan, 6),
+    adminReady: uid(KINDS.changePlan, 7),
   },
 } as const;
 
@@ -945,6 +949,39 @@ export function buildWorld(now: number): World {
       tlsTermination: "cloudflare",
       lastProbeAt: at(120),
     }),
+    // SC-12 states: ownership waiting for its TXT record, ownership refused,
+    // a failed certificate, and an expiring certificate with DNS drift.
+    route(4, ID.app.shopWeb, "beta.hanbit.example", "web", {}, {
+      phase: "Pending",
+      conditions: [cond("DNSVerified", "Unknown", "OwnershipUnverified", "TXT record not observed yet", 20 * 60)],
+      dnsRecords: [{ phase: "Pending" }],
+      ownershipChallenge: { txtName: "_codename-challenge.beta.hanbit.example", txtValue: hex("txt-beta", 32), expiresAt: at(-6 * DAY) },
+    }),
+    route(5, ID.app.shopAdmin, "admin.hanbit.example", "admin", {}, {
+      phase: "Degraded",
+      conditions: [cond("DNSVerified", "False", "OwnershipUnverified", "the TXT record expired before it was observed", 2 * 3600)],
+      tlsTermination: "edge",
+      lastProbeAt: at(90),
+      dnsRecords: [{ phase: "Failed", observedValue: "198.51.100.7" }],
+    }),
+    route(6, ID.app.shopApi, "partners.hanbit.example", "api", { dns: { mode: "managed", providerAccountRef: uid(KINDS.other, 0x40) } }, {
+      phase: "Degraded",
+      conditions: [
+        cond("DNSVerified", "True", "ZoneVerified", undefined, 9 * DAY),
+        cond("CertificateReady", "False", "ACMEChallengeFailed", "<b>urn:ietf:params:acme:error:dns</b> no valid A record", 40 * 60),
+      ],
+      tlsTermination: "edge",
+      lastProbeAt: at(60),
+      dnsRecords: [{ phase: "Verified", managedValue: "203.0.113.10", observedValue: "203.0.113.10" }],
+    }),
+    route(7, ID.app.shopWeb, "static.hanbit.example", "web", { dns: { mode: "managed", providerAccountRef: uid(KINDS.other, 0x40) } }, {
+      phase: "Degraded",
+      conditions: [cond("DNSVerified", "True", "ZoneVerified", undefined, 20 * DAY), cond("CertificateReady", "True", "Issued", undefined, 80 * DAY)],
+      tlsTermination: "edge",
+      certificateExpiresAt: at(-5 * DAY),
+      lastProbeAt: at(45),
+      dnsRecords: [{ phase: "Propagating", managedValue: "203.0.113.10", observedValue: "192.0.2.44" }],
+    }),
   ];
 
   // --- Operations ----------------------------------------------------------
@@ -1163,6 +1200,50 @@ export function buildWorld(now: number): World {
       baseGeneration: 1,
       requiredApprovals: [{ kind: "mfa", count: 1 }],
       ownershipChallenge: { txtName: "_codename-challenge.www.hanbit.example", txtValue: hex("txt", 32), expiresAt: at(-7 * DAY) },
+    }),
+    // SC-14: the plans its demo approvals are bound to (superseded, denied, approved).
+    plan(ID.plan.webSuperseded, "deploy-web-r13", appSubject(ID.app.shopWeb), SCOPE.storefrontProd, 50 * 60, {
+      phase: "Superseded",
+      diff: [
+        {
+          path: "/spec/services/web/image",
+          change: "replace",
+          before: untrusted("plan", `registry.hanbit.example/storefront/web@sha256:${hex("web-r12", 64)}`),
+          after: untrusted("plan", `registry.hanbit.example/storefront/web@sha256:${hex("web-r13", 64)}`),
+        },
+      ],
+      impact: "rolling",
+      risk: "change",
+      irreversible: false,
+      expiresAt: at(-30 * 60),
+      baseGeneration: 12,
+      requiredApprovals: [
+        { kind: "person", count: 1 },
+        { kind: "fresh-mfa", count: 1 },
+      ],
+    }),
+    plan(ID.plan.edgeDenied, "rotate-edge-certificate", { kind: "Server", uid: ID.server.seoulEdge01 }, { org: ID.org.main }, 3 * 3600, {
+      phase: "Denied",
+      diff: [
+        { path: "/spec/tls/certificate", change: "replace", before: untrusted("plan", "serial 0A:4F"), after: untrusted("plan", "serial 0B:12") },
+        { path: "/spec/tls/chain", change: "replace", before: untrusted("plan", "2 certificates"), after: untrusted("plan", "3 certificates") },
+      ],
+      impact: "instant",
+      risk: "sensitive",
+      irreversible: false,
+      expiresAt: at(-1 * 3600),
+      baseGeneration: 3,
+      requiredApprovals: [{ kind: "fresh-mfa", count: 1 }],
+    }),
+    plan(ID.plan.adminReady, "restart-admin-r7", appSubject(ID.app.shopAdmin), SCOPE.storefrontProd, 25 * 60, {
+      phase: "Ready",
+      diff: [{ path: "/spec/services/admin/replicas", change: "replace", before: untrusted("plan", "1"), after: untrusted("plan", "2") }],
+      impact: "rolling",
+      risk: "change",
+      irreversible: false,
+      expiresAt: at(-50 * 60),
+      baseGeneration: 7,
+      requiredApprovals: [{ kind: "person", count: 1 }],
     }),
   ];
 
