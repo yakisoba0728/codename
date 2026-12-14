@@ -29,6 +29,7 @@ paths:
       x-codename-policy: organizations:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -74,6 +75,7 @@ paths:
       x-codename-policy: organizations:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -122,6 +124,7 @@ paths:
       x-codename-policy: projects:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -170,6 +173,7 @@ paths:
       x-codename-policy: projects:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -220,6 +224,7 @@ paths:
       x-codename-policy: environments:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -270,6 +275,7 @@ paths:
       x-codename-policy: environments:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -318,6 +324,7 @@ paths:
       x-codename-policy: projects:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -377,6 +384,7 @@ paths:
       x-codename-policy: environments:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -435,6 +443,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -495,6 +504,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -549,6 +559,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -600,6 +611,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -651,6 +663,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -700,6 +713,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -750,6 +764,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -799,6 +814,7 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/StepUpRequired'
@@ -864,6 +880,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -922,6 +939,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -972,6 +990,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -1021,6 +1040,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -1071,6 +1091,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -1122,6 +1143,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -1175,6 +1197,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -1227,6 +1250,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -1286,6 +1310,7 @@ paths:
       x-codename-policy: placements:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1351,6 +1376,7 @@ paths:
       x-codename-policy: servers:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1413,6 +1439,7 @@ paths:
       x-codename-policy: servers:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1477,6 +1504,7 @@ paths:
       x-codename-policy: servers:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1536,6 +1564,7 @@ paths:
       x-codename-policy: servers:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1596,6 +1625,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       description: >-
         Kubernetes 1.30 이상과 admissionregistration.k8s.io/v1의 validatingadmissionpolicies 자원을 확인한다.
@@ -1666,6 +1696,7 @@ paths:
       x-codename-policy: servers:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1723,6 +1754,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
       - $ref: '#/components/parameters/PageToken'
@@ -1769,6 +1801,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
       responses:
@@ -1817,6 +1850,7 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/StepUpRequired'
@@ -1878,6 +1912,7 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       description: Operation은 승인된 가입 계획에 결속해야 한다. 발급 응답 유실 시 자격을 자동 재발급하거나 값을 재출력하지 않는다.
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1947,6 +1982,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -1996,6 +2032,7 @@ paths:
       x-codename-policy: inventory:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -2045,6 +2082,7 @@ paths:
       x-codename-policy: placements:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -2106,6 +2144,7 @@ paths:
       x-codename-policy: releases:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -2158,6 +2197,7 @@ paths:
       x-codename-policy: releases:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -2210,6 +2250,7 @@ paths:
       x-codename-policy: artifacts:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -2276,6 +2317,7 @@ paths:
       x-codename-policy: applications:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -2332,6 +2374,7 @@ paths:
       x-codename-policy: applications:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -2383,6 +2426,7 @@ paths:
       x-codename-policy: applications:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -2444,6 +2488,7 @@ paths:
       x-codename-policy: applications:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -2510,6 +2555,7 @@ paths:
       x-codename-policy: applications:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -2573,6 +2619,7 @@ paths:
       x-codename-policy: applications:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -2622,6 +2669,7 @@ paths:
       x-codename-policy: applications:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -2698,6 +2746,7 @@ paths:
       x-codename-policy: releases:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -2766,6 +2815,7 @@ paths:
       x-codename-policy: releases:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       description: 적용 결과는 배치별 활성 리비전의 재시작 Operation이다. 새 Revision·Release와 빌드·릴리스 명령 없이 교체한다. safe는 위험 하한이며 중단이 있으면 계획은
         change다.
@@ -2831,6 +2881,7 @@ paths:
       x-codename-policy: releases:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -2892,6 +2943,7 @@ paths:
       x-codename-policy: applications:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -2957,6 +3009,7 @@ paths:
       x-codename-policy: logs:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/Service'
@@ -3028,6 +3081,7 @@ paths:
       x-codename-policy: releases:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -3080,6 +3134,7 @@ paths:
       x-codename-policy: releases:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -3132,6 +3187,7 @@ paths:
       x-codename-policy: releases:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -3184,6 +3240,7 @@ paths:
       x-codename-policy: releases:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -3238,6 +3295,7 @@ paths:
       x-codename-policy: releases:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -3295,6 +3353,7 @@ paths:
       x-codename-policy: operations:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/From'
@@ -3349,6 +3408,7 @@ paths:
       x-codename-policy: operations:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -3496,6 +3556,7 @@ paths:
       x-codename-policy: operations:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/Cursor'
@@ -3553,6 +3614,7 @@ paths:
       x-codename-policy: operations:cancel
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -3609,6 +3671,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       description: 현재 세대·효과 증거·중복 방지 전제를 확인한다. 재시도 계획의 등급은 sensitive와 다시 매긴 단계 등급 중 높은 쪽이다. 건너뛰기와 되돌리기는 sensitive다. 적용은
         공통 change-plans 경로에서 MFA를 확인한다. cp-history-regressed 잠금 해제는 D-057 호스트 절차만 사용한다.
       parameters:
@@ -3668,6 +3731,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       description: >-
         긴급 복구·신원 교체로 생긴 열린 전환 사건에 대해 한 자원·대상의 기준 채택을 계획한다.
         경로의 Operation은 미결 전환을 식별한다. 서버가 현재 신원의 최신 서명 관측과 기존 펜스를 찾아 검토 차이에 표시하고 계획 digest에 결속한다.
@@ -3732,6 +3796,7 @@ paths:
       x-codename-policy: events:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/From'
@@ -3793,6 +3858,7 @@ paths:
       x-codename-policy: plan-original:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -3851,6 +3917,7 @@ paths:
       x-codename-policy: plan-original:apply
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       description: >-
         If-Match의 계획 digest와 선택 승인 ID, 확인 자격 또는 사람의 step-up 증거를 정책에 따라 검사한다. 같은 요청의 재시도는 기존 Operation을 돌려준다.
@@ -3921,6 +3988,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
       - $ref: '#/components/parameters/PageToken'
@@ -3967,6 +4035,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
       responses:
@@ -4014,6 +4083,7 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/PlanDigest'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -4081,6 +4151,7 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/PlanDigest'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -4144,6 +4215,7 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       description: ID가 중복되면 거부하고 고정 정렬한 승인 ID·계획 digest 목록 전체에 새 MFA를 결속한다. TTL·계획 digest·정책을 모두 확인한 뒤 승인하며 실패하면 거래 전체를
         되돌린다.
       parameters:
@@ -4215,6 +4287,7 @@ paths:
       x-codename-policy: routes:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -4271,6 +4344,7 @@ paths:
       x-codename-policy: routes:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -4330,6 +4404,7 @@ paths:
       x-codename-policy: routes:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -4392,6 +4467,7 @@ paths:
       x-codename-policy: routes:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -4456,6 +4532,7 @@ paths:
       x-codename-policy: routes:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -4520,6 +4597,7 @@ paths:
       x-codename-policy: providers:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -4571,6 +4649,7 @@ paths:
       x-codename-policy: providers:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -4621,6 +4700,7 @@ paths:
       x-codename-policy: providers:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -4690,6 +4770,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -4762,6 +4843,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -4823,6 +4905,7 @@ paths:
       x-codename-policy: providers:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -4885,6 +4968,7 @@ paths:
       x-codename-policy: providers:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -4935,6 +5019,7 @@ paths:
       x-codename-policy: providers:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -4983,6 +5068,7 @@ paths:
       x-codename-policy: providers:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -5042,6 +5128,7 @@ paths:
       x-codename-policy: providers:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -5102,6 +5189,7 @@ paths:
       x-codename-policy: providers:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -5161,6 +5249,7 @@ paths:
       x-codename-policy: secrets:read-metadata
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -5212,6 +5301,7 @@ paths:
       x-codename-policy: secrets:read-metadata
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -5262,6 +5352,7 @@ paths:
       x-codename-policy: secrets:write-reference
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -5321,6 +5412,7 @@ paths:
       x-codename-policy: secrets:write-reference
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -5382,6 +5474,7 @@ paths:
       x-codename-policy: secrets:write-value
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       description: CLI는 값을 --from-stdin으로만 받는다. 사람 또는 값을 명시 위임한 AI만 호출한다. 사람 계획은 적용 때 Codename-Step-Up으로 확정하고 Approval을 만들지 않는다. AI 계획은 사람의 승인이 필요하다. 응답에서 값·파생값을 반환하지 않는다.
       parameters:
@@ -5444,6 +5537,7 @@ paths:
       x-codename-policy: applications:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -5495,6 +5589,7 @@ paths:
       x-codename-policy: applications:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -5543,6 +5638,7 @@ paths:
       x-codename-policy: backups:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -5590,6 +5686,7 @@ paths:
       x-codename-policy: backups:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -5638,6 +5735,7 @@ paths:
       x-codename-policy: backups:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -5685,6 +5783,7 @@ paths:
       x-codename-policy: backups:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -5732,6 +5831,7 @@ paths:
       x-codename-policy: backups:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -5778,6 +5878,7 @@ paths:
       x-codename-policy: backups:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -5824,6 +5925,7 @@ paths:
       x-codename-policy: backups:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -5881,6 +5983,7 @@ paths:
       x-codename-policy: backups:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -5941,6 +6044,7 @@ paths:
       x-codename-policy: backups:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -5996,6 +6100,7 @@ paths:
       x-codename-policy: backups:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -6053,6 +6158,7 @@ paths:
       x-codename-policy: backups:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -6113,6 +6219,7 @@ paths:
       x-codename-policy: sources:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -6163,6 +6270,7 @@ paths:
       x-codename-policy: sources:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -6212,6 +6320,7 @@ paths:
       x-codename-policy: sources:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -6271,6 +6380,7 @@ paths:
       x-codename-policy: registries:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -6320,6 +6430,7 @@ paths:
       x-codename-policy: registries:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -6369,6 +6480,7 @@ paths:
       x-codename-policy: registries:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -6429,6 +6541,7 @@ paths:
       x-codename-policy: notifications:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
@@ -6479,6 +6592,7 @@ paths:
       x-codename-policy: notifications:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -6528,6 +6642,7 @@ paths:
       x-codename-policy: notifications:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -6588,6 +6703,7 @@ paths:
       x-codename-policy: notifications:write
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -6646,6 +6762,7 @@ paths:
       x-codename-policy: audit:read
       security:
       - HumanBearer: []
+      - HumanCookie: []
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/From'
@@ -6694,6 +6811,7 @@ paths:
       x-codename-policy: human
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
       responses:
@@ -6979,6 +7097,8 @@ paths:
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
           content:
             application/json:
               schema:
@@ -7075,6 +7195,7 @@ paths:
       x-codename-policy: human
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
       requestBody:
@@ -7086,6 +7207,9 @@ paths:
       responses:
         '204':
           description: 요청을 처리했다.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -7126,6 +7250,7 @@ paths:
       x-codename-policy: human
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
       requestBody:
@@ -7186,6 +7311,7 @@ paths:
       x-codename-policy: human
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
       requestBody:
@@ -7243,6 +7369,7 @@ paths:
       x-codename-policy: human
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
       responses:
@@ -7286,6 +7413,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/PageSize'
       - $ref: '#/components/parameters/PageToken'
@@ -7330,6 +7458,7 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/StepUpRequired'
@@ -7395,6 +7524,7 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/StepUpRequired'
@@ -7453,6 +7583,7 @@ paths:
       x-codename-policy: human-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/AcceptLanguage'
@@ -7510,6 +7641,7 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
+      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/StepUpRequired'
@@ -7633,6 +7765,17 @@ components:
       scheme: bearer
       bearerFormat: Codename human session
       description: 사람 세션. 계획 승인 등에는 MFA 및 추가 정책이 적용된다.
+    HumanCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-codename-session
+      description: >-
+        웹 UI의 사람 세션. `finishLogin`의 `sessionTransport: cookie`가 `Path=/`·`Secure`·`HttpOnly`·`SameSite=Strict`로
+        발급하고 관리 출처에 결속한다. HumanBearer와 같은 세션 저장소·만료·회수를 쓴다. `Authorization`과 함께 오거나
+        같은 이름이 둘 이상이면 E-AUTH-001로 거부한다. 모든 요청에 `Sec-Fetch-Site: same-origin`과
+        `X-Codename-Client: web`을, 상태 변경 요청(로그아웃 포함)에는 관리 Origin과 세션에 결속한 `X-CSRF-Token`을
+        요구하며 어긋나면 E-AUTH-002로 거부한다. 새 세션 자격을 본문으로 돌려주는 작업(`reauthenticate`)과 자동화·AI·설치
+        작업은 이 방식을 받지 않는다.
     SetupToken:
       type: http
       scheme: bearer
@@ -7665,6 +7808,12 @@ components:
         enum:
         - no-store
       description: 민감한 입력이나 응답을 저장하지 않는다.
+    SessionCookie:
+      schema:
+        type: string
+      description: >-
+        쿠키 전달(HumanCookie)에서만 보낸다. `finishLogin`은 `__Host-codename-session=…; Path=/; Secure; HttpOnly;
+        SameSite=Strict`로 설정하고, 쿠키 세션의 `logout`은 같은 속성과 `Max-Age=0`으로 지운다.
     WWWAuthenticate:
       schema:
         type: string
@@ -12880,6 +13029,16 @@ components:
           minLength: 16
           maxLength: 128
           writeOnly: true
+        sessionTransport:
+          type: string
+          enum:
+          - cookie
+          - bearer
+          writeOnly: true
+          description: >-
+            세션 전달 방식. 없으면 `bearer`이고 `SessionIssued.sessionToken`으로 돌려준다(CLI). `cookie`는 웹 UI 전용으로, 관리 출처의
+            같은 출처 요청(Origin 일치, `Sec-Fetch-Site: same-origin`, `X-Codename-Client: web`)에서만 받고 HumanCookie
+            쿠키를 설정한다. 그 밖의 요청은 E-AUTH-002로 거부한다.
       oneOf:
       - required:
         - totp
@@ -13021,6 +13180,15 @@ components:
           $ref: '#/components/schemas/Timestamp'
         mfaVerified:
           type: boolean
+        csrfToken:
+          type: string
+          format: password
+          minLength: 43
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            HumanCookie로 인증한 `getSession` 응답에만 싣는다. 로그인 때 받은 `SessionIssued.csrfToken`과 같은 값이며,
+            새로 고친 페이지가 상태 변경 요청의 `X-CSRF-Token`을 다시 얻는 경로다. Bearer 세션과 다른 응답에는 없다.
     SessionRotated:
       type: object
       additionalProperties: false
@@ -13047,9 +13215,11 @@ components:
     SessionIssued:
       type: object
       additionalProperties: false
+      description: >-
+        `sessionTransport: bearer`이면 `sessionToken`만, `cookie`이면 `csrfToken`만 싣는다. 쿠키 전달의 세션 자격은
+        `Set-Cookie`(HumanCookie)로만 나가고 본문에는 없다.
       required:
       - session
-      - sessionToken
       - publicExposure
       properties:
         publicExposure:
@@ -13061,6 +13231,16 @@ components:
           format: password
           minLength: 43
           maxLength: 128
+          description: Bearer 전달의 사람 세션 자격. 쿠키 전달에는 없다.
+        csrfToken:
+          type: string
+          format: password
+          minLength: 43
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            쿠키 전달에만 싣는다. 세션과 관리 출처에 결속한 값으로, 쿠키 세션의 상태 변경 요청은 이 값을
+            `X-CSRF-Token`으로 보낸다. 세션이 끝날 때까지 바뀌지 않는다.
     RecoveryStatus:
       type: object
       additionalProperties: false

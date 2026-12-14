@@ -1123,6 +1123,24 @@ func (e LogRecordStream) Valid() bool {
 	}
 }
 
+// Defines values for MFAInputSessionTransport.
+const (
+	Bearer MFAInputSessionTransport = "bearer"
+	Cookie MFAInputSessionTransport = "cookie"
+)
+
+// Valid indicates whether the value is a known member of the MFAInputSessionTransport enum.
+func (e MFAInputSessionTransport) Valid() bool {
+	switch e {
+	case Bearer:
+		return true
+	case Cookie:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotificationSummaryLastDeliveryStatus.
 const (
 	NotificationSummaryLastDeliveryStatusDelivered NotificationSummaryLastDeliveryStatus = "delivered"
@@ -4016,9 +4034,15 @@ type MFAChallenge struct {
 type MFAInput struct {
 	ChallengeToken *string `json:"challengeToken,omitempty"`
 	RecoveryCode   *string `json:"recoveryCode,omitempty"`
-	Totp           *string `json:"totp,omitempty"`
-	union          json.RawMessage
+
+	// SessionTransport 세션 전달 방식. 없으면 `bearer`이고 `SessionIssued.sessionToken`으로 돌려준다(CLI). `cookie`는 웹 UI 전용으로, 관리 출처의 같은 출처 요청(Origin 일치, `Sec-Fetch-Site: same-origin`, `X-Codename-Client: web`)에서만 받고 HumanCookie 쿠키를 설정한다. 그 밖의 요청은 E-AUTH-002로 거부한다.
+	SessionTransport *MFAInputSessionTransport `json:"sessionTransport,omitempty"`
+	Totp             *string                   `json:"totp,omitempty"`
+	union            json.RawMessage
 }
+
+// MFAInputSessionTransport 세션 전달 방식. 없으면 `bearer`이고 `SessionIssued.sessionToken`으로 돌려준다(CLI). `cookie`는 웹 UI 전용으로, 관리 출처의 같은 출처 요청(Origin 일치, `Sec-Fetch-Site: same-origin`, `X-Codename-Client: web`)에서만 받고 HumanCookie 쿠키를 설정한다. 그 밖의 요청은 E-AUTH-002로 거부한다.
+type MFAInputSessionTransport string
 
 // MFAInput0 defines model for MFAInput.0.
 type MFAInput0 = any
@@ -5030,11 +5054,15 @@ type ServiceResources struct {
 	Requests *ResourceQuantity `json:"requests,omitempty"`
 }
 
-// SessionIssued defines model for SessionIssued.
+// SessionIssued `sessionTransport: bearer`이면 `sessionToken`만, `cookie`이면 `csrfToken`만 싣는다. 쿠키 전달의 세션 자격은 `Set-Cookie`(HumanCookie)로만 나가고 본문에는 없다.
 type SessionIssued struct {
+	// CsrfToken 쿠키 전달에만 싣는다. 세션과 관리 출처에 결속한 값으로, 쿠키 세션의 상태 변경 요청은 이 값을 `X-CSRF-Token`으로 보낸다. 세션이 끝날 때까지 바뀌지 않는다.
+	CsrfToken      *string       `json:"csrfToken,omitempty"`
 	PublicExposure bool          `json:"publicExposure"`
 	Session        SessionStatus `json:"session"`
-	SessionToken   string        `json:"sessionToken"`
+
+	// SessionToken Bearer 전달의 사람 세션 자격. 쿠키 전달에는 없다.
+	SessionToken *string `json:"sessionToken,omitempty"`
 }
 
 // SessionRotated defines model for SessionRotated.
@@ -5048,6 +5076,8 @@ type SessionRotated struct {
 
 // SessionStatus defines model for SessionStatus.
 type SessionStatus struct {
+	// CsrfToken HumanCookie로 인증한 `getSession` 응답에만 싣는다. 로그인 때 받은 `SessionIssued.csrfToken`과 같은 값이며, 새로 고친 페이지가 상태 변경 요청의 `X-CSRF-Token`을 다시 얻는 경로다. Bearer 세션과 다른 응답에는 없다.
+	CsrfToken   *string   `json:"csrfToken,omitempty"`
 	ExpiresAt   Timestamp `json:"expiresAt"`
 	MfaVerified bool      `json:"mfaVerified"`
 	SubjectRef  UID       `json:"subjectRef"`
@@ -8064,6 +8094,13 @@ func (t MFAInput) MarshalJSON() ([]byte, error) {
 		}
 	}
 
+	if t.SessionTransport != nil {
+		object["sessionTransport"], err = runtime.JSONMarshal(t.SessionTransport)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'sessionTransport': %w", err)
+		}
+	}
+
 	if t.Totp != nil {
 		object["totp"], err = runtime.JSONMarshal(t.Totp)
 		if err != nil {
@@ -8096,6 +8133,13 @@ func (t *MFAInput) UnmarshalJSON(b []byte) error {
 		err = runtime.JSONUnmarshal(raw, &t.RecoveryCode)
 		if err != nil {
 			return fmt.Errorf("error reading 'recoveryCode': %w", err)
+		}
+	}
+
+	if raw, found := object["sessionTransport"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.SessionTransport)
+		if err != nil {
+			return fmt.Errorf("error reading 'sessionTransport': %w", err)
 		}
 	}
 
@@ -26050,6 +26094,7 @@ func (r StartLoginResponse) ContentType() string {
 // FinishLoginResponse200Headers the declared response headers of an HTTP 200 response for FinishLogin
 type FinishLoginResponse200Headers struct {
 	CacheControl *string
+	SetCookie    *string
 }
 
 // FinishLoginResponse401Headers the declared response headers of an HTTP 401 response for FinishLogin
@@ -26172,6 +26217,11 @@ func (r FinishLoginResponse) ContentType() string {
 	return ""
 }
 
+// LogoutResponse204Headers the declared response headers of an HTTP 204 response for Logout
+type LogoutResponse204Headers struct {
+	SetCookie *string
+}
+
 // LogoutResponse401Headers the declared response headers of an HTTP 401 response for Logout
 type LogoutResponse401Headers struct {
 	WWWAuthenticate *string
@@ -26203,6 +26253,8 @@ type LogoutResponse struct {
 	ApplicationproblemJSON500 *Internal
 	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
 	ApplicationproblemJSONDefault *Problem
+	// Headers204 the parsed response headers for an HTTP 204 response
+	Headers204 *LogoutResponse204Headers
 	// Headers401 the parsed response headers for an HTTP 401 response
 	Headers401 *LogoutResponse401Headers
 	// Headers429 the parsed response headers for an HTTP 429 response
@@ -45655,6 +45707,13 @@ func ParseFinishLoginResponse(rsp *http.Response) (*FinishLoginResponse, error) 
 			}
 			headers.CacheControl = &value
 		}
+		if values := rsp.Header.Values("Set-Cookie"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Set-Cookie", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.SetCookie = &value
+		}
 		response.Headers200 = &headers
 	case rsp.StatusCode == 401:
 		var headers FinishLoginResponse401Headers
@@ -45764,6 +45823,16 @@ func ParseLogoutResponse(rsp *http.Response) (*LogoutResponse, error) {
 	}
 
 	switch {
+	case rsp.StatusCode == 204:
+		var headers LogoutResponse204Headers
+		if values := rsp.Header.Values("Set-Cookie"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Set-Cookie", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.SetCookie = &value
+		}
+		response.Headers204 = &headers
 	case rsp.StatusCode == 401:
 		var headers LogoutResponse401Headers
 		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {

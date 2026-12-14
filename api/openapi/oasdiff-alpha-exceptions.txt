@@ -1,2 +1,4 @@
 # QA13-002 · D-029. 알파 동결 전 클러스터 등록 계획에 검증 대상 listener를 필수로 결속한다.
 POST /api/v1/organizations/{orgId}/clusters/connect/plan added the new required request property `gatewayListener`
+# web-ui-v02 R-1 · R-6 1. 쿠키 전달의 finishLogin은 세션 자격을 본문이 아닌 __Host- 쿠키로만 보낸다. Bearer 전달(기본값)은 그대로 sessionToken을 싣는다.
+POST /api/v1/auth/login/verify the response property `sessionToken` became optional for the status `200`

@@ -326,5 +326,5 @@ func sessionResponse(session identity.IssuedSession, err error) (server.SessionI
 		return server.SessionIssued{}, err
 	}
 	token, err := revealOnce(session.Token)
-	return server.SessionIssued{Session: sessionStatus(session.Session), SessionToken: token}, err
+	return server.SessionIssued{Session: sessionStatus(session.Session), SessionToken: &token}, err
 }

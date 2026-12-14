@@ -65,7 +65,7 @@ func (s *surfaces) newEnrollmentSession(t *testing.T) string {
 	s.call(t, false, http.MethodPost, "/api/v1/auth/login/verify", "", map[string]string{
 		"challengeToken": challenge.ChallengeToken, "totp": s.code(time.Now().Unix() / 30),
 	}, 200, &login)
-	return login.SessionToken
+	return bearerSessionToken(login.SessionToken)
 }
 
 func (s *surfaces) seedWorkloadTarget(t *testing.T, name string) (work.ID, work.ID) {
