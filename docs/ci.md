@@ -8,7 +8,7 @@ CI는 세 단계로 나뉜다. PR마다 도는 검사는 빠르게 끝나는 것
 | 실환경 시험 | 수동 실행, `v*` 태그 | `scripts/lab/suite.py`의 suite를 잡 하나씩 병렬 실행 | `.github/workflows/integration.yml` |
 | 보안 스캔 | 매주 월요일, 수동 | govulncheck. PR을 막지 않는다. 의존성 갱신은 Dependabot이 PR로 연다 | `.github/workflows/security.yml`, `.github/dependabot.yml` |
 
-브랜치 보호에는 `ci.yml`의 `ci-ok` 잡 하나만 필수로 등록한다. 문서(`*.md`, `docs/`)나 `web/`만 바뀐 PR은 Go 검사를 건너뛴다. 웹 검사(`web` 잡)는 `web/`, `ci.yml`, `api/openapi/openapi.yaml`, 내장 번들(`internal/cp/webui/dist/`, `dist.sha256`)이 바뀔 때만 돈다. 로컬에서는 `web/`에서 `npm run check`와 `npm run build`로 같은 검사를 한다(`web/README.md`).
+브랜치 보호에는 `ci.yml`의 `ci-ok` 잡 하나만 필수로 등록한다. 문서(`*.md`, `docs/`)나 `web/`만 바뀐 PR은 Go 검사를 건너뛴다. 웹 검사(`web` 잡)는 `web/`, `ci.yml`, `api/openapi/openapi.yaml`, 내장 번들(`internal/cp/webui/dist/`, `dist.sha256`)이 바뀔 때만 돈다. 로컬에서는 `web/`에서 `npm run check`와 `npm run build`로 같은 검사를 한다(`web/README.md`). Go 빌드·모듈·golangci-lint 캐시는 잡별 키로 main push에서만 저장하고 PR은 복원만 한다.
 
 ### 브라우저 스모크
 
