@@ -40,11 +40,14 @@ func isStreamOperation(id string) bool {
 type streamPolicy struct {
 	server *strictServer
 	header http.Header
+	// web marks a stream opened by a web cookie session; each check reads the
+	// same cookie again, so revocation and expiry end the stream either way.
+	web bool
 }
 
 func (p streamPolicy) Authorize(ctx context.Context, scope model.TenantScope, access work.ID,
 	permission observability.Permission, target observability.Target) error {
-	token, err := bearer(p.header)
+	token, err := p.server.repeatCredential(p.web, p.header)
 	if err != nil {
 		return err
 	}
@@ -139,7 +142,7 @@ func (s *strictServer) openStream(ctx context.Context, target observability.Targ
 	if r == nil {
 		return nil, errcode.PLATFORM001
 	}
-	var access observability.Authorizer = streamPolicy{server: s, header: r.Header}
+	var access observability.Authorizer = streamPolicy{server: s, header: r.Header, web: webSession(ctx)}
 	if page != nil {
 		page.policy = access
 		access = page

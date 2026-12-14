@@ -180,6 +180,9 @@ func catalog(doc *openapi3.T) (map[routeKey]operation, error) {
 			if err := checkExposure(entry, strict, contract, policy); err != nil {
 				return nil, fmt.Errorf("%s: %w", contract.OperationID, err)
 			}
+			if acceptsScheme(contract, humanCookieScheme) && (entry.surface != management || !acceptsScheme(contract, humanBearerScheme)) {
+				return nil, fmt.Errorf("%s: the web session cookie serves only management human-session operations", contract.OperationID)
+			}
 			if entry.surface == webhook && (method != http.MethodPost || path != webhookPath) {
 				return nil, errors.New("GitHub webhook contract does not match the raw-body route")
 			}

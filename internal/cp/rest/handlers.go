@@ -164,9 +164,21 @@ func (s *strictServer) startLogin(ctx context.Context, request server.StartLogin
 }
 
 func (s *strictServer) finishLogin(ctx context.Context, request server.FinishLoginRequestObject) (server.FinishLoginResponseObject, error) {
+	web := request.Body.SessionTransport != nil && *request.Body.SessionTransport == server.Cookie
+	// Refuse the cookie transport before the login challenge is spent.
+	if web {
+		if err := s.checkWebLogin(ctx); err != nil {
+			return nil, err
+		}
+	}
 	body, err := s.deps.FinishLogin(ctx, *request.Body)
 	body.PublicExposure = s.config.publicExposure()
-	return server.FinishLogin200JSONResponse{Body: body}, err
+	response := server.FinishLogin200JSONResponse{Body: body,
+		Headers: server.FinishLogin200ResponseHeaders{CacheControl: new("no-store")}}
+	if err == nil && web {
+		err = s.issueWebSession(&response)
+	}
+	return response, err
 }
 
 func (s *strictServer) createToken(ctx context.Context, request server.CreateTokenRequestObject) (server.CreateTokenResponseObject, error) {

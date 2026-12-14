@@ -145,7 +145,14 @@ func (s *strictServer) getSession(ctx context.Context, _ server.GetSessionReques
 	if s.deps.Identity == nil {
 		return nil, errcode.RES001
 	}
-	return server.GetSession200JSONResponse{Body: sessionStatus(authSession(ctx).session)}, nil
+	status := sessionStatus(authSession(ctx).session)
+	csrf, err := s.webCSRFToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	status.CsrfToken = csrf
+	return server.GetSession200JSONResponse{Body: status,
+		Headers: server.GetSession200ResponseHeaders{CacheControl: new("no-store")}}, nil
 }
 
 func (s *strictServer) reauthenticate(ctx context.Context, request server.ReauthenticateRequestObject) (server.ReauthenticateResponseObject, error) {
@@ -171,7 +178,14 @@ func (s *strictServer) logout(ctx context.Context, _ server.LogoutRequestObject)
 	if s.deps.Identity == nil {
 		return nil, errcode.RES001
 	}
-	return server.Logout204Response{}, s.deps.Identity.service.RevokeSession(ctx, authSession(ctx).token)
+	if err := s.deps.Identity.service.RevokeSession(ctx, authSession(ctx).token); err != nil {
+		return nil, err
+	}
+	var response server.Logout204Response
+	if webSession(ctx) {
+		response.Headers.SetCookie = clearedSessionCookie()
+	}
+	return response, nil
 }
 
 func (s *strictServer) startStepUp(ctx context.Context, request server.StartStepUpRequestObject) (server.StartStepUpResponseObject, error) {
