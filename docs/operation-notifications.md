@@ -47,7 +47,7 @@
 
 목록과 상세의 `lastDeliveryAt`과 `lastDeliveryStatus`는 시험과 자동 전송을 합쳐 가장 최근에 시작한 시각과 해당 시도의 결과를 표시한다. `pending`은 결과 미확정, `delivered`는 HTTP 성공, `failed`는 시도 실패다. 실패한 시도에 후속 재시도가 남아 있을 수 있다.
 
-같은 이름으로 수정할 때는 현재 `generation`을 `baseGeneration`으로 넣고 전체 설정을 다시 제출한다. `enabled: false`로 끄면 시험 계획도 만들 수 없다. 이 필드를 생략하면 새 채널은 활성화되고 기존 채널은 현재 상태를 유지한다. 인증이 필요하면 조직 범위에서 용도가 `notification`인 비밀 **버전 UUID**를 `credentialRef`에 넣는다. 이를 생략한 변경은 기존 자격 참조를 제거한다. 워커는 해당 버전의 값을 전송 중에만 `Authorization: Bearer …`로 사용한다. 목록과 상세에서 주소와 자격은 노출되지 않으므로 원래 설정은 따로 보관한다.
+같은 이름으로 수정할 때는 현재 `generation`을 `baseGeneration`으로 넣고 전체 설정을 다시 제출한다. `enabled: false`로 끄면 시험 계획도 만들 수 없다. 이 필드를 생략하면 새 채널은 활성화되고 기존 채널은 현재 상태를 유지한다. 인증이 필요하면 조직 범위에서 용도가 `notification`인 비밀 **버전 UUID**를 `credentialRef`에 넣는다([환경 변수와 시크릿](secrets.md)). 이를 생략한 변경은 기존 자격 참조를 제거한다. 워커는 해당 버전의 값을 전송 중에만 `Authorization: Bearer …`로 사용한다. 목록과 상세에서 주소와 자격은 노출되지 않으므로 원래 설정은 따로 보관한다.
 
 REST에서는 `POST /api/v1/organizations/{orgId}/notifications/plan`과 `POST /api/v1/organizations/{orgId}/notifications/{notificationId}/test/plan`으로 계획을 만든다. 적용 경로는 `POST /api/v1/change-plans/{planId}/apply`다. 각 요청에 별도 `Idempotency-Key`를 지정하고 같은 요청을 다시 보낼 때만 그 키를 재사용한다. 적용에는 검토한 digest의 강한 `If-Match`가 필요하다.
 

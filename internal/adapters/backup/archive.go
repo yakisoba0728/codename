@@ -39,6 +39,7 @@ type Manifest struct {
 	Signature       []byte
 	KeyFiles        *KeyFileManifest              `json:",omitempty"`
 	Database        *ports.BackupDatabaseEvidence `json:",omitempty"`
+	Volume          *ports.BackupVolumeEvidence   `json:",omitempty"`
 }
 
 func (m Manifest) signingInput() []byte {
@@ -60,6 +61,52 @@ type RestoreTarget interface {
 	Restore(context.Context, io.Reader) error
 }
 
+// VolumeSource writes a stopped named volume as a tar stream.
+type VolumeSource interface {
+	DumpVolume(context.Context, io.Writer) (ports.BackupVolumeEvidence, error)
+}
+
+// VolumeTarget restores a tar stream into a new named volume. PreflightVolume
+// reads a separate copy of the authenticated archive before anything is written.
+type VolumeTarget interface {
+	PreflightVolume(context.Context, io.Reader, ports.BackupVolumeEvidence) error
+	RestoreVolume(context.Context, io.Reader, ports.BackupVolumeEvidence) error
+}
+
+type dumper func(context.Context, io.Writer, *Manifest) error
+
+func databaseDump(source DumpSource) dumper {
+	if source == nil {
+		return nil
+	}
+	return func(ctx context.Context, out io.Writer, m *Manifest) (err error) {
+		if withEvidence, ok := source.(interface {
+			DumpWithEvidence(context.Context, io.Writer) (*ports.BackupDatabaseEvidence, error)
+		}); ok {
+			m.Database, err = withEvidence.DumpWithEvidence(ctx, out)
+			return err
+		}
+		return source.Dump(ctx, out)
+	}
+}
+
+func volumeDump(source VolumeSource) dumper {
+	if source == nil {
+		return nil
+	}
+	return func(ctx context.Context, out io.Writer, m *Manifest) error {
+		evidence, err := source.DumpVolume(ctx, out)
+		if err != nil {
+			return err
+		}
+		if !evidence.Valid() {
+			return ErrManifest
+		}
+		m.Volume = &evidence
+		return nil
+	}
+}
+
 type Archive struct {
 	objects Objects
 	dir     string
@@ -78,7 +125,7 @@ func NewArchive(objects Objects, dir string, maxSize int64) (*Archive, error) {
 
 func (a *Archive) Create(ctx context.Context, source DumpSource, installation work.ID, at time.Time,
 	recipientKey string, sign func([]byte) ([]byte, error)) (Manifest, error) {
-	return a.create(ctx, source, installation, nil, at, recipientKey, sign, nil)
+	return a.create(ctx, databaseDump(source), installation, nil, at, recipientKey, sign, nil)
 }
 
 func (a *Archive) CreateForOrganization(ctx context.Context, source DumpSource, installation, organization work.ID, at time.Time,
@@ -86,7 +133,17 @@ func (a *Archive) CreateForOrganization(ctx context.Context, source DumpSource, 
 	if organization == (work.ID{}) {
 		return Manifest{}, ErrManifest
 	}
-	return a.create(ctx, source, installation, &organization, at, recipientKey, sign, nil)
+	return a.create(ctx, databaseDump(source), installation, &organization, at, recipientKey, sign, nil)
+}
+
+// CreateVolume archives an organization's stopped named volume. The signed
+// manifest carries the volume evidence, so a CP restore refuses it.
+func (a *Archive) CreateVolume(ctx context.Context, source VolumeSource, installation, organization work.ID, at time.Time,
+	recipientKey string, sign func([]byte) ([]byte, error)) (Manifest, error) {
+	if organization == (work.ID{}) {
+		return Manifest{}, ErrManifest
+	}
+	return a.create(ctx, volumeDump(source), installation, &organization, at, recipientKey, sign, nil)
 }
 
 // CreateWithKeyFiles captures the two metadata files only after the database dump finishes.
@@ -95,7 +152,7 @@ func (a *Archive) CreateWithKeyFiles(ctx context.Context, source DumpSource, ins
 	if keys == nil {
 		return Manifest{}, ErrManifest
 	}
-	return a.create(ctx, source, installation, nil, at, recipientKey, sign, keys)
+	return a.create(ctx, databaseDump(source), installation, nil, at, recipientKey, sign, keys)
 }
 
 // CreateForOrganizationWithKeyFiles includes installation key metadata in the organization's CP backup.
@@ -104,14 +161,14 @@ func (a *Archive) CreateForOrganizationWithKeyFiles(ctx context.Context, source 
 	if organization == (work.ID{}) || keys == nil {
 		return Manifest{}, ErrManifest
 	}
-	return a.create(ctx, source, installation, &organization, at, recipientKey, sign, keys)
+	return a.create(ctx, databaseDump(source), installation, &organization, at, recipientKey, sign, keys)
 }
 
-func (a *Archive) create(ctx context.Context, source DumpSource, installation work.ID, organization *work.ID, at time.Time,
+func (a *Archive) create(ctx context.Context, dump dumper, installation work.ID, organization *work.ID, at time.Time,
 	recipientKey string, sign func([]byte) ([]byte, error), keys KeyFileSource) (Manifest, error) {
 	m := Manifest{Installation: installation, Organization: organization, CreatedAt: at.UTC()}
 	recipient, err := age.ParseHybridRecipient(recipientKey)
-	if source == nil || err != nil || sign == nil || installation == (work.ID{}) || !validTime(at) {
+	if dump == nil || err != nil || sign == nil || installation == (work.ID{}) || !validTime(at) {
 		return Manifest{}, ErrManifest
 	}
 	if err := ctx.Err(); err != nil {
@@ -121,9 +178,7 @@ func (a *Archive) create(ctx context.Context, source DumpSource, installation wo
 	err = a.withScratch(func(file *os.File) error {
 		digest := sha256.New()
 		bounded := &sizeWriter{dst: io.MultiWriter(file, digest), remaining: a.maxSize}
-		var err error
-		m.Database, err = encryptDump(ctx, source, recipient, bounded)
-		if err != nil {
+		if err := encryptDump(ctx, dump, recipient, bounded, &m); err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
@@ -131,6 +186,7 @@ func (a *Archive) create(ctx context.Context, source DumpSource, installation wo
 		}
 		m.Size = a.maxSize - bounded.remaining
 		digest.Sum(m.Digest[:0])
+		var err error
 		keyMember, err = archiveKeyMember(ctx, &m, recipient, keys)
 		if err != nil {
 			return err
@@ -261,23 +317,15 @@ func (a *Archive) LoadManifest(ctx context.Context, digest work.Digest, installa
 	return m, nil
 }
 
-func encryptDump(ctx context.Context, source DumpSource, recipient age.Recipient, out io.Writer) (*ports.BackupDatabaseEvidence, error) {
+func encryptDump(ctx context.Context, dump dumper, recipient age.Recipient, out io.Writer, m *Manifest) error {
 	writer, err := age.Encrypt(out, recipient)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var evidence *ports.BackupDatabaseEvidence
-	if withEvidence, ok := source.(interface {
-		DumpWithEvidence(context.Context, io.Writer) (*ports.BackupDatabaseEvidence, error)
-	}); ok {
-		evidence, err = withEvidence.DumpWithEvidence(ctx, writer)
-	} else {
-		err = source.Dump(ctx, writer)
+	if err := dump(ctx, writer, m); err != nil {
+		return err
 	}
-	if err != nil {
-		return nil, err
-	}
-	return evidence, writer.Close()
+	return writer.Close()
 }
 
 func (a *Archive) Verify(ctx context.Context, m Manifest, installation work.ID, key ed25519.PublicKey, recoveryKey secretvalue.Value) error {
@@ -286,10 +334,34 @@ func (a *Archive) Verify(ctx context.Context, m Manifest, installation work.ID, 
 
 func (a *Archive) Restore(ctx context.Context, m Manifest, installation work.ID, key ed25519.PublicKey,
 	recoveryKey secretvalue.Value, target RestoreTarget) error {
-	if target == nil {
+	if target == nil || m.Volume != nil {
 		return ErrManifest
 	}
 	return a.open(ctx, m, installation, key, recoveryKey, target, nil)
+}
+
+// RestoreVolume restores a signed volume archive only for the organization and
+// claim it was taken from. The target receives the evidence to verify against.
+func (a *Archive) RestoreVolume(ctx context.Context, m Manifest, installation, organization, claim work.ID,
+	key ed25519.PublicKey, recoveryKey secretvalue.Value, target VolumeTarget) error {
+	if target == nil || m.Volume == nil || m.Organization == nil || *m.Organization != organization ||
+		organization == (work.ID{}) || m.Volume.Claim != claim {
+		return ErrManifest
+	}
+	return a.open(ctx, m, installation, key, recoveryKey, volumeRestore{target, *m.Volume}, nil)
+}
+
+type volumeRestore struct {
+	target   VolumeTarget
+	evidence ports.BackupVolumeEvidence
+}
+
+func (r volumeRestore) PreflightRestore(ctx context.Context, archive io.Reader) error {
+	return r.target.PreflightVolume(ctx, archive, r.evidence)
+}
+
+func (r volumeRestore) Restore(ctx context.Context, archive io.Reader) error {
+	return r.target.RestoreVolume(ctx, archive, r.evidence)
 }
 
 // VerifiedKeyFiles returns the metadata from a signed and hash-verified archive.
@@ -312,7 +384,7 @@ func (a *Archive) VerifiedKeyFiles(ctx context.Context, m Manifest, installation
 // RestoreWithKeyFiles restores the two encrypted metadata files with the dump.
 func (a *Archive) RestoreWithKeyFiles(ctx context.Context, m Manifest, installation work.ID, key ed25519.PublicKey,
 	recoveryKey secretvalue.Value, target RestoreTarget, keys KeyFileTarget) error {
-	if target == nil || keys == nil || m.KeyFiles == nil {
+	if target == nil || keys == nil || m.KeyFiles == nil || m.Volume != nil {
 		return ErrManifest
 	}
 	return a.open(ctx, m, installation, key, recoveryKey, target, keys)

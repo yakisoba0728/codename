@@ -54,7 +54,6 @@ import {
   loadSnapshot,
   MAX_ITEMS,
   mergeOlder,
-  newestCursor,
   oldestAt,
   pageItems,
   PRESETS,
@@ -360,7 +359,6 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
   const [hasOlder, setHasOlder] = useState(page.truncated);
   const [dropped, setDropped] = useState(0);
   const [older, setOlder] = useState<{ status: "idle" | "loading" } | { status: "error"; error: unknown }>({ status: "idle" });
-  const snapshotCursor = useRef(page.cursor ?? newestCursor(pageItems(page)));
 
   // Scrolling: stay at the newest line while the reader is there; keep the place when older lines are added above.
   const scroller = useRef<HTMLDivElement>(null);
@@ -408,7 +406,7 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
   const stream = useRecordStream(
     {
       enabled: follow,
-      open: (cursor, signal) => followLogs(client, scope, query, cursor ?? snapshotCursor.current, signal),
+      open: (cursor, signal) => followLogs(client, scope, query, cursor, signal),
       onRecord,
       // The cursor fell out of retention: read the range again instead of showing a hole.
       onStale: () => reload(),

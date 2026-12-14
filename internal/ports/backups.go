@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/codename-dev/codename/internal/platform/work"
+	"github.com/codename-dev/codename/internal/ports/runtime"
 )
 
 type BackupResourceQuery struct {
@@ -110,6 +111,8 @@ type BackupDatabaseEvidence struct {
 	Rows              Digest
 	CheckpointSigning *BackupCheckpointKey `json:"-"`
 }
+
+type BackupVolumeEvidence = runtime.VolumeEvidence
 
 type BackupCheckpointKey struct {
 	Installation ID

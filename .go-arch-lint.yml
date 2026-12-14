@@ -257,6 +257,10 @@ components:
     in:
     - internal/domain/routing
     - internal/domain/routing/**
+  domain-compose:
+    in:
+    - internal/domain/compose
+    - internal/domain/compose/**
   domain-providers:
     in:
     - internal/domain/providers
@@ -1016,6 +1020,12 @@ deps:
     - ports
     - model
     - runtime-ports
+  domain-compose:
+    mayDependOn:
+    - domain-compose
+    - runtime-ports
+    canUse:
+    - yaml
   domain-providers:
     mayDependOn:
     - domain-providers

@@ -22,6 +22,7 @@ type exchange struct {
 	status int
 	body   string
 	check  func(*http.Request)
+	header http.Header
 }
 
 type scriptedEngine struct {
@@ -42,8 +43,12 @@ func (e *scriptedEngine) RoundTrip(req *http.Request) (*http.Response, error) {
 	if step.check != nil {
 		step.check(req)
 	}
+	header := step.header
+	if header == nil {
+		header = make(http.Header)
+	}
 	return &http.Response{
-		StatusCode: step.status, Body: io.NopCloser(strings.NewReader(step.body)), Header: make(http.Header),
+		StatusCode: step.status, Body: io.NopCloser(strings.NewReader(step.body)), Header: header,
 	}, nil
 }
 
