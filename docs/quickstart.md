@@ -104,10 +104,36 @@ echo '{"name":"production","baseGeneration":0}' \
 
 ## 5. 서버 추가
 
-워크로드 노드를 등록합니다. 관리 호스트에서 일회용 등록 토큰을 발급하고, 노드에서 `codename-agent install`로 접수한 다음, 관리 호스트에서 노드 터미널에 표시된 지문을 대조해 승인합니다.
+워크로드 노드를 등록합니다. 먼저 관리 호스트에서 서버와 배치 그룹을 만들고, 일회용 등록 토큰을 발급합니다. 이어서 노드에서 `codename-agent install`로 접수한 다음, 관리 호스트에서 노드 터미널에 표시된 지문을 대조해 승인합니다.
+
+### 서버와 배치 그룹 만들기
+
+`codename server add`는 서버와 그 Docker 배치 대상(Target)을 함께 만듭니다. `privateAddress`에는 관리 호스트와 에지가 닿을 수 있는 노드의 사설 IP를 넣습니다. 다른 사설망 공급자를 쓰는 경로는 [사설 네트워크](private-networking.md)를 보세요.
 
 ```bash
-# 관리 호스트: 서버 UUID와 대상 UUID는 `codename server list`, `codename target list`에서 확인
+jq -n '{name:"node-1", baseGeneration:0,
+        spec:{roles:["workload"], network:{provider:"byo", privateAddress:"10.0.0.11"}}}' \
+  | codename server add --org-id "$CODENAME_ORG" --dry-run --from-stdin -o json
+# 계획을 §4처럼 검토·적용한 뒤 서버 UUID를 SERVER_ID에 지정
+export SERVER_ID=$(codename server list --org-id "$CODENAME_ORG" -o json \
+  | jq -er '.items[] | select(.metadata.name=="node-1") | .metadata.uid')
+codename target list --org-id "$CODENAME_ORG" -o json     # 노드 설치에 쓸 TargetID: spec.serverRef가 이 서버인 항목의 metadata.uid
+```
+
+배치 그룹은 서버가 `Ready`가 되기 전에도 만들 수 있습니다. 그룹의 `targetRefs`에는 Target UUID가 아니라 **서버 UUID**를 `kind: Server`로 넣습니다.
+
+```bash
+jq -n --arg server "$SERVER_ID" \
+  '{name:"default", baseGeneration:0,
+    spec:{runtime:"docker", targetRefs:[{kind:"Server", uid:$server}]}}' \
+  | codename placement-group set --org-id "$CODENAME_ORG" --dry-run --from-stdin -o json
+# 계획을 검토·적용한 뒤 `placement-group list`에서 배치 그룹 UUID 확인
+```
+
+### 등록 토큰과 승인
+
+```bash
+# 관리 호스트: 서버 UUID는 위에서 지정한 SERVER_ID
 codename token create --kind enrollment --target-kind Server --target-id "$SERVER_ID" \
   --roles workload --ttl 10m --credential-file "$work/token" -o json
 
