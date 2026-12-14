@@ -18,6 +18,11 @@ Docker 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트롤 플�
 | `docs/` | 설치·운영·CLI·MCP 안내 |
 | `docs/design/` | 설계 원본. 결정 로그, PRD, 아키텍처, 보안, 구현 청사진, 설계 판정(`rulings/`) |
 
+## 사용 안내
+
+- 설치 순서: [컨트롤 플레인](docs/control-plane-install.md), [첫 관리자](docs/first-admin.md), [노드](docs/node-install.md), [첫 앱 배포](docs/first-deployment.md).
+- 공인 IP 없이 쓰기(알파 `preview`): [사설 접속과 터널 선택](docs/private-networking.md), [Cloudflare Tunnel로 앱 공개](docs/cloudflare-tunnel.md), [Tailscale로 서버 연결·관리](docs/tailscale.md).
+
 ## 개발
 
 - 검사와 시험 실행: [`docs/ci.md`](docs/ci.md). PR 검사 전체는 `make check`다.

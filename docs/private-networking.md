@@ -29,7 +29,7 @@
 설치 도구별로 지원하는 범위가 다릅니다.
 
 - `codename-server install control-plane`은 관리 API를 `https://127.0.0.1:7400`으로 고정합니다. 이 경로가 만드는 설치는 `local` 프로필이며 Tailscale 가입이나 공개 접속은 하지 않습니다([컨트롤 플레인 설치](control-plane-install.md#지원-범위와-한계)).
-- `lan`과 `tailscale` 프로필은 `codename-server init --access lan|tailscale`로 설치 행을 직접 만드는 경로에서 고릅니다. `tailscale` 프로필의 순서는 [Tailscale](tailscale.md#cp-관리-화면을-tailnet-으로-열기)에 있습니다.
+- `lan`과 `tailscale` 프로필은 `codename-server init --access lan|tailscale`로 설치 행을 직접 만드는 경로에서 고릅니다. `tailscale` 프로필의 순서는 [Tailscale](tailscale.md#cp-관리-화면을-tailnet으로-열기)에 있습니다.
 - 관리 출처(호스트 이름)는 설치할 때 정합니다. 설치한 뒤 바꾸는 절차는 아직 제공하지 않습니다(설계상 v0.3).
 
 ## 어떤 조합을 고를까
