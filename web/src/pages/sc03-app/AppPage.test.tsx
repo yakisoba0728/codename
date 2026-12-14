@@ -100,6 +100,28 @@ describe("SC-03 app", () => {
     expect(hrefs).toContain(`#/orgs/${ORG_ID}/servers/${SERVER_ID}`);
   });
 
+  it("counts the placements that can roll back, links to the release and keeps the command", async () => {
+    const p = await page();
+    const note = p.container.querySelector('[role="note"]') as HTMLElement;
+    expect(note.textContent).toContain("1개 배치를 이전 정상 리비전으로 되돌릴 수 있습니다");
+    expect(note.textContent).toContain("codename release rollback");
+    expect(note.querySelector("a")?.getAttribute("href")).toBe(
+      `#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/${APP_ID}/releases/${RELEASE_NEW}`,
+    );
+  });
+
+  it("offers no rollback command when no placement has an earlier healthy revision", async () => {
+    const p = await page({
+      [`GET ${APP_PATH}/releases`]: json({
+        items: [newRelease({ placements: [{ placementRef: PLACEMENT_API, activeRevision: REV_NEW, lastHealthyRevision: REV_NEW }] }), oldRelease()],
+      }),
+    });
+    const note = p.container.querySelector('[role="note"]') as HTMLElement;
+    expect(note.textContent).toContain("되돌릴 이전 정상 리비전이 기록된 배치가 없습니다");
+    expect(note.textContent).toContain("codename app deploy");
+    expect(p.text()).not.toContain("codename release rollback");
+  });
+
   it("is read-only: no control other than refresh, copy and navigation", async () => {
     const p = await page();
     const buttons = [...p.container.querySelectorAll("button")].map((b) => b.textContent);
