@@ -11,7 +11,7 @@ import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { useI18n } from "@/i18n/I18nProvider";
 import { navigate } from "@/router/navigation";
@@ -131,7 +131,7 @@ export function CommandPalette({ location }: { location: string }) {
           {isMac() ? "⌘K" : "Ctrl K"}
         </kbd>
       </Button>
-      <Sheet open={open} onOpenChange={change}>
+      <Dialog open={open} onOpenChange={change}>
         {open ? (
           <PaletteDialog
             query={query}
@@ -147,7 +147,7 @@ export function CommandPalette({ location }: { location: string }) {
             onClose={() => change(false)}
           />
         ) : null}
-      </Sheet>
+      </Dialog>
     </>
   );
 }
@@ -237,8 +237,7 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
   let offset = 0;
 
   return (
-    <SheetContent
-      side="top"
+    <DialogContent
       showCloseButton={false}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
@@ -249,12 +248,12 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
       onCloseAutoFocus={(event) => {
         if (navigated.current) event.preventDefault();
       }}
-      className="top-[8vh] mx-auto flex max-h-[min(34rem,84vh)] w-[calc(100%-1.5rem)] max-w-xl gap-0 overflow-hidden rounded-xl border p-0 data-[state=open]:duration-150 data-[state=closed]:duration-100"
+      className="top-[8vh] flex max-h-[min(34rem,84vh)] max-w-[calc(100%-1.5rem)] translate-y-0 flex-col gap-0 overflow-hidden rounded-xl p-0 data-[state=open]:duration-150 data-[state=closed]:duration-100 sm:max-w-xl"
     >
-      <SheetHeader className="sr-only p-0">
-        <SheetTitle>{t("palette.title")}</SheetTitle>
-        <SheetDescription>{t("palette.description")}</SheetDescription>
-      </SheetHeader>
+      <DialogHeader className="sr-only">
+        <DialogTitle>{t("palette.title")}</DialogTitle>
+        <DialogDescription>{t("palette.description")}</DialogDescription>
+      </DialogHeader>
       <div className="flex shrink-0 items-center gap-2 border-b px-3">
         <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -343,7 +342,7 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
         <Hint keys="Enter" label={t("palette.hintOpen")} />
         <Hint keys="Esc" label={t("palette.hintClose")} />
       </div>
-    </SheetContent>
+    </DialogContent>
   );
 }
 

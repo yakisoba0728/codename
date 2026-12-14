@@ -53,7 +53,7 @@ const ko = {
   "backups.colBucket": "버킷·접두어",
   "backups.colState": "검증 상태",
   "backups.colChecked": "마지막 확인",
-  "backups.colUsedBy": "쓰는 곳",
+  "backups.colUsedBy": "사용처",
   "backups.stateVerified": "검증됨",
   "backups.stateStale": "오래된 검증",
   "backups.stateUnverified": "검증 안 됨",

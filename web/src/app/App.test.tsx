@@ -178,7 +178,8 @@ describe("app shell", () => {
       else expect(app.container.querySelector(".exposure"), hash).not.toBeNull();
       app.root.unmount();
     }
-  });
+    // Renders every screen in one test, so it needs more than the 5 s default on a busy runner.
+  }, 30_000);
 
   it("shows a not-found page for unknown routes", async () => {
     const app = await renderApp({ hash: "#/nope", routes: signedInRoutes(), session: signedInDevSession() });

@@ -29,7 +29,6 @@ import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { Link } from "@/router/Link";
 import { navigate } from "@/router/navigation";
-import { securityCli } from "./commands";
 import {
   auditQuery,
   hasAuditFilters,
@@ -37,9 +36,10 @@ import {
   parseAuditFilters,
   subjectRoute,
   toRange,
-  type AuditEntry,
   type AuditFilters,
 } from "./security";
+import type { AuditEntry } from "@/api/types";
+import { securityCli } from "@/lib/cli";
 
 /** The CLI takes full timestamps, so a plain date becomes the same UTC range the page queries. */
 function commandFilters(filters: AuditFilters) {
@@ -253,7 +253,7 @@ function AuditRow({ org, entry }: { org: string; entry: AuditEntry }) {
       </TableCell>
       <TableCell>{entry.actorRef ? <Ident value={entry.actorRef} className="max-w-[14ch]" /> : <span className="text-muted-foreground">{t("audit.noActor")}</span>}</TableCell>
       <TableCell>
-        <UntrustedText text={entry.action} source="audit" mono truncate className="max-w-[14rem] text-[0.8125rem]" />
+        <UntrustedText text={entry.action} source="audit" mono truncate className="max-w-[10rem] text-[0.8125rem]" />
       </TableCell>
       <TableCell>
         {entry.subjectRef ? (
@@ -286,12 +286,12 @@ function AuditRow({ org, entry }: { org: string; entry: AuditEntry }) {
           ) : null}
           {entry.toolName ? (
             <li>
-              <UntrustedText text={entry.toolName} source="audit" mono truncate className="max-w-[18rem]" />
+              <UntrustedText text={entry.toolName} source="audit" mono truncate className="max-w-[10rem]" />
             </li>
           ) : null}
           {entry.inputDigest ? (
             <li>
-              <Ident value={entry.inputDigest} className="max-w-[18ch]" />
+              <Ident value={entry.inputDigest} className="max-w-[12ch]" />
             </li>
           ) : null}
           {entry.count !== undefined ? <li>{t("audit.failures", { count: formatNumber(entry.count) })}</li> : null}
@@ -305,7 +305,7 @@ function AuditRow({ org, entry }: { org: string; entry: AuditEntry }) {
           ) : null}
           {pathIds.map(([key, value]) => (
             <li key={key}>
-              <UntrustedText text={`${key}=${value}`} source="audit" mono truncate className="max-w-[18rem]" />
+              <UntrustedText text={`${key}=${value}`} source="audit" mono truncate className="max-w-[10rem]" />
             </li>
           ))}
           {!entry.code && !entry.toolName && !entry.inputDigest && entry.count === undefined && !entry.planRef && pathIds.length === 0 ? (

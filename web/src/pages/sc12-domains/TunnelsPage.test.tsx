@@ -3,7 +3,7 @@ import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { ORG_ID } from "../../../test/fixtures";
 import { TunnelsPage } from "./TunnelsPage";
-import { ACCOUNTS_PATH, TUNNELS_PATH, TUNNEL_ID, accountWith, tunnelWith } from "./testing";
+import { ACCOUNTS_PATH, TUNNELS_PATH, TUNNEL_ID, accountWith, tunnelWith } from "../../../test/fixtures";
 
 const render = (routes: Parameters<typeof renderPage>[1]["routes"]) =>
   renderPage(<TunnelsPage params={{ org: ORG_ID }} query={{}} />, { routes });
@@ -65,7 +65,7 @@ describe("SC-12 tunnel list", () => {
   it("shows the error code and retries", async () => {
     let fail = true;
     const page = await render({
-      [TUNNELS_PATH]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })),
+      [TUNNELS_PATH]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })),
       [ACCOUNTS_PATH]: json({ items: [] }),
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-SYS-002");

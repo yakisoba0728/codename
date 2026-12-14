@@ -45,6 +45,8 @@ type productConfig struct {
 	WorkerSocket, GatewaySocket               cpipc.Endpoint
 	EdgeRelay                                 *cpipc.Endpoint
 	EnrollmentLookupSocket                    cpipc.Endpoint
+	// MetricsAddress optionally serves operator /metrics on a loopback address.
+	MetricsAddress string
 }
 
 func runProductRole(ctx context.Context, role, configPath string) error {
@@ -57,6 +59,11 @@ func runProductRole(ctx context.Context, role, configPath string) error {
 		roleConfig.DatabaseDSNFile == "" {
 		return errProductConfig
 	}
+	metrics, err := startOperatorMetrics(ctx, role, roleConfig.MetricsAddress)
+	if err != nil {
+		return err
+	}
+	defer metrics.Close()
 	rawDSN, err := config.ReadPrivate(roleConfig.DatabaseDSNFile)
 	if err != nil {
 		return errProductConfig

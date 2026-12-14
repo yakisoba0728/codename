@@ -21,9 +21,9 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
-import { domainCli } from "./commands";
 import { providerName } from "./parts";
 import { isRotating, loadTunnels, sortTunnels } from "./tunnels";
+import { domainCli } from "@/lib/cli";
 
 export function TunnelsPage({ params }: PageProps<"tunnels">) {
   const { client } = useAppContext();

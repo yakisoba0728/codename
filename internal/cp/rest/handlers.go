@@ -85,6 +85,7 @@ type strictServer struct {
 	server.UnexposedStrictServer
 	config               Config
 	deps                 Dependencies
+	streams              *streamLimiter
 	tailnetJoinAvailable bool
 	webhookAvailable     bool
 }

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { approvalCli } from "./commands";
 import {
   countByState,
   digestMatches,
@@ -12,8 +11,7 @@ import {
   stateOf,
   subjectLink,
 } from "./approvals";
-import { approval, APPROVAL_ID, APP_ID, DIGEST, NOW, plan } from "./approvals.fixtures";
-import { ORG_ID } from "../../../test/fixtures";
+import { approval, APPROVAL_APP_ID as APP_ID, APPROVAL_NOW as NOW, changePlan as plan } from "../../../test/fixtures";
 
 const PAST = "2026-12-15T02:00:00Z";
 const FUTURE = "2026-12-15T04:00:00Z";
@@ -103,26 +101,5 @@ describe("plan helpers", () => {
     expect(digestMatches(approval(), plan())).toBe(true);
     expect(digestMatches(approval(), plan({ digest: `sha256:${"cd".repeat(32)}` }))).toBe(false);
     expect(digestMatches(approval(), undefined)).toBe(true);
-  });
-});
-
-describe("CLI commands", () => {
-  it("builds approve and deny with the reviewed digest as a strong ETag", () => {
-    expect(approvalCli.approve(APPROVAL_ID, ORG_ID, DIGEST)).toBe(
-      `codename approval approve ${APPROVAL_ID} --org-id ${ORG_ID} --if-match '"${DIGEST}"'`,
-    );
-    expect(approvalCli.deny(APPROVAL_ID, ORG_ID, DIGEST)).toContain("codename approval deny ");
-    expect(approvalCli.show(APPROVAL_ID, ORG_ID)).toBe(`codename approval show ${APPROVAL_ID} --org-id ${ORG_ID} -o json`);
-    expect(approvalCli.applyWithApproval("00000000-0000-4000-8000-000000000902", APPROVAL_ID, DIGEST)).toBe(
-      `codename plan apply 00000000-0000-4000-8000-000000000902 --if-match '"${DIGEST}"' --approval-ref ${APPROVAL_ID}`,
-    );
-    expect(approvalCli.list(ORG_ID)).toBe(`codename approval list --org-id ${ORG_ID}`);
-  });
-
-  it("replaces anything that is not a UUID or digest with a placeholder", () => {
-    const hostile = "x'; rm -rf / #";
-    const command = approvalCli.approve(hostile, hostile, hostile);
-    expect(command).toBe(`codename approval approve <approval-id> --org-id <org-id> --if-match '"<digest>"'`);
-    expect(approvalCli.applyWithApproval(hostile, hostile, "sha256:short")).toContain("<plan-id>");
   });
 });

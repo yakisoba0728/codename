@@ -8,6 +8,7 @@ import { createClient } from "../src/api/client";
 import { I18nProvider } from "../src/i18n/I18nProvider";
 import type { Session } from "../src/session/types";
 import { createDevBearerSession } from "../src/session/dev-bearer";
+import { assertAccessible } from "./a11y";
 import { fakeFetch, type Reply } from "./fake-fetch";
 import { access, org, ORG_ID, sessionStatus } from "./fixtures";
 
@@ -26,6 +27,9 @@ export interface Rendered {
 }
 
 async function mount(ui: ReactNode): Promise<Rendered> {
+  // A test may mount several pages; check and drop the earlier one so the document keeps one page (one h1).
+  assertAccessible(document.body);
+  document.body.replaceChildren();
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);

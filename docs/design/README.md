@@ -235,6 +235,7 @@ v0.1 범위에서 정본이 정한 제약이다. 결함이 아니다. 풀려면 
 | [N9 채택 적용의 관측 저장 대기](rulings/n9-transition-review.md) | `product-k3s-transition` 간헐 `422 E-RUN-002`의 원인은 K-3 하한(하트비트로 `signer`에 바로 커밋)과 서명 관측 저장(수신함 → `worker`) 사이 구간이다. 하한 미달의 닫힌 실패는 정본 그대로, 저장 지연만으로 서명된 적용이 거부되는 것은 가용성 결함. `api`가 그 조건 하나만 실패할 때 요청 한도(15초) 안에서 검토를 다시 요청하고, 끝까지 없으면 계획·일회 MFA를 소비하지 않는 `retryable: true`로 답함. 구현 요구 R-1~R-3. 새 결정·OpenAPI·DDL 변경 없음 |
 | [후속 잔여 묶음 wave3](rulings/wave3-residuals.md) | 다섯 가지를 정함. ① 코드 없는 `Failed`는 CLI에서 「코드 없음」과 종결 작업 문서로 보이고 종료 8이다. ② 수신함 256 KiB 초과는 거부 종료(`inbox-frame-too-large`)이고, 노드 보고는 만들 때 256 KiB 안이다. DB 역할 불일치는 기동 점검으로 막는다. ③ 미분류 dispatch 오류는 고정 라벨로 남기고, 취소 뒤 서명 거부는 `E-WORK-003`이다. ④ 정리 재발행은 미수락 입증 뒤이고, 잔여 인스턴스는 조건 `RetainedInstances`(OpenAPI 변경 없음)로 보인다. ⑤ hello 저널 스키마는 협상 값이고, 로그 소켓은 경로를 설정했을 때만 켜진다 |
 | [웹 UI v0.2 1차](rulings/web-ui-v02.md) | 웹 세션은 `__Host-` `HttpOnly` 쿠키와 CSRF·Origin이다(메모리 Bearer는 개발 전용). `api`가 관리 출처에서 내장 번들을 nonce CSP·`frame-ancestors 'none'`으로 제공한다. SC-11 첫 관리자는 설치 호스트 전용이고, NDJSON은 쿠키와 Fetch Metadata로 지키며 티켓이 없다. 생성기 전용 npm 예외 2건은 허용한다. main 승격 조건은 OpenAPI·청사진 동기화, 웹 CI 잡, SEC-REQ-012·028 브라우저 시험이다 |
+| [v0.4 PR 프리뷰](rulings/pr-previews-v04.md) | 정본이 열어 둔 것만 정함. 웹훅은 신호이고 공급자에서 다시 읽은 PR 상태로 전이하며 순서는 읽기 전에 받은 PR별 조회 펜스다. 같은 저장소·승인 브랜치 대상만 받는다. PR마다 후보 세대를 두고, 배포는 (세대, head)가 현재와 같을 때만, 정리는 자기 세대 이하 자원만 지운다. TTL 기준·기본값, 만료 뒤 재개, 호스트 길이 초과, 접근 세대는 사용자 확인 필요 |
 
 ## 산출물과 결정 기준
 

@@ -3,7 +3,7 @@
 import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/errors";
 import { collectPages, type Collected } from "../api/paging";
-import type { AccessStatus, MFAInput, Organization, Schemas, SessionIssued, SessionStatus } from "../api/types";
+import type { AccessStatus, LoginInput, MFAChallenge, MFAInput, Organization, SessionIssued, SessionStatus } from "../api/types";
 import type { Session } from "../session/types";
 
 /** Everything the shell needs once a session is confirmed. */
@@ -31,7 +31,7 @@ export async function loadSignedIn(client: ApiClient, session: Session, signal: 
   return { session: status, access, orgs };
 }
 
-export function startLogin(client: ApiClient, input: Schemas["LoginInput"]): Promise<Schemas["MFAChallenge"]> {
+export function startLogin(client: ApiClient, input: LoginInput): Promise<MFAChallenge> {
   return client.post("/api/v1/auth/login", { body: input });
 }
 
