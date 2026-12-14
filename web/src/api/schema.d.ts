@@ -5028,7 +5028,7 @@ export interface components {
         /** @description 표시용 메시지 언어 선택. */
         AcceptLanguage: string;
         /** @description 허용 GitHub App 사건. */
-        GitHubEvent: "push" | "ping";
+        GitHubEvent: "push" | "ping" | "pull_request";
         /** @description 중복 수락을 막는 전달 ID. */
         GitHubDelivery: components["schemas"]["UID"];
         /** @description 정규화 전 요청 바이트에 대한 서명. */

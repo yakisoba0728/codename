@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,6 +58,9 @@ func rawWebhook(receive ReceiveWebhook, bodyTimeout time.Duration) http.HandlerF
 	}
 }
 
+// githubEvents are the deliveries the inbox stores; the worker verifies each by type.
+var githubEvents = []string{"ping", "push", "pull_request"}
+
 func readGitHubDelivery(w http.ResponseWriter, r *http.Request, bodyTimeout time.Duration) (ports.GitHubDelivery, error) {
 	var delivery ports.GitHubDelivery
 	headers := r.Header
@@ -79,7 +83,7 @@ func readGitHubDelivery(w http.ResponseWriter, r *http.Request, bodyTimeout time
 	}
 	delivery.DeliveryID, err = work.ParseID(strings.ToLower(headers.Get("X-GitHub-Delivery")))
 	delivery.Event = headers.Get("X-GitHub-Event")
-	if err != nil || (delivery.Event != "ping" && delivery.Event != "push") {
+	if err != nil || !slices.Contains(githubEvents, delivery.Event) {
 		return delivery, errcode.REQ001
 	}
 	delivery.Signature = headers.Get("X-Hub-Signature-256")

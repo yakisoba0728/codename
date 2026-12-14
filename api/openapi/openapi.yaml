@@ -8271,6 +8271,7 @@ components:
         enum:
         - push
         - ping
+        - pull_request
     GitHubDelivery:
       name: X-GitHub-Delivery
       in: header
