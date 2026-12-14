@@ -52,7 +52,11 @@ CI의 `web` 잡도 같은 명령을 돈다. 추가로 다시 빌드해 두 결�
 - **프록시.** CP는 관리 출처와 같은 Host·Origin만 받는다(`internal/cp/rest/middleware/origin.go`). 개발 프록시가 Host와 Origin을 `CODENAME_API_ORIGIN`으로 바꿔 보낸다. `X-Forwarded-*`는 붙이지 않는다.
 - **개발 세션.** 개발 서버에서는 세션 토큰을 탭 메모리에 두고 `Authorization: Bearer`로 보낸다(`src/session/dev-bearer.ts`). 새로 고치면 다시 로그인한다.
 - **코드 수정.** React Fast Refresh 플러그인은 쓰지 않는다. 대신 `main.tsx`가 수정된 모듈 아래의 앱을 다시 그린다. 세션 객체는 React 밖에 있으므로 로그인이 유지되고, 화면 상태만 초기화된다.
-- **출하 빌드.** 쿠키 세션만 쓴다(`src/session/cookie.ts`). `finishLogin`에 `sessionTransport: cookie`를 보내고, 응답의 `csrfToken`을 상태 변경 요청의 `X-CSRF-Token`으로 보낸다. 이 필드들은 아직 OpenAPI에 없다(R-6 1, `src/api/pending-contract.ts`). 그래서 지금 CP에서는 출하 빌드로 로그인할 수 없다.
+- **출하 빌드.** 쿠키 세션만 쓴다(`src/session/cookie.ts`, 판정 R-1).
+  - `finishLogin`에 `sessionTransport: cookie`를 보낸다. CP는 `__Host-codename-session` `HttpOnly` 쿠키를 설정하고, 본문에는 세션 토큰 대신 `csrfToken`만 싣는다.
+  - 모든 요청에 `X-Codename-Client: web`과 `credentials: same-origin`이 붙는다. 상태 변경 요청(로그아웃 포함)에는 `X-CSRF-Token`이 붙는다.
+  - 새로 고치면 쿠키는 남고 메모리의 CSRF 토큰은 사라진다. 앱이 처음 부르는 `getSession`이 쿠키 세션에만 `csrfToken`을 다시 돌려준다.
+  - CP는 관리 출처의 같은 출처 요청에서만 쿠키를 발급하고 받는다. 그래서 출하 빌드는 CP가 관리 출처에서 서빙할 때 로그인된다. 개발 프록시(`npm run dev`)와 목 API는 개발 Bearer를 쓴다.
 
 ## 개발용 목 API
 
@@ -65,7 +69,7 @@ $ npm run dev:mock -- --host 0.0.0.0                 # 다른 기기에서 볼 �
 $ CODENAME_MOCK_SCENARIO="latency=800&exposure=public" npm run dev:mock
 ```
 
-- **로그인.** 계정·비밀번호·TOTP는 아무 값이나 된다. 오류 화면을 보려면 비밀번호 `wrong`, TOTP `000000`을 넣는다(`E-AUTH-001`). 세션은 개발 Bearer(`mock-session-…`)이고, 새로 고치면 다시 로그인한다.
+- **로그인.** 계정·비밀번호·TOTP는 아무 값이나 된다. 오류 화면을 보려면 비밀번호 `wrong`, TOTP `000000`을 넣는다(`E-AUTH-001`). 세션은 개발 Bearer(`mock-session-…`)이고, 새로 고치면 다시 로그인한다. 목은 관리 출처가 아니므로 `sessionTransport: cookie`는 CP처럼 `E-AUTH-002`로 거부한다.
 - **계약.** 경로·쿼리·페이지 넘김(`pageSize` 1~100, `pageToken`/`nextPageToken`, 목록·필터에 묶인 토큰, 다른 목록의 토큰은 `E-REQ-002`)·응답 본문·problem+json(`type`·`title`·`code`·`requestId`·`retryable`, 401의 `WWW-Authenticate`, 429·503의 `Retry-After`)·NDJSON(LF로 끝나는 `StreamRecord`, `end` 레코드)을 OpenAPI대로 따른다. 없는 대상과 목에 없는 작업은 404 `E-RES-001`이다.
 - **고쳐도 끊기지 않는다.** `dev/mock`을 고치면 Vite가 서버를 다시 띄운다. 목이 발급한 토큰은 재시작 뒤에도 받으므로 로그인이 유지된다. 시나리오는 시작값으로 돌아간다.
 - **출하되지 않는다.** `vite.config.ts`가 mock 모드의 `vite serve`에서만 `dev/mock/plugin.ts`를 불러온다. `src/`·`test/`에서 `dev/mock`을 가져오면 `check-source`가, 번들에 들어가면 번들 가드와 `check-dist`가 실패한다.
