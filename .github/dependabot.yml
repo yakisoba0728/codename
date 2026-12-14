@@ -8,6 +8,14 @@ updates:
       go-modules:
         patterns: ['*']
     open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      web:
+        patterns: ['*']
+    open-pull-requests-limit: 5
   - package-ecosystem: github-actions
     directory: /
     schedule:
