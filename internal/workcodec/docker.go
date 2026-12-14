@@ -16,10 +16,11 @@ const (
 	dockerRevision          = work.DockerRevisionCapability
 	DockerServingCapability = "docker-serving-revisions"
 	DockerVolumeCapability  = "docker-volume-revisions"
+	DockerTmpfsCapability   = "docker-workload-tmpfs"
 )
 
 func DockerCompatibility() Compatibility {
-	return Compatibility{Version: HeldRetryWorkloadVersion, Protocol: 1, MinProtocol: 1, JournalSchema: 1, Capabilities: []string{dockerRevision, work.CapabilityRestart, DockerServingCapability, DockerVolumeCapability}}
+	return Compatibility{Version: HeldRetryWorkloadVersion, Protocol: 1, MinProtocol: 1, JournalSchema: 1, Capabilities: []string{dockerRevision, work.CapabilityRestart, DockerServingCapability, DockerVolumeCapability, DockerTmpfsCapability}}
 }
 
 func DockerActions() map[work.ActionKind]ActionRequirement {

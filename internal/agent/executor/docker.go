@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -88,6 +89,12 @@ func (b DockerRevisionBinder) revision(wire *workcodec.SignedEnvelope, key work.
 	placement.Docker.Availability = settings.GetAvailability()
 	if placement.Docker.Volumes, err = bindDockerVolumes(input.GetVolumes(), b.Target.TargetID, placement.Docker.Availability, legacy); err != nil {
 		return runtime.DockerAction{}, err
+	}
+	if tmpfs := settings.GetTmpfsPaths(); len(tmpfs) != 0 {
+		if legacy {
+			return runtime.DockerAction{}, workcodec.ErrWorkDenied
+		}
+		placement.Docker.Tmpfs = slices.Sorted(slices.Values(tmpfs))
 	}
 	return runtime.NewDockerAction(placement)
 }
@@ -182,7 +189,7 @@ func unsupportedDockerSettings(wire *workcodec.SignedEnvelope) bool {
 	return settings.GetCpuRequestMillis() != 0 || settings.GetCpuLimitMillis() != 0 ||
 		settings.GetMemoryRequestBytes() != 0 || settings.GetMemoryLimitBytes() != 0 ||
 		len(settings.GetRequiredNodeLabels()) != 0 || len(settings.GetEnvironment()) != 0 || settings.GetReadiness() != nil || settings.GetLiveness() != nil ||
-		settings.GetStartup() != nil || len(settings.GetTmpfsPaths()) != 0 || !validDockerAvailability(settings.GetAvailability())
+		settings.GetStartup() != nil || !validDockerAvailability(settings.GetAvailability())
 }
 
 func validDockerAvailability(value string) bool {
