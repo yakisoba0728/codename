@@ -24,7 +24,8 @@ export function EmptyState({ children, command, icon: Icon = Inbox, compact = fa
         <EmptyDescription className="text-foreground/80">{children}</EmptyDescription>
       </EmptyHeader>
       {command ? (
-        <EmptyContent>
+        // A command with scope flags is long: give it room and wrap it from the left, not balanced and centered.
+        <EmptyContent className="max-w-2xl text-left text-wrap">
           <Command>{command}</Command>
         </EmptyContent>
       ) : null}
