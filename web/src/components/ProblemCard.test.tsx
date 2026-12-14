@@ -54,7 +54,7 @@ describe("ProblemCard retry", () => {
       problem(403, "E-AUTH-003", "forbidden", { remedies: [{ action: "grant-role" }] }),
     );
     const card = await render(error);
-    expect(card.textContent).toContain("같은 요청은 같은 결과를 냅니다. 아래 조치를 먼저 합니다.");
+    expect(card.textContent).toContain("같은 요청은 같은 결과를 냅니다. 위 조치를 먼저 합니다.");
   });
 
   it("treats a network error and a plain Error as retryable", async () => {
