@@ -84,6 +84,7 @@
     require-trusted-types-for 'script'
     ```
 
+  - (2026-12-14 2차 보충으로 개정: `style-src 'self' 'nonce-<n>'`. `<n>`은 같은 응답의 `script-src` nonce다.)
   - 함께 보내는 헤더는 다음과 같다.
     - `X-Frame-Options: DENY`
     - `X-Content-Type-Options: nosniff`
@@ -93,7 +94,7 @@
 - **정적 파일.**
   - 해시 이름이므로 `immutable` 캐시를 쓴다.
   - API 응답과 정적 응답 모두 `frame-ancestors 'none'`(또는 `X-Frame-Options: DENY`)을 싣는다.
-- **번들 규칙.** 인라인 스크립트·스타일·`eval`이 없어야 한다. 빌드 산출물 검사로 확인한다.
+- **번들 규칙.** 인라인 스크립트·스타일·`eval`이 없어야 한다. 빌드 산출물 검사로 확인한다. (2026-12-14 2차 보충으로 개정: 실행 중에 nonce를 달고 들어가는 Radix의 `<style>` 하나만 예외다)
 
 ## 판정 3. SC-11 웹 첫 관리자 등록
 
@@ -150,7 +151,7 @@
 
 - `check-licenses.mjs`의 `REVIEWED`는 경로와 정확한 버전으로 둔다. 지금 그대로다. 버전이 바뀌면 다시 심사한다.
 - `dist/` 산출물과 소스맵에 `argparse`·`type-fest` 코드나 경로가 없어야 한다. 빌드 뒤 검사로 확인한다.
-- 런타임 `dependencies` 0을 유지한다. (2026-12-14 보충으로 개정: 정확히 `react`·`react-dom`·`scheduler`)
+- 런타임 `dependencies` 0을 유지한다. (2026-12-14 보충으로 개정: 정확히 `react`·`react-dom`·`scheduler`. 같은 날 2차 보충으로 다시 개정: `web/scripts/runtime-packages.json`의 목록)
 - 빌드 도구 목록(`DEPENDENCIES.md`)에 두 예외와 사유를 적는다.
 
 ## main 승격 조건
@@ -248,7 +249,7 @@
 - (b)는 수백 개 개발 의존성의 코드를 릴리스 서명 환경에서 실행한다.
 
 **SBOM.**
-- 번들은 런타임 의존성 0인 자사 코드다. 그래서 제품 SBOM에는 자사 구성요소 하나로 적는다. 적는 값은 번들 해시와 원본 커밋이다. (2026-12-14 보충으로 개정: React 세 패키지의 이름·버전·라이선스를 함께 적는다)
+- 번들은 런타임 의존성 0인 자사 코드다. 그래서 제품 SBOM에는 자사 구성요소 하나로 적는다. 적는 값은 번들 해시와 원본 커밋이다. (2026-12-14 보충으로 개정: React 세 패키지의 이름·버전·라이선스를 함께 적는다. 같은 날 2차 보충으로 다시 개정: 번들에 들어간 런타임 패키지 전체와 스타일시트 원천)
 - 빌드 도구(npm 패키지·Node 버전)는 빌드 도구 목록에서 추적한다. golangci-lint와 같은 처리다.
 - CI 대조가 「커밋된 번들 = 그 커밋의 소스를 고정 도구로 빌드한 결과」를 보장하므로, 출처 기록이 성립한다.
 
@@ -296,20 +297,20 @@
 
 ### R-5 개정(런타임 의존성)
 
-- 런타임 `dependencies`는 정확히 `react`·`react-dom`이다. 여기에 `react-dom`이 끌어오는 `scheduler`까지 셋이다. 셋 다 MIT다.
-- 그 밖의 런타임 의존성은 새 판정 없이 더하지 않는다. 라우터, 상태 관리, 데이터 패칭, UI 키트, CSS-in-JS가 모두 해당한다.
+- 런타임 `dependencies`는 정확히 `react`·`react-dom`이다. 여기에 `react-dom`이 끌어오는 `scheduler`까지 셋이다. 셋 다 MIT다. (2026-12-14 2차 보충으로 개정: UI 키트와 Pretendard를 더했다)
+- 그 밖의 런타임 의존성은 새 판정 없이 더하지 않는다. 라우터, 상태 관리, 데이터 패칭, UI 키트, CSS-in-JS가 모두 해당한다. (2026-12-14 2차 보충으로 개정: UI 키트는 2차 보충의 목록만 허용한다. 나머지는 그대로다)
 - 셋도 버전을 정확히 고정하고, `package-lock.json`의 레지스트리 무결성 값을 확인한다.
 - 생성기 전용 예외 2건(`argparse@2.0.1`, `type-fest@4.41.0`)의 조건은 그대로다.
 - 개발 도구에도 같은 라이선스 기준을 적용한다. 기준 밖 패키지는 도입 전에 따로 심사한다.
-  - Vite 8은 `lightningcss`(MPL-2.0)를 필수로 끌어온다. 그래서 Vite 7을 쓴다.
+  - Vite 8은 `lightningcss`(MPL-2.0)를 필수로 끌어온다. 그래서 Vite 7을 쓴다. (2026-12-14 2차 보충으로 개정: `lightningcss@1.33.0`은 Tailwind CSS의 빌드 전용 예외로 허용했다. Vite 7은 그대로 쓰고, Vite 8은 따로 심사한다)
   - React 플러그인의 Babel 경로는 `caniuse-lite`(CC-BY-4.0)를 끌어온다. 그래서 플러그인 없이 Vite 내장 JSX 변환을 쓴다.
 - **SBOM.** 2026-12-08 보충의 「번들은 런타임 의존성 0인 자사 코드」를 고친다.
-  - 제품 SBOM에는 번들 구성요소(해시·원본 커밋)와 함께 `react`·`react-dom`·`scheduler`의 이름·버전·라이선스를 적는다.
-  - 번들에는 React의 MIT 고지(`@license` 주석)를 남긴다.
+  - 제품 SBOM에는 번들 구성요소(해시·원본 커밋)와 함께 `react`·`react-dom`·`scheduler`의 이름·버전·라이선스를 적는다. (2026-12-14 2차 보충으로 개정: 번들에 들어간 런타임 패키지 전체)
+  - 번들에는 React의 MIT 고지(`@license` 주석)를 남긴다. (2026-12-14 2차 보충으로 개정: 고지는 `assets/third-party-licenses-<hash>.txt`에 모은다)
 
 ### CSP·Trusted Types와 React
 
-R-2의 CSP는 그대로다. React로 이 정책을 지키는 조건은 다음과 같다.
+R-2의 CSP는 그대로다(2026-12-14 2차 보충으로 개정: `style-src`에 nonce). React로 이 정책을 지키는 조건은 다음과 같다.
 
 - **`dangerouslySetInnerHTML` 금지.**
   - React가 `innerHTML`에 문자열을 넣는 경로는 이 속성과 JSX `<script>` 렌더링 둘뿐이다.
@@ -317,7 +318,7 @@ R-2의 CSP는 그대로다. React로 이 정책을 지키는 조건은 다음과
 - **JSX 요소 금지.** `<script>`·`<style>`·`<link>`·`<iframe>`·`<object>`·`<embed>`·`<base>`를 쓰지 않는다.
 - **함수형 폼 `action` 금지.** React 19는 이때 `javascript:` URL을 속성에 넣는다. 폼은 `onSubmit`으로 처리한다.
 - **`style` 속성(prop)은 허용한다.** React는 CSSOM(`element.style`)으로 값을 넣으므로 `style-src 'self'`에 걸리지 않는다. 그래도 스타일은 되도록 CSS 파일의 클래스로 둔다.
-- **CSS-in-JS 금지.** 실행 중에 `<style>`을 넣으므로 `style-src 'self'`와 맞지 않는다. 스타일은 Vite가 해시 이름 파일로 내보내는 일반 CSS와 CSS 모듈만 쓴다.
+- **CSS-in-JS 금지.** 실행 중에 `<style>`을 넣으므로 `style-src 'self'`와 맞지 않는다. 스타일은 Vite가 해시 이름 파일로 내보내는 일반 CSS와 CSS 모듈만 쓴다. (2026-12-14 2차 보충으로 개정: 스타일은 Tailwind CSS가 만드는 해시 이름 파일이다. 실행 중 `<style>`은 Radix 스크롤 잠금이 nonce를 달고 넣는 하나만 허용한다. CSS-in-JS 금지는 그대로다)
 - **`eval`·`new Function` 없음.** React 출하 빌드에는 없다. 산출물 검사로 확인한다.
 - **모듈 미리 읽기 없음.** `<link rel="modulepreload">`를 내보내지 않는다. nonce를 붙일 대상이 진입 스크립트 하나로 남고, 나머지 청크는 `'strict-dynamic'`이 허용한다.
 
@@ -328,13 +329,13 @@ R-2의 CSP는 그대로다. React로 이 정책을 지키는 조건은 다음과
   - `fetch`는 API 클라이언트에서만 부른다. `WebSocket`·`EventSource`는 쓰지 않는다(R-4).
   - 웹 저장소(`localStorage`·`sessionStorage`·`indexedDB`·`document.cookie`)를 쓰지 않는다.
   - 부트스트랩 작업을 부르지 않는다(R-3).
-  - 런타임 코드는 `react`·`react-dom` 밖의 패키지를 가져오지 않는다.
+  - 런타임 코드는 `react`·`react-dom` 밖의 패키지를 가져오지 않는다. (2026-12-14 2차 보충으로 개정: `runtime-packages.json`의 직접 의존성 밖)
 - **번들 가드(`web/vite.config.ts`).** 출하 번들에 다음이 있으면 빌드가 실패한다.
-  - `react`·`react-dom`·`scheduler` 밖의 `node_modules` 모듈
+  - `react`·`react-dom`·`scheduler` 밖의 `node_modules` 모듈 (2026-12-14 2차 보충으로 개정: `runtime-packages.json`의 목록 밖)
   - 개발 Bearer 모듈(R-6 3)
 - **산출물 검사(`web/scripts/check-dist.mjs`).**
   - React는 `vendor-*.js` 청크로 분리한다. React 청크의 `innerHTML` 코드는 위 두 경로 뒤에만 있다.
-  - 앱 청크에는 HTML 싱크·`javascript:` URL·웹 저장소가 0이어야 한다.
+  - 앱 청크에는 HTML 싱크·`javascript:` URL·웹 저장소가 0이어야 한다. (2026-12-14 2차 보충으로 개정: UI 키트의 `ui-*.js` 청크에도 같은 규칙을 적용한다)
   - 모든 파일에 `eval`·소스맵·예외 패키지·개발 Bearer·부트스트랩 작업·절대 경로가 0이어야 한다.
   - `index.html`에는 모듈 스크립트 하나와 스타일시트 링크만 있어야 한다.
 
@@ -362,3 +363,150 @@ R-2의 CSP는 그대로다. React로 이 정책을 지키는 조건은 다음과
 | `docs/design/00-decisions.md` | B.3 | 변경 기록 한 행 |
 | `docs/design/11-risk-legal.md` | §3.2 | 웹 번들 항목의 런타임 의존성·SBOM·개발 도구 |
 | `DEPENDENCIES.md` | 웹 UI | 런타임 의존성, 개발 도구, 생성기 예외 2건 |
+
+## 보충(2026-12-14, 2차): UI 컴포넌트 라이브러리 채택
+
+**질의.** React 보충은 UI 키트를 새 판정 없이 더하지 못하게 했다. 사이드바·드롭다운 메뉴·시트 같은 접근성 부품을 직접 만들어 유지하는 비용이 크다. shadcn/ui(Radix Primitives, Tailwind CSS, lucide-react)를 쓰면 런타임 의존성이 늘고, Radix가 실행 중에 `<style>` 하나를 넣는다. R-5와 R-2를 어떻게 고치는가?
+
+### 판정: shadcn/ui 방식의 컴포넌트를 채택한다
+
+사용자가 2026-12-14에 결정했다.
+
+- **shadcn/ui는 의존성이 아니다.** 레지스트리(`new-york-v4`)의 소스를 `web/src/components/ui/`에 복사해 우리 코드로 관리한다. CLI와 레지스트리는 소스 생성기이고, 패키지로 설치하지 않는다.
+- **부품.** 상호작용 부품은 Radix Primitives의 개별 패키지(`@radix-ui/react-*`)다. 아이콘은 lucide-react다. 클래스 조합은 class-variance-authority·clsx·tailwind-merge가 맡는다.
+- **스타일.** Tailwind CSS v4가 빌드할 때 해시 이름 CSS 파일 하나를 만든다. 실행 중에 스타일시트를 만들지 않는다.
+- **글꼴.** Pretendard 가변 글꼴의 동적 서브셋을 번들에 넣어 관리 출처에서 제공한다(`font-src 'self'`). 외부 글꼴 CDN은 쓰지 않는다.
+- **모양.** 어두운 관리 콘솔 배치(안쪽 사이드바, 빵부스러기 상단 막대, 카드, 표)를 따른다. 참고한 제품(Dokploy)의 코드·로고·상표는 가져오지 않는다.
+- **테마.** 어두운 테마가 기본이다. 밝은 테마는 상단 버튼으로 바꾸고, 선택은 탭 메모리에만 둔다. 시스템 설정은 따르지 않는다.
+
+### R-5 2차 개정(런타임 의존성)
+
+- **직접 의존성.** `dependencies`는 정확히 다음 14개다. 버전은 정확히 고정한다. 목록의 원본은 `web/scripts/runtime-packages.json`이고, 라이선스·소스·번들 검사가 모두 이 파일을 읽는다.
+
+  | 패키지 | 버전 | 라이선스 | 쓰는 곳 |
+  |---|---|---|---|
+  | `react`·`react-dom` | 19.3.1 | MIT | 화면 |
+  | `@radix-ui/react-dialog` | 1.3.4 | MIT | 좁은 화면의 사이드바 시트 |
+  | `@radix-ui/react-dropdown-menu` | 2.2.4 | MIT | 조직 전환 메뉴 |
+  | `@radix-ui/react-tooltip` | 1.4.4 | MIT | 접은 사이드바, 아이콘 버튼 설명 |
+  | `@radix-ui/react-label` | 2.1.20 | MIT | 폼 이름표 |
+  | `@radix-ui/react-separator` | 1.2.3 | MIT | 구분선 |
+  | `@radix-ui/react-slot` | 1.5.3 | MIT | `asChild`(링크를 버튼 모양으로) |
+  | `lucide-react` | 1.91.0 | ISC | 아이콘 |
+  | `class-variance-authority` | 0.7.1 | Apache-2.0 | 부품 변형 클래스 |
+  | `clsx` | 2.1.1 | MIT | 클래스 조합 |
+  | `tailwind-merge` | 3.7.3 | MIT | 겹치는 클래스 정리 |
+  | `get-nonce` | 1.0.1 | MIT | Radix가 넣는 `<style>`에 nonce 전달 |
+  | `pretendard` | 1.3.9 | OFL-1.1 | 글꼴 파일과 `@font-face` CSS |
+
+- **전이 의존성.** 번들에 들어갈 수 있는 패키지는 모두 49개다. 위 목록에 `scheduler`, Radix 내부 패키지, `@floating-ui/*`(메뉴·툴팁 위치), `react-remove-scroll` 계열(스크롤 잠금), `tslib`가 더해진다. `tslib`만 0BSD이고 나머지는 MIT다.
+  - 목록 밖 패키지가 잠금 파일의 런타임 자리에 오거나 번들에 들어가면 검사가 실패한다.
+  - 같은 패키지의 두 번째 사본도 실패다. 예를 들어 `get-nonce`가 둘이면 nonce가 Radix에 닿지 않는다.
+- **그 밖은 그대로다.** 라우터, 상태 관리, 데이터 패칭, CSS-in-JS, 테마 라이브러리, 토스트·드로어, 차트는 더하지 않는다. 새 부품이 목록 밖 패키지를 요구하면 새 판정이 필요하다.
+- **개발 도구.** `tailwindcss`·`@tailwindcss/vite` 4.3.5와 `tw-animate-css` 1.4.0을 더한다. 셋 다 MIT다. 빌드 때 CSS를 만들고, 그 CSS 일부(기본 스타일, 애니메이션 키프레임)가 출하 스타일시트에 들어간다. 그래서 `tailwindcss`·`tw-animate-css`의 고지도 고지 파일에 적는다.
+- **라이선스 예외.** 허용 목록(Apache-2.0·BSD-2-Clause·BSD-3-Clause·ISC·MIT) 밖은 다음뿐이다. `check-licenses.mjs`의 `REVIEWED`가 이름과 정확한 버전으로 허용한다. 버전이 바뀌면 다시 심사한다.
+
+  | 패키지 | 라이선스 | 자리 | 판정 |
+  |---|---|---|---|
+  | `lightningcss@1.33.0`과 플랫폼별 바이너리 11개 | MPL-2.0 | 빌드 전용 | `@tailwindcss/vite`가 CSS 변환에 쓴다. 파일을 고치지 않고 배포물에 넣지 않는다. 만들어진 CSS는 이 도구의 파일이 아니다. `check-dist.mjs`가 산출물에 이름이 없음을 확인한다. 11 §3.2의 MPL 조건과 CI 전용 도구의 틀을 따른다. |
+  | `tslib@2.9.1` | 0BSD | 런타임 | `react-remove-scroll` 계열이 쓰는 TypeScript 도우미다. 0BSD는 고지 의무도 없는 BSD 계열 허용형이다. 그래도 고지 파일에 적는다. |
+  | `tslib@2.8.1`(`@tailwindcss/oxide-wasm32-wasi` 안) | 0BSD | 빌드 전용, 선택 | Tailwind의 WASM 대체 경로 패키지에 묶여 있다. |
+  | `pretendard@1.3.9` | OFL-1.1 | 런타임(글꼴) | 아래 「글꼴」. |
+  | `argparse@2.0.1`·`type-fest@4.41.0` | Python-2.0·MIT OR CC0-1.0 | 생성기 전용 | 판정 5 그대로다. |
+
+- **고정 덮어쓰기.** `graceful-fs`는 4.2.12부터 BlueOak-1.0.0이다. Tailwind의 빌드 도구(`enhanced-resolve`)가 끌어오므로 `overrides`로 4.2.11(ISC)에 고정한다.
+- **Vite.** 7을 유지한다. Vite 8로 올리는 일은 따로 심사한다. Dependabot의 Vite 메이저 제외도 그대로다.
+- **SBOM과 고지.**
+  - 제품 SBOM에는 번들 구성요소(해시·원본 커밋)와 번들에 들어간 런타임 패키지, 스타일시트 원천(`tailwindcss`·`tw-animate-css`)의 이름·버전·라이선스를 적는다.
+  - 압축하면 `@license` 주석이 대부분 빠진다. 그래서 빌드가 `assets/third-party-licenses-<hash>.txt`에 이 패키지들의 라이선스 원문을 모은다.
+  - Pretendard의 OFL 고지는 스타일시트 첫 주석에도 남긴다.
+
+### 글꼴(Pretendard, OFL-1.1)
+
+- npm `pretendard` 패키지의 `dist/web/variable/pretendardvariable-dynamic-subset.css`와 woff2 서브셋 92개를 그대로 쓴다. 글꼴 파일을 고치거나 다시 서브셋하지 않는다. 그래서 OFL의 예약 글꼴 이름(Pretendard) 조건에 걸리지 않는다.
+- OFL-1.1은 소프트웨어와 함께 묶어 재배포하는 것을 허용한다. 글꼴만 따로 팔지 않는다. 저작권 고지와 라이선스 원문을 함께 둔다(스타일시트 주석, 고지 파일).
+- **`check-source.mjs`의 CSS 규칙.**
+  - 우리 CSS에서 `@font-face`와 `url(`은 여전히 금지다. 글꼴 규칙은 `src/main.tsx`가 가져오는 Pretendard CSS에서만 온다.
+  - `@import`는 `tailwindcss`와 `tw-animate-css`만 허용한다.
+- **`check-dist.mjs`.** woff2 파일이 패키지의 파일과 바이트 단위로 같은지(sha256) 본다. 스타일시트의 모든 `url()`은 번들의 서브셋을 가리키고, 모든 서브셋이 쓰여야 한다. 글꼴 이름은 `Pretendard Variable` 하나다.
+
+### R-2 개정(style-src)
+
+- `index.html`의 CSP에서 `style-src`만 바꾼다.
+
+  ```
+  style-src 'self' 'nonce-<n>'
+  ```
+
+  - `<n>`은 같은 응답의 `script-src` nonce와 같은 값이다. 요청마다 새로 만든다(128비트 이상).
+  - 나머지 지시어와 함께 보내는 헤더는 그대로다.
+- **이유.**
+  - Radix의 Dialog(시트)와 모달 메뉴는 열려 있는 동안 본문 스크롤을 잠근다.
+  - 이 일을 하는 `react-remove-scroll`이 `react-style-singleton`으로 `<style>` 요소 하나를 만든다. 내용은 스크롤바 너비 같은 실행 중 값이다.
+  - `style-src 'self'`는 이 요소를 막는다. 실제 브라우저에서 같은 흐름을 돌리면 위반이 4건 나고 스크롤 잠금이 풀린다.
+- **nonce 전달.**
+  - 이 요소는 `get-nonce`가 가진 값을 `nonce` 속성에 넣는다.
+  - 앱은 React를 그리기 전에 진입 `<script>`의 `nonce` 프로퍼티를 읽어 `setNonce`에 넘긴다(`src/lib/csp-nonce.ts`). 브라우저는 nonce 속성 값을 DOM에서 숨기지만 프로퍼티에는 남긴다.
+- **버린 안.**
+  - `'unsafe-inline'`: 주입된 모든 `<style>`과 `style` 속성을 허용한다. CSS 주입으로 화면 값을 빼내는 공격면이 열린다.
+  - 해시(`'sha256-…'`): 내용이 스크롤바 너비와 여백 값에 따라 달라진다.
+  - 스크롤 잠금을 고쳐 쓰기: Radix 내부 동작을 포크해 계속 맞춰야 한다.
+- **위험.** nonce는 페이지의 스크립트가 읽을 수 있다. 하지만 그 스크립트를 실행했다면 이미 `script-src`를 넘은 것이다. HTML 주입만으로는 응답마다 바뀌는 nonce를 알 수 없다. 스크립트 실행은 `'strict-dynamic'`과 Trusted Types가 그대로 막는다.
+
+### CSP·Trusted Types 조건(2차)
+
+React 보충의 조건은 그대로다. 다음을 더한다.
+
+- **실행 중 `<style>`은 하나다.** Radix 스크롤 잠금이 nonce를 달고 넣는 요소뿐이다. 앱 코드는 `<style>`을 만들지 않는다. CSS-in-JS는 여전히 금지다.
+- **`style` 속성.** Radix의 위치 계산(`@floating-ui`)과 사이드바 너비 변수는 React `style` 프로퍼티로 넣는다. CSSOM이므로 `style-src`에 걸리지 않는다. 문자열 `setAttribute("style", …)`는 쓰지 않는다.
+- **들이지 않는 부품.** HTML 싱크나 nonce 없는 `<style>`을 쓰는 부품이다.
+  - shadcn `chart`: `dangerouslySetInnerHTML`로 `<style>`을 넣는다.
+  - Radix `Select`·`ScrollArea`(shadcn `select`·`scroll-area`): `dangerouslySetInnerHTML`로 `<style>`을 넣는다. 선택 상자가 필요하면 네이티브 `<select>`나 `DropdownMenu`를 쓴다.
+  - `sonner`(shadcn `sonner`)·`vaul`(shadcn `drawer`): 실행 중에 nonce 없는 `<style>`을 만든다.
+  - `next-themes`: 인라인 스크립트와 `localStorage`를 쓴다. 테마는 `src/app/theme.ts`가 메모리에 둔다.
+- **웹 저장소.** shadcn `sidebar`가 열림 상태를 `document.cookie`에 쓰는 코드는 지웠다. 상태는 메모리에만 둔다.
+
+### 검사(2차)
+
+- **`check-licenses.mjs`.**
+  - 직접 의존성이 목록과 같아야 한다.
+  - 잠금 파일에서 런타임 자리의 패키지는 목록 안에 있어야 하고, 최상위에 하나만 있어야 한다.
+  - 모든 버전은 정확히 고정한다(`overrides` 포함). 예외는 이름과 정확한 버전으로만 허용한다.
+- **`check-source.mjs`.**
+  - 런타임 코드는 직접 의존성 목록 밖을 가져오지 않는다.
+  - `get-nonce`는 `src/lib/csp-nonce.ts`에서만, Pretendard CSS는 `src/main.tsx`에서만 가져온다.
+  - CSS 규칙은 위 「글꼴」과 같다.
+- **번들 가드(`vite.config.ts`).** 목록 밖 `node_modules` 모듈이 번들에 들면 실패한다. 청크는 React(`vendor-*.js`), UI 키트(`ui-*.js`), 앱(`index-*.js`) 셋이다. 고지 파일도 여기서 만든다.
+- **`check-dist.mjs`.**
+  - 앱 청크는 `<style>`을 만들지 않는다. UI 청크의 `createElement("style")`은 정확히 하나이고 `setAttribute("nonce"`와 함께 있다.
+  - 앱·UI 청크에는 HTML 싱크·`javascript:` URL·웹 저장소·문자열 `style` 속성·`insertRule`·`adoptedStyleSheets`가 0이다.
+  - 스타일시트에 `@import`와 외부·`data:` URL이 없다. 글꼴은 위 「글꼴」대로 확인한다.
+  - 고지 파일이 하나 있고, React·Radix·lucide-react·Pretendard·Tailwind CSS·tw-animate-css의 고지를 담는다.
+- **시험.** `src/lib/csp-nonce.test.tsx`가 열린 시트의 `<style>`이 진입 스크립트의 nonce를 갖는지 본다.
+
+### 그대로인 것
+
+- R-1, R-3, R-4, R-6, R-11과 R-2의 다른 지시어·헤더는 바뀌지 않는다.
+- 세션 코드(`src/api/*`, `src/session/*`, `src/app/auth.ts`)와 라우터는 바꾸지 않았다. SC-11은 여전히 API를 부르지 않는다. 개발 Bearer는 출하 번들에 없다.
+- `web/`은 여전히 CP가 서빙하지 않는 개발 도구다(R-6). CP가 번들을 서빙할 때 개정된 `style-src`를 함께 구현한다.
+
+### 검증
+
+2026-12-14에 확인했다.
+
+- **실제 브라우저.** 출하 번들을 개정된 R-2 헤더(요청마다 새 nonce)로 headless Chromium에서 열었다.
+  - 로그인, 개요, 툴팁, 조직 전환 메뉴(열기·방향키·Escape·전환), 테마·언어 전환, 사이드바 접기, 390px 화면의 시트(열기·Escape·안의 메뉴·이동으로 닫기), 로그아웃을 지났다. CSP·Trusted Types 위반은 0건이었다.
+  - 시트와 메뉴가 열린 동안 `<style>` 하나가 진입 스크립트와 같은 nonce를 달고 있었고, 본문 스크롤이 잠겼다. 닫으면 요소가 사라졌다.
+  - Pretendard는 같은 출처의 woff2 서브셋으로 내려왔다.
+  - 같은 흐름을 개정 전 `style-src 'self'`로 돌리면 `style-src-elem` 위반이 4건 났다.
+  - 대조: nonce 없는 `<style>`, 문자열 `style` 속성, `innerHTML` 대입은 모두 막혔다.
+- **결정적 빌드.** 같은 소스를 두 번 빌드한 결과와 다른 경로에서 `npm ci`부터 다시 빌드한 결과가 바이트 단위로 같았다.
+
+### 정본 반영(UI 컴포넌트 라이브러리)
+
+| 파일 | 위치 | 내용 |
+|---|---|---|
+| `docs/design/00-decisions.md` | B.3 | 변경 기록 한 행 |
+| `docs/design/11-risk-legal.md` | §3.2 | 웹 번들 항목의 런타임 의존성·예외·고지 |
+| `DEPENDENCIES.md` | 웹 UI | 런타임 의존성, 개발 도구, 예외, 고정 덮어쓰기 |
+| `web/README.md` | 구성·폴더 구조·화면 추가 규칙 | 부품 추가 방법과 디자인 규칙 |

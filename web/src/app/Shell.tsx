@@ -1,13 +1,14 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { useI18n } from "../i18n/I18nProvider";
-import { navigate } from "../router/navigation";
-import type { ParsedRoute } from "../router/routes";
+import { Separator } from "@/components/ui/separator";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { ParsedRoute } from "@/router/routes";
 import { useAppContext } from "./AppContext";
+import { AppSidebar } from "./AppSidebar";
 import { Breadcrumbs } from "./Breadcrumbs";
+import { LanguageToggle, SkipLink, ThemeToggle } from "./Controls";
 import { ExposureIndicator } from "./ExposureIndicator";
-import { Frame } from "./Frame";
 import { InstanceAlerts } from "./InstanceAlerts";
-import { Nav } from "./Nav";
 import type { NavKey } from "./screens";
 
 interface Props {
@@ -20,10 +21,14 @@ interface Props {
   children: ReactNode;
 }
 
-/** The signed-in layout: header with the exposure indicator, alerts, navigation, breadcrumbs, page. */
+/**
+ * The signed-in layout (shadcn sidebar-08 pattern): inset sidebar, a top bar
+ * with the sidebar trigger, breadcrumb trail, exposure indicator and the
+ * theme and language switches, instance alerts, then the page.
+ */
 export function Shell({ route, location, title, nav, onToggleLocale, children }: Props) {
   const { t } = useI18n();
-  const { access, orgs, currentOrg, signOut } = useAppContext();
+  const { access, orgs } = useAppContext();
   const mainRef = useRef<HTMLElement>(null);
   const first = useRef(true);
 
@@ -42,41 +47,27 @@ export function Shell({ route, location, title, nav, onToggleLocale, children }:
     (heading ?? mainRef.current)?.focus();
   }, [location]);
 
-  const orgSwitcher =
-    orgs.length > 1 && currentOrg ? (
-      <label className="shell__org">
-        <span className="visually-hidden">{t("app.organization")}</span>
-        <select
-          value={currentOrg.metadata.uid}
-          onChange={(event) => navigate({ name: "projects", params: { org: event.target.value } })}
-        >
-          {orgs.map((org) => (
-            <option key={org.metadata.uid} value={org.metadata.uid}>
-              {org.metadata.name}
-            </option>
-          ))}
-        </select>
-      </label>
-    ) : null;
-
   return (
-    <Frame
-      mainRef={mainRef}
-      onToggleLocale={onToggleLocale}
-      header={
-        <>
-          {orgSwitcher}
-          <ExposureIndicator access={access} />
-          <button type="button" className="link" onClick={signOut}>
-            {t("app.signOut")}
-          </button>
-        </>
-      }
-      banner={<InstanceAlerts access={access} />}
-      nav={<Nav current={nav} org={currentOrg} />}
-    >
-      <Breadcrumbs route={route} orgs={orgs} />
-      {children}
-    </Frame>
+    <SidebarProvider>
+      <SkipLink target={mainRef} />
+      <AppSidebar current={nav} />
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur md:rounded-t-xl">
+          <SidebarTrigger className="-ml-1" label={t("app.toggleSidebar")} />
+          <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
+          <Breadcrumbs route={route} orgs={orgs} title={title} />
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <ExposureIndicator access={access} />
+            <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-4" />
+            <ThemeToggle />
+            <LanguageToggle onToggle={onToggleLocale} />
+          </div>
+        </header>
+        <InstanceAlerts access={access} />
+        <main id="main" ref={mainRef} tabIndex={-1} className="flex flex-1 flex-col outline-none">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6 lg:p-8">{children}</div>
+        </main>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

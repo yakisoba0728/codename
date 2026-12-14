@@ -1,16 +1,31 @@
-import { PageHeader } from "../../components/PageHeader";
-import { useI18n } from "../../i18n/I18nProvider";
-import { Link } from "../../router/Link";
+import { House, SearchX } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/ui/empty";
+import { useI18n } from "@/i18n/I18nProvider";
+import { Link } from "@/router/Link";
 
 export function NotFoundPage() {
   const { t } = useI18n();
   return (
     <>
-      <PageHeader title={t("screen.notFound")} />
-      <p>{t("notFound.body")}</p>
-      <p>
-        <Link to={{ name: "overview" }}>{t("notFound.home")}</Link>
-      </p>
+      <PageHeader title={t("screen.notFound")} icon={SearchX} />
+      <Empty className="border">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <SearchX />
+          </EmptyMedia>
+          <EmptyDescription>{t("notFound.body")}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button asChild variant="outline" size="sm">
+            <Link to={{ name: "overview" }}>
+              <House />
+              {t("notFound.home")}
+            </Link>
+          </Button>
+        </EmptyContent>
+      </Empty>
     </>
   );
 }

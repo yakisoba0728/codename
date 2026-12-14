@@ -13,7 +13,8 @@ updates:
     schedule:
       interval: weekly
     ignore:
-      # Vite 8 pulls in lightningcss (MPL-2.0), which the web license check does not accept yet.
+      # Vite 8 needs its own license review; the web license check pins lightningcss to
+      # the exact version Tailwind CSS uses (build-only MPL-2.0 exception).
       - dependency-name: vite
         update-types: ['version-update:semver-major']
     groups:

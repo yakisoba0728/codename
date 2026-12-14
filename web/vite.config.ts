@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 
 // The development server forwards REST calls to a running control plane so the
@@ -7,15 +10,46 @@ import { defineConfig, type Plugin } from "vite";
 // management CA is trusted through NODE_EXTRA_CA_CERTS (README).
 const target = process.env.CODENAME_API_ORIGIN ?? "https://127.0.0.1:7400";
 
-// The only packages allowed in the shipped bundle (ruling web-ui-v02, 2026-12-14
-// supplement to R-5). Everything else in node_modules is build or test tooling.
-const RUNTIME_PACKAGES = /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/;
+// The packages allowed in the shipped bundle (ruling web-ui-v02, 2026-12-14
+// supplements); check-licenses.mjs holds the lock file to the same list.
+// Everything else in node_modules is build or test tooling.
+interface RuntimePackages {
+  react: string[];
+  ui: string[];
+  fonts: string[];
+}
+const runtime = JSON.parse(
+  readFileSync(new URL("./scripts/runtime-packages.json", import.meta.url), "utf8"),
+) as RuntimePackages;
+const REACT = new Set(runtime.react);
+const UI = new Set(runtime.ui);
+const FONTS = new Set(runtime.fonts);
+
+/** The package a module id belongs to (the innermost node_modules entry), or undefined for project files. */
+function packageOf(id: string): string | undefined {
+  return /.*[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/.exec(id)?.[1]?.replace("\\", "/");
+}
+
+/**
+ * React, react-dom and scheduler go to the vendor chunk; the UI kit (Radix
+ * primitives and their helpers, lucide-react, the class name helpers) to the
+ * ui chunk; project code stays in the entry chunk. check-dist.mjs holds each
+ * chunk to its own rules.
+ */
+function chunkOf(id: string): "vendor" | "ui" | undefined {
+  const name = packageOf(id);
+  if (name === undefined) return undefined;
+  if (REACT.has(name)) return "vendor";
+  if (UI.has(name)) return "ui";
+  return undefined;
+}
 
 /**
  * Fails the production build when the module graph breaks a shipping rule:
- * a node_modules package other than react, react-dom and scheduler, or the
- * development bearer session (ruling R-6 3). check-dist.mjs then inspects the
- * emitted files; this guard sees module ids, which the files no longer carry.
+ * a node_modules package outside scripts/runtime-packages.json, a module in
+ * the wrong chunk, or the development bearer session (ruling R-6 3).
+ * check-dist.mjs then inspects the emitted files; this guard sees module ids,
+ * which the files no longer carry.
  */
 function bundleGuard(): Plugin {
   return {
@@ -29,15 +63,17 @@ function bundleGuard(): Plugin {
         for (const [id, info] of Object.entries(output.modules)) {
           if (info.renderedLength === 0) continue;
           const path = id.replace(/^\0/, "").replace(/\?.*$/, "");
-          if (/[\\/]node_modules[\\/]/.test(path) && !RUNTIME_PACKAGES.test(path)) {
-            failures.add(`${output.fileName}: bundles ${path.replace(/^.*[\\/]node_modules[\\/]/, "")}`);
+          const name = packageOf(path);
+          const short = path.replace(/^.*[\\/](node_modules|src)[\\/]/, "$1/");
+          if (name !== undefined && !REACT.has(name) && !UI.has(name) && !(FONTS.has(name) && path.endsWith(".css"))) {
+            failures.add(`${output.fileName}: bundles ${short}`);
           }
           if (/[\\/]src[\\/]session[\\/]dev-bearer/.test(path)) {
             failures.add(`${output.fileName}: bundles the development bearer session`);
           }
-          const vendor = output.name === "vendor";
-          if (vendor !== RUNTIME_PACKAGES.test(path) && !path.startsWith("commonjsHelpers")) {
-            failures.add(`${output.fileName}: ${path.replace(/^.*[\\/](node_modules|src)[\\/]/, "$1/")} is in the wrong chunk`);
+          const expected = chunkOf(path) ?? "index";
+          if (output.name !== expected && !path.startsWith("commonjsHelpers")) {
+            failures.add(`${output.fileName}: ${short} belongs in the ${expected} chunk`);
           }
         }
       }
@@ -46,12 +82,67 @@ function bundleGuard(): Plugin {
   };
 }
 
+/** The license file of an installed package (LICENSE, LICENSE.md, license, LICENSE.txt, dist/LICENSE.txt). */
+function licenseText(name: string): string {
+  const root = fileURLToPath(new URL(`./node_modules/${name}/`, import.meta.url));
+  for (const dir of ["", "dist/"]) {
+    const file = readdirSync(`${root}${dir}`).find((f) => /^licen[cs]e(\.(md|txt))?$/i.test(f));
+    if (file) return readFileSync(`${root}${dir}${file}`, "utf8").replace(/\r\n/g, "\n").trim();
+  }
+  throw new Error(`${name}: no license file to ship`);
+}
+
+/**
+ * Build-time packages whose CSS (preflight, theme defaults, keyframes) is
+ * copied into the stylesheet that ships.
+ */
+const STYLESHEET_SOURCES = ["tailwindcss", "tw-animate-css"];
+
+/**
+ * Emits assets/third-party-licenses-<hash>.txt: the license text of every
+ * runtime package that ended up in the bundle, the bundled font and the
+ * stylesheet sources. MIT, ISC, Apache-2.0 and OFL-1.1 all ask for their
+ * notice to travel with the copies; minification drops most of the comments
+ * that carried it.
+ */
+function licenseNotices(): Plugin {
+  return {
+    name: "codename-license-notices",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const names = new Set<string>([...runtime.fonts, ...STYLESHEET_SOURCES]);
+      for (const output of Object.values(bundle)) {
+        if (output.type !== "chunk") continue;
+        for (const [id, info] of Object.entries(output.modules)) {
+          const name = info.renderedLength > 0 ? packageOf(id) : undefined;
+          if (name !== undefined && (REACT.has(name) || UI.has(name))) names.add(name);
+        }
+      }
+      const sections = [...names].sort().map((name) => {
+        const manifest = JSON.parse(
+          readFileSync(fileURLToPath(new URL(`./node_modules/${name}/package.json`, import.meta.url)), "utf8"),
+        ) as { version: string; license: string };
+        return `${"=".repeat(72)}\n${name} ${manifest.version} (${manifest.license})\n${"-".repeat(72)}\n${licenseText(name)}\n`;
+      });
+      this.emitFile({
+        type: "asset",
+        name: "third-party-licenses.txt",
+        source: `Third-party software in the Codename web bundle.\nGenerated by web/vite.config.ts at build time; do not edit.\n\n${sections.join("\n")}`,
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: "/",
+  // shadcn/ui imports project files as @/…
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // React's automatic JSX runtime through Vite's built-in esbuild transform;
   // no React plugin, so no Babel toolchain in devDependencies.
   esbuild: { jsx: "automatic", legalComments: "eof" },
-  plugins: [bundleGuard()],
+  // Tailwind CSS v4 compiles src/styles/globals.css into the one hashed
+  // stylesheet; lightningcss runs here at build time and never ships.
+  plugins: [tailwindcss(), bundleGuard(), licenseNotices()],
   server: {
     host: "127.0.0.1",
     port: 5173,
@@ -80,16 +171,21 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     sourcemap: false,
+    // Fonts stay files under assets/ (font-src 'self'), never data: URLs.
     assetsInlineLimit: 0,
     // A <link rel="modulepreload"> would need the per-response CSP nonce too;
-    // the entry script imports the vendor chunk itself under 'strict-dynamic'.
+    // the entry script imports the other chunks itself under 'strict-dynamic'.
     modulePreload: false,
     reportCompressedSize: false,
     rollupOptions: {
+      // Radix and lucide mark their modules "use client" for React Server
+      // Components; a client-only bundle ignores the directive by design.
+      onwarn(warning, warn) {
+        if (warning.code === "MODULE_LEVEL_DIRECTIVE" && warning.message.includes('"use client"')) return;
+        warn(warning);
+      },
       output: {
-        // React lives in its own chunk so check-dist can hold the application
-        // chunk to stricter rules than the framework (see check-dist.mjs).
-        manualChunks: (id) => (RUNTIME_PACKAGES.test(id) ? "vendor" : undefined),
+        manualChunks: chunkOf,
       },
     },
   },

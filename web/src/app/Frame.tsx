@@ -1,50 +1,42 @@
-import { useRef, type ReactNode, type RefObject } from "react";
-import { useI18n } from "../i18n/I18nProvider";
-import { Link } from "../router/Link";
+import { useRef, type ReactNode } from "react";
+import { BrandMark } from "@/components/BrandMark";
+import { useI18n } from "@/i18n/I18nProvider";
+import { Link } from "@/router/Link";
+import { LanguageToggle, SkipLink, ThemeToggle } from "./Controls";
 
 interface Props {
-  /** Extra header content: organization switcher, exposure indicator, sign-out. */
-  header?: ReactNode;
-  /** Banners under the header (instance alerts). */
-  banner?: ReactNode;
-  /** Left navigation; omitted while signed out. */
-  nav?: ReactNode;
   onToggleLocale: () => void;
-  mainRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }
 
 /**
- * Page frame shared by the signed-out pages and the signed-in shell. The skip
- * link is a button: a "#main" href would be read as a route by the hash router.
+ * Page frame while signed out: sign-in, the session check, its error, and the
+ * static setup guide (shadcn login-block layout). The signed-in layout is Shell.
  */
-export function Frame({ header, banner, nav, onToggleLocale, mainRef, children }: Props) {
-  const { t, locale } = useI18n();
-  const ownRef = useRef<HTMLElement>(null);
-  const main = mainRef ?? ownRef;
+export function Frame({ onToggleLocale, children }: Props) {
+  const { t } = useI18n();
+  const main = useRef<HTMLElement>(null);
   return (
-    <div className={nav ? "shell" : "shell shell--public"}>
-      <button type="button" className="skip-link" onClick={() => main.current?.focus()}>
-        {t("app.skipToContent")}
-      </button>
-      <header className="shell__header">
-        <Link className="shell__brand" to={{ name: "overview" }}>
+    <div className="flex min-h-svh flex-col bg-muted/60 dark:bg-background">
+      <SkipLink target={main} />
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 px-4 md:px-6">
+        <Link to={{ name: "overview" }} className="flex items-center gap-2 text-sm font-semibold">
+          <BrandMark className="size-7 rounded-md" />
           {t("app.name")}
         </Link>
-        <div className="shell__tools">
-          {header}
-          <button type="button" className="link" lang={locale === "ko" ? "en" : "ko"} onClick={onToggleLocale}>
-            {t("app.switchLanguage")}
-          </button>
+        <div className="flex items-center gap-1">
+          <ThemeToggle />
+          <LanguageToggle onToggle={onToggleLocale} />
         </div>
       </header>
-      {banner}
-      <div className="shell__body">
-        {nav}
-        <main id="main" className="shell__main" tabIndex={-1} ref={main}>
-          {children}
-        </main>
-      </div>
+      <main
+        id="main"
+        ref={main}
+        tabIndex={-1}
+        className="flex flex-1 flex-col items-center justify-center px-4 pt-6 pb-16 outline-none md:px-10"
+      >
+        {children}
+      </main>
     </div>
   );
 }
