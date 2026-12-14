@@ -88,7 +88,7 @@ describe("notifications screen", () => {
 
   it("shows the error code and retries", async () => {
     let fail = true;
-    const page = await render({ [LIST]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })) });
+    const page = await render({ [LIST]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })) });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-SYS-002");
     fail = false;
     const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");

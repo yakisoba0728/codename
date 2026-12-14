@@ -90,7 +90,7 @@ describe("SC-07 security and access", () => {
     let calls = 0;
     const page = await render({
       [ACCESS]: json(access()),
-      [TOKENS]: () => (++calls === 1 ? problem(503, "E-PLATFORM-002", "unavailable") : json({ items: tokens })),
+      [TOKENS]: () => (++calls === 1 ? problem(503, "E-PLATFORM-002", "unavailable", { retryable: true }) : json({ items: tokens })),
     });
     expect(page.text()).toContain("E-PLATFORM-002");
     const retry = [...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("다시 시도"));

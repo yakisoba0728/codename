@@ -128,7 +128,7 @@ describe("SC-12 domains", () => {
     let fail = true;
     const page = await render({
       ...base,
-      [ROUTES_PATH]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })),
+      [ROUTES_PATH]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })),
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-SYS-002");
     fail = false;
