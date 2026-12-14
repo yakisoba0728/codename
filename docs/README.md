@@ -81,6 +81,9 @@ Codename은 내 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트
 | [첫 관리자 등록](first-admin.md) | 설정 토큰, 비밀번호, TOTP, 복구 코드 |
 | [노드 설치](node-install.md) | 등록 토큰, 에이전트 설치, 지문 승인, 재접속 |
 | [첫 앱 배포](first-deployment.md) | 선언, 이미지 등록, 배포, 확인, 롤백 |
+| [사설 접속과 터널 선택](private-networking.md) | 공인 IP 없이 쓰는 접속 프로필, 노출 범위, 보안 trade-off |
+| [Cloudflare Tunnel](cloudflare-tunnel.md) | 최소 권한 토큰, 터널·라우트·DNS, 토큰 회전, 문제 해결 |
+| [Tailscale](tailscale.md) | tailnet 가입, ACL, 관리 접속, 문제 해결 |
 | [앱 로그](workload-logs.md) | Docker 로그 수집과 조회, 저장 한계 |
 | [웹 콘솔](web-console.md) | 접속, 로그인, 화면별 안내, 보안 성질 |
 | [CLI 사용법](cli.md) | 연결 설정, 출력 형식, 종료 코드, MFA |

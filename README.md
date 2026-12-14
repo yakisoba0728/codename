@@ -10,6 +10,7 @@ Docker 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트롤 플�
 - [빠른 시작](docs/quickstart.md): 설치 → 첫 관리자 → 서버 추가 → 첫 앱 → 도메인·TLS → 로그
 - [개념](docs/concepts.md): 조직·프로젝트·환경·앱, 릴리스, 계획과 승인, AI·MCP 안전장치
 - [웹 콘솔](docs/web-console.md), [CLI 사용법](docs/cli.md), [MCP 사용법](docs/mcp.md)
+- 공인 IP 없이 쓰기(알파 `preview`): [사설 접속과 터널 선택](docs/private-networking.md), [Cloudflare Tunnel](docs/cloudflare-tunnel.md), [Tailscale](docs/tailscale.md)
 - 운영: [업그레이드](docs/upgrade.md), [복구](docs/recovery.md), [오류 코드별 조치](docs/problems.md)
 - [지원과 상용 제공](docs/support.md), [자주 묻는 질문](docs/faq.md)
 
