@@ -43,3 +43,24 @@ RETURNING lookup_fence_no::bigint AS fence, lookup_expires_at;
 -- name: InsertPreviewWork :exec
 INSERT INTO preview_work (org_id, group_id, number, effect, candidate_generation, head_sha, reason, observed_fence_no)
 VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.arg(observed_fence)::bigint);
+
+-- name: ReadPreviewVariablesPlacement :one
+SELECT g.project_id AS variables_project_id, g.variables_environment_id, v.name::text AS variables_name,
+    a.project_id AS application_project_id, a.environment_id AS application_environment_id
+FROM preview_groups g
+JOIN applications a ON (a.org_id, a.id) = (g.org_id, g.application_id)
+JOIN environments v ON (v.org_id, v.project_id, v.id) = (g.org_id, g.project_id, g.variables_environment_id)
+WHERE g.org_id = $1 AND g.id = $2;
+
+-- name: ReadPreviewSecrets :many
+SELECT ref.secret_key, ref.id AS secret_id, version.id AS version_id, version.version_no::bigint AS version_no
+FROM preview_groups g
+JOIN secret_refs ref ON (ref.org_id, ref.project_id, ref.environment_id) = (g.org_id, g.project_id, g.variables_environment_id)
+JOIN LATERAL (
+    SELECT v.id, v.version_no, v.revoked_at
+    FROM secret_versions v WHERE (v.org_id, v.secret_id) = (ref.org_id, ref.id) AND v.purpose = 'runtime'
+    ORDER BY v.version_no DESC LIMIT 1
+) version ON true
+WHERE g.org_id = $1 AND g.id = $2 AND ref.secret_key = ANY(sqlc.arg(keys)::text[])
+    AND ref.archived_at IS NULL AND NOT ref.needs_review AND version.revoked_at IS NULL
+ORDER BY ref.secret_key;

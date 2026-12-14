@@ -218,3 +218,90 @@ func (q *Queries) LockPreviewPull(ctx context.Context, arg LockPreviewPullParams
 	)
 	return i, err
 }
+
+const readPreviewSecrets = `-- name: ReadPreviewSecrets :many
+SELECT ref.secret_key, ref.id AS secret_id, version.id AS version_id, version.version_no::bigint AS version_no
+FROM preview_groups g
+JOIN secret_refs ref ON (ref.org_id, ref.project_id, ref.environment_id) = (g.org_id, g.project_id, g.variables_environment_id)
+JOIN LATERAL (
+    SELECT v.id, v.version_no, v.revoked_at
+    FROM secret_versions v WHERE (v.org_id, v.secret_id) = (ref.org_id, ref.id) AND v.purpose = 'runtime'
+    ORDER BY v.version_no DESC LIMIT 1
+) version ON true
+WHERE g.org_id = $1 AND g.id = $2 AND ref.secret_key = ANY($3::text[])
+    AND ref.archived_at IS NULL AND NOT ref.needs_review AND version.revoked_at IS NULL
+ORDER BY ref.secret_key
+`
+
+type ReadPreviewSecretsParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+	Keys  []string
+}
+
+type ReadPreviewSecretsRow struct {
+	SecretKey string
+	SecretID  pgtype.UUID
+	VersionID pgtype.UUID
+	VersionNo int64
+}
+
+func (q *Queries) ReadPreviewSecrets(ctx context.Context, arg ReadPreviewSecretsParams) ([]ReadPreviewSecretsRow, error) {
+	rows, err := q.db.Query(ctx, readPreviewSecrets, arg.OrgID, arg.ID, arg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadPreviewSecretsRow
+	for rows.Next() {
+		var i ReadPreviewSecretsRow
+		if err := rows.Scan(
+			&i.SecretKey,
+			&i.SecretID,
+			&i.VersionID,
+			&i.VersionNo,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readPreviewVariablesPlacement = `-- name: ReadPreviewVariablesPlacement :one
+SELECT g.project_id AS variables_project_id, g.variables_environment_id, v.name::text AS variables_name,
+    a.project_id AS application_project_id, a.environment_id AS application_environment_id
+FROM preview_groups g
+JOIN applications a ON (a.org_id, a.id) = (g.org_id, g.application_id)
+JOIN environments v ON (v.org_id, v.project_id, v.id) = (g.org_id, g.project_id, g.variables_environment_id)
+WHERE g.org_id = $1 AND g.id = $2
+`
+
+type ReadPreviewVariablesPlacementParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+type ReadPreviewVariablesPlacementRow struct {
+	VariablesProjectID       pgtype.UUID
+	VariablesEnvironmentID   pgtype.UUID
+	VariablesName            string
+	ApplicationProjectID     pgtype.UUID
+	ApplicationEnvironmentID pgtype.UUID
+}
+
+func (q *Queries) ReadPreviewVariablesPlacement(ctx context.Context, arg ReadPreviewVariablesPlacementParams) (ReadPreviewVariablesPlacementRow, error) {
+	row := q.db.QueryRow(ctx, readPreviewVariablesPlacement, arg.OrgID, arg.ID)
+	var i ReadPreviewVariablesPlacementRow
+	err := row.Scan(
+		&i.VariablesProjectID,
+		&i.VariablesEnvironmentID,
+		&i.VariablesName,
+		&i.ApplicationProjectID,
+		&i.ApplicationEnvironmentID,
+	)
+	return i, err
+}

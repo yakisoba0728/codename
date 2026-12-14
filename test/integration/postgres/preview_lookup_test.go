@@ -28,7 +28,8 @@ type previewFixture struct {
 	actor        ports.Principal
 }
 
-func TestPreviewLookupPostgres(t *testing.T) {
+func newPreviewFixture(t *testing.T) (*previewFixture, map[string]string) {
+	t.Helper()
 	ctx, dsn := testkit.Postgres(t)
 	admin := connect(t, ctx, dsn)
 	dsns := provision(t, ctx, admin, dsn)
@@ -38,7 +39,7 @@ func TestPreviewLookupPostgres(t *testing.T) {
 	run(t, ctx, os.Getenv("CN_TEST_GOOSE"), "-env", env, "-dir", migrations, "-table", "codename_migrations.goose_db_version", "up")
 	store, err := postgres.Open(ctx, dsns["api"], postgres.API, 3)
 	require(t, err)
-	defer store.Close()
+	t.Cleanup(store.Close)
 	actor, err := model.NewSubject(model.SubjectID(newFixtureID(t)), model.SubjectSystem)
 	require(t, err)
 	f := &previewFixture{
@@ -46,6 +47,11 @@ func TestPreviewLookupPostgres(t *testing.T) {
 		installation: newFixtureID(t), org: newFixtureID(t), source: newFixtureID(t),
 	}
 	f.seedSource(t)
+	return f, dsns
+}
+
+func TestPreviewLookupPostgres(t *testing.T) {
+	f, dsns := newPreviewFixture(t)
 
 	t.Run("NoGroupIsInert", func(t *testing.T) {
 		if fence := f.begin(t, 1); fence.Number != 0 {
