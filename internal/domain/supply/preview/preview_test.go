@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/codename-dev/codename/internal/domain/supply/preview"
+	"github.com/codename-dev/codename/internal/platform/work"
 )
 
 const (
@@ -32,7 +33,7 @@ func mustPolicy(ttl time.Duration) preview.Policy {
 
 func open(head string, minute int) preview.Observation {
 	return preview.Observation{
-		Number: 7, Open: true, BaseRepositoryID: repository, HeadRepositoryID: repository,
+		Fence: work.Generation(10 + minute), Number: 7, Open: true, BaseRepositoryID: repository, HeadRepositoryID: repository,
 		BaseBranch: branch, Head: head, At: epoch.Add(time.Duration(minute) * time.Minute),
 	}
 }
@@ -49,7 +50,7 @@ func retarget(o *preview.Observation) { o.BaseBranch = "release" }
 
 func active(generation uint64, head string) preview.State {
 	return preview.State{Number: 7, Phase: preview.Active, Generation: generation, Head: head,
-		ObservedAt: epoch, ExpiresAt: epoch.Add(preview.DefaultTTL)}
+		Fence: 10, ExpiresAt: epoch.Add(preview.DefaultTTL)}
 }
 
 func retired(generation uint64, head string, reason preview.Reason) preview.State {
@@ -133,7 +134,7 @@ func TestObserveTransitions(t *testing.T) {
 
 func assertRecorded(t *testing.T, before preview.State, observed preview.Observation, next preview.State, intent preview.Intent) {
 	t.Helper()
-	if next.Number != observed.Number || !next.ObservedAt.Equal(observed.At) {
+	if next.Number != observed.Number || next.Fence != observed.Fence {
 		t.Fatalf("Observe() did not record the observation: %+v", next)
 	}
 	if intent.Effect == preview.Deploy && (!next.ExpiresAt.Equal(observed.At.Add(preview.DefaultTTL)) || next.Head != intent.Head) {
@@ -156,6 +157,7 @@ func TestObserveRejects(t *testing.T) {
 		{"no number", policy, preview.State{}, with(open(firstHead, 1), func(o *preview.Observation) { o.Number = 0 }), preview.ErrObservation},
 		{"number too large", policy, preview.State{}, with(open(firstHead, 1), func(o *preview.Observation) { o.Number = math.MaxInt32 + 1 }), preview.ErrObservation},
 		{"another pull request", policy, active(1, firstHead), with(open(firstHead, 1), func(o *preview.Observation) { o.Number = 8 }), preview.ErrObservation},
+		{"no fence", policy, preview.State{}, with(open(firstHead, 1), func(o *preview.Observation) { o.Fence = 0 }), preview.ErrObservation},
 		{"no time", policy, preview.State{}, with(open(firstHead, 1), func(o *preview.Observation) { o.At = time.Time{} }), preview.ErrObservation},
 		{"another base repository", policy, preview.State{}, with(open(firstHead, 1), func(o *preview.Observation) { o.BaseRepositoryID = 35 }), preview.ErrObservation},
 		{"negative head repository", policy, preview.State{}, with(open(firstHead, 1), func(o *preview.Observation) { o.HeadRepositoryID = -1 }), preview.ErrObservation},
@@ -163,8 +165,8 @@ func TestObserveRejects(t *testing.T) {
 		{"short head", policy, preview.State{}, open(firstHead[:39], 1), preview.ErrObservation},
 		{"uppercase head", policy, preview.State{}, open(strings.ToUpper(secondHead), 1), preview.ErrObservation},
 		{"null head", policy, preview.State{}, open(strings.Repeat("0", 40), 1), preview.ErrObservation},
-		{"same time", policy, active(1, firstHead), open(secondHead, 0), preview.ErrStale},
-		{"earlier time", policy, active(1, firstHead), open(secondHead, -1), preview.ErrStale},
+		{"same fence", policy, active(1, firstHead), open(secondHead, 0), preview.ErrStale},
+		{"earlier fence", policy, active(1, firstHead), open(secondHead, -1), preview.ErrStale},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			next, intent, err := tc.policy.Observe(tc.state, tc.observed)

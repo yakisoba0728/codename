@@ -12,7 +12,7 @@
 
 - `pull_request` 웹훅은 push 수신과 같은 경로로 진위를 확인한다(서명, 배달 ID, 저장소·설치 ID). 통과한 배달은 "이 PR을 다시 읽어라"는 신호다.
 - 전이의 입력은 공급자 API에서 다시 읽은 PR 상태다(열림 여부, base·head 저장소 ID, base 브랜치, head 커밋). 페이로드의 `head.sha`를 그대로 배포하지 않는다(`SEC-REQ-015`의 "Git 확인 후 큐 등록").
-- 관측 순서는 CP가 PR별 잠금 안에서 붙이는 관측 시각이다. 이전 관측보다 늦지 않은 관측은 효과가 없다. GitHub의 배달 순서와 `updated_at`(초 단위)은 순서 기준으로 쓰지 않는다.
+- 관측 순서는 push 수신의 조회 펜스(`GitHubLookupFence`)와 같은 방식으로 정한다. 공급자를 읽기 전에 PR별 펜스 번호를 받고, 읽은 결과는 그 번호로 기록한다. 기록된 번호보다 크지 않은 관측은 효과가 없다. 그래서 외부 호출 동안 DB 잠금을 쥐지 않고도 늦게 시작한 읽기가 이긴다. GitHub의 배달 순서와 `updated_at`(초 단위)은 순서 기준으로 쓰지 않는다. 관측 시각은 TTL의 기준으로만 쓴다.
 - 관련 없는 action(`labeled`, `assigned` 등)은 진위를 확인한 뒤 작업 없이 끝낸다. `opened`·`synchronize`·`reopened`·`closed`·`edited`만 다시 읽기를 일으킨다. `edited`는 base 브랜치 교체를 잡기 위해서다.
 - **「사용자 확인 필요」**: 다시 읽기는 `GET /repos/{owner}/{repo}/pulls/{number}`이고 GitHub App에 `Pull requests: read` 권한과 `Pull request` 이벤트 구독이 더 필요하다. 설치 토큰은 호출마다 따로 발급해 그 권한(과 함께 붙는 `metadata: read`)만 갖게 한다. 기존 소스 읽기 토큰의 `contents: read` 범위는 넓히지 않는다. ref만 읽는 방식(`refs/pull/<n>/head`)은 열림 여부·base 브랜치·head 저장소를 알 수 없어 포크를 가르지 못하므로 쓰지 않는다.
 

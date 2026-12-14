@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/codename-dev/codename/internal/domain/supply/preview"
+	"github.com/codename-dev/codename/internal/platform/work"
 )
 
 // world replays random pull request histories while a worker executes the
@@ -17,6 +18,7 @@ type world struct {
 	policy    preview.Policy
 	state     preview.State
 	clock     time.Duration
+	fence     work.Generation
 	pending   []preview.Intent
 	resources map[uint64]bool
 	retired   []uint64
@@ -36,11 +38,13 @@ func (w *world) observation() preview.Observation {
 	case 3:
 		retarget(&o)
 	}
-	if w.rng.IntN(6) == 0 && !w.state.ObservedAt.IsZero() {
-		o.At = w.state.ObservedAt.Add(-time.Duration(w.rng.IntN(3)) * time.Minute)
+	w.clock += time.Duration(1+w.rng.IntN(30)) * time.Minute
+	o.At = epoch.Add(w.clock)
+	if w.rng.IntN(6) == 0 && w.state.Fence != 0 {
+		o.Fence = w.state.Fence - work.Generation(w.rng.IntN(int(min(3, w.state.Fence))))
 	} else {
-		w.clock += time.Duration(1+w.rng.IntN(30)) * time.Minute
-		o.At = epoch.Add(w.clock)
+		w.fence++
+		o.Fence = w.fence
 	}
 	return o
 }
@@ -49,7 +53,7 @@ func (w *world) observe() {
 	before, observed := w.state, w.observation()
 	next, intent, err := w.policy.Observe(before, observed)
 	if err != nil {
-		if !errors.Is(err, preview.ErrStale) || observed.At.After(before.ObservedAt) || next != before || intent != (preview.Intent{}) {
+		if !errors.Is(err, preview.ErrStale) || observed.Fence > before.Fence || next != before || intent != (preview.Intent{}) {
 			w.t.Fatalf("Observe(%+v, %+v) = %+v, %+v, %v", before, observed, next, intent, err)
 		}
 		return

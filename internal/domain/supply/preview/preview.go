@@ -13,6 +13,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/domain/supply"
 	"github.com/codename-dev/codename/internal/platform/validate"
+	"github.com/codename-dev/codename/internal/platform/work"
 )
 
 const (
@@ -24,7 +25,7 @@ const (
 var (
 	ErrPolicy      = errors.New("preview policy rejected")
 	ErrObservation = errors.New("pull request observation rejected")
-	// ErrStale marks an observation that is not newer than the recorded one.
+	// ErrStale marks an observation whose fence is not above the recorded one.
 	// Callers treat it as a no-op.
 	ErrStale = errors.New("pull request observation is stale")
 	ErrName  = errors.New("preview name rejected")
@@ -75,9 +76,10 @@ func (p Policy) valid() bool {
 }
 
 // Observation is a pull request as re-read from the provider after a verified
-// delivery. The control plane assigns At under the per-pull-request lock, so
-// later observations of one pull request have later times.
+// delivery or poll. Fence is the lookup fence taken before the read, so a read
+// begun later has a higher fence. At is when the read completed.
 type Observation struct {
+	Fence            work.Generation
 	Number           int
 	Open             bool
 	BaseRepositoryID int64
@@ -96,7 +98,7 @@ type State struct {
 	Generation uint64
 	Head       string
 	Reason     Reason
-	ObservedAt time.Time
+	Fence      work.Generation
 	ExpiresAt  time.Time
 }
 
@@ -116,11 +118,11 @@ func (p Policy) Observe(state State, observed Observation) (State, Intent, error
 	if !p.valid() || !p.acceptable(state, observed) {
 		return state, Intent{}, ErrObservation
 	}
-	if !observed.At.After(state.ObservedAt) {
+	if observed.Fence <= state.Fence {
 		return state, Intent{}, ErrStale
 	}
 	next := state
-	next.Number, next.ObservedAt = observed.Number, observed.At
+	next.Number, next.Fence = observed.Number, observed.Fence
 	none := Intent{Number: observed.Number}
 	if reason := p.ineligible(observed); reason != "" {
 		none.Reason = reason
@@ -143,7 +145,7 @@ func (p Policy) Observe(state State, observed Observation) (State, Intent, error
 }
 
 func (p Policy) acceptable(state State, observed Observation) bool {
-	return validNumber(observed.Number) && (state.Number == 0 || state.Number == observed.Number) &&
+	return observed.Fence != 0 && validNumber(observed.Number) && (state.Number == 0 || state.Number == observed.Number) &&
 		!observed.At.IsZero() && observed.BaseRepositoryID == p.RepositoryID && observed.HeadRepositoryID >= 0 &&
 		observed.BaseBranch != "" && supply.ValidCommit(observed.Head)
 }
