@@ -3,7 +3,8 @@
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
 import { isAbortError } from "../../api/errors";
-import type { Application, Assignment, Placement, Release, Revision, ServiceObservation, Target } from "../../api/types";
+import { loadGroupNames, loadServerNames, loadTargets, type Names } from "../../api/names";
+import type { Application, Assignment, Release, Revision, ServiceObservation, Target } from "../../api/types";
 
 export interface EnvScope {
   org: string;
@@ -85,17 +86,27 @@ export interface AppDetail {
   /** Undefined when the list could not be read. */
   revisions: Collected<Revision> | undefined;
   assignments: Collected<Assignment> | undefined;
+  /** Server UID → name (listServer); empty when the list could not be read: the screen then shows UIDs. */
+  serverNames: Names;
+  /** Placement group UID → name (listPlacementGroup); same fallback. */
+  groupNames: Names;
 }
 
-/** getApp and listRelease are required; listRevision and listAssignment only add names and placement detail. */
+/**
+ * getApp and listRelease are required; listRevision, listAssignment, listServer
+ * and listPlacementGroup only add names and placement detail (one request per
+ * list, not per UID).
+ */
 export async function loadAppDetail(client: ApiClient, scope: AppScope, signal: AbortSignal): Promise<AppDetail> {
-  const [app, releases, revisions, assignments] = await Promise.all([
+  const [app, releases, revisions, assignments, serverNames, groupNames] = await Promise.all([
     getApplication(client, scope, signal),
     listReleases(client, scope, signal, 2),
     optional(listRevisions(client, scope, signal), signal),
     optional(listAssignments(client, scope, signal), signal),
+    loadServerNames(client, scope.org, signal),
+    loadGroupNames(client, scope.org, signal),
   ]);
-  return { app, releases: { ...releases, items: newestFirst(releases.items) }, revisions, assignments };
+  return { app, releases: { ...releases, items: newestFirst(releases.items) }, revisions, assignments, serverNames, groupNames };
 }
 
 export interface ReleaseScope extends AppScope {
@@ -104,46 +115,32 @@ export interface ReleaseScope extends AppScope {
 
 export interface ReleaseDetail {
   release: Release;
-  /** The app, for placement and service names. */
+  /** The app, for its name in the summary. */
   app: Application | undefined;
   revision: Revision | undefined;
-  assignments: Collected<Assignment> | undefined;
   /** Targets by UID, to link an endpoint to its server or cluster. */
   targets: ReadonlyMap<string, Target>;
   /** All revisions' names by UID (active and last healthy revisions can differ from the release's own). */
   revisionNames: ReadonlyMap<string, string>;
 }
 
-/** getRelease is required; the app, revision, assignments and targets only add names and links. */
+/** getRelease is required; the app, revisions and targets only add names and links. */
 export async function loadReleaseDetail(client: ApiClient, scope: ReleaseScope, signal: AbortSignal): Promise<ReleaseDetail> {
   const release = await client.get(
     "/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}/releases/{releaseId}",
     { path: { ...envPath(scope), appId: scope.app, releaseId: scope.release }, signal },
   );
-  const [app, revisions, assignments, targets] = await Promise.all([
+  const [app, revisions, targets] = await Promise.all([
     optional(getApplication(client, scope, signal), signal),
     optional(listRevisions(client, scope, signal), signal),
-    optional(listAssignments(client, scope, signal), signal),
-    optional(
-      collectPages(
-        (pageToken) =>
-          client.get("/api/v1/organizations/{orgId}/targets", {
-            path: { orgId: scope.org },
-            query: { pageSize: PAGE, pageToken },
-            signal,
-          }),
-        3,
-      ),
-      signal,
-    ),
+    loadTargets(client, scope.org, signal),
   ]);
   const revisionList = revisions?.items ?? [];
   return {
     release,
     app,
     revision: revisionList.find((r) => r.metadata.uid === release.spec.revisionRef),
-    assignments,
-    targets: new Map((targets?.items ?? []).map((t) => [t.metadata.uid, t])),
+    targets,
     revisionNames: new Map(revisionList.map((r) => [r.metadata.uid, r.metadata.name])),
   };
 }
@@ -157,86 +154,47 @@ export function currentRelease(releases: readonly Release[]): Release | undefine
   return newestFirst(releases)[0];
 }
 
-/**
- * The API names a placement only by UID (ReleaseSpec.placementRefs,
- * AssignmentSpec.placementRef). An assignment is named "<placement>-<slot>",
- * so a placement's name is recovered from the assignments that point at it.
- * Returns undefined when no assignment names it; the screen then shows the UID.
- */
-export function placementNameOf(assignmentNames: readonly string[], placementNames: readonly string[]): string | undefined {
-  let best: string | undefined;
-  for (const name of placementNames) {
-    if (!assignmentNames.some((a) => new RegExp(`^${escapeRegExp(name)}-\\d+$`).test(a))) continue;
-    if (best === undefined || name.length > best.length) best = name;
-  }
-  return best;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** Placement UID → placement name, for the placements the assignments make visible. */
-export function placementNames(
-  placementRefs: readonly string[],
-  assignments: readonly Assignment[],
-  specPlacements: readonly Placement[],
-): Map<string, string> {
-  const names = new Map<string, string>();
-  const specNames = specPlacements.map((p) => p.name);
-  for (const ref of placementRefs) {
-    const mine = assignments.filter((a) => a.spec.placementRef === ref).map((a) => a.metadata.name);
-    const name = placementNameOf(mine, specNames);
-    if (name !== undefined) names.set(ref, name);
-  }
-  return names;
-}
-
 export interface PlacementRow {
-  /** The placement's UID, when a release or assignment carries it. */
-  ref: string | undefined;
-  /** The declared placement; undefined for a UID no declaration matches. */
-  spec: Placement | undefined;
+  /** The placement's UID, from the app's releases (ReleaseSpec.placementRefs). */
+  ref: string;
+  /** False for a placement only older releases carry. */
+  inCurrentRelease: boolean;
+  /** The assignments (slots) that point at this placement, by slot. */
   assignments: Assignment[];
   activeRevision: string | undefined;
   lastHealthyRevision: string | undefined;
 }
 
 /**
- * The placement review: each declared placement with where it is placed
- * (assignments) and which revision each release says is active and last
- * healthy. A placement without a UID yet (first deploy still pending) has no
- * assignments.
+ * The placement review: one row per placement UID the app's releases carry,
+ * with where it is placed (assignments) and which revision the current
+ * release says is active and last healthy.
+ *
+ * The contract names a placement only by UID (Application.spec.placements has
+ * a name but no UID; ReleaseSpec.placementRefs and AssignmentSpec.placementRef
+ * have a UID but no name), and the real API's assignment names are UUIDs, so
+ * a UID cannot be matched to a declared placement. Nothing is guessed: the
+ * declared placements are shown on their own (see AppPage). Assignments are
+ * listed for the whole environment, so only the ones that point at one of
+ * this app's placement UIDs are used.
  */
-export function placementReview(
-  app: Application,
-  releases: readonly Release[],
-  assignments: readonly Assignment[],
-): PlacementRow[] {
-  const refs: string[] = [];
+export function placementReview(releases: readonly Release[], assignments: readonly Assignment[]): PlacementRow[] {
+  const latest = currentRelease(releases);
+  const current = new Set(latest?.spec.placementRefs ?? []);
+  const refs: string[] = [...current];
   for (const release of releases) {
     for (const ref of release.spec.placementRefs) if (!refs.includes(ref)) refs.push(ref);
   }
-  const names = placementNames(refs, assignments, app.spec.placements);
-  const latest = currentRelease(releases);
-  const rowOf = (ref: string | undefined, spec: Placement | undefined): PlacementRow => {
-    const state = ref === undefined ? undefined : latest?.status.placements?.find((p) => p.placementRef === ref);
+  return refs.map((ref) => {
+    const state = latest?.status.placements?.find((p) => p.placementRef === ref);
     return {
       ref,
-      spec,
-      assignments: ref === undefined ? [] : assignments.filter((a) => a.spec.placementRef === ref).sort(bySlot),
+      inCurrentRelease: current.has(ref),
+      assignments: assignments.filter((a) => a.spec.placementRef === ref).sort(bySlot),
       activeRevision: state?.activeRevision,
       lastHealthyRevision: state?.lastHealthyRevision,
     };
-  };
-  const matched = new Set<string>();
-  const rows = app.spec.placements.map((spec) => {
-    const ref = refs.find((r) => names.get(r) === spec.name);
-    if (ref !== undefined) matched.add(ref);
-    return rowOf(ref, spec);
   });
-  for (const ref of refs) if (!matched.has(ref)) rows.push(rowOf(ref, undefined));
-  return rows;
 }
 
 function bySlot(a: Assignment, b: Assignment): number {

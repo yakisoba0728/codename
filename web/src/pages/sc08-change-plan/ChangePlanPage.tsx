@@ -20,11 +20,13 @@ import {
 import type { ReactNode } from "react";
 import type { ChangePlan } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
+import { useAppName, useClusterName, useEnvName, useProjectName, useServerName } from "@/app/names";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
 import { ConditionsSection } from "@/components/ConditionsTable";
 import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
+import { NamedRef } from "@/components/NamedRef";
 import { NextStep, NextSteps as NextStepList } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
 import { PhaseBadge, TONE_CLASSES, ToneBadge } from "@/components/PhaseBadge";
@@ -255,6 +257,11 @@ function Subject({ plan }: { plan: ChangePlan }) {
   const { t } = useI18n();
   const { kind, uid } = plan.spec.subjectRef;
   const { org, project, environment } = plan.metadata;
+  // The target's name, read once per ID (the breadcrumb cache); the UID is shown either way.
+  const appName = useAppName(kind === "Application" ? org : undefined, project, environment, uid);
+  const serverName = useServerName(kind === "Server" ? org : undefined, uid);
+  const clusterName = useClusterName(kind === "Cluster" ? org : undefined, uid);
+  const name = kind === "Application" ? appName : kind === "Server" ? serverName : kind === "Cluster" ? clusterName : undefined;
   let link: ReactNode = null;
   if (kind === "Application" && org && project && environment) {
     link = (
@@ -277,7 +284,7 @@ function Subject({ plan }: { plan: ChangePlan }) {
         <Badge variant="secondary" className="font-mono">
           {kind}
         </Badge>
-        <Ident value={uid} />
+        <NamedRef uid={uid} name={name} source={kind.toLowerCase()} inline />
       </span>
       {link}
     </span>
@@ -286,18 +293,21 @@ function Subject({ plan }: { plan: ChangePlan }) {
 
 function Scope({ plan }: { plan: ChangePlan }) {
   const { t } = useI18n();
+  const { orgs } = useAppContext();
   const { org, project, environment } = plan.metadata;
-  const parts: [string, string][] = [];
-  if (org) parts.push([t("changePlan.scopeOrg"), org]);
-  if (project) parts.push([t("changePlan.scopeProject"), project]);
-  if (environment) parts.push([t("changePlan.scopeEnv"), environment]);
+  const projectName = useProjectName(org, project);
+  const envName = useEnvName(org, project, environment);
+  const parts: [string, string, string | undefined][] = [];
+  if (org) parts.push([t("changePlan.scopeOrg"), org, orgs.find((o) => o.metadata.uid === org)?.metadata.name]);
+  if (project) parts.push([t("changePlan.scopeProject"), project, projectName]);
+  if (environment) parts.push([t("changePlan.scopeEnv"), environment, envName]);
   if (parts.length === 0) return <Dash />;
   return (
     <span className="flex flex-col gap-0.5">
-      {parts.map(([label, value]) => (
+      {parts.map(([label, value, name]) => (
         <span key={label} className="flex items-baseline gap-2">
           <span className="w-16 shrink-0 text-xs text-muted-foreground">{label}</span>
-          <Ident value={value} />
+          <NamedRef uid={value} name={name} source={label} inline />
         </span>
       ))}
     </span>

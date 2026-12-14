@@ -1,6 +1,5 @@
 import { Building2 } from "lucide-react";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
-import type { ApiClient } from "@/api/client";
+import { Fragment, type ReactNode } from "react";
 import type { Organization } from "@/api/types";
 import { Ident } from "@/components/Ident";
 import { UntrustedText } from "@/components/UntrustedText";
@@ -15,60 +14,7 @@ import {
 import { useI18n } from "@/i18n/I18nProvider";
 import { Link } from "@/router/Link";
 import type { ParsedRoute, RouteRef } from "@/router/routes";
-import { useAppContext } from "./AppContext";
-
-// ---------------------------------------------------------------------------
-// Names of the objects in the trail
-
-/**
- * Names already read, per API client (one client per session, so signing in
- * again starts empty). A name is read once per ID; a failed read is not
- * kept, so the next screen that needs it tries again.
- */
-const NAMES = new WeakMap<ApiClient, Map<string, Promise<string | undefined>>>();
-const RESOLVED = new WeakMap<ApiClient, Map<string, string>>();
-
-function readName(client: ApiClient, key: string, load: () => Promise<{ metadata: { name: string } }>): Promise<string | undefined> {
-  let pending = NAMES.get(client);
-  if (!pending) NAMES.set(client, (pending = new Map()));
-  let resolved = RESOLVED.get(client);
-  if (!resolved) RESOLVED.set(client, (resolved = new Map()));
-  const known = pending.get(key);
-  if (known) return known;
-  const done = resolved;
-  const all = pending;
-  const promise = load().then(
-    (object) => {
-      done.set(key, object.metadata.name);
-      return object.metadata.name;
-    },
-    () => {
-      all.delete(key);
-      return undefined;
-    },
-  );
-  all.set(key, promise);
-  return promise;
-}
-
-/** The object's name once known; undefined while loading or when it cannot be read (the trail then shows the ID). */
-function useName(key: string | undefined, load: (client: ApiClient) => Promise<{ metadata: { name: string } }>): string | undefined {
-  const { client } = useAppContext();
-  const cached = key === undefined ? undefined : RESOLVED.get(client)?.get(key);
-  const [loaded, setLoaded] = useState<{ key: string; name: string | undefined } | undefined>(undefined);
-  useEffect(() => {
-    if (key === undefined || cached !== undefined) return;
-    let live = true;
-    readName(client, key, () => load(client)).then((name) => {
-      if (live) setLoaded({ key, name });
-    });
-    return () => {
-      live = false;
-    };
-    // `load` is built from the same IDs as `key`, so `key` stands for it here.
-  }, [client, key, cached]);
-  return cached ?? (loaded !== undefined && loaded.key === key ? loaded.name : undefined);
-}
+import { useAppName, useClusterName, useEnvName, useProjectName, useServerName } from "./names";
 
 // ---------------------------------------------------------------------------
 // The trail
@@ -96,25 +42,11 @@ export function Breadcrumbs({ route, orgs, title }: { route: ParsedRoute; orgs: 
   const p = route.params as Partial<Record<string, string>>;
   const { org, project, env, app, server, cluster } = p;
 
-  const projectName = useName(org && project ? `project:${project}` : undefined, (client) =>
-    client.get("/api/v1/organizations/{orgId}/projects/{projectId}", { path: { orgId: org ?? "", projectId: project ?? "" } }),
-  );
-  const envName = useName(org && project && env ? `env:${env}` : undefined, (client) =>
-    client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}", {
-      path: { orgId: org ?? "", projectId: project ?? "", environmentId: env ?? "" },
-    }),
-  );
-  const appName = useName(org && project && env && app ? `app:${app}` : undefined, (client) =>
-    client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}", {
-      path: { orgId: org ?? "", projectId: project ?? "", environmentId: env ?? "", appId: app ?? "" },
-    }),
-  );
-  const serverName = useName(org && server ? `server:${server}` : undefined, (client) =>
-    client.get("/api/v1/organizations/{orgId}/servers/{serverId}", { path: { orgId: org ?? "", serverId: server ?? "" } }),
-  );
-  const clusterName = useName(org && cluster ? `cluster:${cluster}` : undefined, (client) =>
-    client.get("/api/v1/organizations/{orgId}/clusters/{clusterId}", { path: { orgId: org ?? "", clusterId: cluster ?? "" } }),
-  );
+  const projectName = useProjectName(org, project);
+  const envName = useEnvName(org, project, env);
+  const appName = useAppName(org, project, env, app);
+  const serverName = useServerName(org, server);
+  const clusterName = useClusterName(org, cluster);
 
   const crumbs: Crumb[] = [];
   if (org) {

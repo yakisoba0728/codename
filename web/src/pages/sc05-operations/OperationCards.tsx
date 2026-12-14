@@ -3,12 +3,13 @@
 // hosts, log lines) is shown through <UntrustedText>.
 import { Ban, CircleCheck, CircleDashed, CircleMinus, CircleX, Globe, Loader, Network, Siren, Undo2, type LucideIcon } from "lucide-react";
 import { ApiError } from "@/api/errors";
-import type { LogRecord, Operation, Release, Route } from "@/api/types";
+import type { LogRecord, Operation, Release, Route, Target } from "@/api/types";
 import { ConditionsTable } from "@/components/ConditionsTable";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
+import { NamedRef, PlacementRef } from "@/components/NamedRef";
 import { NextStep } from "@/components/NextStep";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
 import { ProblemCard } from "@/components/ProblemCard";
@@ -123,7 +124,16 @@ function StepRow({ step }: { step: Step }) {
 // ---------------------------------------------------------------------------
 // Targets, traffic and the confirmed URL
 
-export function TargetsBody({ release }: { release: Release | undefined }) {
+export function TargetsBody({
+  release,
+  org,
+  targets,
+}: {
+  release: Release | undefined;
+  org: string;
+  /** listTarget by UID, to name each endpoint's target (a server target is named after its server); empty when it could not be read. */
+  targets: ReadonlyMap<string, Target>;
+}) {
   const { t, formatNumber } = useI18n();
   if (release === undefined) {
     return (
@@ -132,9 +142,9 @@ export function TargetsBody({ release }: { release: Release | undefined }) {
       </EmptyState>
     );
   }
-  const targets = release.status.targets ?? [];
+  const endpoints = release.status.targets ?? [];
   const traffic = summarizeTraffic(release);
-  if (targets.length === 0) {
+  if (endpoints.length === 0) {
     return (
       <EmptyState compact icon={Network}>
         {t("operation.targetsNone")}
@@ -168,33 +178,41 @@ export function TargetsBody({ release }: { release: Release | undefined }) {
           { label: t("operation.colObserved") },
         ]}
       >
-        {targets.map((target) => (
-          <TableRow key={target.targetRef}>
-            <TableCell>
-              <Ident value={target.targetRef} />
-            </TableCell>
-            <TableCell>{target.phase ? <PhaseBadge phase={target.phase} /> : <Dash />}</TableCell>
-            <TableCell>
-              <span className="flex flex-wrap items-center gap-2">
-                <Ident value={target.revisionRef} />
-                {target.revisionRef ? (
-                  <ToneBadge tone={target.revisionRef === release.spec.revisionRef ? "ok" : "neutral"}>
-                    {target.revisionRef === release.spec.revisionRef ? t("operation.revNew") : t("operation.revOther")}
-                  </ToneBadge>
-                ) : null}
-              </span>
-            </TableCell>
-            <TableCell>
-              <YesNo value={target.ready} />
-            </TableCell>
-            <TableCell>
-              <YesNo value={target.serving} />
-            </TableCell>
-            <TableCell className="text-muted-foreground">
-              <Time value={target.observedAt} mode="relative" />
-            </TableCell>
-          </TableRow>
-        ))}
+        {endpoints.map((target) => {
+          const known = targets.get(target.targetRef);
+          const to = known?.spec.serverRef
+            ? ({ name: "server", params: { org, server: known.spec.serverRef } } as const)
+            : known?.spec.clusterRef
+              ? ({ name: "cluster", params: { org, cluster: known.spec.clusterRef } } as const)
+              : undefined;
+          return (
+            <TableRow key={target.targetRef}>
+              <TableCell className="whitespace-normal">
+                <NamedRef uid={target.targetRef} name={known?.metadata.name} source="target" to={to} />
+              </TableCell>
+              <TableCell>{target.phase ? <PhaseBadge phase={target.phase} /> : <Dash />}</TableCell>
+              <TableCell>
+                <span className="flex flex-wrap items-center gap-2">
+                  <Ident value={target.revisionRef} />
+                  {target.revisionRef ? (
+                    <ToneBadge tone={target.revisionRef === release.spec.revisionRef ? "ok" : "neutral"}>
+                      {target.revisionRef === release.spec.revisionRef ? t("operation.revNew") : t("operation.revOther")}
+                    </ToneBadge>
+                  ) : null}
+                </span>
+              </TableCell>
+              <TableCell>
+                <YesNo value={target.ready} />
+              </TableCell>
+              <TableCell>
+                <YesNo value={target.serving} />
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                <Time value={target.observedAt} mode="relative" />
+              </TableCell>
+            </TableRow>
+          );
+        })}
       </DataTable>
     </>
   );
@@ -364,7 +382,7 @@ export function RollbackBody({ op, release }: { op: Operation; release: Release 
           {placements.map((placement) => (
             <TableRow key={placement.placementRef}>
               <TableCell>
-                <Ident value={placement.placementRef} />
+                <PlacementRef uid={placement.placementRef} />
               </TableCell>
               <TableCell>
                 <Ident value={placement.activeRevision} />

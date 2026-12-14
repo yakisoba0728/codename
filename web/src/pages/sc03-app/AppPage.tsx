@@ -1,7 +1,8 @@
 // SC-03 app detail (docs/design/05-ux.md §9): current revision and release,
 // replicas and health, the declarations the platform supports and the
 // placement review. Read-only: changes are CLI commands (05 §5.3, §5.4).
-import { Activity, FileText, Layers, ListChecks, Package, ScrollText, Workflow } from "lucide-react";
+import { Activity, FileText, Layers, LayoutList, ListChecks, Package, ScrollText, Workflow } from "lucide-react";
+import type { Names } from "@/api/names";
 import type { Application } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -11,6 +12,7 @@ import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
+import { NamedRef, PlacementRef } from "@/components/NamedRef";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
 import { PartialNote } from "@/components/PartialNote";
@@ -88,7 +90,7 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
   const release = currentRelease(releases.items);
   const names = new Map((revisions?.items ?? []).map((r) => [r.metadata.uid, r.metadata.name]));
   const services = serviceHealth(app);
-  const rows = placementReview(app, releases.items, assignments?.items ?? []);
+  const rows = placementReview(releases.items, assignments?.items ?? []);
   const never = releases.items.length === 0 && app.status.phase === "Pending";
 
   return (
@@ -106,8 +108,15 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
         title={t("appDetail.conditionsTitle")}
         description={t("appDetail.conditionsHint")}
       />
-      <ServicesSection services={services} />
-      <ReviewSection rows={rows} names={names} params={params} assignmentsLoaded={assignments !== undefined} />
+      <ServicesSection services={services} serverNames={detail.serverNames} params={params} />
+      <ReviewSection
+        rows={rows}
+        names={names}
+        serverNames={detail.serverNames}
+        params={params}
+        assignmentsLoaded={assignments !== undefined}
+      />
+      <DeclaredPlacementsSection app={app} serverNames={detail.serverNames} groupNames={detail.groupNames} params={params} />
       <ReleasesSection detail={detail} names={names} params={params} />
       <DeclarationsSection app={app} />
     </>
@@ -207,7 +216,15 @@ const HEALTH = {
   unobserved: { tone: "neutral", key: "appDetail.healthUnobserved" },
 } as const satisfies Record<ServiceHealth["state"], { tone: Tone; key: string }>;
 
-function ServicesSection({ services }: { services: readonly ServiceHealth[] }) {
+function ServicesSection({
+  services,
+  serverNames,
+  params,
+}: {
+  services: readonly ServiceHealth[];
+  serverNames: Names;
+  params: AppParams;
+}) {
   const { t, formatNumber } = useI18n();
   const pods = services.flatMap((s) => (s.observation?.pods ?? []).map((pod) => ({ service: s.name, pod })));
   return (
@@ -311,7 +328,13 @@ function ServicesSection({ services }: { services: readonly ServiceHealth[] }) {
                   <UntrustedText text={service} source="service" />
                 </TableCell>
                 <TableCell>
-                  <Ident value={pod.nodeRef} />
+                  {/* A Docker node is a server UID; a Kubernetes node is not in the server list and stays a plain value. */}
+                  <NamedRef
+                    uid={pod.nodeRef}
+                    name={pod.nodeRef === undefined ? undefined : serverNames.get(pod.nodeRef)}
+                    source="server"
+                    to={pod.nodeRef !== undefined && serverNames.has(pod.nodeRef) ? { name: "server", params: { org: params.org, server: pod.nodeRef } } : undefined}
+                  />
                 </TableCell>
               </TableRow>
             ))}
@@ -417,96 +440,171 @@ function DeclarationsSection({ app }: { app: Application }) {
 function ReviewSection({
   rows,
   names,
+  serverNames,
   params,
   assignmentsLoaded,
 }: {
   rows: readonly PlacementRow[];
   names: ReadonlyMap<string, string>;
+  serverNames: Names;
   params: AppParams;
   assignmentsLoaded: boolean;
 }) {
   const { t, formatNumber } = useI18n();
   return (
-    <Section icon={Layers} title={t("appDetail.reviewTitle")} description={t("appDetail.reviewHint")} count={rows.length} flush>
-      <DataTable
-        caption={t("appDetail.reviewTitle")}
-        minWidth="min-w-[62rem]"
-        columns={[
-          { label: t("appDetail.colPlacement") },
-          { label: t("appDetail.colPlaced"), align: "right" },
-          { label: t("appDetail.colServers") },
-          { label: t("appDetail.colActive") },
-          { label: t("appDetail.colHealthy") },
-          { label: t("appDetail.colGroup") },
-        ]}
-      >
-        {rows.map((row) => (
-          <TableRow key={row.spec?.name ?? row.ref}>
-            <TableCell className="whitespace-normal">
-              <span className="flex flex-col gap-0.5">
-                <span className="font-medium">
-                  {row.spec ? <UntrustedText text={row.spec.name} source="placement" /> : t("appDetail.placementUnnamed")}
+    <Section
+      icon={Layers}
+      title={t("appDetail.reviewTitle")}
+      description={t("appDetail.reviewHint")}
+      count={rows.length > 0 ? rows.length : undefined}
+      flush
+    >
+      {rows.length === 0 ? (
+        <SectionBody>
+          <SectionNote>{t("appDetail.placementNoRef")}</SectionNote>
+        </SectionBody>
+      ) : (
+        <DataTable
+          caption={t("appDetail.reviewTitle")}
+          minWidth="min-w-[48rem]"
+          columns={[
+            { label: t("appDetail.colPlacement") },
+            { label: t("appDetail.colPlaced"), align: "right" },
+            { label: t("appDetail.colServers") },
+            { label: t("appDetail.colActive") },
+            { label: t("appDetail.colHealthy") },
+          ]}
+        >
+          {rows.map((row) => (
+            <TableRow key={row.ref}>
+              <TableCell className="whitespace-normal">
+                <span className="flex flex-col items-start gap-1">
+                  <PlacementRef uid={row.ref} />
+                  {row.inCurrentRelease ? null : <ToneBadge tone="neutral">{t("appDetail.placementOld")}</ToneBadge>}
                 </span>
-                {row.spec ? (
-                  <span className="text-xs text-muted-foreground">
-                    <UntrustedText text={row.spec.service} source="service" />
-                    {" · "}
-                    {t("appDetail.spread", { max: row.spec.scheduling?.maxPerServer ?? 1 })}
-                  </span>
+              </TableCell>
+              <TableCell className="text-right tabular-nums">{assignmentsLoaded ? formatNumber(row.assignments.length) : <Dash />}</TableCell>
+              <TableCell className="whitespace-normal">
+                {!assignmentsLoaded ? (
+                  <span className="text-xs text-muted-foreground">{t("appDetail.reviewUnavailable")}</span>
+                ) : row.assignments.length === 0 ? (
+                  <span className="text-xs text-muted-foreground">{t("appDetail.reviewNoServers")}</span>
                 ) : (
-                  <Ident value={row.ref} className="text-xs text-muted-foreground" />
+                  <ul className="flex flex-col gap-2">
+                    {row.assignments.map((a) => (
+                      <li key={a.metadata.uid} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <NamedRef
+                          uid={a.spec.serverRef}
+                          name={serverNames.get(a.spec.serverRef)}
+                          source="server"
+                          to={{ name: "server", params: { org: params.org, server: a.spec.serverRef } }}
+                        />
+                        <span className="text-xs text-muted-foreground">{t("appDetail.slot", { slot: a.spec.slot })}</span>
+                        <PhaseBadge phase={a.status.phase} />
+                      </li>
+                    ))}
+                  </ul>
                 )}
-                {row.spec?.rollout ? (
-                  <span className="text-xs text-muted-foreground">{t("appDetail.rollout", { mode: row.spec.rollout.mode })}</span>
-                ) : null}
-                {row.spec?.scheduling?.require ? (
-                  <span className="text-xs text-muted-foreground">
-                    {t("appDetail.requires", {
-                      labels: Object.entries(row.spec.scheduling.require)
-                        .map(([k, v]) => `${k}=${v}`)
-                        .join(", "),
-                    })}
-                  </span>
-                ) : null}
-                {row.spec?.scheduling?.serverRef ? (
-                  <span className="text-xs text-muted-foreground">{t("appDetail.pinnedServer")}</span>
-                ) : null}
-              </span>
-            </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {formatNumber(row.assignments.length)} / {row.spec ? formatNumber(row.spec.replicas) : "—"}
-            </TableCell>
-            <TableCell className="whitespace-normal">
-              {row.ref === undefined ? (
-                <span className="text-xs text-muted-foreground">{t("appDetail.placementNoRef")}</span>
-              ) : !assignmentsLoaded ? (
-                <span className="text-xs text-muted-foreground">{t("appDetail.reviewUnavailable")}</span>
-              ) : row.assignments.length === 0 ? (
-                <span className="text-xs text-muted-foreground">{t("appDetail.reviewNoServers")}</span>
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {row.assignments.map((a) => (
-                    <li key={a.metadata.uid} className="flex flex-wrap items-center gap-2">
-                      <TextLink to={{ name: "server", params: { org: params.org, server: a.spec.serverRef } }}>
-                        <Ident value={a.spec.serverRef} />
-                      </TextLink>
-                      <span className="text-xs text-muted-foreground">{t("appDetail.slot", { slot: a.spec.slot })}</span>
-                      <PhaseBadge phase={a.status.phase} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </TableCell>
-            <TableCell>
-              <RevisionRef uid={row.activeRevision} names={names} />
-            </TableCell>
-            <TableCell>
-              <RevisionRef uid={row.lastHealthyRevision} names={names} />
-            </TableCell>
-            <TableCell>{row.spec ? <Ident value={row.spec.groupRef} /> : <Dash />}</TableCell>
-          </TableRow>
-        ))}
-      </DataTable>
+              </TableCell>
+              <TableCell>
+                <RevisionRef uid={row.activeRevision} names={names} />
+              </TableCell>
+              <TableCell>
+                <RevisionRef uid={row.lastHealthyRevision} names={names} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </DataTable>
+      )}
+    </Section>
+  );
+}
+
+/**
+ * The placements the app declares (name, service, replicas, group, rules).
+ * They are not matched with the UIDs of the review above: the API gives no
+ * UID for a declared placement and no name for a UID.
+ */
+function DeclaredPlacementsSection({
+  app,
+  serverNames,
+  groupNames,
+  params,
+}: {
+  app: Application;
+  serverNames: Names;
+  groupNames: Names;
+  params: AppParams;
+}) {
+  const { t, formatNumber } = useI18n();
+  const placements = app.spec.placements;
+  return (
+    <Section
+      icon={LayoutList}
+      title={t("appDetail.placementsDeclTitle")}
+      description={t("appDetail.placementsDeclHint")}
+      count={placements.length > 0 ? placements.length : undefined}
+      flush
+    >
+      {placements.length === 0 ? (
+        <SectionBody>
+          <SectionNote>{t("appDetail.placementsDeclNone")}</SectionNote>
+        </SectionBody>
+      ) : (
+        <DataTable
+          caption={t("appDetail.placementsDeclTitle")}
+          minWidth="min-w-[48rem]"
+          columns={[
+            { label: t("appDetail.colDeclName") },
+            { label: t("appDetail.colService") },
+            { label: t("appDetail.colDeclReplicas"), align: "right" },
+            { label: t("appDetail.colGroup") },
+            { label: t("appDetail.colRules") },
+          ]}
+        >
+          {placements.map((p) => (
+            <TableRow key={p.name}>
+              <TableCell className="whitespace-normal font-medium">
+                <UntrustedText text={p.name} source="placement" />
+              </TableCell>
+              <TableCell>
+                <UntrustedText text={p.service} source="service" />
+              </TableCell>
+              <TableCell className="text-right tabular-nums">{formatNumber(p.replicas)}</TableCell>
+              <TableCell className="whitespace-normal">
+                <NamedRef uid={p.groupRef} name={groupNames.get(p.groupRef)} source="placement-group" />
+              </TableCell>
+              <TableCell className="whitespace-normal">
+                <span className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+                  <span>{t("appDetail.spread", { max: p.scheduling?.maxPerServer ?? 1 })}</span>
+                  {p.rollout ? <span>{t("appDetail.rollout", { mode: p.rollout.mode })}</span> : null}
+                  {p.scheduling?.require ? (
+                    <span>
+                      {t("appDetail.requires", {
+                        labels: Object.entries(p.scheduling.require)
+                          .map(([k, v]) => `${k}=${v}`)
+                          .join(", "),
+                      })}
+                    </span>
+                  ) : null}
+                  {p.scheduling?.serverRef ? (
+                    <span className="flex flex-wrap items-baseline gap-x-1.5">
+                      {t("appDetail.pinnedServer")}
+                      <NamedRef
+                        uid={p.scheduling.serverRef}
+                        name={serverNames.get(p.scheduling.serverRef)}
+                        source="server"
+                        to={{ name: "server", params: { org: params.org, server: p.scheduling.serverRef } }}
+                        className="text-foreground"
+                      />
+                    </span>
+                  ) : null}
+                </span>
+              </TableCell>
+            </TableRow>
+          ))}
+        </DataTable>
+      )}
     </Section>
   );
 }
