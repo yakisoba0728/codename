@@ -25,7 +25,7 @@ const nonceBytes = 18
 
 const policyTemplate = "default-src 'none'; script-src 'nonce-%[1]s' 'strict-dynamic'; style-src 'self' 'nonce-%[1]s'; " +
 	"img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; " +
-	"frame-ancestors 'none'; object-src 'none'; require-trusted-types-for 'script'"
+	"frame-ancestors 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
 
 // assetPolicy is all a script, stylesheet or font response needs: it is never
 // a document, and it may not be framed.
