@@ -56,6 +56,35 @@ func Gauge(name, help string, value float64) Metric {
 	return Metric{Name: name, Help: help, Type: "gauge", Samples: []Sample{{Value: value}}}
 }
 
+const (
+	databasePingTimeout = time.Second
+	databaseCacheTTL    = 5 * time.Second
+)
+
+// DatabaseUp reports codename_database_up from ping, which ends with ctx. The probe is bounded by one second and its
+// result is reused for five seconds, so scrapes never reach the pool more than once per window.
+func DatabaseUp(ctx context.Context, ping func(context.Context) error, now func() time.Time) Source {
+	var (
+		mu        sync.Mutex
+		checked   time.Time
+		available float64
+	)
+	return func() []Metric {
+		mu.Lock()
+		defer mu.Unlock()
+		if at := now(); checked.IsZero() || at.Sub(checked) >= databaseCacheTTL || at.Before(checked) {
+			ctx, cancel := context.WithTimeout(ctx, databasePingTimeout)
+			available = 0
+			if ping(ctx) == nil {
+				available = 1
+			}
+			cancel()
+			checked = at
+		}
+		return []Metric{Gauge("codename_database_up", "Whether the role's database pool answered a ping (1) or not (0).", available)}
+	}
+}
+
 // ValidateAddress accepts only a literal loopback IP with a port.
 func ValidateAddress(address string) error {
 	parsed, err := netip.ParseAddrPort(address)

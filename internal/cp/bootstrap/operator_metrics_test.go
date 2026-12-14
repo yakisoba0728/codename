@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -52,6 +53,40 @@ func TestProductConfigMetricsAddressIsOptional(t *testing.T) {
 		var config productConfig
 		if err := json.Unmarshal([]byte(raw), &config, json.RejectUnknownMembers(true)); err != nil || config.MetricsAddress != want {
 			t.Fatalf("%s: %q, %v", raw, config.MetricsAddress, err)
+		}
+	}
+}
+
+func TestOperatorMetricsDatabaseUpFollowsObservedPool(t *testing.T) {
+	metrics, err := startOperatorMetrics(t.Context(), "api", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("loopback unavailable: %v", err)
+	}
+	defer metrics.Close()
+	if err := metrics.pingDatabase(t.Context()); err == nil {
+		t.Fatal("ping succeeded before a pool was observed")
+	}
+	ping := func(context.Context) error { return nil }
+	metrics.ping.Store(&ping)
+	if err := metrics.pingDatabase(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var nilMetrics *operatorMetrics
+	nilMetrics.observeDatabase(nil)
+	nilMetrics.Close()
+}
+
+func TestAPIEnvironmentMetricsAddressIsLoopbackOnly(t *testing.T) {
+	t.Setenv("CODENAME_INSTALLATION_ID", "00000000-0000-4000-8000-000000000001")
+	t.Setenv("CODENAME_DATABASE_DSN_FILE", "/dev/null")
+	t.Setenv("CODENAME_IDENTITY_KEY_FILE", "/dev/null")
+	t.Setenv("CODENAME_MANAGEMENT_ADDRESS", "127.0.0.1:7400")
+	t.Setenv("CODENAME_BOOTSTRAP_SOCKET", "/dev/null")
+	for address, wantErr := range map[string]bool{"": false, "127.0.0.1:9468": false, "0.0.0.0:9468": true, "localhost:9468": true} {
+		t.Setenv("CODENAME_METRICS_ADDRESS", address)
+		env, err := readAPIEnvironment()
+		if (err != nil) != wantErr || (err == nil && env.metricsAddress != address) {
+			t.Fatalf("%q: %q, %v", address, env.metricsAddress, err)
 		}
 	}
 }
