@@ -25,7 +25,10 @@ const (
 	volumeRoot       = "cn-volume"
 	volumeMount      = "/" + volumeRoot
 	maxVolumeEntries = 1 << 20
-	xattrRecord      = "SCHILY.xattr."
+	// maxVolumeNameBytes bounds the path names kept in memory, which the entry
+	// count and the archive size alone do not.
+	maxVolumeNameBytes = 16 << 20
+	xattrRecord        = "SCHILY.xattr."
 )
 
 // inspectVolumeArchive reads a whole volume archive and returns its evidence.
@@ -36,6 +39,7 @@ func inspectVolumeArchive(ctx context.Context, archive io.Reader, claim work.ID)
 	reader := tar.NewReader(archive)
 	entries := map[string]work.Digest{}
 	symlinks := map[string]bool{}
+	nameBytes := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return runtime.VolumeEvidence{}, err
@@ -49,6 +53,9 @@ func inspectVolumeArchive(ctx context.Context, archive io.Reader, claim work.ID)
 		}
 		name, ok := volumeEntryName(header.Name)
 		if _, seen := entries[name]; !ok || seen || throughSymlink(name, symlinks) {
+			return runtime.VolumeEvidence{}, policy()
+		}
+		if nameBytes += len(name); nameBytes > maxVolumeNameBytes {
 			return runtime.VolumeEvidence{}, policy()
 		}
 		digest, err := volumeEntryDigest(header, name, reader, entries)

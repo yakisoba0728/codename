@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,5 +113,23 @@ func TestVolumeArchiveRejectsUnsafeEntries(t *testing.T) {
 	}
 	if _, err := inspectVolumeArchive(t.Context(), bytes.NewReader([]byte("not a tar archive at all")), work.ID{1}); !errors.Is(err, errcode.RUN002) {
 		t.Fatalf("garbage archive error = %v", err)
+	}
+}
+
+func TestVolumeArchiveBoundsRetainedPathNames(t *testing.T) {
+	const nameLen = 1 << 16
+	long := func(entries int) []tarEntry {
+		out := []tarEntry{{header: tar.Header{Name: "cn-volume/", Typeflag: tar.TypeDir, Mode: 0o755}}}
+		for i := range entries {
+			name := "cn-volume/" + strconv.Itoa(i) + "-" + strings.Repeat("a", nameLen)
+			out = append(out, tarEntry{header: tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644}})
+		}
+		return out
+	}
+	if _, err := evidenceOf(t, long(maxVolumeNameBytes/nameLen-1)...); err != nil {
+		t.Fatalf("archive within the name budget: %v", err)
+	}
+	if _, err := evidenceOf(t, long(maxVolumeNameBytes/nameLen+1)...); !errors.Is(err, errcode.RUN002) {
+		t.Fatalf("archive over the name budget: error = %v", err)
 	}
 }
