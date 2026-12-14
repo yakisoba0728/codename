@@ -257,6 +257,7 @@ function ServicesSection({
             { label: t("appDetail.colRestarts"), align: "right" },
             { label: t("appDetail.colLastExit") },
             { label: t("appDetail.colObserved") },
+            { label: t("appDetail.openServiceLogs"), hidden: true },
           ]}
         >
           {services.map((s) => {
@@ -295,6 +296,9 @@ function ServicesSection({
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   <Time value={s.observation?.observedAt} mode="relative" />
+                </TableCell>
+                <TableCell className="text-right">
+                  <RowLink to={{ name: "logs", params, query: { service: s.name } }}>{t("appDetail.openServiceLogs")}</RowLink>
                 </TableCell>
               </TableRow>
             );

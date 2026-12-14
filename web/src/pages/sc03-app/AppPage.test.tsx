@@ -100,6 +100,14 @@ describe("SC-03 app", () => {
     expect(hrefs).toContain(`#/orgs/${ORG_ID}/servers/${SERVER_ID}`);
   });
 
+  it("links each service row to its logs with the service preselected", async () => {
+    const p = await page();
+    const hrefs = [...p.container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    const logs = `#/orgs/${ORG_ID}/projects/${PROJECT_ID}/envs/${ENV_ID}/apps/${APP_ID}/logs`;
+    expect(hrefs).toContain(`${logs}?service=api`);
+    expect(hrefs).toContain(`${logs}?service=worker`);
+  });
+
   it("counts the placements that can roll back, links to the release and keeps the command", async () => {
     const p = await page();
     const note = p.container.querySelector('[role="note"]') as HTMLElement;
