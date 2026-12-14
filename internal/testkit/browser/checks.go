@@ -160,7 +160,8 @@ func requireAttemptRefused(t testing.TB, path string, request Request) (framed b
 }
 
 // RequireOwnOrigin fails the test for any request the page made outside origin, or to a path of origin other than the
-// index, the bundle's assets and the API: a rendered value never makes the browser fetch anything.
+// index, the bundle's assets and the API: a rendered value never makes the browser fetch anything. Full Chrome, unlike
+// the headless shell, asks for the site icon on its own, so /favicon.ico is the browser's request, not the page's.
 func RequireOwnOrigin(t testing.TB, page *Page, origin string) {
 	t.Helper()
 	for _, request := range page.Requests() {
@@ -168,7 +169,8 @@ func RequireOwnOrigin(t testing.TB, page *Page, origin string) {
 		switch {
 		case !own || !SameOrigin(request.URL, origin):
 			t.Errorf("the page requested %s %s outside %s", request.Method, request.URL, origin)
-		case path == "/" || strings.HasPrefix(path, "/#") || strings.HasPrefix(path, "/assets/") || strings.HasPrefix(path, "/api/"):
+		case path == "/" || path == "/favicon.ico" || strings.HasPrefix(path, "/#") || strings.HasPrefix(path, "/assets/") ||
+			strings.HasPrefix(path, "/api/"):
 		default:
 			t.Errorf("the page requested %s %s", request.Method, request.URL)
 		}
