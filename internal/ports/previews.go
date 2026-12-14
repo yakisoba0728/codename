@@ -27,3 +27,11 @@ type PullRequestObservation struct {
 	BaseBranch, Head       string
 	At                     time.Time
 }
+
+// PreviewSecretRef is a runtime secret version bound to a preview from the
+// preview group's dedicated variables environment.
+type PreviewSecretRef struct {
+	Key        string
+	Binding    SecretVersionRef
+	Generation work.Generation
+}

@@ -4236,11 +4236,14 @@ CREATE TABLE preview_groups (
     max_active integer NOT NULL DEFAULT 5 CHECK (max_active BETWEEN 1 AND 100),
     generation generation_no NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    project_id uuid NOT NULL,
+    variables_environment_id uuid NOT NULL,
     PRIMARY KEY (org_id, id),
     UNIQUE (org_id, source_id),
     FOREIGN KEY (org_id, source_id) REFERENCES source_connections (org_id, id),
     FOREIGN KEY (org_id, application_id) REFERENCES applications (org_id, id),
-    FOREIGN KEY (org_id, placement_group_id, runtime) REFERENCES placement_groups (org_id, id, runtime)
+    FOREIGN KEY (org_id, placement_group_id, runtime) REFERENCES placement_groups (org_id, id, runtime),
+    FOREIGN KEY (org_id, project_id, variables_environment_id) REFERENCES environments (org_id, project_id, id)
 );
 CREATE TABLE preview_pulls (
     org_id uuid NOT NULL,
