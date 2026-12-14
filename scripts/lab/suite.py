@@ -69,9 +69,13 @@ SUITES = {
                   "env": {"CODENAME_TEST_R2_PRODUCT": "1", "CODENAME_TEST_R4_WORKER": "1"},
                   "run": r"^Test(R2|S3ProductDirectDocker|S3ProductDocker)", "timeout": "40m",
                   "about": "노드 등록·제품 프로세스·Docker 전환"},
+    # The held-authority product tests alone take about 25 minutes on a hosted runner, so they run on their own.
     "docker-r4": {"path": "test/integration/docker", "labs": ["postgres", "dind"],
-                  "env": {"CODENAME_TEST_R4_WORKER": "1"}, "run": r"^Test(R4|ProductDocker)", "timeout": "40m",
-                  "about": "Docker 배포 수명주기·보류 작업"},
+                  "env": {"CODENAME_TEST_R4_WORKER": "1"}, "run": r"^Test(R4|ProductDocker)",
+                  "skip": r"^TestProductDockerHeld", "timeout": "40m", "about": "Docker 배포 수명주기"},
+    "docker-held": {"path": "test/integration/docker", "labs": ["postgres", "dind"],
+                    "env": {"CODENAME_TEST_R4_WORKER": "1"}, "run": r"^TestProductDockerHeld", "timeout": "40m",
+                    "about": "Docker 보류 작업 재시도·해소"},
     "rollout": {"path": "test/integration/rollout", "labs": ["dind"], "timeout": "15m", "about": "롤아웃·재시작"},
     "edge": {"script": ["deploy/lab/edge/run.sh"], "labs": [], "about": "Traefik 파일 공급자·헬스체크"},
     # Kubernetes
@@ -138,7 +142,7 @@ SUITES = {
 # Ordered groups for `make test-release`; suites in a group can run in parallel on separate machines.
 GROUPS = {
     "postgres": ["pg", "pg-backup", "pg-rehearsal", "queue", "roles", "providers", "routing"],
-    "docker": ["docker", "docker-r2", "docker-r4", "rollout", "edge"],
+    "docker": ["docker", "docker-r2", "docker-r4", "docker-held", "rollout", "edge"],
     "k3s": ["k3s-gateway", "k3s-ingress", "k3s-product", "k3s-enrollment"],
     "build": ["supply", "runbuild", "agentupgrade", "bootstrap"],
     "e2e": ["e2e-stack", "e2e-traffic", "e2e-advisories", "e2e-deploy", "e2e-builder", "e2e-cp"],
