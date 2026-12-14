@@ -10,6 +10,7 @@ import type { Session } from "../src/session/types";
 import { createDevBearerSession } from "../src/session/dev-bearer";
 import { assertAccessible } from "./a11y";
 import { fakeFetch, type Reply } from "./fake-fetch";
+import { track, unmountAll } from "./roots";
 import { access, org, ORG_ID, sessionStatus } from "./fixtures";
 
 export async function settle(rounds = 5): Promise<void> {
@@ -28,11 +29,13 @@ export interface Rendered {
 
 async function mount(ui: ReactNode): Promise<Rendered> {
   // A test may mount several pages; check and drop the earlier one so the document keeps one page (one h1).
+  // Unmount it too: a root whose container left the document keeps running effects and scheduler tasks.
   assertAccessible(document.body);
+  await unmountAll();
   document.body.replaceChildren();
   const container = document.createElement("div");
   document.body.append(container);
-  const root = createRoot(container);
+  const root = track(createRoot(container));
   await act(async () => root.render(ui));
   await settle();
   return { container, root, text: () => container.textContent ?? "" };
