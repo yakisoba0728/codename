@@ -192,7 +192,7 @@ func newEdgeProviderFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, 
 	var session server.SessionIssued
 	f.call(t, false, "POST", "/api/v1/auth/login/verify", "",
 		map[string]string{"challengeToken": challenge.ChallengeToken, "totp": f.code(f.step)}, 200, &session)
-	f.token = session.SessionToken
+	f.token = bearerSessionToken(session.SessionToken)
 	f.exec(t, "UPDATE codename.installations SET issuance_locked=false WHERE id=$1", f.install.String())
 	raw := secretvalue.New([]byte(f.token))
 	defer raw.Destroy()

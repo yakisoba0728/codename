@@ -59,7 +59,7 @@ func (f *fixture) dependencies() bootstrap.APIDependencies {
 		FinishLogin: func(context.Context, server.MFAInput) (server.SessionIssued, error) {
 			f.calls.Add(1)
 			return server.SessionIssued{
-				SessionToken: strings.Repeat("b", 43), PublicExposure: !f.public,
+				SessionToken: new(strings.Repeat("b", 43)), PublicExposure: !f.public,
 				Session: server.SessionStatus{SubjectRef: fixtureID, MfaVerified: true, ExpiresAt: time.Now().UTC().Add(time.Minute)},
 			}, nil
 		},

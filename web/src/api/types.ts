@@ -12,6 +12,8 @@ export type StreamEnd = Schemas["StreamEnd"];
 
 export type AccessStatus = Schemas["AccessStatus"];
 export type SessionStatus = Schemas["SessionStatus"];
+export type SessionIssued = Schemas["SessionIssued"];
+export type MFAInput = Schemas["MFAInput"];
 export type Organization = Schemas["Organization"];
 export type Server = Schemas["Server"];
 export type Cluster = Schemas["Cluster"];

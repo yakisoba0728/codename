@@ -373,12 +373,12 @@ func (f *apiFixture) verifySessions(t *testing.T, admin *pgx.Conn, otherOrg work
 		t.Fatal("concurrent TOTP submission did not have one successful login")
 	}
 	var rotated server.SessionRotated
-	f.call(t, false, "POST", "/api/v1/auth/reauth", original.SessionToken,
+	f.call(t, false, "POST", "/api/v1/auth/reauth", bearerSessionToken(original.SessionToken),
 		map[string]string{"password": f.password, "totp": f.code(f.step + 1)}, 200, &rotated)
-	if rotated.SessionToken == "" || rotated.SessionToken == original.SessionToken || work.ID(rotated.SubjectRef) != f.subject {
+	if rotated.SessionToken == "" || rotated.SessionToken == bearerSessionToken(original.SessionToken) || work.ID(rotated.SubjectRef) != f.subject {
 		t.Fatal("reauthentication did not rotate the session")
 	}
-	f.call(t, false, "GET", status, original.SessionToken, nil, 401, nil)
+	f.call(t, false, "GET", status, bearerSessionToken(original.SessionToken), nil, 401, nil)
 	f.call(t, false, "GET", status, rotated.SessionToken, nil, 200, &server.SessionStatus{})
 	f.call(t, false, "GET", status, f.setupToken, nil, 401, nil)
 	f.call(t, false, "GET", "/api/v1/access", rotated.SessionToken, nil, 200, &server.AccessStatus{})
@@ -424,7 +424,7 @@ func (f *apiFixture) checkRecovery(t *testing.T) {
 	f.call(t, false, "POST", login+"/verify", "", map[string]string{"challengeToken": challenge.ChallengeToken, "recoveryCode": f.recoveryCode}, 200, &recovered)
 	f.call(t, false, "POST", login, "", account, 200, &challenge)
 	f.call(t, false, "POST", login+"/verify", "", map[string]string{"challengeToken": challenge.ChallengeToken, "recoveryCode": f.recoveryCode}, 403, nil)
-	f.call(t, false, "GET", "/api/v1/auth/session", recovered.SessionToken, nil, 200, &server.SessionStatus{})
+	f.call(t, false, "GET", "/api/v1/auth/session", bearerSessionToken(recovered.SessionToken), nil, 200, &server.SessionStatus{})
 }
 
 func (f *apiFixture) code(step int64) string { return totpCode(f.totpKey, step) }

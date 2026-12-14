@@ -304,7 +304,7 @@ func (f *apiFixture) webhookSourceSession(t *testing.T, admin *pgx.Conn) supplyF
 		"challengeToken": challenge.ChallengeToken, "totp": f.code(step),
 	}, 200, &issued)
 	fixture := supplyFixture{apiFixture: *f, admin: admin, orgPath: "/api/v1/organizations/" + f.org.String(),
-		bearer: issued.SessionToken, clock: &testClock{}}
+		bearer: bearerSessionToken(issued.SessionToken), clock: &testClock{}}
 	fixture.step = step
 	return fixture
 }

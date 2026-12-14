@@ -21,7 +21,7 @@ func (s *session) authenticate(ctx context.Context, api client.ClientInterface, 
 		if err != nil {
 			return err
 		}
-		token, session, exposed = issued.SessionToken, issued.Session, issued.PublicExposure
+		token, session, exposed = bearerToken(issued.SessionToken), issued.Session, issued.PublicExposure
 	} else {
 		issued, err := s.reauthenticate(ctx, api, body, guard)
 		if err != nil {
@@ -112,4 +112,14 @@ func credentialResponse[T any](response reply, guard protector) (T, error) {
 		return decoded, issue(errcode.PLATFORM001, "response", "")
 	}
 	return decoded, nil
+}
+
+// bearerToken reads the session credential of a bearer-transport login. The
+// CLI never asks for the cookie transport, so a reply without one fails the
+// credential checks that follow.
+func bearerToken(token *string) string {
+	if token == nil {
+		return ""
+	}
+	return *token
 }

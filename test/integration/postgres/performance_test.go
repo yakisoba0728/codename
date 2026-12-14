@@ -184,7 +184,7 @@ func loginForCPMeasurement(t *testing.T, f *apiFixture) time.Time {
 	f.call(t, false, "POST", "/api/v1/auth/login/verify", "", map[string]string{
 		"challengeToken": challenge.ChallengeToken, "totp": f.code(f.step),
 	}, 200, &session)
-	receivedAt := f.call(t, false, "GET", "/api/v1/access", session.SessionToken, nil, 200, &server.AccessStatus{})
+	receivedAt := f.call(t, false, "GET", "/api/v1/access", bearerSessionToken(session.SessionToken), nil, 200, &server.AccessStatus{})
 	t.Logf("PERF_CP_LAST_RESPONSE received_at=%s", receivedAt.UTC().Format(time.RFC3339Nano))
 	return receivedAt
 }

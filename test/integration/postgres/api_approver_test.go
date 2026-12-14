@@ -98,7 +98,7 @@ func (a *planApprover) login(t *testing.T, f *apiFixture, step int64) {
 	f.call(t, false, "POST", "/api/v1/auth/login/verify", "", map[string]string{
 		"challengeToken": challenge.ChallengeToken, "totp": totpCode(a.totpKey, step),
 	}, 200, &issued)
-	a.token, a.lastStep = issued.SessionToken, step
+	a.token, a.lastStep = bearerSessionToken(issued.SessionToken), step
 }
 
 // bind authenticates the API session in the test's identity service, which issues the approver's proofs.

@@ -4339,6 +4339,11 @@ export interface components {
             totp?: string;
             /** Format: password */
             recoveryCode?: string;
+            /**
+             * @description 세션 전달 방식. 없으면 `bearer`이고 `SessionIssued.sessionToken`으로 돌려준다(CLI). `cookie`는 웹 UI 전용으로, 관리 출처의 같은 출처 요청(Origin 일치, `Sec-Fetch-Site: same-origin`, `X-Codename-Client: web`)에서만 받고 HumanCookie 쿠키를 설정한다. 그 밖의 요청은 E-AUTH-002로 거부한다.
+             * @enum {string}
+             */
+            sessionTransport?: "cookie" | "bearer";
         } & (unknown | unknown);
         ReauthInput: {
             /** Format: password */
@@ -4377,6 +4382,11 @@ export interface components {
             subjectRef: components["schemas"]["UID"];
             expiresAt: components["schemas"]["Timestamp"];
             mfaVerified: boolean;
+            /**
+             * Format: password
+             * @description HumanCookie로 인증한 `getSession` 응답에만 싣는다. 로그인 때 받은 `SessionIssued.csrfToken`과 같은 값이며, 새로 고친 페이지가 상태 변경 요청의 `X-CSRF-Token`을 다시 얻는 경로다. Bearer 세션과 다른 응답에는 없다.
+             */
+            csrfToken?: string;
         };
         SessionRotated: {
             subjectRef: components["schemas"]["UID"];
@@ -4386,11 +4396,20 @@ export interface components {
             sessionToken: string;
             publicExposure: boolean;
         };
+        /** @description `sessionTransport: bearer`이면 `sessionToken`만, `cookie`이면 `csrfToken`만 싣는다. 쿠키 전달의 세션 자격은 `Set-Cookie`(HumanCookie)로만 나가고 본문에는 없다. */
         SessionIssued: {
             publicExposure: boolean;
             session: components["schemas"]["SessionStatus"];
-            /** Format: password */
-            sessionToken: string;
+            /**
+             * Format: password
+             * @description Bearer 전달의 사람 세션 자격. 쿠키 전달에는 없다.
+             */
+            sessionToken?: string;
+            /**
+             * Format: password
+             * @description 쿠키 전달에만 싣는다. 세션과 관리 출처에 결속한 값으로, 쿠키 세션의 상태 변경 요청은 이 값을 `X-CSRF-Token`으로 보낸다. 세션이 끝날 때까지 바뀌지 않는다.
+             */
+            csrfToken?: string;
         };
         RecoveryStatus: {
             /** @enum {string} */
@@ -5025,6 +5044,8 @@ export interface components {
         RetryAfter: number;
         /** @description 민감한 입력이나 응답을 저장하지 않는다. */
         NoStore: "no-store";
+        /** @description 쿠키 전달(HumanCookie)에서만 보낸다. `finishLogin`은 `__Host-codename-session=…; Path=/; Secure; HttpOnly; SameSite=Strict`로 설정하고, 쿠키 세션의 `logout`은 같은 속성과 `Max-Age=0`으로 지운다. */
+        SessionCookie: string;
         /** @description 관리 API Bearer 인증 요구. */
         WWWAuthenticate: string;
     };
@@ -9852,6 +9873,7 @@ export interface operations {
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["SessionCookie"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9925,6 +9947,7 @@ export interface operations {
             /** @description 요청을 처리했다. */
             204: {
                 headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
                     [name: string]: unknown;
                 };
                 content?: never;

@@ -1,4 +1,4 @@
-import type { SessionIssuedReply, SessionStatusReply } from "../api/pending-contract";
+import type { MFAInput, SessionIssued, SessionStatus } from "../api/types";
 
 /**
  * How the browser proves the human session to the control plane (ruling
@@ -9,12 +9,15 @@ export interface Session {
   readonly kind: "cookie" | "dev-bearer";
   /** Headers this transport adds to a request with the given HTTP method. */
   requestHeaders(method: string): Record<string, string>;
-  /** Extra finishLogin input fields this transport needs. */
-  finishLoginFields(): Record<string, string>;
+  /** The finishLogin transport field this session asks for. */
+  finishLoginFields(): Pick<MFAInput, "sessionTransport">;
   /** Takes a finished login. A cookie session never keeps a token. */
-  accept(issued: SessionIssuedReply): void;
-  /** Takes a getSession reply that confirmed the session. */
-  confirm(status: SessionStatusReply): void;
+  accept(issued: SessionIssued): void;
+  /**
+   * Takes a getSession reply that confirmed the session. For a cookie session
+   * it carries the CSRF token again, which is how a reloaded page gets it back.
+   */
+  confirm(status: SessionStatus): void;
   /**
    * False only when the transport knows there is no session to probe. The
    * cookie is HttpOnly, so the cookie transport always has to ask the server.

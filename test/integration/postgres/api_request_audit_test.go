@@ -316,7 +316,7 @@ func (f *supplyFixture) checkInactiveAuthenticationAudit(t *testing.T) {
 	f.exec(t, "UPDATE codename.users SET disabled_at=now() WHERE id=$1", f.subject.String())
 	defer f.exec(t, "UPDATE codename.users SET disabled_at=NULL WHERE id=$1", f.subject.String())
 	const path = "/api/v1/auth/session"
-	request := f.auditRequest(t, http.MethodGet, path, issued.SessionToken, nil, nil, 401)
+	request := f.auditRequest(t, http.MethodGet, path, bearerSessionToken(issued.SessionToken), nil, nil, 401)
 	var subject string
 	require(t, f.admin.QueryRow(f.ctx, `
 SELECT safe_fields->>'subjectRef' FROM codename.installation_audit
@@ -329,7 +329,7 @@ WHERE request_id=$1 AND action='authenticationFailure' AND safe_fields->>'reason
 	f.exec(t, `ALTER TABLE codename.installation_audit ADD CONSTRAINT test_inactive_audit_failure
 CHECK (action <> 'authenticationFailure') NOT VALID`)
 	defer f.exec(t, "ALTER TABLE codename.installation_audit DROP CONSTRAINT test_inactive_audit_failure")
-	f.auditRequest(t, http.MethodGet, path, second.SessionToken, nil, nil, 401)
+	f.auditRequest(t, http.MethodGet, path, bearerSessionToken(second.SessionToken), nil, nil, 401)
 }
 
 // loginSession opens another administrator session at the fixture clock, which must be on an unused TOTP step.
@@ -396,14 +396,14 @@ func (f *supplyFixture) checkAuthenticationAudit(t *testing.T) {
 	var idleSession string
 	require(t, f.admin.QueryRow(f.ctx, "SELECT id::text FROM codename.human_sessions WHERE user_id=$1 ORDER BY authenticated_at DESC LIMIT 1",
 		f.subject.String()).Scan(&idleSession))
-	f.auditRequest(t, http.MethodPost, "/api/v1/auth/logout", idle.SessionToken, map[string]string{}, nil, 204)
+	f.auditRequest(t, http.MethodPost, "/api/v1/auth/logout", bearerSessionToken(idle.SessionToken), map[string]string{}, nil, 204)
 
 	f.auditRequest(t, http.MethodPost, "/api/v1/auth/logout", f.bearer, map[string]string{}, nil, 204)
 	session := f.revokedSessionFirst(t, f.auditRequest(t, http.MethodGet, path, f.bearer, nil, nil, 401))
 	f.auditRequest(t, http.MethodGet, path, f.bearer, nil, nil, 401)
 	f.clock.now = f.clock.now.Add(31 * time.Minute)
 	t.Run("RevokedIdleSessionBeforeDrain", func(t *testing.T) {
-		if got := f.revokedSessionFirst(t, f.auditRequest(t, http.MethodGet, path, idle.SessionToken, nil, nil, 401)); got != idleSession {
+		if got := f.revokedSessionFirst(t, f.auditRequest(t, http.MethodGet, path, bearerSessionToken(idle.SessionToken), nil, nil, 401)); got != idleSession {
 			t.Fatalf("idle revoked session recorded credential %s, want %s", got, idleSession)
 		}
 	})
@@ -411,7 +411,7 @@ func (f *supplyFixture) checkAuthenticationAudit(t *testing.T) {
 	t.Run("RevokedExpiredTokenBeforeDrain", func(t *testing.T) {
 		f.checkRevokedTokenFirst(t, f.auditRequest(t, http.MethodGet, f.orgPath+"/audit", lateBearer, nil, nil, 401), late)
 	})
-	f.auditRequest(t, http.MethodGet, path, idle.SessionToken, nil, nil, 401)
+	f.auditRequest(t, http.MethodGet, path, bearerSessionToken(idle.SessionToken), nil, nil, 401)
 	f.auditRequest(t, http.MethodGet, f.orgPath+"/audit", bearer, nil, nil, 401)
 	f.auditRequest(t, http.MethodGet, f.orgPath+"/audit", unrevokedBearer, nil, nil, 401)
 	require(t, f.stopAPI())

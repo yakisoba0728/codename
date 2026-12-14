@@ -45,7 +45,7 @@
   - `finishLogin`에 선택 입력 `sessionTransport: cookie|bearer`를 둔다. 기본은 `bearer`라 CLI는 바뀌지 않는다.
   - `cookie`는 관리 출처의 같은 출처 요청에서만 받는다. 조건은 Origin이 일치하고 `Sec-Fetch-Site: same-origin`인 것이다.
   - 응답은 `Set-Cookie: __Host-codename-session=…; Path=/; Secure; HttpOnly; SameSite=Strict`다.
-  - 본문에는 토큰을 싣지 않고, 세션에 결속한 `csrfToken`을 싣는다. 그래서 `SessionIssued.token`은 선택이 된다.
+  - 본문에는 토큰을 싣지 않고, 세션에 결속한 `csrfToken`을 싣는다. 그래서 `SessionIssued.token`은 선택이 된다. (2026-12-15 보충: 필드 이름은 `sessionToken`이다)
 - **보안 방식.**
   - OpenAPI `securitySchemes`에 `HumanCookie`(`apiKey`, `in: cookie`, `name: __Host-codename-session`)를 더한다.
   - 사람 세션 작업은 `HumanBearer`와 `HumanCookie` 중 하나를 받는다.
@@ -208,7 +208,7 @@
 | `final/12-impl-blueprint.md` | §5.1 | SC-11 정적 안내, 부트스트랩 작업 비노출 |
 | `final/README.md` | 설계 판정 목록 | 이 판정 한 행 |
 
-청사진 OpenAPI(`final/blueprint/`)는 이번에 바꾸지 않았다. R-6 1항에서 구현과 함께 동기화한다. 변경 차이는 `web-ui-v02.diff`다.
+청사진 OpenAPI(`final/blueprint/`)는 이번에 바꾸지 않았다. R-6 1항에서 구현과 함께 동기화한다. (2026-12-15 보충으로 동기화했다: `docs/design/blueprint/openapi.yaml`) 변경 차이는 `web-ui-v02.diff`다.
 
 ### 체크섬
 
@@ -345,7 +345,7 @@ R-2의 CSP는 그대로다(2026-12-14 2차 보충으로 개정: `style-src`에 n
 - R-6 3의 「메모리 Bearer 코드는 개발 빌드에만」은 `import.meta.env.DEV` 분기와 위 두 검사로 지킨다.
 - `web/`은 R-6을 채울 때까지 CP가 서빙하지 않는 개발 도구로만 main에 둔다. `go:embed`도 아직 없다.
 - R-11의 커밋된 `dist/` 대조는 `go:embed`를 더할 때 시작한다. 그전까지 CI `web` 잡은 같은 커밋을 두 번 빌드해 해시가 같은지 본다.
-- 남은 계약 공백이 하나 있다. R-1은 새로 고친 페이지가 CSRF 토큰을 다시 얻는 방법을 정하지 않았다. 쿠키는 새로 고쳐도 남지만 스크립트 메모리의 토큰은 사라진다. 웹은 `getSession` 응답에 `csrfToken`이 있으면 받도록 만들어 두었다. 정식 방법은 R-6 1의 OpenAPI 변경 때 정한다.
+- 남은 계약 공백이 하나 있다. R-1은 새로 고친 페이지가 CSRF 토큰을 다시 얻는 방법을 정하지 않았다. 쿠키는 새로 고쳐도 남지만 스크립트 메모리의 토큰은 사라진다. 웹은 `getSession` 응답에 `csrfToken`이 있으면 받도록 만들어 두었다. 정식 방법은 R-6 1의 OpenAPI 변경 때 정한다. (2026-12-15 보충으로 정했다: 쿠키 세션의 `getSession`이 `csrfToken`을 돌려준다)
 
 ### 검증
 
@@ -510,3 +510,100 @@ React 보충의 조건은 그대로다. 다음을 더한다.
 | `docs/design/11-risk-legal.md` | §3.2 | 웹 번들 항목의 런타임 의존성·예외·고지 |
 | `DEPENDENCIES.md` | 웹 UI | 런타임 의존성, 개발 도구, 예외, 고정 덮어쓰기 |
 | `web/README.md` | 구성·폴더 구조·화면 추가 규칙 | 부품 추가 방법과 디자인 규칙 |
+
+## 보충(2026-12-15): 쿠키 세션 구현(R-1·R-4, R-6 1·3항)
+
+**질의.** R-6 1항(OpenAPI·청사진)과 3항(웹 세션)을 채우며 R-1·R-4를 구현한다. R-1은 새로 고친 페이지가 CSRF 토큰을 다시 얻는 방법을 정하지 않았다(React 보충의 「그대로인 것」). 이 공백을 어떻게 닫는가?
+
+### 판정: 쿠키 세션의 `getSession`이 `csrfToken`을 돌려준다
+
+- 쿠키 세션으로 부른 `getSession`의 `SessionStatus`에 선택 필드 `csrfToken`을 싣는다. Bearer 세션에는 싣지 않는다.
+- 값은 `finishLogin`이 준 것과 같다. 세션에 결속한 값이라 새로 고쳐도 바뀌지 않고, 세션을 회전하면 바뀐다.
+- `getSession`도 쿠키 조회이므로 R-4 검사를 거친다. 다른 출처의 페이지는 사전 요청 없이 `X-Codename-Client`를 붙일 수 없고, 응답도 읽을 수 없다. 그래서 다른 출처가 토큰을 얻는 길은 없다.
+- 응답에는 `Cache-Control: no-store`를 붙인다.
+- 웹은 앱을 열 때 이미 `getSession`을 부른다. 따로 부를 작업이 없다.
+- 그래서 R-1의 API 변경 범위는 셋에서 넷이 된다. 넷째가 `SessionStatus.csrfToken`이다.
+
+**버린 안.**
+
+- **CSRF 토큰 전용 작업.** 작업만 하나 늘어난다. 웹은 어차피 처음에 `getSession`을 부른다.
+- **이중 제출 쿠키.** 스크립트가 읽는 쿠키가 하나 더 생긴다. 웹 소스 규칙은 `document.cookie`를 금지한다.
+- **웹 저장소에 보관.** 앱 청크의 웹 저장소는 0이어야 한다(React 보충의 검사).
+- **새로 고치면 다시 로그인.** 새로 고칠 때마다 MFA를 다시 요구하게 된다.
+
+### 계약(R-6 1항)
+
+- **`HumanCookie`.** `apiKey`, `in: cookie`, `name: __Host-codename-session`이다.
+  - `HumanBearer`를 받는 사람 세션 작업 128개 가운데 127개가 `HumanCookie`도 받는다.
+  - 예외는 `reauthenticate`다. 재인증은 세션을 회전해 새 토큰을 본문으로 돌려준다. 이 단계의 웹은 조회 전용이고, 쿠키로 회전하는 응답은 정하지 않았다. 그래서 Bearer만 받는다.
+  - 자동화·AI·설치·에지 작업은 그대로다. 라우터는 카탈로그를 만들 때 `HumanCookie`가 관리 표면의 `HumanBearer` 작업에만 있는지 본다. 어기면 시작하지 않는다.
+- **`MFAInput.sessionTransport`.** `cookie`|`bearer`, 선택이다. 없으면 `bearer`이고, CLI는 바뀌지 않는다.
+  - 기본값은 설명에만 적었고 `default` 키워드는 쓰지 않았다. `openapi-typescript`는 `default`가 있는 속성을 필수로 만든다. 그러면 웹의 개발 Bearer 입력이 타입에서 깨진다.
+- **`SessionIssued`.** `sessionToken`이 선택이 됐다. R-1 본문의 `token`이 이 필드다. `csrfToken`을 더했다.
+  - 쿠키 전달이면 `sessionToken` 없이 `csrfToken`만 온다. Bearer 전달은 지금 그대로다.
+  - `oasdiff`의 `response-property-became-optional`은 사유와 함께 알파 예외(`api/openapi/oasdiff-alpha-exceptions.txt`)에 적었다.
+- **`SessionStatus.csrfToken`.** 선택이다. 위 판정이다.
+- **응답 헤더.** `finishLogin` 200과 `logout` 204에 `Set-Cookie`(`SessionCookie`)를 적었다.
+- **동기화.** 청사진(`docs/design/blueprint/openapi.yaml`), `api/openapi/openapi.yaml`, `api/blueprint.sha256`을 맞췄다. 생성 Go 코드와 `web/src/api/schema.d.ts`도 다시 만들었다. 임시 타입 파일 `web/src/api/pending-contract.ts`는 지웠다.
+
+### 서버(R-1·R-4)
+
+- **쿠키 값.** `<세션 토큰>.<태그>`다.
+  - 태그는 설치별 MAC 키로 만든 HMAC이다. 입력은 용도(`web-session`), 관리 출처, 세션 조회 MAC이다.
+  - 관리 출처가 바뀌면 태그가 맞지 않는다. 그래서 이전 쿠키는 `E-AUTH-001`이다(SEC-REQ-028). 포트만 달라도 같다.
+  - 세션 저장소·만료·회수는 Bearer와 같다. 쿠키는 같은 세션 토큰을 담는 그릇이다.
+- **CSRF 토큰.** HMAC(용도 `web-csrf`, 관리 출처, 세션 조회 MAC)의 base64url 43자다.
+  - 저장하지 않고 요청마다 다시 계산해 상수 시간으로 비교한다.
+  - 세션마다 다르고, 회전하면 바뀌고, 쿠키 태그와도 다르다.
+- **로그인.** `sessionTransport: cookie`는 다음을 모두 채울 때만 받는다. 아니면 `E-AUTH-002`다.
+  - 관리 리스너
+  - `Origin`이 관리 출처 하나
+  - `Sec-Fetch-Site: same-origin`
+  - `X-Codename-Client: web`
+  - 이 검사는 로그인 챌린지를 쓰기 전에 한다. 거부된 요청은 챌린지를 태우지 않는다.
+  - 응답은 `Set-Cookie: __Host-codename-session=…; Path=/; Secure; HttpOnly; SameSite=Strict`다. `Max-Age`는 없다. 만료는 서버의 세션 만료가 정한다.
+  - 본문에는 `csrfToken`만 있다. `Cache-Control: no-store`다.
+- **요청 검사.** 세션 쿠키가 없으면 지금의 Bearer 검사 그대로다. 쿠키가 있으면 다음 순서로 본다.
+  1. 같은 이름 쿠키가 둘 이상이면 `E-AUTH-001`이다. 형식이 깨진 사본도 센다. `Authorization`이 함께 와도 `E-AUTH-001`이다.
+  2. 관리 리스너가 아니거나, 작업이 `HumanCookie`를 받지 않으면 `E-AUTH-001`이다.
+  3. `Sec-Fetch-Site: same-origin`과 `X-Codename-Client: web`이 각각 정확히 하나 있어야 한다. 아니면 `E-AUTH-002`다. 상태 변경 요청도 이 검사를 받는다. R-4보다 한 걸음 더 나간 것이다.
+  4. 상태 변경 요청(GET·HEAD·OPTIONS 밖)은 `Origin`이 관리 출처 하나여야 한다. 아니면 `E-AUTH-002`다.
+  5. 쿠키 태그와 세션을 확인한다. 실패는 `E-AUTH-001`이다.
+  6. 상태 변경 요청은 `X-CSRF-Token`이 정확히 하나이고 맞아야 한다. 아니면 `E-AUTH-002`다.
+- **로그아웃.** 상태 변경 요청이다. 성공하면 `Set-Cookie: __Host-codename-session=; Max-Age=0; …`로 쿠키를 지운다. 거부되면 세션은 그대로다.
+- **NDJSON.** 스트림을 여는 동안 되풀이하는 재인가가 Bearer 헤더만 읽고 있었다. 그래서 쿠키로 연 스트림은 첫 재확인에서 `E-AUTH-001`로 끊겼을 것이다. 연 때의 전달 방식으로 다시 읽게 고쳤다. 로그아웃·만료 뒤에는 `StreamEnd.reason: revoked`로 끝난다.
+- **새 오류 코드는 없다.** 인증 실패는 `E-AUTH-001`, Fetch Metadata·Origin·CSRF 실패는 `E-AUTH-002`다.
+- **연결 위치.** 공유 미들웨어·라우터는 두 곳만 고쳤다.
+  - `internal/cp/rest/authorize.go`: 자격 읽기를 `requestCredential`로 바꿨다. `login-proof` 작업에는 요청 헤더를 넘긴다.
+  - `internal/cp/rest/register.go`: 카탈로그 검사 하나.
+  - 나머지는 `internal/cp/rest/websession.go`, `internal/domain/identity/websession.go`와 `finishLogin`·`getSession`·`logout`·스트림 처리기다.
+
+### 웹(R-6 3항)
+
+- 출하 빌드는 쿠키 세션만 쓴다.
+  - `finishLogin`에 `sessionTransport: cookie`를 보낸다. 응답이나 `getSession`의 `csrfToken`을 메모리에 둔다.
+  - 모든 요청에 `X-Codename-Client: web`과 `credentials: same-origin`을 붙인다. 상태 변경 요청에는 `X-CSRF-Token`도 붙인다.
+- 개발 Bearer는 지금처럼 `import.meta.env.DEV` 분기에만 있다. 번들 가드와 산출물 검사가 출하 번들에 없음을 확인한다.
+- 세션 타입은 손으로 쓴 임시 타입 대신 생성 타입을 쓴다.
+- 목 API는 관리 출처가 아니다. 그래서 쿠키 전달을 `E-AUTH-002`로 거부하고 개발 Bearer만 발급한다.
+
+### 시험
+
+- **Go(`internal/cp/rest/websession_test.go`).** 실제 라우터와 identity 서비스, 가짜 저장소로 돈다.
+  - 로그인의 쿠키 속성과 본문, 새로 고침 뒤 `csrfToken` 회복
+  - 쿠키 전달 로그인의 출처 조건과 챌린지 보존
+  - 쿠키와 Bearer, 쿠키 두 개, 깨진 사본, 맨 토큰, 자동화 토큰, `reauthenticate`
+  - 조회와 NDJSON의 `Sec-Fetch-Site`(`cross-site`·`same-site`·없음)와 웹 전용 헤더
+  - 로그아웃의 CSRF·Origin 거부, 성공 때 쿠키 삭제
+  - Bearer와 같은 만료, 관리 출처 변경 뒤 거부
+  - 로그아웃·만료 뒤 열린 NDJSON의 `revoked` 종료
+- **Go(`internal/domain/identity/websession_test.go`).** 쿠키 태그의 출처 결속과 변조, CSRF 토큰의 세션·출처 결속과 회전
+- **웹.** `web/src/session/session.test.ts`(쿠키 전달 요청, 새로 고침 뒤 CSRF 회복과 로그아웃, NDJSON 헤더), `web/dev/mock/api.test.ts`(목의 쿠키 전달 거부)
+
+### 남은 것
+
+- **R-6 2항.** R-4의 요청 검사는 이번에 들어갔다. 내장 번들 서빙과 R-2 헤더는 따로 한다.
+- **R-6 5·6항의 실제 브라우저 시험(UI-12).** CP가 번들을 서빙한 뒤에 한다. 같은 규칙은 위 Go 시험으로 먼저 확인했다.
+- **세션 기록의 출처 변경 무효화.** 이번에는 쿠키 태그로 이전 쿠키를 거부한다. 세션 자체의 회수는 관리 출처 변경 절차(03 §8.2)의 몫이다.
+- **인증 실패 때 쿠키 삭제.** 하지 않는다. 지난 쿠키는 매번 `E-AUTH-001`이고, 웹은 로그인 화면으로 돌아간다. 로그아웃만 쿠키를 지운다.
+- **웹의 쓰기.** 웹은 여전히 조회 전용이다(R-1의 「기존 규칙」). 웹이 보내는 상태 변경 요청은 로그아웃 하나다.
