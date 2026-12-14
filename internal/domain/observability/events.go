@@ -55,6 +55,8 @@ var notificationFamilies = map[model.Action]string{
 	"planReleaseRollback": "deployment",
 	"planBackupCreate":    "backup",
 	"planBackupVerify":    "backup",
+	"planRouteSet":        "route",
+	"planRouteDelete":     "route",
 }
 
 // ForAction validates the type selected for this channel at commit time.
