@@ -1,6 +1,9 @@
+import { CircleAlert, RotateCw } from "lucide-react";
 import { useId } from "react";
-import { ApiError } from "../api/errors";
-import { useI18n, type Translate } from "../i18n/I18nProvider";
+import { ApiError } from "@/api/errors";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { useI18n, type Translate } from "@/i18n/I18nProvider";
 import { Facts } from "./Facts";
 import { Ident } from "./Ident";
 
@@ -38,55 +41,68 @@ export function ProblemCard({ error, onRetry }: Props) {
   const titleId = useId();
   const problem = error instanceof ApiError ? error.problem : undefined;
   return (
-    <section className="problem" role="alert" aria-labelledby={titleId}>
-      <h2 id={titleId}>{headline(error, t)}</h2>
-      {problem?.detail ? <p>{problem.detail}</p> : null}
-      {problem ? (
-        <Facts
-          items={[
-            [t("problem.code"), <code>{problem.code}</code>],
-            [t("problem.status"), String(problem.status)],
-            [t("problem.requestId"), <Ident value={problem.requestId} />],
-            [t("problem.retryable"), problem.retryable ? t("app.yes") : t("app.no")],
-          ]}
-        />
+    <Alert variant="destructive" aria-labelledby={titleId} className="w-full border-destructive/40 px-5 py-4">
+      <CircleAlert />
+      <AlertTitle className="line-clamp-none">
+        <h2 id={titleId}>{headline(error, t)}</h2>
+      </AlertTitle>
+      {problem?.detail ? (
+        <AlertDescription>
+          <p>{problem.detail}</p>
+        </AlertDescription>
       ) : null}
-      {problem?.errors?.length ? (
-        <>
-          <h3>{t("problem.fields")}</h3>
-          <ul>
-            {problem.errors.map((issue, i) => (
-              <li key={i}>
-                <code>{issue.path}</code> <code>{issue.code}</code>
-                {issue.detail ? ` — ${issue.detail}` : null}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      {problem?.remedies?.length ? (
-        <>
-          <h3>{t("problem.remedies")}</h3>
-          <ul>
-            {problem.remedies.map((remedy, i) => (
-              <li key={i}>
-                <code>{remedy.action}</code>
-                {remedy.resourceRef ? (
-                  <>
-                    {" "}
-                    <Ident value={remedy.resourceRef} />
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      {onRetry ? (
-        <button type="button" onClick={onRetry}>
-          {t("app.retry")}
-        </button>
-      ) : null}
-    </section>
+      <div className="col-start-2 mt-3 flex flex-col gap-4 text-foreground">
+        {problem ? (
+          <Facts
+            className="lg:grid-cols-4"
+            items={[
+              [t("problem.code"), <code className="font-mono">{problem.code}</code>],
+              [t("problem.status"), String(problem.status)],
+              [t("problem.requestId"), <Ident value={problem.requestId} />],
+              [t("problem.retryable"), problem.retryable ? t("app.yes") : t("app.no")],
+            ]}
+          />
+        ) : null}
+        {problem?.errors?.length ? (
+          <div className="flex flex-col gap-1.5">
+            <h3 className="text-xs text-muted-foreground">{t("problem.fields")}</h3>
+            <ul className="flex flex-col gap-1 text-sm">
+              {problem.errors.map((issue, i) => (
+                <li key={i}>
+                  <code className="font-mono">{issue.path}</code> <code className="font-mono">{issue.code}</code>
+                  {issue.detail ? ` — ${issue.detail}` : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {problem?.remedies?.length ? (
+          <div className="flex flex-col gap-1.5">
+            <h3 className="text-xs text-muted-foreground">{t("problem.remedies")}</h3>
+            <ul className="flex flex-col gap-1 text-sm">
+              {problem.remedies.map((remedy, i) => (
+                <li key={i}>
+                  <code className="font-mono">{remedy.action}</code>
+                  {remedy.resourceRef ? (
+                    <>
+                      {" "}
+                      <Ident value={remedy.resourceRef} />
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {onRetry ? (
+          <div>
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              <RotateCw />
+              {t("app.retry")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </Alert>
   );
 }

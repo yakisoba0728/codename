@@ -1,4 +1,4 @@
-import type { UntrustedBlock } from "../api/types";
+import type { UntrustedBlock } from "@/api/types";
 
 /**
  * App-supplied text (logs, build output): rendered only as a text node with
@@ -6,9 +6,9 @@ import type { UntrustedBlock } from "../api/types";
  */
 export function UntrustedText({ block }: { block: UntrustedBlock }) {
   return (
-    <span className="untrusted" data-source={block.source}>
+    <span className="font-mono [overflow-wrap:anywhere] whitespace-pre-wrap" data-source={block.source}>
       {block.text}
-      {block.truncated ? <span className="untrusted__truncated"> …</span> : null}
+      {block.truncated ? <span className="text-muted-foreground"> …</span> : null}
     </span>
   );
 }

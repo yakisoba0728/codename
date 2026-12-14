@@ -1,16 +1,14 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { BrandMark, Icon } from "../components/Icon";
-import { Ident } from "../components/Ident";
-import { useI18n } from "../i18n/I18nProvider";
-import { Link } from "../router/Link";
-import { navigate } from "../router/navigation";
-import type { ParsedRoute } from "../router/routes";
+import { Separator } from "@/components/ui/separator";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { ParsedRoute } from "@/router/routes";
 import { useAppContext } from "./AppContext";
+import { AppSidebar } from "./AppSidebar";
 import { Breadcrumbs } from "./Breadcrumbs";
+import { LanguageToggle, SkipLink, ThemeToggle } from "./Controls";
 import { ExposureIndicator } from "./ExposureIndicator";
-import { Frame } from "./Frame";
 import { InstanceAlerts } from "./InstanceAlerts";
-import { Nav } from "./Nav";
 import type { NavKey } from "./screens";
 
 interface Props {
@@ -23,10 +21,14 @@ interface Props {
   children: ReactNode;
 }
 
-/** The signed-in layout: sidebar, top bar with the trail and exposure indicator, alerts, page panel. */
+/**
+ * The signed-in layout (shadcn sidebar-08 pattern): inset sidebar, a top bar
+ * with the sidebar trigger, breadcrumb trail, exposure indicator and the
+ * theme and language switches, instance alerts, then the page.
+ */
 export function Shell({ route, location, title, nav, onToggleLocale, children }: Props) {
   const { t } = useI18n();
-  const { access, orgs, currentOrg, session, signOut } = useAppContext();
+  const { access, orgs } = useAppContext();
   const mainRef = useRef<HTMLElement>(null);
   const first = useRef(true);
 
@@ -45,65 +47,27 @@ export function Shell({ route, location, title, nav, onToggleLocale, children }:
     (heading ?? mainRef.current)?.focus();
   }, [location]);
 
-  let org: ReactNode = null;
-  if (orgs.length > 1 && currentOrg) {
-    org = (
-      <label className="org-switcher">
-        <span className="visually-hidden">{t("app.organization")}</span>
-        <select
-          value={currentOrg.metadata.uid}
-          onChange={(event) => navigate({ name: "projects", params: { org: event.target.value } })}
-        >
-          {orgs.map((o) => (
-            <option key={o.metadata.uid} value={o.metadata.uid}>
-              {o.metadata.name}
-            </option>
-          ))}
-        </select>
-        <Icon name="chevronsUpDown" />
-      </label>
-    );
-  } else if (currentOrg) {
-    org = (
-      <p className="org-static">
-        <Icon name="folder" />
-        {currentOrg.metadata.name}
-      </p>
-    );
-  }
-
   return (
-    <Frame
-      mainRef={mainRef}
-      onToggleLocale={onToggleLocale}
-      sidebar={
-        <>
-          <Link className="sidebar__brand" to={{ name: "overview" }}>
-            <BrandMark size={26} />
-            {t("app.name")}
-          </Link>
-          {org}
-          <Nav current={nav} org={currentOrg} />
-          <div className="sidebar__footer">
-            <span className="avatar">
-              <Icon name="user" />
-            </span>
-            <p className="account">
-              <strong>{t("app.account")}</strong>
-              <Ident value={session.subjectRef} />
-            </p>
-            <button type="button" className="ghost icon-button" onClick={signOut} title={t("app.signOut")}>
-              <Icon name="logOut" />
-              <span className="visually-hidden">{t("app.signOut")}</span>
-            </button>
+    <SidebarProvider>
+      <SkipLink target={mainRef} />
+      <AppSidebar current={nav} />
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur md:rounded-t-xl">
+          <SidebarTrigger className="-ml-1" label={t("app.toggleSidebar")} />
+          <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
+          <Breadcrumbs route={route} orgs={orgs} title={title} />
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <ExposureIndicator access={access} />
+            <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-4" />
+            <ThemeToggle />
+            <LanguageToggle onToggle={onToggleLocale} />
           </div>
-        </>
-      }
-      crumbs={<Breadcrumbs route={route} orgs={orgs} title={title} />}
-      tools={<ExposureIndicator access={access} />}
-      banner={<InstanceAlerts access={access} />}
-    >
-      {children}
-    </Frame>
+        </header>
+        <InstanceAlerts access={access} />
+        <main id="main" ref={mainRef} tabIndex={-1} className="flex flex-1 flex-col outline-none">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6 lg:p-8">{children}</div>
+        </main>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

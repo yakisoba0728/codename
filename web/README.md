@@ -2,14 +2,16 @@
 
 v0.2 웹 1차(설치·서버·앱·배포·로그)의 React 앱이다. 조회 전용이고, 변경은 CLI·MCP의 계획 → 검토 → 적용으로 한다.
 
-- 규칙의 근거는 [웹 UI v0.2 판정](../docs/design/rulings/web-ui-v02.md)이다. React 채택은 같은 문서의 「보충(2026-12-14): React 채택」이다.
+- 규칙의 근거는 [웹 UI v0.2 판정](../docs/design/rulings/web-ui-v02.md)이다. React 채택은 같은 문서의 「보충(2026-12-14): React 채택」, UI 부품(shadcn/ui·Tailwind CSS·Pretendard)과 CSP `style-src` nonce는 「보충(2026-12-14, 2차): UI 컴포넌트 라이브러리 채택」이다.
 - 화면 목록은 [05 §9](../docs/design/05-ux.md#9-웹-ui-정보-구조와-핵심-화면), 보안 규칙은 [03 §3.3·§3.5](../docs/design/03-security.md#35-관리-origin과-웹훅)다.
 - **지금은 개발 도구다.** 판정 R-6을 채우기 전에는 CP가 이 번들을 제공하지 않는다. Go 코드에 `go:embed`도 없다.
 
 ## 구성
 
-- **런타임 의존성.** `react`, `react-dom`뿐이다(`scheduler`는 `react-dom`이 끌어온다). 라우터·상태 관리·데이터 패칭·CSS-in-JS 라이브러리는 쓰지 않는다.
-- **빌드·시험 도구.** Vite 7, TypeScript, Vitest, happy-dom, openapi-typescript를 `devDependencies`에 정확한 버전으로 고정한다. 목록과 라이선스는 [`DEPENDENCIES.md`](../DEPENDENCIES.md)에 있다.
+- **런타임 의존성.** React, 화면 부품용 Radix Primitives 개별 패키지, `lucide-react`, `class-variance-authority`·`clsx`·`tailwind-merge`, `get-nonce`, 글꼴 `pretendard`다. 목록의 원본은 `scripts/runtime-packages.json`이고, 검사 셋이 이 파일을 읽는다. 라우터·상태 관리·데이터 패칭·CSS-in-JS·테마 라이브러리는 쓰지 않는다.
+- **화면 부품.** [shadcn/ui](https://ui.shadcn.com)의 `new-york-v4` 소스를 `src/components/ui/`에 복사해 우리 코드로 둔다. shadcn/ui는 패키지가 아니다.
+- **스타일.** Tailwind CSS v4가 `src/styles/globals.css`에서 해시 이름 스타일시트 하나를 만든다. 글꼴은 번들에 넣은 Pretendard다.
+- **빌드·시험 도구.** Vite 7, Tailwind CSS, TypeScript, Vitest, happy-dom, openapi-typescript를 `devDependencies`에 정확한 버전으로 고정한다. 목록·라이선스·예외(`lightningcss`·`tslib`·`pretendard`)는 [`DEPENDENCIES.md`](../DEPENDENCIES.md)에 있다.
 - **Node.** `.nvmrc`의 정확한 버전을 쓴다. 다르면 `npm run check`가 실패한다(재현 빌드, R-11).
 - **`go.mod`.** 울타리일 뿐이다. `node_modules` 안의 `.go` 파일을 최상위 `go build ./...`·`go vet ./...`·golangci-lint가 읽지 않게 한다.
 
@@ -20,7 +22,7 @@ $ cd web
 $ npm ci --ignore-scripts
 $ npm run dev          # 개발 서버(127.0.0.1:5173), /api를 CP로 프록시
 $ npm run check        # 생성 타입 차이, 라이선스, 소스 규칙, tsc, vitest
-$ npm run build        # dist/ 출하 번들과 산출물 검사(check-dist)
+$ npm run build        # dist/ 출하 번들, 라이선스 고지 파일, 산출물 검사(check-dist)
 $ npm run generate     # api/openapi/openapi.yaml → src/api/schema.d.ts
 ```
 
@@ -56,25 +58,28 @@ CI의 `web` 잡도 같은 명령을 돈다. 추가로 다시 빌드해 두 결�
 ```text
 web/
 ├── index.html              # 스크립트 하나(/src/main.tsx)만. 인라인 스크립트·스타일 금지
-├── vite.config.ts          # 개발 프록시, vendor 청크 분리, 번들 가드
+├── vite.config.ts          # 개발 프록시, Tailwind, 청크 분리(vendor·ui·index), 번들 가드, 고지 파일
 ├── scripts/
+│   ├── runtime-packages.json # 런타임 패키지 목록(직접·React·UI 키트·글꼴)
 │   ├── check-generated.mjs # schema.d.ts가 OpenAPI와 같은지
-│   ├── check-licenses.mjs  # 런타임 의존성·라이선스·버전 고정·Node 버전
-│   ├── check-source.mjs    # CSP·Trusted Types·세션 규칙(소스)
-│   └── check-dist.mjs      # 같은 규칙(산출물)
+│   ├── check-licenses.mjs  # 런타임 목록·라이선스·예외·버전 고정·Node 버전
+│   ├── check-source.mjs    # CSP·Trusted Types·세션·CSS 규칙(소스)
+│   └── check-dist.mjs      # 같은 규칙(산출물), 글꼴·고지 파일
 ├── src/
-│   ├── main.tsx            # 진입점. 세션을 만들고 App을 그린다
+│   ├── main.tsx            # 진입점. nonce를 넘기고 세션을 만들고 App을 그린다
 │   ├── api/                # 생성 타입, 타입 있는 클라이언트, 오류, NDJSON, 페이지 넘김
 │   ├── session/            # cookie(출하) / dev-bearer(개발 전용)
 │   ├── router/             # 해시 라우트 표, useRoute, navigate, <Link>
-│   ├── app/                # App(인증 흐름), Shell·Frame·Nav, 공개 상태 표지, 화면 표
-│   ├── components/         # 공통 표시 부품(오류 카드, 빈 상태, 상태 배지, 시각, IME 안전 폼 …)
-│   ├── hooks/useApi.ts     # 로딩·오류·완료 상태와 요청 취소
+│   ├── app/                # App(인증 흐름), Shell·Frame·AppSidebar·Breadcrumbs, 공개 상태 표지, 테마·언어 전환, 화면 표
+│   ├── components/
+│   │   ├── ui/             # shadcn/ui 소스(button, card, sidebar, sheet, dropdown-menu, table …)
+│   │   └── *.tsx           # 우리 공통 부품(PageHeader, ProblemCard, EmptyState, NextStep, PhaseBadge, Facts, Command …)
+│   ├── hooks/              # useApi(로딩·오류·완료와 요청 취소), use-mobile(sidebar용)
 │   ├── i18n/               # 한국어·영어 문구
-│   ├── lib/                # 순수 함수(상태 색)
-│   ├── styles/base.css     # 공통 스타일과 디자인 토큰
+│   ├── lib/                # cn(utils), CSP nonce 전달(csp-nonce), 상태 색(phase)
+│   ├── styles/globals.css  # Tailwind 진입점과 디자인 토큰(밝은·어두운 테마)
 │   └── pages/
-│       ├── sc01-overview/  # 참조 화면(완성): Page, CSS 모듈, 순수 집계, 시험
+│       ├── sc01-overview/  # 참조 화면(완성): Page, 순수 집계, 시험
 │       ├── sc02-projects/ … sc08-change-plan/   # 스텁
 │       ├── sc11-setup/     # 정적 설치 안내(API 호출 0)
 │       ├── login/
@@ -105,9 +110,8 @@ v0.2 화면과 상태는 다음과 같다.
 1. **라우트.** `src/router/routes.ts`의 `ROUTES`에 패턴을 더한다(`/orgs/:org/...`). 매개변수 타입은 패턴에서 자동으로 나온다.
 2. **화면 표.** `src/app/screens.tsx`의 `SCREENS`에 한 줄을 더한다. 화면 ID(05 §9), 제목 키, 왼쪽 메뉴 항목, 페이지 컴포넌트를 적는다.
 3. **페이지 폴더.** `src/pages/scNN-이름/`에 다음을 둔다.
-   - `XxxPage.tsx`: 컴포넌트. `PageProps<"라우트 이름">`을 받는다.
+   - `XxxPage.tsx`: 컴포넌트. `PageProps<"라우트 이름">`을 받는다. 스타일은 Tailwind 클래스로 쓴다.
    - `xxx.ts`: 불러오기·집계 같은 순수 함수.
-   - `XxxPage.module.css`: 그 화면에만 쓰는 스타일.
    - `XxxPage.test.tsx`: 시험.
 4. **문구.** `src/i18n/messages.ts`의 `ko`에 키를 더하면 `en`에도 같은 키가 필요하다(tsc가 막는다). 한국어·영어를 함께 쓴다. phase·kind·오류 코드·명령·시각 같은 기계 값은 번역하지 않는다.
 5. **링크.** 화면 사이 이동은 `<Link to={{ name: "server", params: { org, server } }}>`로만 한다. 문자열 `href`는 쓰지 않는다.
@@ -147,12 +151,43 @@ v0.2 화면과 상태는 다음과 같다.
 
 - **경로 바뀜.** `useApi`가 이전 요청을 취소하고, 늦게 온 응답을 버린다. 페이지는 경로마다 새로 마운트된다.
 - **접근성.** `PageHeader`의 `h1` 하나, 표에는 `caption`과 `th scope="col"`, 상태는 글자와 색을 함께 쓴다(`PhaseBadge`). 폼은 `ImeSafeForm`을 쓴다. 한국어 조합 중 Enter로 제출되지 않는다.
-- **모양.** 디자인 토큰과 공통 부품은 `src/styles/base.css`에 있다. 어두운 테마가 기본이고, 밝은 테마는 시스템 설정이나 상단 전환 버튼을 따른다. 색은 토큰(`--card`, `--border`, `--text-muted`, `--ok` …)만 쓰고 값을 직접 적지 않는다.
-  - 머리: `PageHeader`에 `icon`·`description`·`actions`(새로 고침은 `button.secondary` + `Icon name="refresh"`)를 준다.
-  - 묶음: 정보 묶음은 `section.card`(머리는 `card__header`), 목록 표는 `table-wrap` 안의 `table`, 이름·값 목록은 `Facts`, 숫자 요약은 SC-01의 `stats` 카드를 따른다.
-  - 아이콘: `src/components/Icon.tsx`에서 고른다. 필요한 아이콘은 같은 파일에 24×24 선 아이콘으로 그려 넣는다. 아이콘 패키지는 런타임 의존성이 되므로 쓰지 않는다.
-  - 버튼: 기본(주요 동작), `secondary`(보조), `ghost`(도구 막대), `icon-button`(아이콘만, `visually-hidden` 글자 필수).
+- **모양.** 디자인 규칙은 아래 「디자인 규칙」을 따른다.
 - **시험.** `test/render.tsx`의 `renderPage`에 가짜 API 경로(`"GET /api/v1/…"`)를 주고 로딩·완료·빈 상태·오류(코드 표시와 다시 시도)를 확인한다. 픽스처는 `test/fixtures.ts`의 생성 타입 기반 함수로 만든다.
+
+### 디자인 규칙
+
+어두운 관리 콘솔(안쪽 사이드바, 빵부스러기 상단 막대, 카드, 표)이 기본 모양이다. SC-01 개요가 본보기다.
+
+- **테마.** 어두운 테마가 기본이다(`index.html`의 `<html class="dark">`). 밝은 테마는 상단 버튼으로 바꾸고, 선택은 탭 메모리에만 둔다(`src/app/theme.ts`). 시스템 설정과 저장소는 쓰지 않는다.
+- **색.** `globals.css`의 토큰 클래스만 쓴다. `bg-card`, `text-muted-foreground`, `border` 같은 shadcn 토큰과 상태 토큰 `success`·`warning`·`info`·`destructive`다. `text-zinc-400`, `#…` 같은 값을 직접 적지 않는다. 두 테마에서 함께 확인한다.
+- **글꼴.** 본문은 Pretendard(`font-sans`), 기계 값(ID·phase·명령·경로)은 `font-mono`다. 한국어 줄바꿈은 `globals.css`의 `word-break: keep-all`이 맡는다.
+- **머리.** 화면은 `PageHeader`로 시작한다. `icon`(lucide 아이콘), `screen`(화면 ID), `description`, `actions`(새로 고침은 `Button variant="outline" size="sm"` + `RefreshCw`)를 준다.
+- **묶음.**
+  - 정보 묶음은 `Card`(`CardHeader`·`CardTitle`·`CardDescription`·`CardContent`)다. 이름·값 목록은 `Facts`다.
+  - 목록은 `Card` 안의 `Table`이다. `caption`(필요하면 `sr-only`)과 `th scope="col"`을 둔다.
+  - 숫자 요약은 SC-01의 `StatCard`, 상태는 `PhaseBadge`, 수는 `Badge`다.
+  - 빈 상태는 `EmptyState`, 다음 할 일은 `NextStep`(명령이 있으면 `command`), 오류는 `ProblemCard`(`Alert variant="destructive"`)다. 로딩은 `Loading`(스피너 + 뼈대)이다.
+- **아이콘.** `lucide-react`에서 이름으로 가져온다(`import { Server } from "lucide-react"`). 글자 없이 아이콘만 있는 버튼에는 `sr-only` 글자를 넣는다. 장식 아이콘은 lucide가 `aria-hidden`을 붙인다.
+- **버튼.** `Button`의 `variant`로 고른다. 주요 동작은 `default`, 보조는 `outline`, 도구 막대는 `ghost`, 아이콘만은 `size="icon-sm"`이다. 화면 이동은 `<Button asChild><Link …/></Button>`이다.
+- **간격.** 화면 본문은 `Shell`이 `max-w-6xl`과 여백을 준다. 화면 안의 묶음은 `gap-6`, 카드 안은 shadcn 기본 간격을 그대로 쓴다.
+- **좁은 화면.** 768px 아래에서 사이드바는 시트가 된다. 표는 가로로 스크롤된다. 카드 격자는 `sm:`·`xl:` 열 수와 `@container`로 크기를 맞춘다.
+
+### shadcn/ui 부품 더하기
+
+shadcn CLI의 `add`는 쓰지 않는다. CLI는 패키지를 설치하고 `radix-ui` 묶음 패키지를 가져오며, 런타임 목록은 판정으로만 바뀐다. 레지스트리 JSON에서 소스를 가져와 다음 순서로 옮긴다.
+
+1. **소스.** `https://ui.shadcn.com/r/styles/new-york-v4/<이름>.json`의 `files[].content`를 `src/components/ui/<이름>.tsx`에 둔다. `registryDependencies`에 적힌 부품이 없으면 함께 옮긴다.
+2. **가져오기 고치기.**
+   - `import { X as XPrimitive } from "radix-ui"`를 `import * as XPrimitive from "@radix-ui/react-x"`로 바꾼다.
+   - `@/registry/…/lib/utils`는 `@/lib/utils`, `@/registry/…/ui/…`는 `@/components/ui/…`로 바꾼다.
+   - `"use client"`를 지운다.
+3. **의존성.**
+   - 새 `@radix-ui/react-*` 패키지가 필요하면 런타임 목록이 바뀌는 것이다. 판정을 받은 뒤 `package.json`에 정확한 버전으로 넣고, `scripts/runtime-packages.json`의 `direct`·`ui`에 그 패키지와 새 전이 패키지를 더한다. `npm run check`가 빠진 것을 알려 준다.
+   - 이미 목록에 있는 패키지만 쓰는 부품(`card`, `badge`, `table` 같은 순수 마크업)은 판정 없이 더한다.
+4. **CSP 확인.** 소스에 `dangerouslySetInnerHTML`, `<style>`, `document.cookie`·`localStorage`, `Math.random()`(렌더링 중)이 있으면 들이지 않거나 그 부분을 지운다. 지운 곳에는 `Codename:`으로 시작하는 주석을 남긴다(`sidebar.tsx` 참고).
+   - 들이지 않는 부품: `chart`, `select`, `scroll-area`, `sonner`, `drawer`, 그리고 `next-themes`를 쓰는 예제.
+5. **모양.** shadcn 기본 클래스는 되도록 그대로 둔다. 바꿀 때는 부르는 쪽에서 `className`으로 덮는다.
+6. **확인.** `npm run check`, `npm run build`를 돌리고 두 테마에서 화면을 본다.
 
 ### 깨면 안 되는 보안 규칙
 
@@ -160,12 +195,12 @@ v0.2 화면과 상태는 다음과 같다.
 
 1. **HTML 문자열을 DOM에 넣지 않는다.** `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `DOMParser`를 쓰지 않는다. 출하 CSP는 `require-trusted-types-for 'script'`이므로 실행 중에도 막힌다.
 2. **코드를 문자열로 만들지 않는다.** `eval`, `new Function`, 문자열을 넘기는 `setTimeout`을 쓰지 않는다.
-3. **인라인 스크립트·스타일이 없다.** JSX에 `<script>`·`<style>`·`<link>`·`<iframe>`을 쓰지 않는다. CSS-in-JS도 `<style>`을 넣으므로 쓰지 않는다. 스타일은 CSS 파일(`base.css`, CSS 모듈)로만 둔다. `style={…}` 속성은 CSSOM이라 CSP에 걸리지 않지만, 되도록 클래스를 쓴다.
+3. **인라인 스크립트·스타일이 없다.** JSX에 `<script>`·`<style>`·`<link>`·`<iframe>`을 쓰지 않는다. CSS-in-JS도 `<style>`을 넣으므로 쓰지 않는다. 스타일은 Tailwind 클래스와 `globals.css`로만 둔다. `style={…}` 속성은 CSSOM이라 CSP에 걸리지 않지만, 되도록 클래스를 쓴다. 실행 중 `<style>`은 Radix 스크롤 잠금이 nonce를 달고 넣는 하나뿐이다(`src/lib/csp-nonce.ts`). 출하 CSP는 `style-src 'self' 'nonce-…'`이고 `'unsafe-inline'`은 없다.
 4. **폼 `action`에 함수를 넘기지 않는다.** React 19가 `javascript:` URL을 넣는다. `ImeSafeForm`과 `onSubmit`을 쓴다.
 5. **API가 준 값은 텍스트로만 그린다.** 앱 로그·빌드 출력 같은 `UntrustedBlock`은 `<UntrustedText>`로만 그리고, 링크·명령·마크업으로 해석하지 않는다(SEC-REQ-012). URL처럼 보여도 링크로 만들지 않는다.
-6. **세션 자료를 스크립트가 읽는 저장소에 두지 않는다.** `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`를 쓰지 않는다. 출하 세션은 `HttpOnly` 쿠키다.
+6. **세션 자료를 스크립트가 읽는 저장소에 두지 않는다.** `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`를 쓰지 않는다. 출하 세션은 `HttpOnly` 쿠키다. 사이드바 열림·테마 같은 화면 상태도 메모리에만 둔다.
 7. **네트워크는 API 클라이언트로만 한다.** `fetch`는 `src/api/client.ts`에서만 부른다. `X-Codename-Client: web`, `credentials: same-origin`, `mode: same-origin`, 상태 변경의 `X-CSRF-Token`이 거기서 붙는다. `WebSocket`·`EventSource`는 일회 티켓이 생길 때까지 쓰지 않는다(R-4).
 8. **개발 Bearer를 출하하지 않는다.** `dev-bearer.ts`는 `src/session/index.ts`의 `import.meta.env.DEV` 분기에서만 가져온다. 번들 가드와 `check-dist`가 출하 번들에서 이를 찾으면 실패한다.
 9. **부트스트랩 작업을 부르지 않는다.** SC-11은 정적 안내다. `bootstrapBegin`·`bootstrapComplete`·`getOnboardingStatus`와 `/api/v1/bootstrap`은 웹에서 부르지 않는다(R-3).
-10. **런타임 의존성을 더하지 않는다.** `dependencies`는 `react`·`react-dom`뿐이다. 더하려면 새 판정이 필요하다. 개발 도구를 더할 때도 라이선스 검사를 통과해야 하고, `DEPENDENCIES.md`에 적는다.
+10. **런타임 의존성을 더하지 않는다.** `dependencies`는 `scripts/runtime-packages.json`의 목록뿐이다. 더하려면 새 판정이 필요하다. 개발 도구를 더할 때도 라이선스 검사를 통과해야 하고, `DEPENDENCIES.md`에 적는다. Dependabot이 Tailwind·Radix 등을 올려 전이 패키지나 예외 버전(`lightningcss`·`tslib`·`pretendard`)이 바뀌면 `check-licenses`가 실패한다. 그때 목록과 예외를 다시 심사한다.
 11. **산출물은 결정적이어야 한다.** 빌드에 시각·절대 경로·난수를 넣지 않는다. 같은 소스면 같은 바이트가 나와야 한다(R-11).

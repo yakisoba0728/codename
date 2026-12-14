@@ -1,95 +1,42 @@
-import { useRef, type ReactNode, type RefObject } from "react";
-import { BrandMark, Icon } from "../components/Icon";
-import { useI18n } from "../i18n/I18nProvider";
-import { Link } from "../router/Link";
-import { useTheme } from "./theme";
+import { useRef, type ReactNode } from "react";
+import { BrandMark } from "@/components/BrandMark";
+import { useI18n } from "@/i18n/I18nProvider";
+import { Link } from "@/router/Link";
+import { LanguageToggle, SkipLink, ThemeToggle } from "./Controls";
 
 interface Props {
-  /** Left sidebar (brand, organization, navigation, account); omitted while signed out. */
-  sidebar?: ReactNode;
-  /** Start of the top bar: the breadcrumb trail. */
-  crumbs?: ReactNode;
-  /** End of the top bar, before the theme and language switches: the exposure indicator. */
-  tools?: ReactNode;
-  /** Banners under the top bar (instance alerts). */
-  banner?: ReactNode;
   onToggleLocale: () => void;
-  mainRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }
 
 /**
- * Page frame shared by the signed-out pages and the signed-in shell. The skip
- * link is a button: a "#main" href would be read as a route by the hash router.
+ * Page frame while signed out: sign-in, the session check, its error, and the
+ * static setup guide (shadcn login-block layout). The signed-in layout is Shell.
  */
-export function Frame({ sidebar, crumbs, tools, banner, onToggleLocale, mainRef, children }: Props) {
-  const { t, locale } = useI18n();
-  const { theme, toggle } = useTheme();
-  const ownRef = useRef<HTMLElement>(null);
-  const main = mainRef ?? ownRef;
-
-  const switches = (
-    <>
-      <button
-        type="button"
-        className="ghost icon-button"
-        onClick={toggle}
-        title={theme === "dark" ? t("app.themeLight") : t("app.themeDark")}
-      >
-        <Icon name={theme === "dark" ? "sun" : "moon"} />
-        <span className="visually-hidden">{theme === "dark" ? t("app.themeLight") : t("app.themeDark")}</span>
-      </button>
-      <button type="button" className="ghost" lang={locale === "ko" ? "en" : "ko"} onClick={onToggleLocale}>
-        <Icon name="globe" />
-        {t("app.switchLanguage")}
-      </button>
-    </>
-  );
-  const skip = (
-    <button type="button" className="skip-link" onClick={() => main.current?.focus()}>
-      {t("app.skipToContent")}
-    </button>
-  );
-
-  if (!sidebar) {
-    return (
-      <div className="public">
-        {skip}
-        <header className="topbar">
-          <Link className="sidebar__brand" to={{ name: "overview" }}>
-            <BrandMark size={24} />
-            {t("app.name")}
-          </Link>
-          <div className="topbar__tools">{switches}</div>
-        </header>
-        <main id="main" className="public__main" tabIndex={-1} ref={main}>
-          {children}
-        </main>
-      </div>
-    );
-  }
-
+export function Frame({ onToggleLocale, children }: Props) {
+  const { t } = useI18n();
+  const main = useRef<HTMLElement>(null);
   return (
-    <div className="app">
-      {skip}
-      <aside className="sidebar">
-        <div className="sidebar__inner">{sidebar}</div>
-      </aside>
-      <div className="app__main">
-        <header className="topbar">
-          {crumbs}
-          <div className="topbar__tools">
-            {tools}
-            {switches}
-          </div>
-        </header>
-        {banner}
-        <div className="content">
-          <main id="main" className="panel" tabIndex={-1} ref={main}>
-            <div className="panel__inner">{children}</div>
-          </main>
+    <div className="flex min-h-svh flex-col bg-muted/60 dark:bg-background">
+      <SkipLink target={main} />
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 px-4 md:px-6">
+        <Link to={{ name: "overview" }} className="flex items-center gap-2 text-sm font-semibold">
+          <BrandMark className="size-7 rounded-md" />
+          {t("app.name")}
+        </Link>
+        <div className="flex items-center gap-1">
+          <ThemeToggle />
+          <LanguageToggle onToggle={onToggleLocale} />
         </div>
-      </div>
+      </header>
+      <main
+        id="main"
+        ref={main}
+        tabIndex={-1}
+        className="flex flex-1 flex-col items-center justify-center px-4 pt-6 pb-16 outline-none md:px-10"
+      >
+        {children}
+      </main>
     </div>
   );
 }

@@ -1,8 +1,11 @@
 // Source rules that keep the bundle inside the CSP and Trusted Types policy of
-// ruling web-ui-v02 R-2 and the session rules of R-1, R-3 and R-4. tsc and
-// the tests cannot see these; check-dist.mjs checks the built files.
+// ruling web-ui-v02 R-2 (amended 2026-12-14) and the session rules of R-1,
+// R-3 and R-4. tsc and the tests cannot see these; check-dist.mjs checks the
+// built files.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+const runtime = JSON.parse(readFileSync("scripts/runtime-packages.json", "utf8"));
 
 const RULES = [
   // Trusted Types: React reaches innerHTML only through this prop.
@@ -26,19 +29,31 @@ const RULES = [
 const SCOPED = [
   [/\bfetch\s*\(|globalThis\.fetch/, "fetch outside src/api/client.ts", ["src/api/client.ts"]],
   [/from\s+["'][^"']*dev-bearer/, "dev-bearer import outside src/session/index.ts", ["src/session/index.ts"]],
+  // The CSP nonce for the Radix scroll-lock <style> is set in one place.
+  [/["']get-nonce["']/, "get-nonce outside src/lib/csp-nonce.ts", ["src/lib/csp-nonce.ts"]],
+  [/["']pretendard\//, "font import outside src/main.tsx", ["src/main.tsx"]],
   [/\shref=/, "raw href (use <Link to={...}>)", ["src/router/Link.tsx"]],
 ];
 
 const CSS_RULES = [
-  [/url\(\s*['"]?\s*(https?:|\/\/|data:)/i, "external or data: URL (CSP img-src/font-src 'self')"],
-  [/@import\s+(url\()?\s*['"]?\s*(https?:|\/\/)/i, "external @import"],
-  [/@font-face/, "web font"],
+  [/url\(/i, "url() (fonts come from the Pretendard package; images are not used)"],
+  // Tailwind CSS and its animation utilities are the only stylesheet imports.
+  [/@import(?!\s+"(tailwindcss|tw-animate-css)"(\s+source\(none\))?;)/, "@import other than tailwindcss or tw-animate-css"],
+  // The only web font is the bundled, self-hosted Pretendard that src/main.tsx imports.
+  [/@font-face/, "@font-face (use the bundled Pretendard package)"],
   [/expression\s*\(/i, "CSS expression"],
 ];
 
-// Runtime code may import only React and project files; tests may add vitest.
-const RUNTIME_IMPORTS = /^(react|react\/jsx-runtime|react-dom|react-dom\/client)$/;
-const TEST_IMPORTS = /^(vitest)$/;
+// Runtime code may import only the packages in scripts/runtime-packages.json
+// ("direct", the font by its one stylesheet) and project files (./, @/);
+// tests may add vitest.
+const RUNTIME_IMPORTS = new Set([
+  ...runtime.direct.filter((name) => !runtime.fonts.includes(name)),
+  "react/jsx-runtime",
+  "react-dom/client",
+  "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css",
+]);
+const TEST_IMPORTS = new Set(["vitest"]);
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -68,10 +83,12 @@ for (const file of files) {
   for (const [pattern, label, allowed] of SCOPED) {
     if (!allowed.includes(file) && !(isTest && label.startsWith("dev-bearer"))) report(pattern, label);
   }
-  for (const [, spec] of text.matchAll(/\bfrom\s+["']([^"']+)["']|\bimport\s+["']([^"']+)["']/g)) {
-    if (spec === undefined || spec.startsWith(".")) continue;
-    if (RUNTIME_IMPORTS.test(spec) || (isTest && TEST_IMPORTS.test(spec))) continue;
-    failures.push(`${file}: imports ${spec}; runtime code may import only react and react-dom`);
+  for (const [, fromSpec, bareSpec] of text.matchAll(/\bfrom\s+["']([^"']+)["']|\bimport\s+["']([^"']+)["']/g)) {
+    // Both `import x from "a"` and the side-effect form `import "a"`.
+    const spec = fromSpec ?? bareSpec;
+    if (spec === undefined || spec.startsWith(".") || spec.startsWith("@/")) continue;
+    if (RUNTIME_IMPORTS.has(spec) || (isTest && TEST_IMPORTS.has(spec))) continue;
+    failures.push(`${file}: imports ${spec}; runtime code may import only scripts/runtime-packages.json`);
   }
 }
 

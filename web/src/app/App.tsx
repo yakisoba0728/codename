@@ -154,7 +154,13 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
     let body;
     if (staticPage) body = <SetupGuidePage params={{}} query={route.query} />;
     else if (auth.status === "unknown") body = <Loading label={t("app.checkingSession")} />;
-    else if (auth.status === "error") body = <ProblemCard error={auth.error} onRetry={() => setAuth({ status: "unknown" })} />;
+    else if (auth.status === "error") {
+      body = (
+        <div className="w-full max-w-lg">
+          <ProblemCard error={auth.error} onRetry={() => setAuth({ status: "unknown" })} />
+        </div>
+      );
+    }
     else body = <LoginPage client={client} session={session} onSignedIn={() => setAuth({ status: "unknown" })} />;
     return <Frame onToggleLocale={onToggleLocale}>{body}</Frame>;
   }

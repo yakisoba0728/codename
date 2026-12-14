@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { ApiState } from "../hooks/useApi";
+import type { ApiState } from "@/hooks/useApi";
 import { Loading } from "./Loading";
 import { ProblemCard } from "./ProblemCard";
 
@@ -19,7 +19,7 @@ interface Props<T> {
 export function AsyncContent<T>({ state, isEmpty, empty, children }: Props<T>) {
   switch (state.status) {
     case "loading":
-      return <Loading />;
+      return <Loading skeleton />;
     case "error":
       return <ProblemCard error={state.error} onRetry={state.reload} />;
     case "ready":
