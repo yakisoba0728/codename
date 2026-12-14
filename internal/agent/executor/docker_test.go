@@ -6,7 +6,6 @@ import (
 	"errors"
 	"testing"
 
-	agentv1 "github.com/codename-dev/codename/internal/gen/agent/v1"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/workcodec"
@@ -116,8 +115,8 @@ func TestSignedDockerRevisionVolumes(t *testing.T) {
 	binder, source := dockerBindingFixture(t)
 	own := binder.Target.TargetID.String()
 	stateful := func(w *workcodec.SignedEnvelope) {
-		w.Input.GetEnsureRevision().Settings = &agentv1.WorkloadSettings{Availability: "stateful"}
-		w.Input.GetEnsureRevision().Volumes = []*agentv1.VolumeMount{{ClaimId: (work.ID{30}).String(), MountPath: "/data", PinnedTargetId: own}}
+		w.Input.GetEnsureRevision().Settings = &workcodec.WorkloadSettings{Availability: "stateful"}
+		w.Input.GetEnsureRevision().Volumes = []*workcodec.DockerVolumeMount{{ClaimId: (work.ID{30}).String(), MountPath: "/data", PinnedTargetId: own}}
 	}
 	stateful(source)
 	digestFixture(t, source)
@@ -130,7 +129,7 @@ func TestSignedDockerRevisionVolumes(t *testing.T) {
 		ClaimID: work.ID{30}, PinnedTargetID: binder.Target.TargetID, MountPath: "/data"}) {
 		t.Fatalf("incorrect volume projection: %+v", spec)
 	}
-	ensure := func(w *workcodec.SignedEnvelope) *agentv1.EnsureRevision { return w.Input.GetEnsureRevision() }
+	ensure := func(w *workcodec.SignedEnvelope) *workcodec.DockerRevision { return w.Input.GetEnsureRevision() }
 	for _, tc := range []struct {
 		name   string
 		mutate func(*workcodec.SignedEnvelope)
@@ -141,7 +140,7 @@ func TestSignedDockerRevisionVolumes(t *testing.T) {
 		{"replicated", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.Availability = "replicated" }},
 		{"no availability", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.Availability = "" }},
 		{"same claim twice", func(w *workcodec.SignedEnvelope) {
-			ensure(w).Volumes = append(ensure(w).Volumes, &agentv1.VolumeMount{ClaimId: (work.ID{30}).String(), MountPath: "/other", PinnedTargetId: own})
+			ensure(w).Volumes = append(ensure(w).Volumes, &workcodec.DockerVolumeMount{ClaimId: (work.ID{30}).String(), MountPath: "/other", PinnedTargetId: own})
 		}},
 		{"reserved mount path", func(w *workcodec.SignedEnvelope) { ensure(w).Volumes[0].MountPath = "/proc/x" }},
 		{"legacy application resource", func(w *workcodec.SignedEnvelope) {
@@ -149,7 +148,7 @@ func TestSignedDockerRevisionVolumes(t *testing.T) {
 		}},
 		{"tmpfs paths", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.TmpfsPaths = []string{"/tmp"} }},
 		{"environment network", func(w *workcodec.SignedEnvelope) {
-			ensure(w).EnvironmentNetwork = &agentv1.EnvironmentNetwork{Alias: "db"}
+			ensure(w).EnvironmentNetwork = &workcodec.DockerEnvironmentNetwork{Alias: "db"}
 		}},
 		{"unknown availability", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.Availability = "bogus" }},
 	} {

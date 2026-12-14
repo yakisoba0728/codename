@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	agentv1 "github.com/codename-dev/codename/internal/gen/agent/v1"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/workcodec"
@@ -94,7 +93,7 @@ func (b DockerRevisionBinder) revision(wire *workcodec.SignedEnvelope, key work.
 }
 
 // bindDockerVolumes accepts only single-writer claims pinned by the signer to this agent's own server.
-func bindDockerVolumes(mounts []*agentv1.VolumeMount, target work.ID, availability string, legacy bool) ([]runtime.DockerVolume, error) {
+func bindDockerVolumes(mounts []*workcodec.DockerVolumeMount, target work.ID, availability string, legacy bool) ([]runtime.DockerVolume, error) {
 	if len(mounts) == 0 {
 		return nil, nil
 	}

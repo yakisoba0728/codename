@@ -29,6 +29,8 @@ func DockerActions() map[work.ActionKind]ActionRequirement {
 
 type DockerRevision = agentv1.EnsureRevision
 type WorkloadSettings = agentv1.WorkloadSettings
+type DockerVolumeMount = agentv1.VolumeMount
+type DockerEnvironmentNetwork = agentv1.EnvironmentNetwork
 
 // DockerVolumeInput is one claim mounted into the workload; PinnedTarget is the server the claim lives on.
 type DockerVolumeInput struct {
