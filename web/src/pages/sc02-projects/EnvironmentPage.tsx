@@ -24,7 +24,7 @@ import { Code } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli, routeScope } from "@/lib/cli";
+import { cli, routeScope, specApplyBody } from "@/lib/cli";
 import { ProductionBadge, ProtectedBadge } from "./badges";
 import { countApps, loadEnvironment, serviceLines, type EnvironmentView, type ReleaseInfo } from "./environment";
 import { isProduction } from "./projects";
@@ -137,7 +137,12 @@ function AppsSection({
     >
       {apps.length === 0 ? (
         <SectionBody>
-          <EmptyState compact icon={PackageOpen} command={cli.specApply(routeScope({ org, project, env }))}>
+          <EmptyState
+            compact
+            icon={PackageOpen}
+            command={cli.specApply(routeScope({ org, project, env }))}
+            example={{ file: "spec-plan.json", body: specApplyBody() }}
+          >
             {t("environment.emptyApps")}
           </EmptyState>
           <NextStep command={cli.serverAdd({ org })}>{t("environment.nextServer")}</NextStep>

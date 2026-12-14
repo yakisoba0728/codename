@@ -99,7 +99,7 @@ const ko = {
   "appDetail.nextFirstDeploy": "아직 배포하지 않은 앱입니다. 첫 배포는 계획을 만들어 검토한 뒤 적용합니다.",
   "appDetail.nextChange": "앱 변경(배포·롤백·스케일)은 CLI의 계획 → 검토 → 적용으로 합니다.",
   "appDetail.nextRollback": "{count}개 배치를 이전 정상 리비전으로 되돌릴 수 있습니다. 릴리스에서 배치 ID를 확인해 rollback.json에 넣고 먼저 계획만 만들어 검토합니다.",
-  "appDetail.nextNoRollback": "되돌릴 이전 정상 리비전이 기록된 배치가 없습니다. 바꾸려면 새로 배포합니다(계획 → 검토 → 적용).",
+  "appDetail.nextNoRollback": "되돌릴 이전 정상 리비전이 기록된 배치가 없습니다. 바꾸려면 계획 → 검토 → 적용 순서로 새로 배포합니다.",
   "appDetail.openServiceLogs": "로그 보기",
 
   // --- ReleasePage -----------------------------------------------------------

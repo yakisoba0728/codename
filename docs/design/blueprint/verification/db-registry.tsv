@@ -73,6 +73,9 @@ placement_group_targets|조직|codename_api:DELETE:*;codename_api:INSERT:*;coden
 placement_groups|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*;codename_signer:SELECT:edge_server_id,generation,id,org_id,runtime;codename_worker:SELECT:*
 placements|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*;codename_signer:SELECT:application_id,desired_replicas,environment_id,generation,group_id,id,issued_restart_ordinal,max_per_server,name,org_id,project_id,server_pin,service_id;codename_worker:SELECT:*
 plan_index|5|codename_api:DELETE:*;codename_api:INSERT:*;codename_api:SELECT:*;codename_backup:SELECT:*;codename_signer:SELECT:*
+preview_groups|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*
+preview_pulls|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*
+preview_work|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*
 project_grants|조직|codename_api:SELECT:*;codename_backup:SELECT:*;codename_recovery:SELECT:org_id,project_id,revoked_at,user_id;codename_recovery:UPDATE:revoked_at;codename_signer:SELECT:org_id,project_id,revoked_at,user_id;codename_worker:SELECT:*
 projects|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*;codename_worker:SELECT:*
 provider_account_revocations|3|codename_api:INSERT:account_id,actor_id,installation_id,mfa_challenge_id,occurred_at,operation_id,org_id,plan_digest,plan_id;codename_api:SELECT:*;codename_backup:SELECT:*;codename_recovery:INSERT:account_id,installation_id,occurred_at,org_id,replay_sequence;codename_recovery:SELECT:account_id,installation_id,org_id,replay_sequence;codename_signer:SELECT:*;codename_worker:SELECT:account_id,installation_id,org_id

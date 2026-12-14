@@ -75,7 +75,7 @@ func newServer(ctx context.Context, spec io.Reader, api *openapi.ClientWithRespo
 	for _, t := range tools {
 		if grant.operations[t.ID] && t.enabled(sets) {
 			active = append(active, t)
-			if t.Risk != "read" && t.ID != "applyChangePlan" {
+			if t.Risk != "read" && t.ID != applyID {
 				origins[t.ID] = true
 			}
 		}
@@ -85,19 +85,17 @@ func newServer(ctx context.Context, spec io.Reader, api *openapi.ClientWithRespo
 		&mcpsdk.ServerOptions{SupportedProtocolVersions: []string{protocolVersion}})
 	server.AddReceivingMiddleware(sanitizeToolErrors)
 	for _, t := range active {
-		if t.ID == "applyChangePlan" && len(origins) == 0 {
+		if t.ID == applyID && len(origins) == 0 {
 			continue
 		}
 		t.textLimit = budget
 		server.AddTool(&mcpsdk.Tool{
 			Name:         t.MCP.Name,
-			Description:  t.Summary,
+			Title:        t.title(),
+			Description:  t.description(),
 			InputSchema:  t.input.Schema(),
 			OutputSchema: t.output.Schema(),
-			Annotations: &mcpsdk.ToolAnnotations{
-				ReadOnlyHint:    t.Risk == "read",
-				DestructiveHint: new(t.Risk != "read"),
-			},
+			Annotations:  t.annotations(),
 		}, t.handler(ctx, api, problemSchema, scope))
 	}
 	return server, nil

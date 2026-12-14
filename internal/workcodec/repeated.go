@@ -33,6 +33,7 @@ var setKeys = map[protoreflect.FullName][]protoreflect.Name{
 	"codename.agent.v1.EnsureRevision.ports":                         {"name"},
 	"codename.agent.v1.WorkloadSettings.environment":                 {"key"},
 	"codename.agent.v1.WorkloadSettings.required_node_labels":        {"key"},
+	"codename.agent.v1.WorkloadSettings.tmpfs_paths":                 {},
 	"codename.agent.v1.RunBuild.build_args":                          {"key"},
 	"codename.agent.v1.RunBuild.secrets":                             {"key"},
 	"codename.agent.v1.ApplyRoute.backends":                          {"uid"},

@@ -13,12 +13,15 @@ export type ApprovalPhase = Approval["status"]["phase"];
 
 /**
  * What the screen calls an approval's state. The API has five phases; the
- * plan adds one more: an approval whose plan was superseded by a newer plan
- * can no longer be used, whatever its own phase says.
+ * plan adds two more: an approval whose plan was superseded by a newer plan,
+ * or whose plan can no longer be applied (Outdated), cannot be used whatever
+ * its own phase says.
  */
-export type ApprovalState = "Pending" | "Approved" | "Denied" | "Superseded" | "Expired" | "Consumed";
+export type ApprovalState = "Pending" | "Approved" | "Denied" | "Superseded" | "Outdated" | "Expired" | "Consumed";
 
-export const STATE_ORDER: readonly ApprovalState[] = ["Pending", "Approved", "Denied", "Superseded", "Expired", "Consumed"];
+export const STATE_ORDER: readonly ApprovalState[] = ["Pending", "Approved", "Denied", "Superseded", "Outdated", "Expired", "Consumed"];
+
+const DEAD_PLAN_PHASES: ReadonlySet<string> = new Set(["Stale", "Expired", "Denied", "Applied"]);
 
 /** An approval with the plan it is bound to (undefined when the plan could not be read). */
 export interface ApprovalEntry {
@@ -28,23 +31,37 @@ export interface ApprovalEntry {
 
 /**
  * The state to show. Consumed and Denied are final. A superseded plan makes
- * every other approval moot. Otherwise an approval whose time has passed is
- * Expired, even when the server has not yet recorded the phase.
+ * every other approval moot. A plan that is stale, expired, denied, already
+ * applied or past its own expiry, or whose digest moved since the request,
+ * cannot be applied, so the request is Outdated. Otherwise an approval whose
+ * time has passed is Expired, even when the server has not yet recorded the phase.
  */
 export function stateOf(approval: Approval, plan: ChangePlan | undefined, now: number): ApprovalState {
   const { phase, expiresAt } = approval.status;
   if (phase === "Consumed") return "Consumed";
   if (phase === "Denied") return "Denied";
   if (plan?.status.phase === "Superseded") return "Superseded";
+  if (plan && planOutdated(approval, plan, now)) return "Outdated";
   if (phase === "Expired") return "Expired";
   const at = Date.parse(expiresAt);
   if (!Number.isNaN(at) && at <= now) return "Expired";
   return phase;
 }
 
+function planOutdated(approval: Approval, plan: ChangePlan, now: number): boolean {
+  if (DEAD_PLAN_PHASES.has(plan.status.phase)) return true;
+  const planExpiry = Date.parse(plan.status.expiresAt);
+  return (!Number.isNaN(planExpiry) && planExpiry <= now) || !digestMatches(approval, plan);
+}
+
 /** States that no longer depend on the clock. */
 export function isSettled(state: ApprovalState): boolean {
-  return state === "Denied" || state === "Superseded" || state === "Consumed" || state === "Expired";
+  return state === "Denied" || state === "Superseded" || state === "Outdated" || state === "Consumed" || state === "Expired";
+}
+
+/** The expiry instants (approval and plan) shown on screen; the page re-renders when the next one passes. */
+export function expiryInstants(entries: readonly ApprovalEntry[]): string[] {
+  return entries.flatMap(({ approval, plan }) => (plan ? [approval.status.expiresAt, plan.status.expiresAt] : [approval.status.expiresAt]));
 }
 
 /** Whole seconds until the approval expires (negative after). undefined when the time is unreadable. */
@@ -58,7 +75,7 @@ export function secondsToExpiry(approval: Approval, now: number): number | undef
 
 export type StateFilter = "all" | Lowercase<ApprovalState>;
 
-export const FILTER_ORDER: readonly StateFilter[] = ["all", "pending", "approved", "denied", "superseded", "expired", "consumed"];
+export const FILTER_ORDER: readonly StateFilter[] = ["all", "pending", "approved", "denied", "superseded", "outdated", "expired", "consumed"];
 
 /** Reads ?status=; anything not understood means all. */
 export function parseFilter(query: Readonly<Record<string, string>>): StateFilter {
@@ -74,7 +91,7 @@ export function matchesFilter(state: ApprovalState, filter: StateFilter): boolea
 }
 
 export function countByState(entries: readonly ApprovalEntry[], now: number): Record<ApprovalState, number> {
-  const counts: Record<ApprovalState, number> = { Pending: 0, Approved: 0, Denied: 0, Superseded: 0, Expired: 0, Consumed: 0 };
+  const counts: Record<ApprovalState, number> = { Pending: 0, Approved: 0, Denied: 0, Superseded: 0, Outdated: 0, Expired: 0, Consumed: 0 };
   for (const { approval, plan } of entries) counts[stateOf(approval, plan, now)] += 1;
   return counts;
 }

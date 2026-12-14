@@ -89,6 +89,8 @@ describe("SC-02 environment", () => {
     expect(text).toContain("아직 앱이 없습니다");
     expect(text).toContain(`codename spec apply --dry-run --from-stdin --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID} < spec-plan.json`);
     expect(text).toContain(`codename server add --dry-run --from-stdin --org ${ORG_ID} < server.json`);
+    expect(rendered.container.querySelector("summary")?.textContent).toBe("spec-plan.json 예시");
+    expect(text).toContain('"Application/hello": 0');
     expect(rendered.container.querySelector("table")).toBeNull();
   });
 

@@ -235,6 +235,11 @@ func TestDocsLinks(t *testing.T) {
 	if err != nil || len(docs) == 0 {
 		t.Fatalf("docs/*.md 문서 없음: %v", err)
 	}
+	english, err := fs.Glob(repo, "docs/en/*.md")
+	if err != nil || len(english) == 0 {
+		t.Fatalf("docs/en/*.md 문서 없음: %v", err)
+	}
+	docs = append(docs, english...)
 	links := 0
 	for _, doc := range docs {
 		data, err := fs.ReadFile(repo, doc)

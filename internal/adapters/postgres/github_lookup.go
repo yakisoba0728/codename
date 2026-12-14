@@ -89,12 +89,21 @@ func (s *Store) admitGitHubHead(ctx context.Context, installation ports.ID, acto
 
 func (s *Store) withGitHubLookup(ctx context.Context, installation ports.ID, actor ports.Principal, key ports.GitHubLookupKey,
 	run func(*tenantTx) error) error {
-	if s.role != API || actor.Kind() != model.SubjectSystem || key.Source == (ports.SourceConnectionRef{}) ||
-		!strings.HasPrefix(string(key.Ref), "refs/heads/") || len(key.Ref) > 255 {
+	if !strings.HasPrefix(string(key.Ref), "refs/heads/") || len(key.Ref) > 255 {
+		return errcode.REQ006
+	}
+	return s.withLookupScope(ctx, installation, actor, key.Organization, key.Source, run)
+}
+
+// withLookupScope is the guard shared by every provider lookup fence: only the
+// API role acting as the system may read or record observations.
+func (s *Store) withLookupScope(ctx context.Context, installation ports.ID, actor ports.Principal, organization ports.ID,
+	source ports.SourceConnectionRef, run func(*tenantTx) error) error {
+	if s.role != API || actor.Kind() != model.SubjectSystem || source == (ports.SourceConnectionRef{}) {
 		return errcode.REQ006
 	}
 	scope, err := model.NewTenantScope(actor, work.ScopeOrganization, model.ScopeRef{
-		InstallationID: installation, OrganizationID: key.Organization,
+		InstallationID: installation, OrganizationID: organization,
 	})
 	if err != nil {
 		return errcode.RES001

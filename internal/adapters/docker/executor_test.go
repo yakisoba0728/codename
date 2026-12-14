@@ -147,7 +147,8 @@ func containerList(in runtime.ResolvedPlacement, id string) exchange {
 func inspectFixture(in runtime.ResolvedPlacement, id, state string, labels map[string]string) exchange {
 	return get("/containers/"+id+"/json", encode(map[string]any{
 		"Id": id, "Name": "/" + containerName(in), "Image": "image-id", "Config": map[string]any{"Labels": labels},
-		"State": map[string]any{"Status": state, "Running": state == "running"},
+		"HostConfig": map[string]any{"Tmpfs": workloadTmpfs(in)},
+		"State":      map[string]any{"Status": state, "Running": state == "running"},
 		"NetworkSettings": map[string]any{"Networks": map[string]any{
 			networkName(in): map[string]any{"NetworkID": "network-id", "IPAddress": "172.19.0.2"},
 		}},

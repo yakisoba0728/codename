@@ -7,12 +7,12 @@
 
 ## 실행
 
-- AI 클라이언트에 stdio 서버 명령 `codename mcp serve`를 등록한다. `--toolsets`에 쉼표로 구분한 도구 묶음을 지정할 수 있다.
+- AI 클라이언트에 stdio 서버 명령 `codename mcp serve`를 등록한다. `--toolsets`에 쉼표로 구분한 도구 묶음(`read`, `deploy`, `config`, `routes`, `servers`, `backups`)을 지정할 수 있다. 기본값은 `read,deploy`다. `codename mcp serve --help`가 플래그, 기본값, 환경 변수를 `--lang`에 맞춰 보여 준다.
 - `--response-budget`은 응답 한 건의 비신뢰 텍스트 예산을 바이트 단위로 정한다. 기본값은 16,384이며 1~65,536을 허용한다.
-- 관리 출처는 `CODENAME_SERVER` 또는 저장 컨텍스트의 `server`다. 둘 다 있으면 같아야 한다.
+- 관리 출처는 `CODENAME_SERVER` 또는 저장 컨텍스트의 `server`다. 둘 다 있으면 같아야 한다. 전역 `--server` 플래그는 `mcp serve`가 받지 않는다(`codename --server … mcp serve`는 `E-CLI-001`로 거부한다). 신뢰 경계를 환경 변수와 저장 컨텍스트로 한정하기 위해서다.
 - 자격은 `CODENAME_TOKEN` 또는 컨텍스트의 키링 자격이며, 사람이 발급한 AI 토큰(`cdn_ai_`로 시작)만 받는다. 다른 자격이면 시작하지 않고 종료 3으로 끝난다.
 - 사설 CA는 CLI와 같이 `CODENAME_CA_FILE`(절대 경로) 또는 컨텍스트의 `caFile`로 지정한다.
-- 시작 실패는 stderr에 한 줄로 알리고 종료 2(인수·출처·컨텍스트), 3(자격), 9(CA·명세·전송)로 끝난다.
+- 시작 실패는 stderr에 한 줄로 알리고 종료 2(인수·출처·컨텍스트), 3(자격), 9(CA·명세·전송)로 끝난다. 출처나 자격 오류는 해결 방법을 함께 알린다. 예를 들어 자격이 없으면 `CODENAME_TOKEN`에 사람이 발급한 AI 토큰을 지정하거나 `codename context credential set`으로 저장하라고 안내한다.
 - stdout은 JSON-RPC 전용이다. 요청 하나를 한 줄 JSON으로 stdin에 쓰고 응답 한 줄을 읽는다. 한 줄이 128 KiB를 넘으면 세션을 끝낸다. 아래 예제는 읽기 쉽게 줄을 나눴다.
 
 ## 세션 시작
@@ -68,6 +68,8 @@
 기본 묶음은 `read` + `deploy`다. 서버는 세션을 열 때 관리 API에서 인증한 토큰의 도구 묶음·권한·위험 상한을 확인하고, 로컬에서 선택한 묶음과 겹치는 도구만 등록한다. 읽기 권한 전체가 있는 읽기 전용 토큰은 기본 묶음에서 최대 64개를 볼 수 있다. A.9.1의 v0.1 카탈로그는 100개다. 개별 세션에 표시되는 수는 토큰에 위임한 권한과 선택한 묶음에 따라 달라진다. 관리 API는 호출마다 대상 범위와 현재 정책을 검사한다.
 
 쓰기 도구는 검토할 `ChangePlan`을 돌려준다. 적용하려면 별도로 `plan_apply`에 계획 ID, 동일한 digest, 멱등 키를 보낸다. MCP는 계획 ID를 받는 도구에서 계획의 원래 작업을 확인한다. 원래 도구가 이 세션에 활성화되지 않았으면 `E-AI-002`를 반환한다. `read`가 로컬 선택과 토큰 묶음 양쪽에 있는 세션에서는 API의 읽기 인가를 통과한 계획을 `plan_show`로 조회할 수 있다. 관리 API는 적용 요청을 수락하기 전에 원래 작업의 권한과 현재 정책을 다시 검사한다. 민감·파괴적 계획은 사람이 동작별 MFA로 승인해야 적용할 수 있다. 승인 도구는 사람용 CLI에 있다.
+
+도구 설명은 OpenAPI `summary`에 위험 등급과 계획 여부를 알리는 고정 영어 문장을 붙인 정적 텍스트다. 읽기 도구는 `Read-only.`, 쓰기 도구는 `Creates a ChangePlan only (risk: …); nothing changes until plan_apply is called …`, `sensitive`·`destructive` 도구는 사람의 동작별 MFA 승인이 필요하다는 문장을 더한다. `plan_apply`는 검토한 계획을 적용하며 digest가 다르면 실패한다고 밝힌다. 도구 주석은 `readOnlyHint`가 `read` 등급, `destructiveHint`가 `destructive` 등급과 `plan_apply`, `idempotentHint`가 읽기 도구에 해당하고 `openWorldHint`는 항상 거짓이다. 주석은 클라이언트 UI를 위한 힌트일 뿐이다. 승인과 권한은 관리 API가 계속 강제하며 힌트가 위험 등급을 낮추지 못한다.
 
 D-063의 알파 읽기 전용 프로필은 `codename mcp serve --toolsets=read`로 실행한다. 이 프로필은 토큰에 위임된 읽기 도구를 등록하며 상한은 읽기 도구 64개다. 아래 예제는 이 프로필에서 `plan_apply`를 이름으로 호출했을 때의 응답이다.
 

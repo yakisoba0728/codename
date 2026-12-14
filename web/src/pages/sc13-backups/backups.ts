@@ -29,35 +29,60 @@ export async function loadBackups(client: ApiClient, signal: AbortSignal): Promi
 
 export const policyScope = (policy: BackupPolicy): Scope => (policy.spec.recoveryCheckpoint ? "cp" : "app");
 
+/** Epoch milliseconds of an RFC 3339 time; NaN when absent or unparseable. */
+const epoch = (at: string | undefined): number => (at === undefined ? Number.NaN : Date.parse(at));
+
+/** The backup whose `time` is latest among those passing `accept`; NaN times never win. */
+function latestBy(backups: readonly Backup[], time: (b: Backup) => string | undefined, accept: (b: Backup) => boolean = () => true) {
+  let best: Backup | undefined;
+  let bestAt = Number.NaN;
+  for (const b of backups) {
+    const at = epoch(time(b));
+    if (!accept(b) || Number.isNaN(at) || (best !== undefined && at <= bestAt)) continue;
+    best = b;
+    bestAt = at;
+  }
+  return best;
+}
+
+/** Descending by time, NaN last. */
+const newestFirst = (a: number, b: number): number =>
+  Number.isNaN(a) ? (Number.isNaN(b) ? 0 : 1) : Number.isNaN(b) ? -1 : b - a;
+
+const cpPolicyUids = (policies: readonly BackupPolicy[]): Set<string> =>
+  new Set(policies.filter((p) => policyScope(p) === "cp").map((p) => p.metadata.uid));
+
 /** Backups of one scope, newest first. A backup whose policy is not in the list is app data (never shown as CP). */
 export function backupsOfScope(backups: readonly Backup[], policies: readonly BackupPolicy[], scope: Scope): Backup[] {
-  const cp = new Set(policies.filter((p) => policyScope(p) === "cp").map((p) => p.metadata.uid));
+  const cp = cpPolicyUids(policies);
   return backups
     .filter((b) => (cp.has(b.spec.policyRef) ? "cp" : "app") === scope)
-    .sort((a, b) => b.metadata.createdAt.localeCompare(a.metadata.createdAt));
+    .sort((a, b) => newestFirst(epoch(a.metadata.createdAt), epoch(b.metadata.createdAt)));
 }
 
 export const policiesOfScope = (policies: readonly BackupPolicy[], scope: Scope): BackupPolicy[] =>
   policies.filter((p) => policyScope(p) === scope).sort((a, b) => a.metadata.name.localeCompare(b.metadata.name));
 
-/** The backup with the latest verifiedAt; undefined when none was verified. */
-export function lastVerified(backups: readonly Backup[]): Backup | undefined {
-  let best: Backup | undefined;
-  for (const b of backups) {
-    const at = b.status.verifiedAt;
-    if (at !== undefined && (best?.status.verifiedAt === undefined || at > best.status.verifiedAt)) best = b;
-  }
-  return best;
-}
+/**
+ * The currently verified backup with the latest verifiedAt. A failed re-verification keeps the old
+ * verifiedAt, so only phase Verified counts; undefined when none is verified.
+ */
+export const lastVerified = (backups: readonly Backup[]): Backup | undefined =>
+  latestBy(backups, (b) => b.status.verifiedAt, (b) => b.status.phase === "Verified");
 
 /** The latest finished (completedAt) backup, verified or not. */
-export function lastCompleted(backups: readonly Backup[]): Backup | undefined {
-  let best: Backup | undefined;
-  for (const b of backups) {
-    const at = b.status.completedAt;
-    if (at !== undefined && (best?.status.completedAt === undefined || at > best.status.completedAt)) best = b;
-  }
-  return best;
+export const lastCompleted = (backups: readonly Backup[]): Backup | undefined =>
+  latestBy(backups, (b) => b.status.completedAt);
+
+/** The backup a CP restore may start from: a CP backup that is currently Verified and has an archive digest. */
+export function restoreSource(data: BackupsData, uid: string | undefined): Backup | undefined {
+  const b = data.backups.items.find((x) => x.metadata.uid === uid);
+  return b !== undefined &&
+    b.status.phase === "Verified" &&
+    b.status.artifactDigest !== undefined &&
+    cpPolicyUids(data.policies.items).has(b.spec.policyRef)
+    ? b
+    : undefined;
 }
 
 export type DestinationState = "verified" | "stale" | "unverified";

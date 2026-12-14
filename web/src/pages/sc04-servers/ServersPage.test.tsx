@@ -60,6 +60,8 @@ describe("SC-04 server and cluster list", () => {
     const page = await render({ [SERVERS]: json({ items: [] }), [CLUSTERS]: json({ items: [] }) });
     expect(page.text()).toContain("연결된 서버나 클러스터가 없습니다");
     expect(page.text()).toContain("codename server add");
+    expect(page.container.querySelector("summary")?.textContent).toBe("server.json 예시");
+    expect(page.text()).toContain('"provider": "byo"');
     expect(page.container.querySelector("table")).toBeNull();
   });
 
