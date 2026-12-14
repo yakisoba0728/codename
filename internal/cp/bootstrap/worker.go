@@ -433,10 +433,11 @@ func prepareDockerInput(installation work.ID, key ports.StepKey, s postgres.Dock
 		if readErr != nil {
 			return nil, work.Digest{}, readErr
 		}
+		volumes, availability := dockerVolumeInputs(s.Volumes)
 		input, raw, err = agentwire.PrepareDockerRevision(agentwire.DockerRevisionInput{
 			Application: s.Application, Service: s.Service, Revision: s.Revision, Placement: s.Placement,
 			Slot: s.Slot, Repository: s.Repository, ImageDigest: s.ImageDigest, PullVersion: s.PullVersion, Port: s.Port, RestartOrdinal: s.RestartOrdinal,
-			Secrets: refs,
+			Secrets: refs, Volumes: volumes, Availability: availability,
 		})
 	case s.Stage == postgres.StageDrain && retired.Revision != (work.ID{}):
 		input, raw, err = agentwire.PrepareDockerRetirement(agentwire.DockerRetirementInput{
