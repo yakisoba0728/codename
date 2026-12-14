@@ -1,0 +1,149 @@
+// Pure helpers for SC-08: grouping the plan's differences by target, counting
+// them, collapsing long values, expiry and which CLI step comes next.
+import type { Schemas, UntrustedBlock } from "@/api/types";
+
+export type ChangePlan = Schemas["ChangePlan"];
+
+export type PlanDifference = ChangePlan["status"]["diff"][number];
+export type ChangeKind = PlanDifference["change"];
+export type PlanPhase = ChangePlan["status"]["phase"];
+
+/** A group of differences that touch the same target (a service, a route, a server). */
+export interface DiffGroup {
+  /** JSON pointer of the target, e.g. "/spec/services/api". */
+  target: string;
+  items: PlanDifference[];
+}
+
+/** Splits a JSON pointer into decoded segments ("~1" is "/", "~0" is "~"). */
+export function pointerSegments(path: string): string[] {
+  const parts = path.split("/");
+  if (parts[0] === "") parts.shift();
+  return parts.map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
+}
+
+function encodeSegment(segment: string): string {
+  return segment.replace(/~/g, "~0").replace(/\//g, "~1");
+}
+
+/**
+ * The target a field path belongs to: the first two segments, or the first
+ * three under "/spec" (where the second segment only names a collection such
+ * as services or placements). A path shorter than that is its own target.
+ */
+export function targetOf(path: string): string {
+  const segments = pointerSegments(path);
+  const depth = segments[0] === "spec" ? 3 : 2;
+  if (segments.length === 0) return "/";
+  return "/" + segments.slice(0, depth).map(encodeSegment).join("/");
+}
+
+/** Groups differences by target, in the order the plan lists them. */
+export function groupDifferences(diff: readonly PlanDifference[]): DiffGroup[] {
+  const groups = new Map<string, DiffGroup>();
+  for (const item of diff) {
+    const target = targetOf(item.path);
+    let group = groups.get(target);
+    if (group === undefined) {
+      group = { target, items: [] };
+      groups.set(target, group);
+    }
+    group.items.push(item);
+  }
+  return [...groups.values()];
+}
+
+export interface DiffCounts {
+  add: number;
+  replace: number;
+  remove: number;
+  total: number;
+}
+
+export function countDifferences(diff: readonly PlanDifference[]): DiffCounts {
+  const counts: DiffCounts = { add: 0, replace: 0, remove: 0, total: diff.length };
+  for (const item of diff) counts[item.change] += 1;
+  return counts;
+}
+
+/** Values longer than this many lines or characters are shown collapsed. */
+export const COLLAPSE_LINES = 6;
+export const COLLAPSE_CHARS = 320;
+
+export interface Collapsed {
+  /** The part shown while collapsed (the whole text when `collapsible` is false). */
+  preview: string;
+  collapsible: boolean;
+  lines: number;
+}
+
+export function collapseText(text: string, maxLines = COLLAPSE_LINES, maxChars = COLLAPSE_CHARS): Collapsed {
+  const lines = text.split("\n");
+  if (lines.length <= maxLines && text.length <= maxChars) {
+    return { preview: text, collapsible: false, lines: lines.length };
+  }
+  let preview = lines.slice(0, maxLines).join("\n");
+  if (preview.length > maxChars) preview = preview.slice(0, maxChars);
+  return { preview, collapsible: true, lines: lines.length };
+}
+
+/** The same block with different text, for showing only the collapsed part. */
+export function withText(block: UntrustedBlock, text: string): UntrustedBlock {
+  return { ...block, text };
+}
+
+export type ExpiryState = "expired" | "active" | "moot";
+
+export interface Expiry {
+  state: ExpiryState;
+  /** Whole seconds until (active) or since (expired) the expiry; 0 when moot. */
+  seconds: number;
+}
+
+const SETTLED: ReadonlySet<PlanPhase> = new Set(["Applied", "Denied", "Superseded"]);
+
+/**
+ * Whether the plan can still be applied. A plan that was applied, denied or
+ * superseded no longer depends on the clock; otherwise the plan has expired
+ * when the server says so or when its time has passed.
+ */
+export function expiryOf(phase: PlanPhase, expiresAt: string, now: number): Expiry {
+  if (SETTLED.has(phase)) return { state: "moot", seconds: 0 };
+  const at = Date.parse(expiresAt);
+  if (Number.isNaN(at)) return { state: phase === "Expired" ? "expired" : "active", seconds: 0 };
+  const delta = Math.round((at - now) / 1000);
+  if (phase === "Expired" || delta <= 0) return { state: "expired", seconds: Math.abs(delta) };
+  return { state: "active", seconds: delta };
+}
+
+export type DurationUnit = "minute" | "hour" | "day";
+
+/** A rough duration for display: the largest whole unit, at least one minute. */
+export function roughDuration(seconds: number): { unit: DurationUnit; count: number } {
+  const minutes = Math.max(1, Math.floor(seconds / 60));
+  if (minutes < 60) return { unit: "minute", count: minutes };
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return { unit: "hour", count: hours };
+  return { unit: "day", count: Math.floor(hours / 24) };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type NextAction =
+  | { kind: "approve"; applyCommand: string | undefined; approvalCommand: string }
+  | { kind: "apply"; command: string | undefined }
+  | { kind: "applied" }
+  | { kind: "replan" };
+
+/** The CLI commands are ours; the plan ID is embedded only when it is a UUID. */
+export function nextAction(phase: PlanPhase, uid: string, expired: boolean): NextAction {
+  const apply = UUID.test(uid) ? `codename plan apply ${uid}` : undefined;
+  if (phase === "Applied") return { kind: "applied" };
+  if (expired || phase === "Expired" || phase === "Stale" || phase === "Denied" || phase === "Superseded") {
+    return { kind: "replan" };
+  }
+  if (phase === "AwaitingApproval") {
+    return { kind: "approve", applyCommand: apply, approvalCommand: "codename approval list" };
+  }
+  return { kind: "apply", command: apply };
+}
