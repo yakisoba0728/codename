@@ -3494,6 +3494,12 @@ export interface components {
             observedGeneration: number;
             conditions: components["schemas"]["Condition"][];
             services?: components["schemas"]["ServiceObservation"][];
+            /** @description 앱이 선언한 배치의 이름과 서버가 정한 배치 UID. `spec.placements[]` 순서를 따른다. Release·Assignment의 `placementRef`를 배치 이름으로 읽는 데 쓴다. 서버가 채우는 읽기 전용 값이며 `ApplicationSpec`에는 없다. */
+            placements?: components["schemas"]["ApplicationPlacementRef"][];
+        };
+        ApplicationPlacementRef: {
+            name: components["schemas"]["Name"];
+            placementRef: components["schemas"]["UID"];
         };
         Application: {
             apiVersion: components["schemas"]["APIVersion"];

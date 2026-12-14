@@ -35,6 +35,9 @@ type HierarchyRecord struct {
 	// targets, and RetainedAt when its rollout last observed a stage.
 	Retained   []RetainedInstance
 	RetainedAt time.Time
+	// Placements maps an application's declared placement names to their
+	// server-assigned IDs.
+	Placements map[string]work.ID
 }
 
 // RetainedInstance is a failed candidate a target keeps until it is retired.

@@ -3065,6 +3065,12 @@ type ApplicationPage struct {
 	NextPageToken *Cursor       `json:"nextPageToken,omitempty"`
 }
 
+// ApplicationPlacementRef defines model for ApplicationPlacementRef.
+type ApplicationPlacementRef struct {
+	Name         Name `json:"name"`
+	PlacementRef UID  `json:"placementRef"`
+}
+
 // ApplicationService defines model for ApplicationService.
 type ApplicationService struct {
 	Availability ApplicationServiceAvailability `json:"availability"`
@@ -3107,7 +3113,10 @@ type ApplicationStatus struct {
 	Conditions         []Condition            `json:"conditions"`
 	ObservedGeneration int                    `json:"observedGeneration"`
 	Phase              ApplicationStatusPhase `json:"phase"`
-	Services           *[]ServiceObservation  `json:"services,omitempty"`
+
+	// Placements 앱이 선언한 배치의 이름과 서버가 정한 배치 UID. `spec.placements[]` 순서를 따른다. Release·Assignment의 `placementRef`를 배치 이름으로 읽는 데 쓴다. 서버가 채우는 읽기 전용 값이며 `ApplicationSpec`에는 없다.
+	Placements *[]ApplicationPlacementRef `json:"placements,omitempty"`
+	Services   *[]ServiceObservation      `json:"services,omitempty"`
 }
 
 // ApplicationStatusPhase defines model for ApplicationStatus.Phase.

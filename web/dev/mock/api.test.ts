@@ -192,6 +192,24 @@ describe("dev mock: lists", () => {
     expect(mine.items.length).toBeLessThan(all.items.length);
     expect(mine.items.every((a) => ids.has(a.metadata.uid))).toBe(true);
   });
+
+  it("names an app's placements, which its assignments point at", async () => {
+    const { client, session } = setup();
+    await signIn(client, session);
+    const path = { orgId: ID.org.main, projectId: ID.project.storefront, environmentId: ID.env.storefrontProd };
+    const app = await client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}", {
+      path: { ...path, appId: ID.app.shopWeb },
+    });
+    const placements = app.status.placements ?? [];
+    expect(placements.map((p) => p.name)).toEqual(app.spec.placements.map((p) => p.name));
+    const mine = await client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/assignments", {
+      path,
+      query: { applicationRef: ID.app.shopWeb },
+    });
+    const refs = new Set(placements.map((p) => p.placementRef));
+    expect(mine.items.length).toBeGreaterThan(0);
+    expect(mine.items.every((a) => refs.has(a.spec.placementRef))).toBe(true);
+  });
 });
 
 describe("dev mock: fixtures", () => {

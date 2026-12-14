@@ -10345,6 +10345,25 @@ components:
             $ref: '#/components/schemas/ServiceObservation'
           minItems: 0
           maxItems: 100
+        placements:
+          type: array
+          description: 앱이 선언한 배치의 이름과 서버가 정한 배치 UID. `spec.placements[]` 순서를 따른다. Release·Assignment의 `placementRef`를 배치 이름으로
+            읽는 데 쓴다. 서버가 채우는 읽기 전용 값이며 `ApplicationSpec`에는 없다.
+          items:
+            $ref: '#/components/schemas/ApplicationPlacementRef'
+          minItems: 0
+          maxItems: 100
+    ApplicationPlacementRef:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - placementRef
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        placementRef:
+          $ref: '#/components/schemas/UID'
     Application:
       type: object
       additionalProperties: false

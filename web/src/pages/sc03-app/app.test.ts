@@ -11,10 +11,13 @@ import {
 import { application, ASSIGNMENTS, newRelease, oldRelease, PLACEMENT_API, PLACEMENT_WORKER, REV_NEW, REV_OLD } from "../../../test/fixtures";
 
 describe("placementReview", () => {
-  it("lists the placement UIDs of the releases, newest release first, with their assignments and revisions", () => {
-    const rows = placementReview([newRelease(), oldRelease()], ASSIGNMENTS);
-    // Rows are UIDs: the contract gives a placement no name, and an assignment's name is its own UID.
-    expect(rows.map((r) => r.ref)).toEqual([PLACEMENT_API, PLACEMENT_WORKER]);
+  it("lists the placements of the releases, newest release first, with their names, assignments and revisions", () => {
+    const rows = placementReview(application(), [newRelease(), oldRelease()], ASSIGNMENTS);
+    // Names come from ApplicationStatus.placements, never from an assignment's name (its own UID).
+    expect(rows.map((r) => [r.ref, r.name])).toEqual([
+      [PLACEMENT_API, "api-seoul"],
+      [PLACEMENT_WORKER, "worker-seoul"],
+    ]);
     expect(rows[0]?.assignments.map((a) => a.spec.slot)).toEqual([1, 2]);
     expect(rows[0]?.activeRevision).toBe(REV_NEW);
     expect(rows[0]?.lastHealthyRevision).toBe(REV_OLD);
@@ -24,28 +27,29 @@ describe("placementReview", () => {
   it("never guesses a placement from an assignment name", () => {
     // A name shaped like "<placement>-<slot>" means nothing: only placementRef joins an assignment to a placement.
     const lookalike = { ...ASSIGNMENTS[0]!, metadata: { ...ASSIGNMENTS[0]!.metadata, name: "api-seoul-1" }, spec: { ...ASSIGNMENTS[0]!.spec, placementRef: "other" } };
-    const rows = placementReview([newRelease()], [lookalike]);
+    const rows = placementReview(application(), [newRelease()], [lookalike]);
     expect(rows.every((r) => r.assignments.length === 0)).toBe(true);
   });
 
   it("joins an assignment to a placement only by placementRef", () => {
     const foreign = { ...ASSIGNMENTS[0]!, spec: { ...ASSIGNMENTS[0]!.spec, placementRef: "00000000-0000-4000-8000-0000000000d9" } };
-    const rows = placementReview([newRelease()], [...ASSIGNMENTS, foreign]);
+    const rows = placementReview(application(), [newRelease()], [...ASSIGNMENTS, foreign]);
     expect(rows.flatMap((r) => r.assignments)).toHaveLength(ASSIGNMENTS.length);
   });
 
   it("has no rows for an app that was never deployed", () => {
-    expect(placementReview([], [])).toEqual([]);
+    expect(placementReview(application(), [], [])).toEqual([]);
   });
 
   it("keeps a placement only an older release carries, marked as not current", () => {
     const older = oldRelease();
     older.spec.placementRefs = [...older.spec.placementRefs, "00000000-0000-4000-8000-0000000000d8"];
-    const rows = placementReview([newRelease(), older], []);
-    expect(rows.map((r) => [r.ref, r.inCurrentRelease])).toEqual([
-      [PLACEMENT_API, true],
-      [PLACEMENT_WORKER, true],
-      ["00000000-0000-4000-8000-0000000000d8", false],
+    const rows = placementReview(application(), [newRelease(), older], []);
+    // The app no longer declares the old placement, so it has no name.
+    expect(rows.map((r) => [r.ref, r.name, r.inCurrentRelease])).toEqual([
+      [PLACEMENT_API, "api-seoul", true],
+      [PLACEMENT_WORKER, "worker-seoul", true],
+      ["00000000-0000-4000-8000-0000000000d8", undefined, false],
     ]);
   });
 });

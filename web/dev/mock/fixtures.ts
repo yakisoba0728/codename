@@ -814,6 +814,10 @@ export function buildWorld(now: number): World {
     if (!id) throw new Error(`fixture: unknown placement ${name}`);
     return id;
   };
+  // ApplicationStatus.placements: the declared placements' UIDs, in spec order.
+  for (const app of applications) {
+    app.status.placements = app.spec.placements.map((p) => ({ name: p.name, placementRef: placementRef(app.metadata.uid, p.name) }));
+  }
 
   const endpoint = (targetRef: string, revisionRef: string, phase: S["ReleaseEndpoint"]["phase"], serving: boolean, ago: number): S["ReleaseEndpoint"] => ({
     targetRef,

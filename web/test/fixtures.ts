@@ -275,6 +275,10 @@ export function application(overrides: Partial<Application["status"]> = {}, spec
         { name: "api", readyReplicas: 1, observedAt: T0, restarts: 7, lastExitCode: 137, oomKilled: true },
         { name: "worker", readyReplicas: 1, observedAt: T0 },
       ],
+      placements: [
+        { name: "api-seoul", placementRef: PLACEMENT_API },
+        { name: "worker-seoul", placementRef: PLACEMENT_WORKER },
+      ],
       ...overrides,
     },
   };

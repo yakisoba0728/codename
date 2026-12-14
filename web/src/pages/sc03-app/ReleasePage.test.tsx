@@ -38,10 +38,10 @@ describe("SC-03 release", () => {
     expect(text).toContain("api-v2");
     expect(text).toContain("abcdef1234567890abcdef1234567890abcdef12");
     expect(text).toContain("sha256:0123456789abcdef");
-    // Placement rows carry the placement UID under a neutral label (the API has no placement name) and show active vs last healthy.
+    // Placement rows carry the declared name (ApplicationStatus.placements) with the UID kept, and show active vs last healthy.
     expect(text).toContain("배치");
     expect(p.container.querySelector(`[title="${PLACEMENT_API}"]`)).not.toBeNull();
-    expect(text).not.toContain("api-seoul");
+    expect(text).toContain("api-seoul");
     // The target is shown by name (a server target is named after its server), with the UID kept.
     expect(text).toContain("seoul-app-01");
     expect(p.container.querySelector(`[title="${SERVER_ID}"]`)).not.toBeNull();

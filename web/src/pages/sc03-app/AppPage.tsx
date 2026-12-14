@@ -90,7 +90,7 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
   const release = currentRelease(releases.items);
   const names = new Map((revisions?.items ?? []).map((r) => [r.metadata.uid, r.metadata.name]));
   const services = serviceHealth(app);
-  const rows = placementReview(releases.items, assignments?.items ?? []);
+  const rows = placementReview(app, releases.items, assignments?.items ?? []);
   const never = releases.items.length === 0 && app.status.phase === "Pending";
 
   return (
@@ -479,7 +479,7 @@ function ReviewSection({
             <TableRow key={row.ref}>
               <TableCell className="whitespace-normal">
                 <span className="flex flex-col items-start gap-1">
-                  <PlacementRef uid={row.ref} />
+                  <PlacementRef uid={row.ref} name={row.name} />
                   {row.inCurrentRelease ? null : <ToneBadge tone="neutral">{t("appDetail.placementOld")}</ToneBadge>}
                 </span>
               </TableCell>
@@ -522,8 +522,8 @@ function ReviewSection({
 
 /**
  * The placements the app declares (name, service, replicas, group, rules).
- * They are not matched with the UIDs of the review above: the API gives no
- * UID for a declared placement and no name for a UID.
+ * The review above names its rows with the same names
+ * (ApplicationStatus.placements).
  */
 function DeclaredPlacementsSection({
   app,

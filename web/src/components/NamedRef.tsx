@@ -55,12 +55,15 @@ export function NamedRef({
 }
 
 /**
- * A placement the API gives only as a UID (ReleaseSpec.placementRefs,
- * AssignmentSpec.placementRef): the contract has no placement name to show,
- * so the label is neutral and the UID is shortened visually (whole in the DOM).
+ * A placement given as a UID (ReleaseSpec.placementRefs,
+ * AssignmentSpec.placementRef). With its declared name
+ * (ApplicationStatus.placements) it reads like any named reference. Without
+ * one (the app no longer declares it, or the app could not be read) the label
+ * is neutral and the UID is shortened visually (whole in the DOM).
  */
-export function PlacementRef({ uid, className }: { uid: string; className?: string }) {
+export function PlacementRef({ uid, name, className }: { uid: string; name?: string | undefined; className?: string }) {
   const { t } = useI18n();
+  if (name !== undefined) return <NamedRef uid={uid} name={name} source="placement" {...(className ? { className } : {})} />;
   return (
     <span className={cn("inline-flex items-baseline gap-1.5", className)}>
       <span className="text-sm text-muted-foreground">{t("app.placement")}</span>
