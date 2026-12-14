@@ -43,6 +43,8 @@ Go 직접 모듈의 버전은 `go.mod`가 기준이다. Dependabot이 매주 올
 
 전이 모듈의 해결 버전과 체크섬은 `go.mod`와 `go.sum`이 기록한다. 실제 제품에서 사용하는 범위와 라이선스는 바이너리별 SBOM으로 판정하고, 통합 시험 전용 라이브러리의 합류는 배포 의존 경계에서 검사한다. Go 도구와 Redocly는 개발 도구 BOM에 속한다.
 
+웹 UI의 실제 브라우저 시험(`internal/testkit/browser`, 판정 web-ui-v02 R-6 5~7)은 새 모듈 없이 표준 라이브러리로 DevTools 프로토콜을 파이프에 주고받는다. 브라우저는 시험 의존성으로 받지 않는다. GitHub Ubuntu 러너에 깔린 Chrome(`/opt/google/chrome/chrome`)이나 `CODENAME_TEST_BROWSER`가 가리키는 실행 파일을 쓴다. Playwright와 시험 중 브라우저 다운로드는 쓰지 않는다.
+
 go-tuf와 sigstore가 끌어오는 전이 모듈 `github.com/sigstore/protobuf-specs`, `google.golang.org/genproto/googleapis/api`, `github.com/youmark/pkcs8`, `github.com/secure-systems-lab/go-securesystemslib`, `github.com/cenkalti/backoff/v5`는 표에 올리지 않는다. 버전은 `go.mod`가 기준이고 Dependabot이 주간 갱신 PR을 연다.
 
 | 도구 | 유지보수 | 용도와 선택 근거 | 라이선스 |

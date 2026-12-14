@@ -1,0 +1,30 @@
+{
+  "documents": [
+    {
+      "apiVersion": "codename.example/v1alpha1",
+      "kind": "Application",
+      "metadata": {"name": "whoami"},
+      "spec": {
+        "source": {"image": "registry.example.test/mirror/whoami:v1.10"},
+        "services": {
+          "web": {
+            "type": "web",
+            "availability": "replicated",
+            "ports": [{"name": "http", "port": 80, "protocol": "http"}],
+            "probes": {
+              "readiness": {"httpGet": {"path": "/health"}, "interval": 10, "timeout": 2}
+            }
+          }
+        },
+        "placements": [
+          {
+            "name": "default",
+            "service": "web",
+            "groupRef": "00000000-0000-4000-8000-000000000001",
+            "replicas": 1
+          }
+        ]
+      }
+    }
+  ]
+}
