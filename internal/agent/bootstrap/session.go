@@ -78,23 +78,22 @@ func runConfiguredSession(ctx context.Context, gateway, path string, runtime run
 	}
 	logs, stop := workloads.start(ctx, j, cfg.Journal)
 	defer stop()
-	for ctx.Err() == nil {
+	return defaultReconnect.loop(ctx, func() (time.Duration, error) {
 		err := cfg.connect(ctx, gateway, j, runtime, source, logs)
 		if errors.Is(err, session.ErrDiverged) || errors.Is(err, errcode.AGENT001) {
-			return err
+			return 0, err
 		}
-		retry := time.Second
-		if errors.Is(err, errReturnPending) {
-			retry = 5 * time.Second
-		}
-		timer := time.NewTimer(retry)
-		select {
-		case <-ctx.Done():
-		case <-timer.C:
-		}
-		timer.Stop()
+		return returnPendingFloor(err), nil
+	})
+}
+
+// returnPendingFloor is the shortest pause after err: a node whose return is
+// pending waits longer than the backoff's first steps.
+func returnPendingFloor(err error) time.Duration {
+	if errors.Is(err, errReturnPending) {
+		return 5 * time.Second
 	}
-	return nil
+	return 0
 }
 
 func (c sessionConfig) connect(ctx context.Context, gateway string, j *journal.Journal, rt runtime.RuntimeExecutor, logSource *spool.Spool,

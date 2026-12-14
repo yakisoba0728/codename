@@ -82,26 +82,18 @@ func runEdgeSession(ctx context.Context, args []string, path string, components 
 	reports := runtimeReportSource{components.Journal, components.Executor, edge.Target}
 	var bound *edgeBinding
 	defer func() { bound.close() }()
-	for ctx.Err() == nil {
-		retry := time.Second
+	return defaultReconnect.loop(ctx, func() (time.Duration, error) {
 		next, err := config.bind(ctx, strings.TrimSuffix(*endpoint, "/"), components, bound)
-		switch {
-		case errors.Is(err, errReturnPending):
-			retry = 5 * time.Second
-		case err != nil:
-			return err
-		default:
-			bound = next
-			_ = config.serveEdgeBinding(ctx, strings.TrimSuffix(*endpoint, "/"), bound, current, reports, logs)
+		if err != nil {
+			if errors.Is(err, errReturnPending) {
+				return returnPendingFloor(err), nil
+			}
+			return 0, err
 		}
-		t := time.NewTimer(retry)
-		select {
-		case <-ctx.Done():
-		case <-t.C:
-		}
-		t.Stop()
-	}
-	return nil
+		bound = next
+		_ = config.serveEdgeBinding(ctx, strings.TrimSuffix(*endpoint, "/"), bound, current, reports, logs)
+		return 0, nil
+	})
 }
 
 func (c edgeSessionRegistration) serveEdgeBinding(ctx context.Context, gateway string, bound *edgeBinding,
