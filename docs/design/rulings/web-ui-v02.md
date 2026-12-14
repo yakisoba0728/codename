@@ -643,3 +643,52 @@ R-2(서빙·헤더, 2026-12-14 개정 `style-src` 포함)와 R-11(커밋된 번�
 - R-4의 쿠키 세션 요청 검사(Fetch Metadata·`X-Codename-Client`)와 R-1의 쿠키·CSRF는 이 변경에 없다. 쿠키 세션 구현이 맡는다.
 - R-6 5항(SEC-REQ-012 브라우저 시험)은 따로 한다. 이 변경에서는 출하 번들이 요청마다 새 nonce와 R-2의 CSP로 열리는지만 headless Chromium으로 확인했다: CSP·Trusted Types 위반 0건, nonce는 응답마다 다름, 인라인 `<script>` 삽입은 차단.
 - 릴리스 SBOM에 번들 해시·원본 커밋을 적는 일과 빌드 도구 목록의 Node·`package-lock.json` 해시 기록은 릴리스 도구 쪽 작업이다.
+
+## 보충(2026-12-15): 웹 화면의 가산 계약 보강(1차)
+
+웹 화면 조사(R2)가 찾은 계약 공백 가운데 소유자 결정(D-1~D-7)이 필요 없는 가산 변경 넷을 반영했다. 모두 응답·쿼리에 선택 값을 더하는 변경이라 기존 CLI·클라이언트는 그대로다. `oasdiff` 알파 예외는 늘지 않았다.
+
+### 계약
+
+| 항목 | 변경 | 근거 |
+|---|---|---|
+| X-5 · 2① | `listRelease`·`listRevision` 설명에 순서를 적었다. 최신순이다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이며, 다음 페이지 토큰도 같은 순서를 잇는다. | 서버는 이미 `ORDER BY created_at DESC, id DESC`(`db/queries/releases.sql`)로 주고 Go 처리기도 순서를 바꾸지 않는다. 동작 변경은 없다. |
+| X-3 | `listAssignment`에 `applicationRef` 쿼리(기존 `ApplicationRef` 매개변수)를 더했다. | 다른 필터처럼 다음 페이지 토큰의 MAC에 결속한다. 필터를 바꾸면 이전 토큰은 `E-REQ-002`다. |
+| 5 | `ApplicationStatus.placements[]`(`ApplicationPlacementRef{name, placementRef}`, 최대 100)를 더했다. 서버가 채우는 읽기 전용 값이며 `ApplicationSpec`에는 없다. | 05 §2.2 「쓰기 스키마는 서버가 정하는 필드를 받지 않는다」. 선언·내보내기·`spec plan`은 바뀌지 않는다. |
+| X-1 | 계약은 그대로다. 서버가 `Server.status.capabilities`를 채운다. | 아래 「서버」. |
+
+새 이름은 `ApplicationPlacementRef` 하나다. 02 A.3에 `Application.status.placements[]` 행을 더했다.
+
+### 서버
+
+- **순서.** 바꾸지 않았다. 대량 시드(동률 시각 약 19,000건)에서 API 역할로 읽은 쪽이 관리자 `ORDER BY created_at DESC, id DESC`와 같은지 시험으로 고정했다(`index_migrations_test.go`의 `checkHistoryOrder`).
+- **`applicationRef`.** `ReadFleetAssignments`가 `assignments.application_id`로 거른다. `ports.FleetQuery.Application`을 커서 MAC에 넣었다.
+- **배치 이름.** `ReadHierarchyApplications`가 보관되지 않은(`archived_at IS NULL`) 배치의 이름과 UID를 함께 읽는다. 응답은 `spec.placements[]` 순서를 따르고, 저장된 UID가 없는 선언 배치는 빠진다. 앱 읽기와 같은 범위이며 새 노출은 없다.
+- **서버 능력(X-1).** 실제 관측이 있는 값만 채운다.
+  - `capabilities`: 연결된(`connected`) 에이전트 세션이 hello에서 확인한 능력이다. 지금 A.7 등록 키와 1:1로 맞는 것은 `rollout.restart`(`agent_progress_checkpoints.restart_capable`, 세션마다 초기화) 하나라서 `{"rollout.restart": {"supported": true}}`만 싣는다. 세션이 확인하지 않은 키는 `supported: false`로 싣지 않고 뺀다. 웹은 `supported: false`를 「제외 이유」로 읽기 때문이다. 연결이 끊기면(`Lost`·`Pending`·`Unknown`) 비운다.
+  - `architecture`·`dataReachable`·`ports`: 비워 둔다. 에이전트 프로토콜에 아키텍처·서버 단위 사설 경로·포트 관측이 없다. `ResourceObservation.data_reachable`은 워크로드 인스턴스 값이라 서버의 사설 경로 결과가 아니다.
+  - 조사 보고의 「`Target.status.capabilities`를 복사」는 하지 않았다. `targets.capabilities`는 운영 경로가 쓰지 않는 열(시험 픽스처만 쓴다)이고 저장 형식도 `Capability` 맵이 아니라서 그 응답도 지금 비어 있다.
+
+### CLI·MCP(05 §7)
+
+- `assignment list --application-ref`와 MCP `assignment_list`의 `applicationRef` 입력은 같은 OpenAPI 요청에서 생성된다(`internal/client/cli/catalog.gen.go`, MCP 바인딩은 생성 클라이언트의 매개변수 형식을 쓴다). 플래그 이름은 `route list`·`artifact list`의 `--application-ref`와 같다.
+- `status.placements`와 서버 능력은 `-o json`·`-o yaml`과 MCP 구조화 결과에 그대로 실린다. CLI 표 출력은 범용(이름·ID·상태)이라 칸을 더할 것이 없다.
+
+### 웹
+
+- SC-02 환경: 앱마다 `listRelease?pageSize=1`의 첫 항목을 현재 릴리스로 쓴다. 클라이언트 재정렬(`latestRelease`)을 지웠다.
+- SC-03 앱: 릴리스를 다시 정렬하지 않는다(`currentRelease`는 첫 항목). 배정은 `listAssignment?applicationRef=<앱>`으로 읽는다. 배치 검토와 릴리스 화면의 배치 행은 `status.placements`의 이름을 UID와 함께 보인다. 앱이 더는 선언하지 않는 배치만 UID로 남는다.
+- 목 API: `applicationRef` 필터, `status.placements`, 동률 `uid` 내림차순을 계약대로 구현했다.
+
+### 시험
+
+- Go 단위: 커서의 `applicationRef` 결속, 서버 능력 뷰(확인한 키만, 끊긴 서버는 비움, 관측 없는 필드는 비움), 앱 배치 이름(선언 순서, 선언하지 않은 저장 배치 제외).
+- PostgreSQL: `listAssignment`의 `applicationRef`(일치·다른 앱·형식 오류)와 같은 요청의 CLI `--application-ref` 결과 대조, `getApp`·`listApp`의 `status.placements`, 실제 세션의 `rollout.restart` 확인·새 세션 초기화·끊김, 위 순서 대조.
+- 웹: SC-02의 `pageSize=1`, SC-03의 `applicationRef`·배치 이름, 목의 필터·순서.
+
+### 남은 것
+
+- `architecture`·`dataReachable`·`ports`의 관측은 에이전트 프로토콜(protobuf)과 저장소가 필요하다. 별도 작업이다.
+- 다른 A.7 키(`replicas`, `rollout.trafficGated` 등)와 에이전트 프로토콜 능력(Docker 워크로드·서빙 증거)의 대응은 정하지 않았다. 정해지면 같은 자리(`fleetSessionCapabilities`)에서 키를 더한다.
+- `Target.status.capabilities`도 같은 이유로 비어 있다. 채울지는 D-5와 함께 정한다.
+- SC-05 작업 화면의 배치 행은 앱을 읽지 않아 여전히 UID다.
