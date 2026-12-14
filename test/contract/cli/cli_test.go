@@ -330,6 +330,34 @@ func TestNonInteractiveUsage(t *testing.T) {
 	}
 }
 
+func TestStreamCapExplainsRetryAfterWithoutRetry(t *testing.T) {
+	env := map[string]string{"CODENAME_ORG": orgID, "CODENAME_PROJECT": projectID, "CODENAME_ENVIRONMENT": envID}
+	for _, tc := range []struct{ lang, hint string }{
+		{"en", "Too many streams are open for this account"},
+		{"ko", "열린 스트림이 너무 많습니다"},
+	} {
+		for _, format := range []string{"table", "ndjson"} {
+			t.Run(tc.lang+"/"+format, func(t *testing.T) {
+				var requests atomic.Int32
+				options := optionsFor(t, func(w http.ResponseWriter, _ *http.Request) {
+					requests.Add(1)
+					w.Header().Set("Content-Type", "application/problem+json")
+					w.Header().Set("Retry-After", "7")
+					w.WriteHeader(429)
+					_, _ = fmt.Fprintf(w, `{"code":"E-AUTH-004","status":429,"requestId":%q}`, requestID)
+				}, env)
+				got := invoke(t, options, "logs", appID, "--follow", "-o", format, "--lang", tc.lang)
+				requireStatus(t, got, 1)
+				if got.out != "" || requests.Load() != 1 || !strings.Contains(got.errout, "E-AUTH-004") ||
+					!strings.Contains(got.errout, tc.hint) || !strings.Contains(got.errout, "Retry-After") ||
+					!strings.Contains(got.errout, "7") || !strings.Contains(got.errout, "logs --follow") {
+					t.Errorf("requests=%d out=%q err=%q", requests.Load(), got.out, got.errout)
+				}
+			})
+		}
+	}
+}
+
 func TestProblemExitAndCredentialSuppression(t *testing.T) {
 	for _, tc := range []struct {
 		code         string

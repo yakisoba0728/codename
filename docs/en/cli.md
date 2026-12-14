@@ -141,6 +141,7 @@ $ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:a
 
 - `-o json`, `yaml` and `table` give one page with `items`, `cursor` and `truncated`. For the next page, put the `cursor` value into `--cursor`.
 - `-o ndjson` or `--follow` gives an NDJSON stream with one record per line. `kind` is one of `log`, `gap`, `progress`, `heartbeat` and `end`.
+- If more than 8 streams per principal (64 per server) are open, the server rejects the open with `429 E-AUTH-004` and `Retry-After`. The CLI prints that too many streams are open, names the `Retry-After` seconds, exits with code 1 and does not reopen automatically. Close other `logs --follow` sessions or browser tabs and run it again.
 - When `--follow` reaches the server's record-count limit or connection deadline, it continues reading with the same query conditions from the cursor of the last record it printed. The `limit` and `deadline` end records between connections are not printed.
 - The resume position is updated only by a `log`, `gap` or `progress` that was printed as a whole line. `heartbeat` and `end` do not change the position. If the user cancels the follow, the exit code is 6. In automation, receive the NDJSON on standard output and the diagnostics on standard error separately.
 - If the `reason` of `end` is `revoked`, it is `E-STREAM-002` (exit 3); if it is `unavailable`, or a record is cut off in the middle of a line, it is `E-PLATFORM-002` (exit 9).

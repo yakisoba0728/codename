@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
@@ -44,9 +46,28 @@ func (s *session) streamLogs(ctx context.Context, api client.ClientInterface, in
 		if err != nil {
 			return reply{}, executionError(err)
 		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		return streamReply(response, guard)
 	})
 	return err
+}
+
+// streamReply turns an over-cap open (429 before any stream header) into a
+// stream-cap failure that names Retry-After. It never retries.
+func streamReply(response *http.Response, guard protector) (reply, error) {
+	out := reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}
+	if response.StatusCode != http.StatusTooManyRequests {
+		return out, nil
+	}
+	defer func() { _ = response.Body.Close() }()
+	err := readProblem(out, guard)
+	var problem *failure
+	if errors.As(err, &problem) && problem.code == errcode.AUTH004 {
+		problem.text = "problem.stream-cap"
+		if seconds, convErr := strconv.ParseUint(response.Header.Get("Retry-After"), 10, 31); convErr == nil {
+			problem.retryAfter = int(seconds)
+		}
+	}
+	return reply{}, err
 }
 
 func (s *session) streamPages(ctx context.Context, cursor *string, guard protector, mode streamMode, open func(*string) (reply, error)) (streamResult, error) {
@@ -302,7 +323,7 @@ func (s *session) readProgress(ctx context.Context, api client.ClientInterface, 
 		if err != nil {
 			return reply{}, executionError(err)
 		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		return streamReply(response, guard)
 	})
 	if emit {
 		s.streamStarted = sink.streamStarted
