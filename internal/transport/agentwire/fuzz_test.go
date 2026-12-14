@@ -483,10 +483,8 @@ func FuzzDecodeEdgeRoute(f *testing.F) {
 func checkEdgeRoute(t *testing.T, route *agentv1.ApplyRoute, action work.EdgeRouteAction) {
 	t.Helper()
 	intent := action.Intent
-	// The decoder applies the DNS name rule; the edge executor adds ApplicationHostname.
-	host, err := validate.DNSName(string(intent.Hostname))
-	if intent.Resource != fuzzResource || err != nil || host != string(intent.Hostname) || host != route.Host {
-		t.Fatalf("host %q reached the edge without passing the DNS name rule", intent.Hostname)
+	if intent.Resource != fuzzResource || !validate.ApplicationHostname(string(intent.Hostname)) || string(intent.Hostname) != route.Host {
+		t.Fatalf("host %q reached the edge without passing the application hostname rule", intent.Hostname)
 	}
 	if action.Remove != (len(intent.Backends) == 0) || len(intent.Backends) > 32 || len(intent.Backends) != len(route.Backends) ||
 		!slices.Contains([]string{"edge", "tunnel"}, action.Profile) {
