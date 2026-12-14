@@ -17,6 +17,9 @@ updates:
       # the exact version Tailwind CSS uses (build-only MPL-2.0 exception).
       - dependency-name: vite
         update-types: ['version-update:semver-major']
+      # openapi-typescript (the type generator) supports TypeScript 5 only.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
     groups:
       web:
         patterns: ['*']
