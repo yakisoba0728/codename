@@ -20,6 +20,24 @@ export type Cluster = Schemas["Cluster"];
 export type CommonPhase = Schemas["CommonPhase"];
 export type Condition = Schemas["Condition"];
 export type UntrustedBlock = Schemas["UntrustedBlock"];
+export type Capability = Schemas["Capability"];
+
+export type Project = Schemas["Project"];
+export type Environment = Schemas["Environment"];
+export type Application = Schemas["Application"];
+export type Placement = Schemas["Placement"];
+export type ServiceObservation = Schemas["ServiceObservation"];
+export type Revision = Schemas["Revision"];
+export type Release = Schemas["Release"];
+export type Assignment = Schemas["Assignment"];
+export type Target = Schemas["Target"];
+export type Route = Schemas["Route"];
+
+export type Operation = Schemas["Operation"];
+export type OperationPhase = Schemas["OperationPhase"];
+export type ProgressRecord = Schemas["ProgressRecord"];
+export type GapRecord = Schemas["GapRecord"];
+export type ChangePlan = Schemas["ChangePlan"];
 
 /** Every list response has this shape (OrganizationPage, ServerPage, ...). */
 export interface Page<T> {

@@ -9,10 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
+import { cli } from "@/lib/cli";
 import { Link } from "@/router/Link";
 
 const STEPS: readonly { text: MessageKey; command?: string }[] = [
-  { text: "setup.stepInit", command: "codename-server init" },
+  { text: "setup.stepInit", command: cli.serverInit() },
   { text: "setup.stepMfa" },
   { text: "setup.stepRecovery" },
   { text: "setup.stepPrivate" },
@@ -51,7 +52,7 @@ export function SetupGuidePage(_props: PageProps<"setup">) {
           </ol>
         </CardContent>
       </Card>
-      <Alert role="note">
+      <Alert role="note" className="border-info/30 bg-info/5 [&>svg]:text-info">
         <Info />
         <AlertDescription>{t("setup.afterLogin")}</AlertDescription>
       </Alert>

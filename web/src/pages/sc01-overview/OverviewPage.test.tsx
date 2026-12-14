@@ -25,7 +25,8 @@ describe("SC-01 overview", () => {
     expect(text).toContain("acme 인벤토리");
     expect(text).toContain("1 / 2 Ready");
     expect(text).toContain("확인 필요 1");
-    expect(text).toContain("codename app deploy");
+    // No app yet: apps are created from declarations, so the first step is spec apply.
+    expect(text).toContain(`codename spec apply --dry-run --from-stdin --org ${ORG_ID} --project <project-id>`);
     const rows = page.container.querySelectorAll("tbody tr");
     expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain("web-2");

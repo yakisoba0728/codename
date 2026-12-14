@@ -63,6 +63,9 @@ export const ID = {
     newNode08: uid(KINDS.server, 6),
     gwangjuApp04: uid(KINDS.server, 7),
     oldBatch01: uid(KINDS.server, 8),
+    seoulK3s01: uid(KINDS.server, 9),
+    seoulK3s02: uid(KINDS.server, 10),
+    seoulK3s03: uid(KINDS.server, 11),
   },
   cluster: { prodK3s: uid(KINDS.cluster, 1), stagingK3s: uid(KINDS.cluster, 2), analyticsK8s: uid(KINDS.cluster, 3) },
   project: { storefront: uid(KINDS.project, 1), internalTools: uid(KINDS.project, 2), batchJobs: uid(KINDS.project, 3) },
@@ -453,6 +456,23 @@ export function buildWorld(now: number): World {
       conditions: [cond("AgentConnected", "False", "ConnectionLost", "48시간 넘게 연결이 없습니다. 서버 상태를 확인하세요", 2 * DAY)],
     }),
     server(ID.server.oldBatch01, "old-batch-01", "Decommissioned", ["workload"], { createdAgo: 200 * DAY, lastSeenAt: at(30 * DAY) }),
+    // prod-k3s members: the cluster lists these servers as its nodes, so the
+    // server and cluster screens link to each other.
+    ...([
+      [ID.server.seoulK3s01, "seoul-k3s-01", "100.101.11.21", 1420, 5.1, 64, 7],
+      [ID.server.seoulK3s02, "seoul-k3s-02", "100.101.11.22", 1180, 4.6, 58, 9],
+      [ID.server.seoulK3s03, "seoul-k3s-03", "100.101.11.23", 960, 3.9, 51, 5],
+    ] as const).map(([uid, name, address, cpu, mem, disk, seen]) =>
+      server(uid, name, "Ready", ["workload"], {
+        address,
+        lastSeenAt: at(seen),
+        architecture: "amd64",
+        dataReachable: true,
+        metrics: metrics(cpu, mem, disk, seen),
+        capabilities: { "runtime.kubernetes": { supported: true, grade: "ga" } },
+        conditions: [cond("AgentConnected", "True", "Heartbeat", undefined, 4 * DAY)],
+      }),
+    ),
   ];
 
   // --- Clusters ------------------------------------------------------------
@@ -465,11 +485,13 @@ export function buildWorld(now: number): World {
   });
   const clusters: Cluster[] = [
     cluster(ID.cluster.prodK3s, "prod-k3s", "Ready", "k3s", {
-      nodes: [uid(KINDS.other, 0x10), uid(KINDS.other, 0x11), uid(KINDS.other, 0x12)],
+      nodes: [ID.server.seoulK3s01, ID.server.seoulK3s02, ID.server.seoulK3s03],
       capabilities: { "runtime.kubernetes": { supported: true, grade: "ga" }, "policy.vap": { supported: true, grade: "ga" }, "ingress.traefik": { supported: true, grade: "beta" } },
     }),
     cluster(ID.cluster.stagingK3s, "staging-k3s", "Progressing", "k3s", {
-      nodes: [uid(KINDS.other, 0x13), uid(KINDS.other, 0x14), uid(KINDS.other, 0x15)],
+      // lab-node-07 is in the server inventory; the other two joined the
+      // cluster directly and are known only by their node UID.
+      nodes: [ID.server.labNode07, uid(KINDS.other, 0x14), uid(KINDS.other, 0x15)],
       conditions: [cond("Reconciled", "False", "Progressing", "노드 2/3 준비", 15 * 60)],
     }),
     cluster(ID.cluster.analyticsK8s, "analytics-k8s", "Degraded", "kubernetes", {
@@ -726,7 +748,7 @@ export function buildWorld(now: number): World {
         },
         placements: [{ name: "wiki-k3s", service: "wiki", groupRef: ID.group.k3s, replicas: 1 }],
       },
-      { phase: "Ready", conditions: [], services: [observed("wiki", 1, 20, { pods: [pod(9, uid(KINDS.other, 0x10), "Running", true, 20)] })] },
+      { phase: "Ready", conditions: [], services: [observed("wiki", 1, 20, { pods: [pod(9, ID.server.seoulK3s01, "Running", true, 20)] })] },
       50 * DAY,
       3 * DAY,
     ),

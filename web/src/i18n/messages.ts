@@ -38,6 +38,7 @@ const baseKo = {
   "app.switchOrganization": "조직 전환",
   "app.orgsPartial": "조직이 많아 앞쪽 일부만 보입니다.",
   "app.readOnlyNote": "웹 v0.2는 조회 전용입니다. 변경은 CLI·MCP의 계획 → 검토 → 적용으로 합니다.",
+  "app.backTo": "상위 화면:",
 
   "nav.overview": "개요",
   "nav.projects": "프로젝트",
@@ -103,11 +104,11 @@ const baseKo = {
   "overview.colNext": "다음 조치",
   "overview.kindServer": "서버",
   "overview.kindCluster": "클러스터",
-  "overview.openServer": "서버 상세 보기",
-  "overview.openCluster": "클러스터 상세 보기",
+  "overview.openServer": "서버 보기",
+  "overview.openCluster": "클러스터 보기",
   "overview.emptyOrgs": "볼 수 있는 조직이 없습니다.",
   "overview.emptyInventory": "연결된 서버나 클러스터가 없습니다. 설치 호스트나 CLI에서 서버를 연결합니다.",
-  "overview.nextDeploy": "Ready 상태의 workload 서버가 있습니다. CLI에서 첫 앱을 배포합니다.",
+  "overview.nextDeploy": "Ready 상태의 workload 서버가 있습니다. 첫 앱은 CLI에서 선언으로 만들고, 계획을 검토한 뒤 적용합니다.",
   "overview.noWorkload": "Ready 상태의 workload 서버가 없습니다. 서버 상태와 역할을 확인합니다.",
 
   "problem.code": "오류 코드",
@@ -138,7 +139,7 @@ const baseKo = {
   "login.setupLink": "아직 설치하지 않았다면 설치 안내를 봅니다.",
 
   "setup.intro": "첫 관리자 등록과 설치는 설치 호스트에서만 합니다. 이 화면은 안내만 보이고 서버에 아무 요청도 보내지 않습니다.",
-  "setup.stepInit": "설치 호스트에서 설치를 시작합니다.",
+  "setup.stepInit": "설치 호스트에서 접속 방식을 골라 설치를 시작합니다. 설치 ID, 복구 DSN, 신원 키, 관리 주소 같은 나머지 필수 플래그는 설치 문서를 따릅니다.",
   "setup.stepMfa": "설치 호스트의 안내에 따라 첫 관리자를 만들고 MFA를 등록합니다.",
   "setup.stepRecovery": "복구 키트는 설치 호스트 밖의 안전한 곳에 보관합니다.",
   "setup.stepPrivate":
@@ -146,10 +147,11 @@ const baseKo = {
   "setup.afterLogin": "로그인한 뒤에는 화면 위쪽의 관리 접속 상태 표지와 개요에서 설치·접속 상태를 확인합니다.",
   "setup.signIn": "로그인으로 이동",
 
-  "stub.notImplemented": "이 화면은 아직 구현하지 않았습니다.",
-  "stub.title": "준비 중인 화면",
-  "stub.spec": "명세",
-  "stub.operations": "부를 작업",
+  "conditions.colType": "유형",
+  "conditions.colStatus": "값",
+  "conditions.colReason": "이유",
+  "conditions.colMessage": "메시지",
+  "conditions.colChanged": "변경 시각",
 
   "notFound.body": "주소에 해당하는 화면이 없습니다.",
   "notFound.home": "개요로 이동",
@@ -180,6 +182,7 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "app.switchOrganization": "Switch organization",
   "app.orgsPartial": "There are many organizations; only the first ones are listed.",
   "app.readOnlyNote": "The v0.2 web UI is read-only. Changes go through CLI or MCP plan → review → apply.",
+  "app.backTo": "Back to",
 
   "nav.overview": "Overview",
   "nav.projects": "Projects",
@@ -239,7 +242,7 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "overview.noAttention": "No server or cluster needs attention.",
   "overview.colName": "Name",
   "overview.colKind": "Kind",
-  "overview.colPhase": "Status",
+  "overview.colPhase": "Phase",
   "overview.colCondition": "Latest condition",
   "overview.colLastSeen": "Last seen",
   "overview.colNext": "Next step",
@@ -249,7 +252,7 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "overview.openCluster": "Open cluster",
   "overview.emptyOrgs": "No organizations are visible to you.",
   "overview.emptyInventory": "No servers or clusters are connected. Connect one from the install host or the CLI.",
-  "overview.nextDeploy": "Ready workload servers are available. Deploy the first app from the CLI.",
+  "overview.nextDeploy": "Ready workload servers are available. Create the first app from its declarations with the CLI, then review and apply the plan.",
   "overview.noWorkload": "No workload server is Ready. Check server status and roles.",
 
   "problem.code": "Error code",
@@ -281,7 +284,7 @@ const baseEn: Record<keyof typeof baseKo, string> = {
 
   "setup.intro":
     "The first admin and the installation are set up on the install host only. This page only shows guidance and sends no request to the server.",
-  "setup.stepInit": "Start the installation on the install host.",
+  "setup.stepInit": "On the install host, choose the access mode and start the installation. The other required flags (installation ID, recovery DSN, identity key, management origin) follow the install guide.",
   "setup.stepMfa": "Create the first admin and register MFA as the install host guides you.",
   "setup.stepRecovery": "Keep the recovery kit somewhere safe, off the install host.",
   "setup.stepPrivate":
@@ -290,10 +293,11 @@ const baseEn: Record<keyof typeof baseKo, string> = {
     "After signing in, the management access indicator at the top and the overview show the installation and access status.",
   "setup.signIn": "Go to sign in",
 
-  "stub.notImplemented": "This screen is not implemented yet.",
-  "stub.title": "Screen in progress",
-  "stub.spec": "Specification",
-  "stub.operations": "Operations to call",
+  "conditions.colType": "Type",
+  "conditions.colStatus": "Status",
+  "conditions.colReason": "Reason",
+  "conditions.colMessage": "Message",
+  "conditions.colChanged": "Changed",
 
   "notFound.body": "No screen matches this address.",
   "notFound.home": "Go to overview",

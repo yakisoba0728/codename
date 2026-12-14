@@ -134,7 +134,7 @@ describe("dev mock: lists", () => {
     const path = { orgId: ID.org.main };
     const all = await client.get("/api/v1/organizations/{orgId}/servers", { path, query: { pageSize: 100 } });
     expect(all.nextPageToken).toBeUndefined();
-    expect(all.items).toHaveLength(8);
+    expect(all.items).toHaveLength(11);
 
     const first = await client.get("/api/v1/organizations/{orgId}/servers", { path, query: { pageSize: 3 } });
     expect(first.items).toHaveLength(3);
@@ -204,6 +204,10 @@ describe("dev mock: fixtures", () => {
       expect(servers).toContain(a.spec.serverRef);
     }
     for (const g of w.groups) for (const t of g.spec.targetRefs) expect(t.kind === "Server" ? servers : clusters).toContain(t.uid);
+    // Cluster nodes that are also inventory servers link the two screens.
+    const prod = w.clusters.find((c) => c.metadata.uid === ID.cluster.prodK3s);
+    for (const node of prod?.status.nodes ?? []) expect(servers).toContain(node);
+    expect(w.clusters.filter((c) => (c.status.nodes ?? []).some((n) => servers.has(n)))).toHaveLength(2);
     for (const o of w.operations) {
       expect(subjects).toContain(o.spec.subjectRef.uid);
       if (o.status.releaseRef) expect(releases).toContain(o.status.releaseRef);

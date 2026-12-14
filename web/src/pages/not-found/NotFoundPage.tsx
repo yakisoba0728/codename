@@ -10,7 +10,7 @@ export function NotFoundPage() {
   return (
     <>
       <PageHeader title={t("screen.notFound")} icon={SearchX} />
-      <Empty className="border">
+      <Empty className="border bg-card/40 md:p-10">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <SearchX />

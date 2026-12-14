@@ -1,18 +1,228 @@
-import type { PageProps } from "../../app/page";
-import { StubPage } from "../../components/StubPage";
-import { useI18n } from "../../i18n/I18nProvider";
+// SC-04 server detail (docs/design/05-ux.md §9): roles, resources, connection,
+// data path, support tier, why the server is left out of placement, and its
+// conditions. A server that needs attention gets the CLI commands to look
+// further; the web UI changes nothing.
+import { Cable, Cpu, Info, Network, Server, Tags } from "lucide-react";
+import type { UntrustedBlock } from "@/api/types";
+import { useAppContext } from "@/app/AppContext";
+import type { PageProps } from "@/app/page";
+import { AsyncContent } from "@/components/AsyncContent";
+import { ConditionsSection } from "@/components/ConditionsTable";
+import { DataTable } from "@/components/DataTable";
+import { Facts } from "@/components/Facts";
+import { Ident } from "@/components/Ident";
+import { PageHeader } from "@/components/PageHeader";
+import { PhaseBadge } from "@/components/PhaseBadge";
+import { RefreshButton } from "@/components/RefreshButton";
+import { Section, SectionBody, SectionNote } from "@/components/Section";
+import { TextLink } from "@/components/TextLink";
+import { Time } from "@/components/Time";
+import { UntrustedText } from "@/components/UntrustedText";
+import { Code, Dash, YesNo } from "@/components/Values";
+import { TableCell, TableRow } from "@/components/ui/table";
+import { useApi } from "@/hooks/useApi";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { MessageKey } from "@/i18n/messages";
+import { CapabilitiesTable, ExclusionsList, NextSteps, RoleBadges } from "./parts";
+import {
+  exclusionReasons,
+  formatBytes,
+  formatMillicores,
+  loadServer,
+  serverNextSteps,
+  serverRuntimes,
+  type NextCommand,
+} from "./servers";
 
-// TODO(SC-04): implement from docs/design/05-ux.md §9 SC-04. Roles, resources, connection, data path, support tier and exclusion reasons.
-// Follow src/pages/sc01-overview: load with useApi, render with
-// <AsyncContent>, add a test next to the page. Operations: getServer.
-export function ServerPage(_props: PageProps<"server">) {
+const NEXT_TEXT: Readonly<Record<NextCommand["purpose"], MessageKey>> = {
+  inspect: "server.nextInspect",
+  doctor: "server.nextDoctor",
+  enrollment: "server.nextEnrollment",
+  verify: "cluster.nextVerify",
+};
+
+export function ServerPage({ params }: PageProps<"server">) {
+  const { client } = useAppContext();
+  const { t } = useI18n();
+  const { org, server: serverId } = params;
+  const detail = useApi((signal) => loadServer(client, org, serverId, signal), [client, org, serverId]);
+  const loaded = detail.status === "ready" ? detail.data.server : undefined;
+
+  return (
+    <>
+      <PageHeader
+        title={loaded ? <UntrustedText text={loaded.metadata.name} source="server" /> : t("screen.server")}
+        badges={loaded ? <PhaseBadge phase={loaded.status.phase} /> : null}
+        screen="SC-04"
+        icon={Server}
+        description={t("server.description")}
+        back={{ to: { name: "servers", params: { org } }, label: t("screen.servers") }}
+        actions={<RefreshButton onClick={detail.reload} />}
+      />
+      <AsyncContent state={detail}>
+        {({ server, cluster }) => {
+          const { status, spec, metadata } = server;
+          const runtimes = serverRuntimes(server);
+          const steps = serverNextSteps(server);
+          const metrics = status.metrics;
+          const labels = Object.entries(metadata.labels ?? {});
+          const annotations = Object.entries(metadata.annotations ?? {});
+          return (
+            <>
+              <NextSteps
+                label={t("server.nextTitle")}
+                steps={steps.map((step) => ({ command: step.command, text: t(NEXT_TEXT[step.purpose]) }))}
+              />
+
+              <Section icon={Info} title={t("server.overviewTitle")} description={t("server.rolesHint")}>
+                <Facts
+                  items={[
+                    [t("server.roles"), <RoleBadges key="roles" roles={spec.roles} />],
+                    [t("server.runtime"), runtimes.length > 0 ? <Code key="runtime">{runtimes.join(", ")}</Code> : <Dash key="runtime" />],
+                    [t("server.architecture"), status.architecture ? <Code key="arch">{status.architecture}</Code> : <Dash key="arch" />],
+                    [
+                      t("server.cluster"),
+                      cluster ? (
+                        <TextLink key="cluster" to={{ name: "cluster", params: { org, cluster: cluster.metadata.uid } }}>
+                          <UntrustedText text={cluster.metadata.name} source="cluster" />
+                        </TextLink>
+                      ) : (
+                        <span key="cluster" className="text-muted-foreground">{t("server.noCluster")}</span>
+                      ),
+                    ],
+                    [t("server.lastSeen"), <Time key="seen" value={status.lastSeenAt} mode="both" />],
+                    [t("server.uid"), <Ident key="uid" value={metadata.uid} />],
+                    [t("server.createdAt"), <Time key="created" value={metadata.createdAt} mode="both" />],
+                    [
+                      t("server.generation"),
+                      <span key="generation" className="tabular-nums">{`${status.observedGeneration} / ${metadata.generation}`}</span>,
+                    ],
+                  ]}
+                />
+              </Section>
+
+              <Section icon={Network} title={t("server.connectionTitle")} description={t("server.connectionHint")}>
+                <Facts
+                  items={[
+                    [t("server.network"), <Code key="network">{spec.network.provider}</Code>],
+                    [t("server.privateAddress"), <Ident key="address" value={spec.network.privateAddress} />],
+                    [t("server.openTailnet"), <YesNo key="tailnet" value={spec.openTailnetAccepted ?? false} />],
+                    [
+                      t("server.dataReachable"),
+                      status.dataReachable === undefined ? (
+                        <span key="data" className="text-muted-foreground">{t("server.dataUnknown")}</span>
+                      ) : (
+                        <YesNo key="data" value={status.dataReachable} />
+                      ),
+                    ],
+                  ]}
+                />
+              </Section>
+
+              <Section icon={Cpu} title={t("server.resourcesTitle")} description={t("server.resourcesHint")}>
+                {metrics ? (
+                  <Facts
+                    items={[
+                      [t("server.cpu"), <Measured key="cpu" value={metrics.cpuMillicores} format={formatMillicores} />],
+                      [t("server.memory"), <Measured key="memory" value={metrics.memoryBytes} />],
+                      [t("server.disk"), <Measured key="disk" value={metrics.diskBytes} />],
+                      [t("server.netRx"), <Measured key="rx" value={metrics.networkRxBytes} />],
+                      [t("server.netTx"), <Measured key="tx" value={metrics.networkTxBytes} />],
+                      [t("server.observedAt"), <Time key="observed" value={metrics.observedAt} mode="both" />],
+                    ]}
+                  />
+                ) : (
+                  <SectionNote>{t("server.resourcesNone")}</SectionNote>
+                )}
+              </Section>
+
+              <CapabilitiesTable
+                capabilities={status.capabilities}
+                title={t("server.supportTitle")}
+                description={t("server.supportHint")}
+                noneText={t("server.supportNone")}
+              />
+
+              <ExclusionsList
+                reasons={exclusionReasons(status)}
+                title={t("server.exclusionsTitle")}
+                description={t("server.exclusionsHint")}
+                noneText={t("server.exclusionsNone")}
+              />
+
+              <PortsTable ports={status.ports ?? []} />
+
+              <ConditionsSection
+                conditions={status.conditions}
+                title={t("server.conditionsTitle")}
+                description={t("server.conditionsHint")}
+                none={t("server.conditionsNone")}
+              />
+
+              {labels.length > 0 ? <BlockList title={t("server.labelsTitle")} entries={labels} /> : null}
+              {annotations.length > 0 ? <BlockList title={t("server.annotationsTitle")} entries={annotations} /> : null}
+            </>
+          );
+        }}
+      </AsyncContent>
+    </>
+  );
+}
+
+/** A measured amount, with the exact number in the tooltip. */
+function Measured({ value, format = formatBytes }: { value: number | undefined; format?: (value: number) => string }) {
+  if (value === undefined) return <Dash />;
+  return (
+    <span className="tabular-nums" title={format === formatBytes ? `${value} B` : undefined}>
+      {format(value)}
+    </span>
+  );
+}
+
+function PortsTable({ ports }: { ports: ReadonlyArray<{ port: number; protocol: string; occupied: boolean; serviceRef?: string | undefined }> }) {
   const { t } = useI18n();
   return (
-    <StubPage
-      title={t("screen.server")}
-      screen="SC-04"
-      spec="docs/design/05-ux.md §9 SC-04"
-      operations={["getServer"]}
-    />
+    <Section icon={Cable} title={t("server.portsTitle")} description={t("server.portsHint")} count={ports.length} flush>
+      {ports.length === 0 ? (
+        <SectionBody>
+          <SectionNote>{t("server.portsNone")}</SectionNote>
+        </SectionBody>
+      ) : (
+        <DataTable
+          caption={t("server.portsTitle")}
+          minWidth="min-w-[32rem]"
+          columns={[
+            { label: t("server.colPort"), align: "right" },
+            { label: t("server.colProtocol") },
+            { label: t("server.colOccupied") },
+            { label: t("server.colService") },
+          ]}
+        >
+          {ports.map((port) => (
+            <TableRow key={`${port.protocol}:${port.port}`}>
+              <TableCell className="text-right">
+                <Code>{port.port}</Code>
+              </TableCell>
+              <TableCell>
+                <Code>{port.protocol}</Code>
+              </TableCell>
+              <TableCell>
+                <YesNo value={port.occupied} />
+              </TableCell>
+              <TableCell>{port.serviceRef ? <Ident value={port.serviceRef} /> : <Dash />}</TableCell>
+            </TableRow>
+          ))}
+        </DataTable>
+      )}
+    </Section>
+  );
+}
+
+/** Labels and annotations are written by whoever manages the server: text only. */
+function BlockList({ title, entries }: { title: string; entries: ReadonlyArray<readonly [string, UntrustedBlock]> }) {
+  return (
+    <Section icon={Tags} title={title} count={entries.length}>
+      <Facts items={entries.map(([key, block]) => [key, <UntrustedText key={key} block={block} mono className="font-normal" />] as const)} />
+    </Section>
   );
 }
