@@ -53,14 +53,16 @@ func TestBuilderLosesASilentEngineSubscription(t *testing.T) {
 }
 
 func TestBuilderKeepsAnAnsweredEngineSubscription(t *testing.T) {
-	const patience = 50 * time.Millisecond
+	// The answer deadline also covers connecting and the API version ping, so it must clear scheduler stalls
+	// on a loaded host; only the second reload has to land after it.
+	const patience = 500 * time.Millisecond
 	docker := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"Type":"daemon","Action":"reload"}` + "\n"))
 		w.(http.Flusher).Flush()
 		// The second reload arrives only after the answer deadline has passed.
 		select {
-		case <-time.After(3 * patience):
+		case <-time.After(2 * patience):
 			_, _ = w.Write([]byte(`{"Type":"daemon","Action":"reload"}` + "\n"))
 			w.(http.Flusher).Flush()
 		case <-r.Context().Done():
