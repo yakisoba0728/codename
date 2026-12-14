@@ -236,15 +236,16 @@ func AssembleMCP(ctx context.Context, serve ServeStdio, spec io.Reader, connecti
 func (options Options) mcp(ctx context.Context, args []string, store *contextStore, credentials credentialStore) int {
 	switch {
 	case len(args) == 0, slices.Equal(args, []string{"--help"}), slices.Equal(args, []string{"serve", "--help"}):
-		_, _ = fmt.Fprintln(options.Stdout, options.text("help.mcp-usage"))
+		_, _ = fmt.Fprintf(options.Stdout, "%s\n  --toolsets <list>          %s\n  --response-budget <bytes>  %s\n%s\n",
+			options.text("help.mcp-usage"), options.text("help.mcp-toolsets"), options.text("help.mcp-response-budget"), options.text("help.mcp-env"))
 		return 0
 	case args[0] != "serve":
 		return options.fail(2, "bootstrap.mcp-args")
 	}
 	flags := flag.NewFlagSet("mcp serve", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	sets := flags.String("toolsets", strings.Join(options.MCPToolsets, ","), "MCP 도구 묶음")
-	budget := flags.Int("response-budget", 16<<10, "비신뢰 텍스트 응답 예산(바이트)")
+	sets := flags.String("toolsets", strings.Join(options.MCPToolsets, ","), options.text("help.mcp-toolsets"))
+	budget := flags.Int("response-budget", 16<<10, options.text("help.mcp-response-budget"))
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || *budget < 1 || *budget > mcp.MaxTextBudget {
 		return options.fail(2, "bootstrap.mcp-args")
 	}

@@ -307,3 +307,42 @@ func TestLogoutClearsKeyringWhenAPIFails(t *testing.T) {
 		t.Fatalf("failed logout exit %d, keyring deleted %v", exit, deleted)
 	}
 }
+
+func TestMCPServeHelpAndStartupRemedies(t *testing.T) {
+	empty := credentialStore{get: func(string, string) (string, error) { return "", nil }}
+	for _, test := range []struct {
+		name  string
+		args  []string
+		env   map[string]string
+		code  int
+		out   []string
+		stder string
+	}{
+		{"help en", []string{"mcp", "serve", "--help", "--lang", "en"}, nil, 0,
+			[]string{"--toolsets", "--response-budget", "read, deploy, config, routes, servers, backups", "default: read,deploy", "default: 16384", "CODENAME_SERVER", "CODENAME_TOKEN", "CODENAME_CA_FILE", "global --server flag is not accepted"}, ""},
+		{"help ko", []string{"mcp", "serve", "--help", "--lang", "ko"}, nil, 0,
+			[]string{"--toolsets", "--response-budget", "기본값: read,deploy", "기본값: 16384", "CODENAME_SERVER", "CODENAME_TOKEN", "CODENAME_CA_FILE", "전역 --server 플래그는 받지 않음"}, ""},
+		{"no origin", []string{"mcp", "serve", "--lang", "en"}, nil, 2, nil, "set CODENAME_SERVER to an https:// URL"},
+		{"no origin ko", []string{"mcp", "serve", "--lang", "ko"}, nil, 2, nil, "CODENAME_SERVER에 https:// 주소를 지정"},
+		{"no token", []string{"mcp", "serve", "--lang", "en"}, map[string]string{"CODENAME_SERVER": "https://127.0.0.1:1"}, 3, nil, "set CODENAME_TOKEN to an AI token (cdn_ai_…) issued by a human, or save one with `codename context credential set`"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			options := Options{
+				Getenv: func(name string) string { return test.env[name] }, ConfigDir: configDirectory(t),
+				Stdout: &stdout, Stderr: &stderr,
+			}
+			if code := run(t.Context(), test.args, options, empty); code != test.code {
+				t.Fatalf("exit = %d, want %d; stderr %q", code, test.code, stderr.String())
+			}
+			for _, want := range test.out {
+				if !strings.Contains(stdout.String(), want) {
+					t.Errorf("help lacks %q:\n%s", want, stdout.String())
+				}
+			}
+			if lines := strings.Count(strings.TrimSpace(stderr.String()), "\n"); lines != 0 || !strings.Contains(stderr.String(), test.stder) {
+				t.Errorf("stderr = %q, want one line containing %q", stderr.String(), test.stder)
+			}
+		})
+	}
+}
