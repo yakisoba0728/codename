@@ -12,6 +12,12 @@ import { messages as sc04 } from "./screens/sc04";
 import { messages as sc05 } from "./screens/sc05";
 import { messages as sc06 } from "./screens/sc06";
 import { messages as sc08 } from "./screens/sc08";
+import { messages as sc07 } from "./screens/sc07";
+import { messages as sc12 } from "./screens/sc12";
+import { messages as sc13 } from "./screens/sc13";
+import { messages as sc14 } from "./screens/sc14";
+import { messages as settings } from "./screens/settings";
+import { messages as palette } from "./screens/palette";
 
 const baseKo = {
   "app.name": "Codename",
@@ -63,6 +69,17 @@ const baseKo = {
   "screen.operation": "작업 진행",
   "screen.changePlan": "변경 차이 검토",
   "screen.notFound": "없는 화면",
+  "screen.approvals": "승인함",
+  "screen.approval": "승인 요청",
+  "screen.domains": "도메인",
+  "screen.tunnels": "터널",
+  "screen.tunnel": "터널 상세",
+  "screen.backups": "백업·복원",
+  "screen.security": "보안·접속",
+  "screen.audit": "감사 기록",
+  "screen.secrets": "시크릿",
+  "screen.notifications": "알림",
+  "nav.settings": "설정",
 
   "exposure.label": "관리 접속 상태",
   "exposure.public": "공개 노출",
@@ -207,6 +224,17 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "screen.operation": "Operation progress",
   "screen.changePlan": "Change review",
   "screen.notFound": "Not found",
+  "screen.approvals": "Approvals",
+  "screen.approval": "Approval request",
+  "screen.domains": "Domains",
+  "screen.tunnels": "Tunnels",
+  "screen.tunnel": "Tunnel",
+  "screen.backups": "Backups and restore",
+  "screen.security": "Security and access",
+  "screen.audit": "Audit log",
+  "screen.secrets": "Secrets",
+  "screen.notifications": "Notifications",
+  "nav.settings": "Settings",
 
   "exposure.label": "Management access",
   "exposure.public": "Publicly exposed",
@@ -311,6 +339,12 @@ const ko = {
   ...sc05.ko,
   ...sc06.ko,
   ...sc08.ko,
+  ...sc07.ko,
+  ...sc12.ko,
+  ...sc13.ko,
+  ...sc14.ko,
+  ...settings.ko,
+  ...palette.ko,
 };
 
 export type MessageKey = keyof typeof ko;
@@ -323,6 +357,12 @@ const en: Record<MessageKey, string> = {
   ...sc05.en,
   ...sc06.en,
   ...sc08.en,
+  ...sc07.en,
+  ...sc12.en,
+  ...sc13.en,
+  ...sc14.en,
+  ...settings.en,
+  ...palette.en,
 };
 
 /** Keys of the shared table, for the collision check. */

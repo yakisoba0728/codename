@@ -16,10 +16,20 @@ import { OperationsPage } from "../pages/sc05-operations/OperationsPage";
 import { LogsPage } from "../pages/sc06-logs/LogsPage";
 import { ChangePlanPage } from "../pages/sc08-change-plan/ChangePlanPage";
 import { SetupGuidePage } from "../pages/sc11-setup/SetupGuidePage";
+import { ApprovalsPage } from "../pages/sc14-approvals/ApprovalsPage";
+import { ApprovalPage } from "../pages/sc14-approvals/ApprovalPage";
+import { DomainsPage } from "../pages/sc12-domains/DomainsPage";
+import { TunnelsPage } from "../pages/sc12-domains/TunnelsPage";
+import { TunnelPage } from "../pages/sc12-domains/TunnelPage";
+import { BackupsPage } from "../pages/sc13-backups/BackupsPage";
+import { SecurityPage } from "../pages/sc07-security/SecurityPage";
+import { AuditPage } from "../pages/sc07-security/AuditPage";
+import { SecretsPage } from "../pages/settings-secrets/SecretsPage";
+import { NotificationsPage } from "../pages/settings-notifications/NotificationsPage";
 import type { RouteName } from "../router/routes";
 import type { PageProps } from "./page";
 
-export type NavKey = "overview" | "projects" | "infrastructure" | "operations" | "setup";
+export type NavKey = "overview" | "projects" | "infrastructure" | "tunnels" | "operations" | "approvals" | "security" | "audit" | "secrets" | "notifications" | "backups" | "setup";
 
 export interface ScreenDef<N extends RouteName> {
   /** Screen ID in docs/design/05-ux.md §9, or null for pages outside that list. */
@@ -52,4 +62,14 @@ export const SCREENS: { readonly [N in RouteName]: ScreenDef<N> } = {
   operations: { screen: "SC-05", title: "screen.operations", nav: "operations", page: OperationsPage },
   operation: { screen: "SC-05", title: "screen.operation", nav: "operations", page: OperationPage },
   changePlan: { screen: "SC-08", title: "screen.changePlan", nav: "operations", page: ChangePlanPage },
+  approvals: { screen: "SC-14", title: "screen.approvals", nav: "approvals", page: ApprovalsPage },
+  approval: { screen: "SC-14", title: "screen.approval", nav: "approvals", page: ApprovalPage },
+  domains: { screen: "SC-12", title: "screen.domains", nav: "projects", page: DomainsPage },
+  tunnels: { screen: "SC-12", title: "screen.tunnels", nav: "tunnels", page: TunnelsPage },
+  tunnel: { screen: "SC-12", title: "screen.tunnel", nav: "tunnels", page: TunnelPage },
+  backups: { screen: "SC-13", title: "screen.backups", nav: "backups", page: BackupsPage },
+  security: { screen: "SC-07", title: "screen.security", nav: "security", page: SecurityPage },
+  audit: { screen: "SC-07", title: "screen.audit", nav: "audit", page: AuditPage },
+  secrets: { screen: null, title: "screen.secrets", nav: "secrets", page: SecretsPage },
+  notifications: { screen: null, title: "screen.notifications", nav: "notifications", page: NotificationsPage },
 };
