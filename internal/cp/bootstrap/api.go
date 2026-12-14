@@ -28,6 +28,7 @@ import (
 	"github.com/codename-dev/codename/internal/platform/id"
 	"github.com/codename-dev/codename/internal/platform/lifecycle"
 	"github.com/codename-dev/codename/internal/platform/log"
+	"github.com/codename-dev/codename/internal/platform/opsmetrics"
 	"github.com/codename-dev/codename/internal/platform/redact"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -221,6 +222,7 @@ type apiEnvironment struct {
 	certificate, privateKey       string
 	webhookAddress, webhookSocket string
 	webhookVerifySocket           string
+	metricsAddress                string
 	webhookUID                    uint32
 	supplyIntake                  *SupplyIntakeConfig
 }
@@ -233,12 +235,15 @@ func readAPIEnvironment() (apiEnvironment, error) {
 		socket: os.Getenv("CODENAME_BOOTSTRAP_SOCKET"), termination: os.Getenv("CODENAME_MANAGEMENT_TLS_TERMINATION"),
 		certificate: os.Getenv("CODENAME_MANAGEMENT_CERT_FILE"), privateKey: os.Getenv("CODENAME_MANAGEMENT_KEY_FILE"),
 		webhookAddress: os.Getenv("CODENAME_WEBHOOK_ADDRESS"), webhookSocket: os.Getenv("CODENAME_GITHUB_INTAKE_SOCKET"),
-		webhookVerifySocket: os.Getenv("CODENAME_GITHUB_VERIFY_SOCKET"),
+		webhookVerifySocket: os.Getenv("CODENAME_GITHUB_VERIFY_SOCKET"), metricsAddress: os.Getenv("CODENAME_METRICS_ADDRESS"),
 	}
 	if env.termination == "" {
 		env.termination = "local"
 	}
 	if err != nil || env.databaseFile == "" || env.identityFile == "" || env.address == "" || env.socket == "" {
+		return env, errAPIConfiguration
+	}
+	if env.metricsAddress != "" && opsmetrics.ValidateAddress(env.metricsAddress) != nil {
 		return env, errAPIConfiguration
 	}
 	workerUID := os.Getenv("CODENAME_GITHUB_WORKER_UID")
@@ -297,6 +302,12 @@ func (env apiEnvironment) serve(ctx context.Context, output io.Writer) error {
 	if webhookStore != nil {
 		defer webhookStore.Close()
 	}
+	metrics, err := startOperatorMetrics(ctx, "api", env.metricsAddress)
+	if err != nil {
+		return err
+	}
+	defer metrics.Close()
+	metrics.observeDatabase(store)
 
 	backend, identityService, key, err := openAPIIdentity(store, env.installation, env.identityFile)
 	if err != nil {

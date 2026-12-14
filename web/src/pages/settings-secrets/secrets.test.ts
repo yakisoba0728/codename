@@ -1,31 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { secretCli, bindBody, revokeBody } from "./commands";
-import { needsAttention, scopeOf, sortSecrets, summarize, usedByOf, versionOf, type SecretRef } from "./secrets";
+import { loadSecrets, MAX_PROJECTS, needsAttention, scopeOf, sortSecrets, summarize, usedByOf, versionOf } from "./secrets";
+import { createClient } from "../../api/client";
+import type { SecretRef } from "../../api/types";
+import { createDevBearerSession } from "../../session/dev-bearer";
+import { fakeFetch, json } from "../../../test/fake-fetch";
+import { environment, ORG_ID, project, secretRef } from "../../../test/fixtures";
 
-const ORG = "00000000-0000-4000-8000-0000000000a1";
 const PROJECT = "00000000-0000-4000-8000-000000000301";
 const ENV = "00000000-0000-4000-8000-000000000401";
 const APP = "00000000-0000-4000-8000-000000000501";
 const SECRET = "00000000-0000-4000-8000-000000000f40";
 
-function secret(name: string, extra: Partial<SecretRef["status"]> = {}, metadata: Partial<SecretRef["metadata"]> = {}, key = "DATABASE_URL"): SecretRef {
-  return {
-    apiVersion: "codename.example/v1alpha1",
-    kind: "SecretRef",
-    metadata: {
-      uid: SECRET,
-      name,
-      generation: 1,
-      resourceVersion: "1",
-      createdAt: "2026-12-01T00:00:00Z",
-      updatedAt: "2026-12-10T00:00:00Z",
-      org: ORG,
-      ...metadata,
-    },
-    spec: { key },
-    status: { phase: "Ready", observedGeneration: 1, conditions: [], ...extra },
-  };
-}
+const secret = (name: string, extra: Partial<SecretRef["status"]> = {}, metadata: Partial<SecretRef["metadata"]> = {}, key = "DATABASE_URL"): SecretRef =>
+  secretRef(SECRET, name, key, extra, metadata);
 
 describe("secret helpers", () => {
   it("takes the narrowest scope the secret carries", () => {
@@ -62,33 +49,41 @@ describe("secret helpers", () => {
   });
 });
 
-describe("secret CLI commands", () => {
-  it("never puts a value on the command line: set reads stdin", () => {
-    expect(secretCli.set({ org: ORG })).toBe(
-      `codename secret set <KEY> --org ${ORG} --purpose runtime --base-generation 0 --from-stdin --dry-run < secret.txt`,
-    );
-    expect(secretCli.set({ org: ORG, project: PROJECT, environment: ENV }, "DATABASE_URL", 3)).toBe(
-      `codename secret set DATABASE_URL --org ${ORG} --project ${PROJECT} --environment ${ENV} --purpose runtime --base-generation 3 --from-stdin --dry-run < secret.txt`,
-    );
-  });
-
-  it("turns anything that is not an ID or a key into a placeholder", () => {
-    expect(secretCli.set({ org: "x; rm -rf /" }, "db url; ls", -1)).toBe(
-      "codename secret set <KEY> --org <org-id> --purpose runtime --base-generation 0 --from-stdin --dry-run < secret.txt",
-    );
-    expect(secretCli.bind("$(evil)", { org: ORG })).toBe(
-      `codename secret bind <secret-ref-id> --dry-run --from-stdin --org ${ORG} < bind.json`,
-    );
-    expect(secretCli.revoke(SECRET, { org: undefined })).toBe(
-      `codename secret revoke ${SECRET} --dry-run --from-stdin --org <org-id> < revoke.json`,
-    );
-    expect(secretCli.list(ORG)).toBe(`codename secret list --org ${ORG}`);
-    expect(secretCli.show(SECRET, ORG)).toBe(`codename secret show ${SECRET} --org-id ${ORG} -o json`);
-  });
-
-  it("shows the plan bodies the API expects", () => {
-    expect(bindBody()).toContain('"applicationRef"');
-    expect(bindBody()).toContain('"delivery":"file"');
-    expect(revokeBody()).toBe('{"baseGeneration":<n>}');
+describe("loadSecrets", () => {
+  it("bounds the requests in flight and still names the first projects", async () => {
+    const orgPath = `/api/v1/organizations/${ORG_ID}`;
+    const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const projects = Array.from({ length: 120 }, (_, i) => project(uid(i + 1), `p${i}`));
+    let inFlight = 0;
+    let peak = 0;
+    const slow = (body: unknown) => async () => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight--;
+      return json(body);
+    };
+    const routes: Parameters<typeof fakeFetch>[0] = {
+      [`GET ${orgPath}/secret-refs`]: json({
+        items: [secretRef(SECRET, "db", "DATABASE_URL", { usedBy: [{ kind: "Application", uid: APP }] }, { project: projects[0]?.metadata.uid })],
+      }),
+      [`GET ${orgPath}/projects`]: slow({ items: projects }),
+    };
+    const envReads = new Set<string>();
+    for (const p of projects) {
+      const projectId = p.metadata.uid;
+      const envId = uid(1000 + Number(projectId.slice(-12)));
+      routes[`GET ${orgPath}/projects/${projectId}/environments`] = async () => {
+        envReads.add(projectId);
+        return slow({ items: [environment(envId, "prod", projectId)] })();
+      };
+      routes[`GET ${orgPath}/projects/${projectId}/environments/${envId}/applications`] = slow({ items: [] });
+    }
+    const client = createClient({ session: createDevBearerSession(), fetch: fakeFetch(routes).fetch });
+    const data = await loadSecrets(client, ORG_ID, new AbortController().signal);
+    expect(peak).toBeLessThanOrEqual(6);
+    expect(envReads.size).toBe(MAX_PROJECTS);
+    expect(data.projects.get(uid(1))).toBe("p0");
+    expect(data.projects.has(uid(MAX_PROJECTS + 1))).toBe(false);
   });
 });

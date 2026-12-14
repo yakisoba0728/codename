@@ -15,6 +15,9 @@ import (
 type Webhooks struct {
 	Secret func(context.Context, ports.ID, ports.ID) (secretvalue.Value, error)
 	Lookup GitHubLookup
+	// PullRequests receives each fresh, verified, same-repository pull request signal.
+	// It is optional: without it a verified signal has no consumer.
+	PullRequests func(context.Context, ports.ID, domain.GitHubHook, domain.PullRequestSignal) error
 }
 
 // VerifyIngress checks the signed bytes before the API persists them.
@@ -65,13 +68,9 @@ func (w Webhooks) Verify(ctx context.Context, item ports.QueuedGitHubDelivery, d
 		}
 		return newGitHubDelivery(ctx, duplicate)
 	}
-	branch := item.Branch
-	if !strings.HasPrefix(branch, "refs/heads/") {
-		branch = "refs/heads/" + branch
-	}
-	hook := domain.GitHubHook{
-		Source: ports.SourceConnectionRef(item.Source), RepositoryID: item.Repository, InstallationID: item.Installation,
-		Ref: ports.ApprovedGitRef(branch),
+	hook := githubHook(item)
+	if receipt.Event == "pull_request" {
+		return w.verifyPullRequest(ctx, item, hook, receipt, key, duplicate)
 	}
 	reserve := func(ctx context.Context, _ ports.VerifiedDelivery, accept func(context.Context) error) (bool, error) {
 		fresh, err := newGitHubDelivery(ctx, duplicate)
@@ -88,6 +87,36 @@ func (w Webhooks) Verify(ctx context.Context, item ports.QueuedGitHubDelivery, d
 		return false, nil
 	}
 	return err == nil, err
+}
+
+func githubHook(item ports.QueuedGitHubDelivery) domain.GitHubHook {
+	branch := item.Branch
+	if !strings.HasPrefix(branch, "refs/heads/") {
+		branch = "refs/heads/" + branch
+	}
+	return domain.GitHubHook{
+		Source: ports.SourceConnectionRef(item.Source), RepositoryID: item.Repository, InstallationID: item.Installation,
+		Ref: ports.ApprovedGitRef(branch),
+	}
+}
+
+func (w Webhooks) verifyPullRequest(ctx context.Context, item ports.QueuedGitHubDelivery, hook domain.GitHubHook,
+	receipt domain.WebhookReceipt, key secretvalue.Value, duplicate func(context.Context) (bool, error)) (bool, error) {
+	signal, relevant, err := domain.VerifyGitHubPullRequest(hook, receipt, key)
+	if errors.Is(err, domain.ErrDelivery) || errors.Is(err, domain.ErrFork) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	fresh, err := newGitHubDelivery(ctx, duplicate)
+	if !fresh || !relevant || w.PullRequests == nil {
+		return fresh, err
+	}
+	if err := w.PullRequests(ctx, item.Organization, hook, signal); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func newGitHubDelivery(ctx context.Context, duplicate func(context.Context) (bool, error)) (bool, error) {

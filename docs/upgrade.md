@@ -2,7 +2,7 @@
 
 컨트롤 플레인(CP)과 노드 에이전트를 새 릴리스로 올리는 방법입니다. 알파의 업그레이드는 **호스트의 root가 로컬에서 실행**하며, 웹 콘솔이나 API로 시작하지 않습니다. 도구가 릴리스 서명을 독립적으로 검증하고, 백업을 확보한 뒤에만 진행하며, 실패하면 이전 바이너리로 되돌릴 수 있게 설계되어 있습니다.
 
-> 알파(v0.1)입니다. 이 문서의 절차와 구성 파일은 [`deploy/systemd/README.md`](../deploy/systemd/README.md#호스트-업그레이드)가 정본이며, 아래는 운영자 관점의 요약입니다. 업그레이드 구성(`/etc/codename/upgrade.json`)을 `install control-plane`이 자동으로 만들어 주는지는 이 문서 작성 시점에 확인하지 못했습니다. 「사용자 확인 필요」
+> 알파(v0.1)입니다. 이 문서의 절차와 구성 파일은 [`deploy/systemd/README.md`](../deploy/systemd/README.md#호스트-업그레이드)가 정본이며, 아래는 운영자 관점의 요약입니다.
 
 ## 지원 범위
 
@@ -11,9 +11,16 @@
 - 되돌리기(`--revert`)는 릴리스가 서명으로 알린 **호환 창 안에서만** 됩니다. 창이 지났거나 이전 버전이 안전 하한 아래면 [복구 절차](recovery.md)로 넘어갑니다.
 - 서명된 메타데이터가 **회수(recalled)**로 표시한 릴리스는 수동·자동 모두 적용 대상으로 고르지 않으며 사유를 출력합니다. 이미 설치한 회수 릴리스는 그대로 두고, `--revert`는 호환 창 안에서 계속 쓸 수 있습니다.
 
+## 준비(한 번)
+
+`codename-server install control-plane`은 업그레이드 구성과 업그레이드 유닛을 만들지 않습니다. 설치되는 것은 `codename-server@<역할>.service` 유닛 네 개뿐입니다. 업그레이드를 쓰려면 운영자가 호스트에서 한 번 준비합니다. 이 준비가 없으면 `codename-server upgrade`는 실행되지 않습니다.
+
+1. root 소유의 `/etc/codename/upgrade.json`을 만듭니다. 릴리스 저장소 URL(`release.repository`), 독립적으로 확인한 SHA-256을 가진 최초 TUF root 파일(`release.rootFile`, `rootSHA256`), 훅과 이관 설정을 담습니다. 필드와 예시는 [`deploy/systemd/README.md`](../deploy/systemd/README.md#호스트-업그레이드)를 따르세요.
+2. `deploy/systemd/`의 `codename-upgrade-check.service`와 `.timer`를 설치하고 타이머를 켭니다. 알림만 갱신합니다. 자동 적용을 쓰려면 `codename-upgrade.service`와 `.timer`도 설치하고, 위 README의 설명대로 `upgrade.json`의 `auto`를 켭니다([자동 업그레이드](#자동-업그레이드선택)).
+
 ## 시작 전 확인
 
-1. **알림 확인**: 서명 검증을 마친 새 버전이 있으면 웹 콘솔 위쪽 알림 띠와 `codename status`에 새 버전과 **최소 안전 버전**이 표시됩니다. 이 값은 root 도구가 검증한 것만 보입니다(`codename-upgrade-check.timer`를 켜 두었을 때).
+1. **알림 확인**: 서명 검증을 마친 새 버전이 있으면 웹 콘솔 위쪽 알림 띠와 `codename status`에 새 버전과 **최소 안전 버전**이 표시됩니다. 이 값은 root 도구가 검증한 것만 보입니다(위 [준비](#준비한-번)에서 `codename-upgrade-check.timer`를 켜 두었을 때).
 2. **검증된 CP 백업 확보**: 업그레이드는 백업 단계에서 검증한 전체 설치 백업을 확보한 뒤에만 이관으로 넘어갑니다. 최근 백업이 검증을 통과했는지 미리 확인해 두세요.
 
    ```bash
@@ -80,7 +87,7 @@ curl -I https://app.example.com/    # 공개 경로 응답
 
 ## 자동 업그레이드(선택)
 
-자동 적용은 기본으로 꺼져 있고 설치 운영자가 켭니다.
+자동 적용은 기본으로 꺼져 있고 설치 운영자가 켭니다. 두 타이머의 유닛은 [준비](#준비한-번)에서 설치합니다.
 
 - `codename-upgrade-check.timer`: 알림만 갱신합니다. 새 버전이 있으면 `GET /api/v1/access`에 새 버전과 최소 안전 버전을 표시합니다. 적용은 하지 않습니다.
 - `codename-upgrade.timer`와 `upgrade.json`의 `"auto": true`: `codename-server upgrade --auto`로 적용합니다. 서명된 게시 시각과 이 설치가 같은 digest를 처음 검증한 시각 중 **늦은 쪽부터 48시간이 지나야** 적용하고, 호스트 시계가 뒤로 가면 멈춥니다.

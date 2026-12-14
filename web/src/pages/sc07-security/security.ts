@@ -3,12 +3,8 @@
 // subject reference leads. No React here, so each piece has a unit test.
 import type { ApiClient } from "@/api/client";
 import { collectPages, type Collected } from "@/api/paging";
-import type { Schemas } from "@/api/types";
+import type { SubjectRef, TokenMetadata } from "@/api/types";
 import type { RouteRef } from "@/router/routes";
-
-export type TokenMetadata = Schemas["TokenMetadata"];
-export type AuditEntry = Schemas["AuditEntry"];
-export type SubjectRef = Schemas["SubjectRef"];
 
 export const PAGE_SIZE = 50;
 export const TOKEN_MAX_PAGES = 4;
@@ -64,13 +60,23 @@ export interface AuditFilters {
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** RFC 3339 date-time with an explicit offset: the API rejects anything else, and `Date.parse` reads a bare one as local time. */
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** A `YYYY-MM-DD` filter value, which the date inputs can show. */
+export const isAuditDate = (value: string): boolean => DATE.test(value);
+
+/** Whether a filter value is something the API accepts: a plain date or an RFC 3339 timestamp with an offset. */
+export function isAuditWhen(value: string): boolean {
+  return (DATE.test(value) || TIMESTAMP.test(value)) && Number.isFinite(Date.parse(value));
+}
 
 /** Reads the filters from a route query; anything not understood is ignored. */
 export function parseAuditFilters(query: Readonly<Record<string, string>>): AuditFilters {
   const text = (value: string | undefined) => (value === undefined || value.trim() === "" ? undefined : value.trim());
   const date = (value: string | undefined) => {
     const v = text(value);
-    return v !== undefined && (DATE.test(v) || Number.isFinite(Date.parse(v))) ? v : undefined;
+    return v !== undefined && isAuditWhen(v) ? v : undefined;
   };
   return { action: text(query.action), from: date(query.from), until: date(query.until) };
 }
@@ -88,16 +94,18 @@ export function hasAuditFilters(filters: AuditFilters): boolean {
   return filters.action !== undefined || filters.from !== undefined || filters.until !== undefined;
 }
 
+const instant = (at: Date) => at.toISOString().replace(".000Z", "Z");
+
 /** A plain date means the start of that day in UTC (`from`) or the start of the next day (`until` is exclusive). */
 export function toRange(filters: AuditFilters): { from?: string; until?: string } {
   const out: { from?: string; until?: string } = {};
-  if (filters.from) out.from = DATE.test(filters.from) ? `${filters.from}T00:00:00Z` : filters.from;
+  if (filters.from) out.from = DATE.test(filters.from) ? `${filters.from}T00:00:00Z` : instant(new Date(filters.from));
   if (filters.until) {
     if (DATE.test(filters.until)) {
       const next = new Date(`${filters.until}T00:00:00Z`);
       next.setUTCDate(next.getUTCDate() + 1);
-      out.until = next.toISOString().replace(".000Z", "Z");
-    } else out.until = filters.until;
+      out.until = instant(next);
+    } else out.until = instant(new Date(filters.until));
   }
   return out;
 }

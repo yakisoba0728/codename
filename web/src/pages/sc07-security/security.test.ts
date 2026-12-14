@@ -7,16 +7,10 @@ import {
   subjectRoute,
   toRange,
   tokenState,
-  type TokenMetadata,
 } from "./security";
+import { token } from "../../../test/fixtures";
 
 const NOW = Date.parse("2026-12-15T00:00:00Z");
-const token = (uid: string, rest: Partial<TokenMetadata>): TokenMetadata => ({
-  uid,
-  kind: "pat",
-  expiresAt: "2026-12-20T00:00:00Z",
-  ...rest,
-});
 
 describe("token state", () => {
   it("tells active, expired and revoked apart; revoked wins", () => {
@@ -51,6 +45,16 @@ describe("audit filters", () => {
     expect(hasAuditFilters(parseAuditFilters({ action: "listAudit" }))).toBe(true);
   });
 
+  it("keeps only plain dates and RFC 3339 timestamps with an offset", () => {
+    const from = (value: string) => parseAuditFilters({ from: value }).from;
+    for (const bad of ["2026-12-01T09:00", "Dec 1 2026", "2026-12-01 09:00:00", "2026-13-45", "2026-12-01T09:00:00"]) {
+      expect(from(bad)).toBeUndefined();
+    }
+    for (const good of ["2026-12-01", "2026-12-01T09:00:00Z", "2026-12-01T09:00:00+09:00"]) {
+      expect(from(good)).toBe(good);
+    }
+  });
+
   it("leaves absent filters out of the query", () => {
     expect(auditQuery({ action: undefined, from: "2026-12-01", until: undefined })).toEqual({ from: "2026-12-01" });
   });
@@ -61,6 +65,10 @@ describe("audit filters", () => {
       until: "2027-01-01T00:00:00Z",
     });
     expect(toRange({ action: undefined, from: "2026-12-01T05:00:00Z", until: undefined })).toEqual({ from: "2026-12-01T05:00:00Z" });
+    expect(toRange({ action: undefined, from: "2026-12-01T09:00:00+09:00", until: "2026-12-01T09:00:00.250+09:00" })).toEqual({
+      from: "2026-12-01T00:00:00Z",
+      until: "2026-12-01T00:00:00.250Z",
+    });
   });
 
   it("links the subjects that have a screen", () => {

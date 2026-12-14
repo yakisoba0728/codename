@@ -2,15 +2,19 @@ package webui
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -30,8 +34,16 @@ func newHandlers(t *testing.T) *Handlers {
 }
 
 func get(h http.HandlerFunc, target string) *httptest.ResponseRecorder {
+	return getEncoded(h, target, "")
+}
+
+func getEncoded(h http.HandlerFunc, target, acceptEncoding string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	h(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, target, nil))
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, target, nil)
+	if acceptEncoding != "" {
+		req.Header.Set("Accept-Encoding", acceptEncoding)
+	}
+	h(rec, req)
 	return rec
 }
 
@@ -265,5 +277,84 @@ func TestBuildRejectsUnsafeIndex(t *testing.T) {
 	outside := fstest.MapFS{"dist/index.html": good["dist/index.html"], "dist/other.js": {Data: []byte("1")}}
 	if _, err := newFrom(outside, "dist", notFound()); err == nil {
 		t.Error("accepted a file outside assets/")
+	}
+}
+
+// Text assets go out gzip-compressed to clients that accept it, byte-identical
+// once decoded; everything else is exactly the identity response.
+func TestAssetContentEncoding(t *testing.T) {
+	h := newHandlers(t)
+	for _, accept := range []string{"gzip", "GZIP", "br, gzip;q=0.5", "*", "identity, *;q=0.1", "gzip;q=0, *"} {
+		wantGzip := accept != "gzip;q=0, *"
+		t.Run("accept="+accept, func(t *testing.T) {
+			for name, file := range h.assets {
+				compressed := compressible[name[strings.LastIndex(name, "."):]]
+				rec := getEncoded(h.Asset, name, accept)
+				if compressed && wantGzip {
+					assertGzipResponse(t, name, rec, file.body)
+					continue
+				}
+				assertIdentityResponse(t, name, rec, file.body, compressed)
+			}
+		})
+	}
+	for _, accept := range []string{"", "identity", "gzip;q=0", "gzip; q=0.0", "br", "deflate, br", "x-gzip"} {
+		t.Run("identity accept="+accept, func(t *testing.T) {
+			for name, file := range h.assets {
+				assertIdentityResponse(t, name, getEncoded(h.Asset, name, accept), file.body, compressible[name[strings.LastIndex(name, "."):]])
+			}
+		})
+	}
+}
+
+func assertGzipResponse(t *testing.T, name string, rec *httptest.ResponseRecorder, identity []byte) {
+	t.Helper()
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" || rec.Header().Get("Vary") != "Accept-Encoding" {
+		t.Errorf("%s: status %d, Content-Encoding %q, Vary %q", name, rec.Code, rec.Header().Get("Content-Encoding"), rec.Header().Get("Vary"))
+		return
+	}
+	if got := rec.Header().Get("Content-Length"); got != strconv.Itoa(rec.Body.Len()) || rec.Body.Len() >= len(identity) {
+		t.Errorf("%s: Content-Length %q for %d gzip bytes (identity %d)", name, got, rec.Body.Len(), len(identity))
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Errorf("%s: %v", name, err)
+		return
+	}
+	decoded, err := io.ReadAll(zr)
+	if err != nil || !bytes.Equal(decoded, identity) {
+		t.Errorf("%s: decoded body differs from the identity body (err %v)", name, err)
+	}
+	t.Logf("%s: identity %d bytes, gzip %d bytes", name, len(identity), rec.Body.Len())
+}
+
+func assertIdentityResponse(t *testing.T, name string, rec *httptest.ResponseRecorder, identity []byte, varies bool) {
+	t.Helper()
+	if rec.Header().Get("Content-Encoding") != "" || !bytes.Equal(rec.Body.Bytes(), identity) ||
+		rec.Header().Get("Content-Length") != strconv.Itoa(len(identity)) {
+		t.Errorf("%s: identity response expected, got Content-Encoding %q, %d bytes, Content-Length %q",
+			name, rec.Header().Get("Content-Encoding"), rec.Body.Len(), rec.Header().Get("Content-Length"))
+	}
+	if got := rec.Header().Get("Vary"); varies != (got == "Accept-Encoding") {
+		t.Errorf("%s: Vary %q, want Accept-Encoding only on compressible assets", name, got)
+	}
+}
+
+func TestIndexIsNeverCompressed(t *testing.T) {
+	rec := getEncoded(newHandlers(t).Index, "/", "gzip")
+	if got := rec.Header().Get("Content-Encoding"); got != "" {
+		t.Errorf("Content-Encoding = %q", got)
+	}
+	if got := rec.Header().Get("Content-Length"); got != strconv.Itoa(rec.Body.Len()) {
+		t.Errorf("Content-Length %q for %d bytes", got, rec.Body.Len())
+	}
+}
+
+func BenchmarkNew(b *testing.B) {
+	b.ReportAllocs()
+	for range b.N {
+		if _, err := New(notFound()); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

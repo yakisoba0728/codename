@@ -43,7 +43,7 @@ const ko = {
   "environment.noServices": "서비스 없음",
   "environment.noRelease": "릴리스 없음",
   "environment.releaseUnavailable": "릴리스를 읽지 못했습니다",
-  "environment.releaseHint": "가장 최근에 만든 릴리스입니다. 리비전 {revision}.",
+  "environment.releaseHint": "가장 최근에 만든 릴리스입니다. 리비전은 {revision}입니다.",
   "environment.openApp": "앱 보기",
   "environment.partialApps": "앱이 많아 앞쪽 {count}개만 보입니다.",
   "environment.emptyApps": "이 환경에는 아직 앱이 없습니다. 첫 앱은 CLI에서 선언으로 만들고, 계획을 검토한 뒤 적용합니다.",

@@ -24,3 +24,32 @@ export async function collectPages<T>(
   }
   return { items, complete: false };
 }
+
+/**
+ * Maps items with at most `limit` calls in flight, results in input order.
+ * Rejects on the first failure; no new call starts after that or after an abort.
+ */
+export async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+  signal?: AbortSignal,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    while (!failed && !signal?.aborted && next < items.length) {
+      const index = next++;
+      try {
+        results[index] = await fn(items[index] as T);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  signal?.throwIfAborted();
+  return results;
+}

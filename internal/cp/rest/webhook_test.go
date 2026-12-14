@@ -127,6 +127,13 @@ func TestPublicWebhookPreservesSignedBytesAndBoundsInput(t *testing.T) {
 			t.Fatalf("웹훅 응답 %d %s", writer.Code, writer.Body)
 		}
 	}
+	pullRequest := request(raw)
+	pullRequest.Header.Set("X-GitHub-Event", "pull_request")
+	accepted := newWebhookRecorder()
+	router.ServeHTTP(accepted, pullRequest)
+	if accepted.Code != http.StatusAccepted || calls != 3 {
+		t.Fatalf("pull_request 웹훅 응답 %d %s", accepted.Code, accepted.Body)
+	}
 	for _, row := range []struct {
 		name, body    string
 		status        int
@@ -138,7 +145,7 @@ func TestPublicWebhookPreservesSignedBytesAndBoundsInput(t *testing.T) {
 		{"duplicate-type", raw, http.StatusUnsupportedMediaType, "Content-Type", ""},
 		{"uppercase-signature", raw, http.StatusBadRequest, "X-Hub-Signature-256", "sha256=" + strings.Repeat("A", 64)},
 		{"missing-signature-prefix", raw, http.StatusBadRequest, "X-Hub-Signature-256", strings.Repeat("a", 64)},
-		{"event-not-supported", raw, http.StatusBadRequest, "X-GitHub-Event", "pull_request"},
+		{"event-not-supported", raw, http.StatusBadRequest, "X-GitHub-Event", "issues"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			writer := newWebhookRecorder()
@@ -156,7 +163,7 @@ func TestPublicWebhookPreservesSignedBytesAndBoundsInput(t *testing.T) {
 	}
 	closed := httptest.NewRecorder()
 	webhookRouter(nil).ServeHTTP(closed, request(raw))
-	if calls != 2 || closed.Code != http.StatusNotFound {
+	if calls != 3 || closed.Code != http.StatusNotFound {
 		t.Fatal("비공개 리스너가 웹훅을 접수함")
 	}
 }

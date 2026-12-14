@@ -63,6 +63,8 @@ describe("SC-01 overview", () => {
     });
     expect(page.text()).toContain("연결된 서버나 클러스터가 없습니다");
     expect(page.text()).toContain("codename server add");
+    expect(page.container.querySelector("summary")?.textContent).toBe("server.json 예시");
+    expect(page.text()).toContain('"provider": "byo"');
     expect(page.container.querySelector("table")).toBeNull();
   });
 

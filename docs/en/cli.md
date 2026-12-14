@@ -4,7 +4,7 @@
 
 The alpha `codename` is a CLI for people and automation that calls the management API directly. For the local server that AI clients use, see [Using MCP](mcp.md#running).
 
-On a new environment, first go through [control plane installation](control-plane-install.md), [first administrator registration](first-admin.md) and [node installation](node-install.md). [Deploying your first OCI app](first-deployment.md) lets you follow along from declaration to rollback. During operation, refer to [recovery rehearsal and cutover](recovery.md), and, in Korean, [server status and resource observation](../fleet-observability.md), [app logs](../workload-logs.md), [operation notifications](../operation-notifications.md), [local diagnostics](../local-diagnostics.md), [per-error-code remedies](../problems.md) and [Operation list and dispatcher measurements](../research/backend-scaling.md). The installation and upgrade order and constraints are summarized in [backend integration operations readiness](../research/backend-integration.md), and the status at the time of research and follow-up proposals in [backend capability comparison and expansion order](../research/backend-capability-research.md) (both Korean).
+If you are new, read the [quickstart](../quickstart.md) and [concepts](../concepts.md) (Korean) first. On a new environment, go through [control plane installation](control-plane-install.md), [first administrator registration](first-admin.md) and [node installation](node-install.md). [Deploying your first OCI app](first-deployment.md) lets you follow along from declaration to rollback. During operation, refer to [recovery rehearsal and cutover](recovery.md), and, in Korean, [server status and resource observation](../fleet-observability.md), [app logs](../workload-logs.md), [operation notifications](../operation-notifications.md), [local diagnostics](../local-diagnostics.md), [per-error-code remedies](../problems.md) and [Operation list and dispatcher measurements](../research/backend-scaling.md). The installation and upgrade order and constraints are summarized in [backend integration operations readiness](../research/backend-integration.md), and the status at the time of research and follow-up proposals in [backend capability comparison and expansion order](../research/backend-capability-research.md) (both Korean).
 
 ## Connection settings
 
@@ -106,6 +106,7 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 - `--wait` (the default) waits until the Operation finishes and prints the final `Operation`. `--no-wait` prints the accepted `Operation` immediately.
 - If `--timeout` (default 10 minutes) is exceeded, it leaves `E-CLI-002` (exit 6) and the Operation ID. Continue tracking with `codename operation wait <Operation ID>`.
+- With the default `table` output, waiting writes progress lines to stderr: one line with the Operation ID and the command to resume tracking when the wait starts, then one line per progress record with the elapsed time (`MM:SS`) and the phase (`Build step 2`). Consecutive identical phases collapse into one line, and skipped records are reported. There are no color codes or overwriting, and stdout and the exit code are unchanged. `-o json` and `-o yaml` keep stderr quiet too.
 - `operation wait -o ndjson` prints the progress record one line at a time. `-o json` and `-o yaml` print the one final Operation on success. If a hold event arrives, query the Operation again to check its current state.
 - If a `Failed` Operation has a registered error code, that code's exit value is used. For example, `E-BUILD-001` and `E-RUN-002` exit with 1. If there is no code or it is unknown, it exits with 8, and JSON and YAML print the received Operation as is.
 - `PartiallyApplied` and `Held` end with `E-WORK-002`, and `Cancelled` with `E-WORK-003` (exit 8).
@@ -170,14 +171,14 @@ $ codename logs 00000000-0000-4000-8000-000000000042 --limit 2 -o ndjson
 | 9 | Server or connection failure | `E-PLATFORM-001`, `E-PLATFORM-002` |
 | 10 | `spec diff --exit-code` found differences | |
 
-The [error registry](../../internal/platform/errcode/registry.go) is the source of truth for the full mapping between error codes and exit codes. With `-o json` or `-o yaml` the error is written to stdout as a Problem object; with `table` or `ndjson`, stderr gets `code  description  documentation URL` and the request ID. For the same errors from MCP tools, see [MCP error handling](mcp.md#error-handling).
+The [error registry](../../internal/platform/errcode/registry.go) is the source of truth for the full mapping between error codes and exit codes. With `-o json` or `-o yaml` the error is written to stdout as a Problem object; with `table`, stderr gets a card with the code, cause, impact, remedy (the next command or step), and documentation URL plus the request ID; with `ndjson`, one line `code  description  documentation URL`. For the same errors from MCP tools, see [MCP error handling](mcp.md#error-handling).
 
 ```console
 $ codename plan show 00000000-0000-4000-8000-000000000049 2>&1; echo $?
 E-RES-001 Resource does not exist or is hidden
 Cause Resource does not exist or is hidden
 Impact The command could not complete
-Remedy Check the recovery steps for this code before retrying
+Remedy Confirm the ID in the selected environment's list; if it is not there, ask the owner to check the target and read access
 Details https://docs.codename.example/problems/E-RES-001
 Request 00000000-0000-4000-8000-000000000005
 4

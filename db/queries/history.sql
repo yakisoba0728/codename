@@ -1,14 +1,33 @@
 -- name: ReadAuditHistory :many
-SELECT a.public_id, a.subject_actor, coalesce(a.plan_id, o.plan_id)::uuid AS plan_id,
-       a.request_id, a.action, a.result, a.occurred_at, a.safe_fields
-FROM audit_events a
-LEFT JOIN operations o ON o.org_id = a.org_id AND o.id = a.operation_id
-WHERE a.org_id = sqlc.arg(org_id)
-AND (sqlc.arg(action_filter)::text = '' OR a.action = sqlc.arg(action_filter))
-AND (sqlc.narg(from_at)::timestamptz IS NULL OR a.occurred_at >= sqlc.narg(from_at))
-AND (sqlc.narg(until_at)::timestamptz IS NULL OR a.occurred_at < sqlc.narg(until_at))
-AND (sqlc.narg(before_at)::timestamptz IS NULL OR (a.occurred_at, a.public_id) < (sqlc.narg(before_at), sqlc.narg(before_id)::uuid))
-ORDER BY a.occurred_at DESC, a.public_id DESC LIMIT sqlc.arg(page_limit);
+-- Keep both parts of the cursor indexable under RLS even with a generic plan.
+WITH history AS NOT MATERIALIZED (
+    SELECT a.public_id, a.subject_actor, a.operation_id, a.plan_id, a.request_id, a.action, a.result, a.occurred_at, a.safe_fields
+    FROM audit_events a
+    WHERE a.org_id = sqlc.arg(org_id)
+    AND (sqlc.arg(action_filter)::text = '' OR a.action = sqlc.arg(action_filter))
+    AND a.occurred_at >= greatest(sqlc.narg(from_at)::timestamptz, '-infinity'::timestamptz)
+    AND (sqlc.narg(until_at)::timestamptz IS NULL OR a.occurred_at < sqlc.narg(until_at))
+), page AS (
+    (
+        SELECT * FROM history
+        WHERE occurred_at = sqlc.narg(before_at)::timestamptz AND public_id < sqlc.narg(before_id)::uuid
+        ORDER BY occurred_at DESC, public_id DESC LIMIT sqlc.arg(page_limit)
+    )
+    UNION ALL
+    (
+        SELECT * FROM history
+        WHERE occurred_at <= least('infinity'::timestamptz,
+            sqlc.narg(before_at)::timestamptz - interval '1 microsecond',
+            sqlc.narg(until_at)::timestamptz - interval '1 microsecond')
+        ORDER BY occurred_at DESC, public_id DESC LIMIT sqlc.arg(page_limit)
+    )
+    ORDER BY occurred_at DESC, public_id DESC LIMIT sqlc.arg(page_limit)
+)
+SELECT p.public_id, p.subject_actor, coalesce(p.plan_id, o.plan_id)::uuid AS plan_id,
+       p.request_id, p.action, p.result, p.occurred_at, p.safe_fields
+FROM page p
+LEFT JOIN operations o ON o.org_id = sqlc.arg(org_id) AND o.id = p.operation_id
+ORDER BY p.occurred_at DESC, p.public_id DESC;
 
 -- name: ReadTokenHistory :many
 SELECT id, kind, project_id, environment_id, scope_names, expires_at, revoked_at FROM (

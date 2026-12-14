@@ -24,6 +24,8 @@ import (
 type failure struct {
 	code                             errcode.Code
 	text, flag, requestID, operation string
+	remedy                           string
+	args                             []any
 	firstAvailableCursor             string
 	status, retryAfter               int
 }
@@ -36,6 +38,13 @@ func (exitStatus) Error() string { return "nonzero result" }
 
 func issue(code errcode.Code, text, flag string) *failure {
 	return &failure{code: code, text: text, flag: flag}
+}
+
+// hint overrides the per-code remedy with a message key and gives text and
+// remedy their format arguments.
+func (f *failure) hint(remedy string, args ...any) *failure {
+	f.remedy, f.args = remedy, args
+	return f
 }
 
 func (s *session) setOutput(saved string) error {
@@ -51,7 +60,7 @@ func (s *session) setOutput(saved string) error {
 	case "json", "yaml", "table", "ndjson":
 		return nil
 	default:
-		return issue(errcode.CLI001, "invalid", "--output")
+		return issue(errcode.CLI001, "invalid", "--output").hint("remedy.output")
 	}
 }
 
@@ -172,13 +181,16 @@ func (s *session) report(err error) int {
 	}
 	detail := label
 	if problem.text != "" {
-		detail = s.t(problem.text)
+		detail = s.formatted(problem.text, problem.args)
 	}
 	if problem.flag != "" {
 		detail += " (" + problem.flag + ")"
 	}
 	link := "https://docs.codename.example/problems/" + string(problem.code)
 	format := first(s.output, s.Getenv("CODENAME_OUTPUT"))
+	if !slices.Contains([]string{"", "table", "json", "yaml", "ndjson"}, format) {
+		format = "table"
+	}
 	s.output = format
 	if !s.streamStarted && (format == "json" || format == "yaml") {
 		_ = s.writeValue(problemFields(problem, entry, link, label, detail), nil)
@@ -219,7 +231,7 @@ func (s *session) printProblem(problem *failure, label, detail, link string) {
 		_, _ = fmt.Fprintln(s.Stderr, problem.code, label)
 		_, _ = fmt.Fprintln(s.Stderr, s.t("problem.cause"), detail)
 		_, _ = fmt.Fprintln(s.Stderr, s.t("problem.impact"), s.t("problem.impact-value"))
-		_, _ = fmt.Fprintln(s.Stderr, s.t("problem.remedy"), s.t("problem.remedy-value"))
+		_, _ = fmt.Fprintln(s.Stderr, s.t("problem.remedy"), s.remedyFor(problem))
 		_, _ = fmt.Fprintln(s.Stderr, s.t("problem.details"), link)
 	} else {
 		_, _ = fmt.Fprintln(s.Stderr, problem.code, detail, link)

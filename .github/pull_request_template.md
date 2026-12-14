@@ -14,7 +14,7 @@
 
 ## 확인
 
-- [ ] 모든 커밋에 DCO `Signed-off-by:`가 있다(`git commit -s`; 빠졌다면 `git rebase --signoff main` 후 `git push --force-with-lease`).
+- [ ] (선택, 권장) 커밋에 DCO `Signed-off-by:`를 남겼다(`git commit -s`; 아직 자동 검사나 필수 조건은 아니다. 빠졌다면 `git rebase --signoff main` 후 `git push --force-with-lease`).
 - [ ] 커밋 메시지는 영어 Conventional Commits다.
 - [ ] 동작·계약을 바꿨다면 시험과 관련 문서를 같은 PR에서 갱신했다.
 - [ ] `web/src`·`web/package-lock.json`을 바꿨다면 같은 커밋에서 `make web-dist`로 내장 번들을 갱신했다.

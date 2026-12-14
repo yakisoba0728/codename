@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "@/api/types";
+import type { ChangePlan } from "@/api/types";
 import { json, problem } from "../../../test/fake-fetch";
 import { ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { ChangePlanPage } from "./ChangePlanPage";
 
-type Plan = Schemas["ChangePlan"];
+type Plan = ChangePlan;
 const HOSTILE = `<img src=x onerror="alert(1)"><a ${"hr" + "ef"}="https://evil.example">go</a>`;
 const PLAN_ID = "00000000-0000-4000-8000-000000000902";
 const APP_ID = "00000000-0000-4000-8000-000000000508";

@@ -4,14 +4,14 @@ Thanks for helping. Codename is a self-hosted PaaS: a Go control plane (`codenam
 
 The project language is English for code, commit messages, issues, and pull requests on the public surface. The design documents under `docs/design/` and user guides under `docs/` are written in Korean; you can open issues and PRs in Korean too. 한국어 기여 환영합니다 — 아래 [한국어 요약](#한국어-요약)을 참고하세요.
 
-By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately, never in a public issue: see [SECURITY.md](SECURITY.md).
+By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Never report vulnerability details in a public issue: see [SECURITY.md](SECURITY.md).
 
 ## Where to start
 
-- **Questions and ideas:** GitHub Discussions are the public place for support Q&A, feature ideas, RFCs, and operating stories. See [SUPPORT.md](SUPPORT.md).
+- **Questions and ideas:** GitHub Discussions are not enabled yet (TODO(owner): enable them or name another channel). Until then, propose ideas with the feature request form and see [SUPPORT.md](SUPPORT.md) for what is available.
 - **Bugs:** open an issue with the bug report form. Attach only locally sanitized output and synthetic examples (see [Sanitize before you share](#sanitize-before-you-share)).
 - **First pull request:** documentation fixes, verification-matrix gaps, and templates are good first contributions. `good first issue` items list a completion condition and how to verify it.
-- **Large changes:** discuss the design first in a small Discussion, then send the PR that changes the contract together with its tests and docs.
+- **Large changes:** discuss the design first in a feature request issue, then send the PR that changes the contract together with its tests and docs.
 
 ## Development setup
 
@@ -39,7 +39,7 @@ make help           # all targets and the real-environment suite list
 Rules worth knowing before you push:
 
 - `internal/cp/webui/dist/` and `dist.sha256` are generated. Never edit them by hand.
-- New Go modules need a reason, alternatives, maintenance status, and license in the PR, and an entry in [DEPENDENCIES.md](DEPENDENCIES.md). Only Apache-2.0, MIT, BSD-2/3-Clause, and ISC are allowed by default; GPL-family licenses are not allowed in shipped binaries.
+- New Go modules need a reason, alternatives, maintenance status, and license in the PR, and an entry in [DEPENDENCIES.md](DEPENDENCIES.md), which holds the license allowlist. [docs/design/11-risk-legal.md](docs/design/11-risk-legal.md) lists the forbidden licenses for shipped binaries. New modules need maintainer approval.
 - Real-environment suites (PostgreSQL, Docker, k3s, end to end) run on demand and before releases, not on every PR: `make test-suite SUITE=pg`, `make test-postgres`, and so on (`docs/ci.md`). Add a new integration test package to the suite table in `scripts/lab/suite.py`.
 - Documentation-only PRs skip the Go checks; `ci-ok` is the single required check.
 
@@ -51,9 +51,9 @@ Rules worth knowing before you push:
 - **Tests and docs move with the change.** A behavior or contract change updates its tests and the affected guide in the same PR.
 - Keep the PR focused. Unrelated cleanups go in separate PRs.
 
-### Sign-off (DCO)
+### Sign-off (DCO, recommended)
 
-Every commit to code, docs, or templates needs a [Developer Certificate of Origin 1.1](https://developercertificate.org/) sign-off:
+We recommend a [Developer Certificate of Origin 1.1](https://developercertificate.org/) sign-off on every commit to code, docs, or templates. No automated check enforces it today, and the policy is still pending the owner's decision (D-002):
 
 ```sh
 git commit -s -m "fix(cp): reject expired enrollment tokens"
@@ -78,7 +78,7 @@ You are responsible for everything you submit. Code, text, or templates from a t
 The design documents in [docs/design/](docs/design/README.md) are the source of truth: the decision log (`00-decisions.md`), PRD, architecture, security, and the implementation blueprint (`12-impl-blueprint.md`). Behavior that contradicts a recorded decision is a bug in either the code or the decision.
 
 - When code and a decision disagree, or a decision is silent, a **ruling** settles it. Rulings live in [docs/design/rulings/](docs/design/rulings/) as dated documents with the basis, the conclusion, and what it affects.
-- Propose a ruling in a PR that changes the document and the code together, or open a Discussion first for anything larger.
+- Propose a ruling in a PR that changes the document and the code together, or open an issue first for anything larger.
 - Breaking compatibility, changing the free/paid boundary, and changing the data or permission model go through a **public RFC** with a 14-day comment period. The decision, its reasons, the comments, and the version it takes effect in are recorded.
 - Urgent security fixes are handled privately and documented after coordinated disclosure.
 
@@ -86,17 +86,17 @@ Maintainers hold final responsibility for releases, merges, and security disclos
 
 ## Templates and translations
 
-- **Templates:** a template proposal states upstream, license, maintainer, image origin, required ports and permissions, expected resources, and the storage, update, and restore path. Automated checks cover DCO, schema and rendering, source and license, and image digest and SBOM policy. A human review checks the runtimes and CPU architectures you actually tested.
+- **Templates:** a template proposal states upstream, license, maintainer, image origin, required ports and permissions, expected resources, and the storage, update, and restore path. Automated checks for schema and rendering, source and license, and image digest and SBOM policy are planned together with the official templates (v0.4); today a human review checks them along with the runtimes and CPU architectures you actually tested.
 - **Translations:** record the source document's version or commit and keep terminology consistent (`Codename`, `codename`, runtime names, code blocks, links). One source path per PR.
 
 ## Sanitize before you share
 
-Issues, Discussions, and PRs are public. Never include secrets, tokens, private keys, customer data, internal domains, or full configuration files. `codename support-bundle` prints a locally sanitized summary and sends nothing; review it before attaching ([docs/local-diagnostics.md](docs/local-diagnostics.md)).
+Issues and PRs are public. Never include secrets, tokens, private keys, customer data, internal domains, or full configuration files. `codename support-bundle` prints a locally sanitized summary and sends nothing; review it before attaching ([docs/local-diagnostics.md](docs/local-diagnostics.md)).
 
 ## 한국어 요약
 
-- 커밋 메시지는 영어 Conventional Commits(`type(scope): summary`)로 쓰고, 모든 커밋에 `git commit -s`로 DCO 1.1 `Signed-off-by:`를 남깁니다. CLA는 없습니다.
+- 커밋 메시지는 영어 Conventional Commits(`type(scope): summary`)로 쓰고, 커밋마다 `git commit -s`로 DCO 1.1 `Signed-off-by:`를 남기기를 권장합니다(아직 자동 검사나 필수 조건은 아닙니다). CLA는 없습니다.
 - PR 전에 `make check`를 실행합니다. `web/src`나 `package-lock.json`을 바꾸면 같은 커밋에서 `make web-dist`로 내장 번들을 갱신합니다. 자세한 내용은 [docs/ci.md](docs/ci.md)입니다.
 - 설계 원본은 `docs/design/`입니다. 결정과 다른 동작이나 공백은 `docs/design/rulings/`의 판정으로 정리하고, 호환성 단절·무료/유료 경계·데이터/권한 모델 변경은 14일 공개 RFC를 거칩니다.
-- 제3자·AI 보조 결과물도 출처와 라이선스를 확인한 뒤에만 제출합니다. 공개 이슈와 PR에는 시크릿·내부 도메인·고객 데이터를 넣지 마세요. 취약점은 [SECURITY.md](SECURITY.md)의 비공개 경로로 신고합니다.
+- 제3자·AI 보조 결과물도 출처와 라이선스를 확인한 뒤에만 제출합니다. 공개 이슈와 PR에는 시크릿·내부 도메인·고객 데이터를 넣지 마세요. 취약점은 [SECURITY.md](SECURITY.md)의 안내에 따라 신고합니다.
 - 이슈와 PR은 한국어로 써도 됩니다.

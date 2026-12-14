@@ -26,6 +26,7 @@ If someone else's approval is needed, query the same plan again after the approv
 ## Declaring the app
 
 Copy the [example JSON](../examples/application.json) to `application.json` in your working directory. Replace `groupRef` with the real PlacementGroup UID and `source.image` with an image from a registered repository. If there is no registry, first register one in the organization with `codename registry set`. For example, the origin of the example image is `https://registry.example.test` and the repository is `team/hello`. Replace the example domain with your real access address.
+Other declaration shapes, such as volumes, secrets, Git sources and workers, are in the [examples collection](../examples/README.md).
 
 ```bash
 codename spec validate --from-stdin -o json < application.json

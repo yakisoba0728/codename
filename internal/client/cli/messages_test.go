@@ -60,22 +60,29 @@ func checkMessageKey(t *testing.T, files *token.FileSet, expr ast.Expr) {
 func messageReference(node ast.Node) ast.Expr {
 	switch value := node.(type) {
 	case *ast.CallExpr:
-		switch call := value.Fun.(type) {
-		case *ast.Ident:
-			if (call.Name == "issue" || call.Name == "Text") && len(value.Args) >= 2 {
-				return value.Args[1]
-			}
-		case *ast.SelectorExpr:
-			if (call.Sel.Name == "t" || call.Sel.Name == "text") && len(value.Args) == 1 {
-				return value.Args[0]
-			}
-			if call.Sel.Name == "fail" && len(value.Args) == 2 {
-				return value.Args[1]
-			}
-		}
+		return callReference(value)
 	case *ast.KeyValueExpr:
 		if key, ok := value.Key.(*ast.Ident); ok && key.Name == "text" {
 			return value.Value
+		}
+	}
+	return nil
+}
+
+func callReference(value *ast.CallExpr) ast.Expr {
+	switch call := value.Fun.(type) {
+	case *ast.Ident:
+		if (call.Name == "issue" || call.Name == "Text") && len(value.Args) >= 2 {
+			return value.Args[1]
+		}
+	case *ast.SelectorExpr:
+		switch {
+		case (call.Sel.Name == "t" || call.Sel.Name == "text") && len(value.Args) == 1:
+			return value.Args[0]
+		case call.Sel.Name == "fail" && len(value.Args) == 2:
+			return value.Args[1]
+		case call.Sel.Name == "hint" && len(value.Args) >= 1:
+			return value.Args[0]
 		}
 	}
 	return nil

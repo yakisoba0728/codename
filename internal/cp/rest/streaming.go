@@ -130,17 +130,32 @@ func (p *logPageAccess) recheck(ctx context.Context) error {
 }
 
 func (s *strictServer) openStream(ctx context.Context, target observability.Target, request observability.Request,
-	page *logPageAccess) (*observability.Stream, error) {
+	page *logPageAccess) (stream *observability.Stream, release func(), err error) {
+	release = func() {}
 	if s.deps.StreamSource == nil {
-		return nil, errcode.PLATFORM001
+		return nil, release, errcode.PLATFORM001
 	}
 	scope, err := tenantScope(Principal(ctx), target.Scope)
 	if err != nil {
-		return nil, err
+		return nil, release, err
 	}
 	r, _ := ctx.Value(streamRequestKey{}).(*http.Request)
 	if r == nil {
-		return nil, errcode.PLATFORM001
+		return nil, release, errcode.PLATFORM001
+	}
+	if page == nil {
+		claimed, ok := s.streams.claim(scope.Subject().ID())
+		if !ok {
+			return nil, release, errcode.AUTH004
+		}
+		release = claimed
+		// ctx ends when ServeHTTP returns, even if the response is never written.
+		context.AfterFunc(ctx, release)
+		defer func() {
+			if err != nil {
+				release()
+			}
+		}()
 	}
 	var access observability.Authorizer = streamPolicy{server: s, header: r.Header, web: webSession(ctx)}
 	if page != nil {
@@ -150,10 +165,10 @@ func (s *strictServer) openStream(ctx context.Context, target observability.Targ
 	key := sha256.Sum256(append([]byte("codename/observation-stream/v1/"), s.deps.HierarchyCursorKey[:]...))
 	service, err := observability.NewService(observability.Source(s.deps.StreamSource), access, clock.Real{}, key, nil)
 	if err != nil {
-		return nil, err
+		return nil, release, err
 	}
 	request.Target, request.Tenant, request.AccessID = target, scope, work.ID(scope.Subject().ID())
-	stream, err := service.Open(ctx, request)
+	stream, err = service.Open(ctx, request)
 	switch {
 	case errors.Is(err, observability.ErrInvalidRequest):
 		err = errcode.REQ001
@@ -162,7 +177,7 @@ func (s *strictServer) openStream(ctx context.Context, target observability.Targ
 	case errors.Is(err, observability.ErrSource):
 		err = errcode.New(errcode.PLATFORM002, err)
 	}
-	return stream, err
+	return stream, release, err
 }
 
 func (s *strictServer) getAppLogs(ctx context.Context, req server.GetAppLogsRequestObject) (server.GetAppLogsResponseObject, error) {
@@ -185,14 +200,14 @@ func (s *strictServer) getAppLogs(ctx context.Context, req server.GetAppLogsRequ
 	if contentType != observability.NDJSONContentType {
 		page = new(logPageAccess)
 	}
-	stream, err := s.openStream(ctx, target, observability.Request{
+	stream, release, err := s.openStream(ctx, target, observability.Request{
 		From: deref(p.From), Until: deref(p.Until), Limit: deref(p.Limit), Cursor: deref(p.Cursor), Follow: follow,
 	}, page)
 	if err != nil {
 		return nil, err
 	}
 	if contentType == observability.NDJSONContentType {
-		return streamResponse{ctx: ctx, stream: stream}, nil
+		return streamResponse{ctx: ctx, stream: stream, release: release}, nil
 	}
 	result, err := readLogPage(ctx, stream)
 	if err != nil {
@@ -222,10 +237,10 @@ func (s *strictServer) streamOperation(ctx context.Context, req server.StreamOpe
 	if deref(p.IncludeLogs) && target.Application == (work.ID{}) {
 		return nil, errcode.RES001
 	}
-	stream, err := s.openStream(ctx, target, observability.Request{
+	stream, release, err := s.openStream(ctx, target, observability.Request{
 		IncludeLogs: deref(p.IncludeLogs), Follow: true, From: deref(p.From), Until: deref(p.Until), Limit: deref(p.Limit), Cursor: deref(p.Cursor),
 	}, nil)
-	return streamResponse{ctx: ctx, stream: stream}, err
+	return streamResponse{ctx: ctx, stream: stream, release: release}, err
 }
 
 func preferredStreamType(values []string, jsonAllowed bool) string {
@@ -236,14 +251,16 @@ func preferredStreamType(values []string, jsonAllowed bool) string {
 }
 
 type streamResponse struct {
-	ctx    context.Context
-	stream *observability.Stream
+	ctx     context.Context
+	stream  *observability.Stream
+	release func()
 }
 
 func (s streamResponse) VisitGetAppLogsResponse(w http.ResponseWriter) error      { return s.write(w) }
 func (s streamResponse) VisitStreamOperationResponse(w http.ResponseWriter) error { return s.write(w) }
 
 func (s streamResponse) write(w http.ResponseWriter) error {
+	defer s.release()
 	controller := http.NewResponseController(w)
 	w.Header().Set("Content-Type", observability.NDJSONContentType)
 	w.WriteHeader(http.StatusOK)

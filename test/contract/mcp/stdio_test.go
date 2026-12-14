@@ -216,7 +216,8 @@ type toolDescription struct {
 		Properties map[string]json.RawMessage
 	}
 	OutputSchema struct{ Type string }
-	Annotations  struct{ ReadOnlyHint, DestructiveHint bool }
+	Description  string
+	Annotations  struct{ ReadOnlyHint, DestructiveHint, IdempotentHint bool }
 }
 
 func (w *wire) listTools() map[string]toolDescription {
@@ -329,7 +330,9 @@ func checkCatalog(t *testing.T, w *wire, names map[string]string) {
 	}
 	for name, tool := range tools {
 		read := names[name] == "read"
-		if tool.Annotations.ReadOnlyHint != read || tool.Annotations.DestructiveHint == read {
+		destructive := names[name] == "destructive" || name == "plan_apply"
+		if tool.Annotations.ReadOnlyHint != read || tool.Annotations.IdempotentHint != read ||
+			tool.Annotations.DestructiveHint != destructive || tool.Description == "" {
 			t.Errorf("%s 위험 등급의 도구 주석 불일치: %s", names[name], name)
 		}
 		for _, field := range []string{"scope", "Codename-Step-Up", "Codename-Confirmation", "follow"} {

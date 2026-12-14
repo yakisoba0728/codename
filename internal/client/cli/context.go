@@ -133,9 +133,9 @@ func (s *session) addContexts(ctx context.Context, root *cobra.Command) {
 		})
 	}
 	use := ensureCommand(root, "context use")
-	use.Args = func(_ *cobra.Command, args []string) error {
+	use.Args = func(cmd *cobra.Command, args []string) error {
 		if len(args) != 1 {
-			return issue(errcode.CLI001, "arguments", "")
+			return usageIssue(cmd)
 		}
 		return nil
 	}

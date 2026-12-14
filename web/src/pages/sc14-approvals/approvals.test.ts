@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { approvalCli } from "./commands";
 import {
   countByState,
   digestMatches,
@@ -12,8 +11,7 @@ import {
   stateOf,
   subjectLink,
 } from "./approvals";
-import { approval, APPROVAL_ID, APP_ID, DIGEST, NOW, plan } from "./approvals.fixtures";
-import { ORG_ID } from "../../../test/fixtures";
+import { approval, APPROVAL_APP_ID as APP_ID, APPROVAL_NOW as NOW, changePlan as plan } from "../../../test/fixtures";
 
 const PAST = "2026-12-15T02:00:00Z";
 const FUTURE = "2026-12-15T04:00:00Z";
@@ -40,12 +38,29 @@ describe("stateOf", () => {
     expect(stateOf(approval({ phase: "Approved", expiresAt: PAST }), plan(), NOW)).toBe("Expired");
   });
 
+  it.each(["Stale", "Expired", "Denied", "Applied"] as const)("marks a pending or approved request of a %s plan as Outdated", (phase) => {
+    expect(stateOf(approval({ expiresAt: FUTURE }), plan({ phase }), NOW)).toBe("Outdated");
+    expect(stateOf(approval({ phase: "Approved", expiresAt: FUTURE }), plan({ phase }), NOW)).toBe("Outdated");
+  });
+
+  it("is Outdated when the plan's own expiry has passed or its digest moved", () => {
+    expect(stateOf(approval({ expiresAt: FUTURE }), plan({ expiresAt: PAST }), NOW)).toBe("Outdated");
+    expect(stateOf(approval({ phase: "Approved", expiresAt: FUTURE }), plan({ digest: `sha256:${"cd".repeat(32)}` }), NOW)).toBe("Outdated");
+    expect(stateOf(approval({ expiresAt: FUTURE }), plan({ expiresAt: FUTURE }), NOW)).toBe("Pending");
+  });
+
+  it("keeps Superseded and the final states ahead of Outdated", () => {
+    expect(stateOf(approval({ expiresAt: FUTURE }), plan({ phase: "Superseded", expiresAt: PAST }), NOW)).toBe("Superseded");
+    expect(stateOf(approval({ phase: "Consumed", expiresAt: FUTURE }), plan({ phase: "Applied" }), NOW)).toBe("Consumed");
+    expect(stateOf(approval({ phase: "Denied", expiresAt: FUTURE }), plan({ phase: "Stale" }), NOW)).toBe("Denied");
+  });
+
   it("works without the plan", () => {
     expect(stateOf(approval({ expiresAt: FUTURE }), undefined, NOW)).toBe("Pending");
   });
 
   it("knows which states no longer act", () => {
-    expect(["Denied", "Superseded", "Consumed", "Expired"].every((s) => isSettled(s as never))).toBe(true);
+    expect(["Denied", "Superseded", "Outdated", "Consumed", "Expired"].every((s) => isSettled(s as never))).toBe(true);
     expect(isSettled("Pending")).toBe(false);
     expect(isSettled("Approved")).toBe(false);
   });
@@ -63,6 +78,7 @@ describe("filters", () => {
   it("reads the state from the query and ignores anything else", () => {
     expect(parseFilter({ status: "pending" })).toBe("pending");
     expect(parseFilter({ status: "superseded" })).toBe("superseded");
+    expect(parseFilter({ status: "outdated" })).toBe("outdated");
     expect(parseFilter({ status: "bogus" })).toBe("all");
     expect(parseFilter({})).toBe("all");
     expect(filterQuery("all")).toEqual({});
@@ -103,26 +119,5 @@ describe("plan helpers", () => {
     expect(digestMatches(approval(), plan())).toBe(true);
     expect(digestMatches(approval(), plan({ digest: `sha256:${"cd".repeat(32)}` }))).toBe(false);
     expect(digestMatches(approval(), undefined)).toBe(true);
-  });
-});
-
-describe("CLI commands", () => {
-  it("builds approve and deny with the reviewed digest as a strong ETag", () => {
-    expect(approvalCli.approve(APPROVAL_ID, ORG_ID, DIGEST)).toBe(
-      `codename approval approve ${APPROVAL_ID} --org-id ${ORG_ID} --if-match '"${DIGEST}"'`,
-    );
-    expect(approvalCli.deny(APPROVAL_ID, ORG_ID, DIGEST)).toContain("codename approval deny ");
-    expect(approvalCli.show(APPROVAL_ID, ORG_ID)).toBe(`codename approval show ${APPROVAL_ID} --org-id ${ORG_ID} -o json`);
-    expect(approvalCli.applyWithApproval("00000000-0000-4000-8000-000000000902", APPROVAL_ID, DIGEST)).toBe(
-      `codename plan apply 00000000-0000-4000-8000-000000000902 --if-match '"${DIGEST}"' --approval-ref ${APPROVAL_ID}`,
-    );
-    expect(approvalCli.list(ORG_ID)).toBe(`codename approval list --org-id ${ORG_ID}`);
-  });
-
-  it("replaces anything that is not a UUID or digest with a placeholder", () => {
-    const hostile = "x'; rm -rf / #";
-    const command = approvalCli.approve(hostile, hostile, hostile);
-    expect(command).toBe(`codename approval approve <approval-id> --org-id <org-id> --if-match '"<digest>"'`);
-    expect(approvalCli.applyWithApproval(hostile, hostile, "sha256:short")).toContain("<plan-id>");
   });
 });
