@@ -9,6 +9,10 @@ import (
 	"github.com/codename-dev/codename/internal/cp/webui"
 )
 
+// webUIRoutes are the only routes outside the OpenAPI exposure list: the
+// embedded bundle, on the management listener.
+var webUIRoutes = []routeKey{{http.MethodGet, "/"}, {http.MethodGet, "/assets/*"}}
+
 // mountWebUI serves the embedded web bundle (ruling web-ui-v02 R-2) on the
 // management listener only. It adds no listener: the bundle shares the
 // management router, behind the same origin check as the API, so a request for
@@ -27,7 +31,7 @@ func mountWebUI(mux *chi.Mux, origin middleware.Origin) error {
 			next(w, r)
 		})
 	}
-	mux.Method(http.MethodGet, "/", guarded(bundle.Index))
-	mux.Method(http.MethodGet, "/assets/*", guarded(bundle.Asset))
+	mux.Method(webUIRoutes[0].method, webUIRoutes[0].path, guarded(bundle.Index))
+	mux.Method(webUIRoutes[1].method, webUIRoutes[1].path, guarded(bundle.Asset))
 	return nil
 }

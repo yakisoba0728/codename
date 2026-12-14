@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -91,6 +92,13 @@ func assertRoutes(t *testing.T, router chi.Routes, operations map[routeKey]opera
 	seen := make(map[routeKey]bool)
 	err := chi.Walk(router, func(method, path string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		key := routeKey{method, path}
+		if slices.Contains(webUIRoutes, key) {
+			if listener != management {
+				t.Errorf("web UI route %s %s on listener %d", method, path, listener)
+			}
+			seen[key] = true
+			return nil
+		}
 		if op, exists := operations[key]; !exists || op.surface != listener {
 			t.Errorf("unlisted route %s %s on listener %d", method, path, listener)
 		}
@@ -99,6 +107,13 @@ func assertRoutes(t *testing.T, router chi.Routes, operations map[routeKey]opera
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if listener == management {
+		for _, key := range webUIRoutes {
+			if !seen[key] {
+				t.Errorf("missing web UI route %s %s", key.method, key.path)
+			}
+		}
 	}
 	for key, op := range operations {
 		if op.surface == listener && !seen[key] {
