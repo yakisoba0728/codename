@@ -106,6 +106,7 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 - `--wait` (the default) waits until the Operation finishes and prints the final `Operation`. `--no-wait` prints the accepted `Operation` immediately.
 - If `--timeout` (default 10 minutes) is exceeded, it leaves `E-CLI-002` (exit 6) and the Operation ID. Continue tracking with `codename operation wait <Operation ID>`.
+- With the default `table` output, waiting writes progress lines to stderr: one line with the Operation ID and the command to resume tracking when the wait starts, then one line per progress record with the elapsed time (`MM:SS`) and the phase (`Build step 2`). Consecutive identical phases collapse into one line, and skipped records are reported. There are no color codes or overwriting, and stdout and the exit code are unchanged. `-o json` and `-o yaml` keep stderr quiet too.
 - `operation wait -o ndjson` prints the progress record one line at a time. `-o json` and `-o yaml` print the one final Operation on success. If a hold event arrives, query the Operation again to check its current state.
 - If a `Failed` Operation has a registered error code, that code's exit value is used. For example, `E-BUILD-001` and `E-RUN-002` exit with 1. If there is no code or it is unknown, it exits with 8, and JSON and YAML print the received Operation as is.
 - `PartiallyApplied` and `Held` end with `E-WORK-002`, and `Cancelled` with `E-WORK-003` (exit 8).

@@ -158,6 +158,9 @@ var messages = map[string]translation{
 	"ui.saved-context":                                       {"Saved context", "저장 컨텍스트"},
 	"ui.strong-digest-of-the-reviewed-plan":                  {"Strong digest of the reviewed plan", "검토한 계획의 강한 digest"},
 	"ui.usage":                                               {"Usage", "사용법"},
+	"ui.waiting-for-operation":                               {"Waiting for operation %s. If interrupted, resume with: codename operation wait %s", "작업 %s 완료를 기다리는 중입니다. 중단되면 다음으로 이어서 추적하세요: codename operation wait %s"},
+	"ui.progress-step":                                       {"step %d", "단계 %d"},
+	"ui.progress-gap":                                        {"Some progress records were skipped", "일부 진행 기록을 건너뛰었습니다"},
 	"ui.wait-for-the-operation":                              {"Wait for the operation", "작업 완료 대기"},
 	"ui.warning-the-management-endpoint-is-publicly-exposed": {"Warning: the management endpoint is publicly exposed.", "경고: 관리 엔드포인트가 공개되어 있습니다."},
 }

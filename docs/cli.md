@@ -116,6 +116,7 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 - `--wait`(기본)는 작업이 끝날 때까지 기다리고 최종 `Operation`을 출력한다. `--no-wait`는 접수된 `Operation`을 바로 출력한다.
 - `--timeout`(기본 10분)을 넘기면 `E-CLI-002`(종료 6)와 작업 ID를 남긴다. `codename operation wait <작업 ID>`로 이어서 추적한다.
+- 기본 `table` 출력에서는 기다리는 동안 stderr에 진행 줄을 남긴다. 대기를 시작할 때 작업 ID와 이어서 추적하는 명령 한 줄을, 이후 진행 기록마다 경과 시간(`MM:SS`)·단계(`Build step 2`)를 한 줄씩 쓴다. 같은 단계가 반복되면 한 줄로 합치고 건너뛴 기록이 있으면 그 사실을 알린다. 색상 코드나 덧쓰기는 없고 stdout과 종료 코드는 그대로다. `-o json`·`-o yaml`은 stderr도 조용하다.
 - `operation wait -o ndjson`은 진행 기록을 한 줄씩 출력한다. `-o json`과 `-o yaml`은 성공 시 최종 작업 한 건을 출력한다. 보류 이벤트가 오면 작업을 다시 조회해 현재 상태를 확인한다.
 - `Failed`에 등록된 오류 코드가 있으면 그 코드의 종료 값을 사용한다. 예를 들어 `E-BUILD-001`·`E-RUN-002`는 종료 1이다. 코드가 없거나 알 수 없으면 종료 8이며 JSON·YAML은 받은 작업을 그대로 출력한다.
 - `PartiallyApplied`·`Held`는 `E-WORK-002`, `Cancelled`는 `E-WORK-003`으로 종료한다(종료 8).

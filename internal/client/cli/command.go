@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -61,6 +62,8 @@ type Options struct {
 	// Version overrides the module build version (linker-provided); empty or "dev" keeps the build info.
 	Version       string
 	ReadBuildInfo func() (*debug.BuildInfo, bool)
+	// Now supplies the wait clock for progress lines; nil uses time.Now.
+	Now func() time.Time
 }
 
 type Connection struct {
