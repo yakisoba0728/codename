@@ -74,3 +74,14 @@ func TestDockerVolumeCapabilityIsAdvertisedNotRequired(t *testing.T) {
 		}
 	}
 }
+
+func TestDockerTmpfsCapabilityIsAdvertisedNotRequired(t *testing.T) {
+	if !slices.Contains(DockerCompatibility().Capabilities, DockerTmpfsCapability) {
+		t.Fatal("tmpfs capability is not advertised")
+	}
+	for _, requirement := range DockerActions() {
+		if requirement.Capability == DockerTmpfsCapability {
+			t.Fatal("tmpfs must not become a required action capability")
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -146,7 +147,6 @@ func TestSignedDockerRevisionVolumes(t *testing.T) {
 		{"legacy application resource", func(w *workcodec.SignedEnvelope) {
 			ensure(w).ApplicationId = w.ResourceId
 		}},
-		{"tmpfs paths", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.TmpfsPaths = []string{"/tmp"} }},
 		{"environment network", func(w *workcodec.SignedEnvelope) {
 			ensure(w).EnvironmentNetwork = &workcodec.DockerEnvironmentNetwork{Alias: "db"}
 		}},
@@ -162,4 +162,54 @@ func TestSignedDockerRevisionVolumes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSignedDockerRevisionTmpfs(t *testing.T) {
+	binder, source := dockerBindingFixture(t)
+	own := binder.Target.TargetID.String()
+	declare := func(w *workcodec.SignedEnvelope, paths ...string) {
+		input := w.Input.GetEnsureRevision()
+		input.Settings = &workcodec.WorkloadSettings{Availability: "stateful", TmpfsPaths: paths}
+		input.Volumes = []*workcodec.DockerVolumeMount{{ClaimId: (work.ID{30}).String(), MountPath: "/var/lib/postgresql/data", PinnedTargetId: own}}
+	}
+	declare(source, "/tmp", "/run/postgresql")
+	digestFixture(t, source)
+	bound, err := binder.Bind(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := bound.Action().(runtime.DockerAction).Placement().Docker.Tmpfs; !slices.Equal(got, []string{"/run/postgresql", "/tmp"}) {
+		t.Fatalf("tmpfs paths not projected sorted: %q", got)
+	}
+	for name, paths := range map[string][]string{
+		"root":             {"/"},
+		"proc":             {"/proc/x"},
+		"secret dir":       {runtime.WorkloadSecretDir},
+		"under secret dir": {runtime.WorkloadSecretDir + "/a"},
+		"entrypoint":       {runtime.WorkloadEntrypoint},
+		"traversal":        {"../tmp"},
+		"unclean":          {"/tmp/"},
+		"five":             {"/a", "/b", "/c", "/d", "/e"},
+		"nested":           {"/tmp", "/tmp/x"},
+		"volume":           {"/var/lib/postgresql/data"},
+		"under volume":     {"/var/lib/postgresql/data/pg_wal"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wire := workcodec.Clone(source)
+			declare(wire, paths...)
+			digestFixture(t, wire)
+			if _, err := binder.Bind(t.Context(), wire); !errors.Is(err, workcodec.ErrWorkDenied) {
+				t.Fatalf("invalid tmpfs set %q accepted: %v", paths, err)
+			}
+		})
+	}
+	t.Run("legacy application resource", func(t *testing.T) {
+		wire, legacy := workcodec.Clone(source), binder
+		wire.Input.GetEnsureRevision().ApplicationId = wire.ResourceId
+		legacy.LegacyApplicationResource = true
+		digestFixture(t, wire)
+		if _, err := legacy.Bind(t.Context(), wire); !errors.Is(err, workcodec.ErrWorkDenied) {
+			t.Fatalf("legacy resource accepted tmpfs: %v", err)
+		}
+	})
 }
