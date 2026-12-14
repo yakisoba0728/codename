@@ -1,19 +1,22 @@
 import { Inbox, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/ui/empty";
+import { cn } from "@/lib/utils";
 import { Command } from "./Command";
 
 interface Props {
   children: ReactNode;
   /** The CLI command that gets the operator out of the empty state. */
-  command?: string;
+  command?: string | undefined;
   icon?: LucideIcon;
+  /** Inside a section card: no frame of its own and less padding. */
+  compact?: boolean;
 }
 
 /** Shown when a list is empty: say why, and what to do next (final/05 §1). */
-export function EmptyState({ children, command, icon: Icon = Inbox }: Props) {
+export function EmptyState({ children, command, icon: Icon = Inbox, compact = false }: Props) {
   return (
-    <Empty className="border bg-card/40 md:p-10">
+    <Empty className={cn(compact ? "gap-4 p-4 md:p-6" : "border bg-card/40 md:p-10")}>
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <Icon />

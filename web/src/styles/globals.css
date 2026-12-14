@@ -84,7 +84,10 @@
   --font-sans:
     "Pretendard Variable", ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR",
     "Malgun Gothic", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* Monospace fonts carry no Hangul; the bundled Pretendard fills those glyphs in before the generic family. */
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "Pretendard Variable", "Apple SD Gothic Neo",
+    "Noto Sans KR", "Malgun Gothic", monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

@@ -38,6 +38,7 @@ const baseKo = {
   "app.switchOrganization": "조직 전환",
   "app.orgsPartial": "조직이 많아 앞쪽 일부만 보입니다.",
   "app.readOnlyNote": "웹 v0.2는 조회 전용입니다. 변경은 CLI·MCP의 계획 → 검토 → 적용으로 합니다.",
+  "app.backTo": "상위 화면:",
 
   "nav.overview": "개요",
   "nav.projects": "프로젝트",
@@ -146,10 +147,11 @@ const baseKo = {
   "setup.afterLogin": "로그인한 뒤에는 화면 위쪽의 관리 접속 상태 표지와 개요에서 설치·접속 상태를 확인합니다.",
   "setup.signIn": "로그인으로 이동",
 
-  "stub.notImplemented": "이 화면은 아직 구현하지 않았습니다.",
-  "stub.title": "준비 중인 화면",
-  "stub.spec": "명세",
-  "stub.operations": "부를 작업",
+  "conditions.colType": "유형",
+  "conditions.colStatus": "값",
+  "conditions.colReason": "이유",
+  "conditions.colMessage": "메시지",
+  "conditions.colChanged": "변경 시각",
 
   "notFound.body": "주소에 해당하는 화면이 없습니다.",
   "notFound.home": "개요로 이동",
@@ -180,6 +182,7 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "app.switchOrganization": "Switch organization",
   "app.orgsPartial": "There are many organizations; only the first ones are listed.",
   "app.readOnlyNote": "The v0.2 web UI is read-only. Changes go through CLI or MCP plan → review → apply.",
+  "app.backTo": "Back to",
 
   "nav.overview": "Overview",
   "nav.projects": "Projects",
@@ -290,10 +293,11 @@ const baseEn: Record<keyof typeof baseKo, string> = {
     "After signing in, the management access indicator at the top and the overview show the installation and access status.",
   "setup.signIn": "Go to sign in",
 
-  "stub.notImplemented": "This screen is not implemented yet.",
-  "stub.title": "Screen in progress",
-  "stub.spec": "Specification",
-  "stub.operations": "Operations to call",
+  "conditions.colType": "Type",
+  "conditions.colStatus": "Status",
+  "conditions.colReason": "Reason",
+  "conditions.colMessage": "Message",
+  "conditions.colChanged": "Changed",
 
   "notFound.body": "No screen matches this address.",
   "notFound.home": "Go to overview",
