@@ -3,7 +3,7 @@
 // destinations and last verification. A restore goes to a new location and
 // needs local re-trust on the install host, so it is guidance and commands,
 // never a button.
-import { Database, DatabaseBackup, HardDrive, ListChecks, RotateCcw, Server, ShieldCheck } from "lucide-react";
+import { ArchiveRestore, Database, DatabaseBackup, HardDrive, ListChecks, RotateCcw, Server, ShieldCheck } from "lucide-react";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -61,7 +61,7 @@ export function BackupsPage({ query }: PageProps<"backups">) {
       <PageHeader
         title={t("screen.backups")}
         screen="SC-13"
-        icon={DatabaseBackup}
+        icon={ArchiveRestore}
         description={t("backups.description")}
         actions={<RefreshButton onClick={data.reload} />}
       />

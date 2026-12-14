@@ -3,7 +3,7 @@
 // is enabled and its last delivery. The summary has no destination URL or
 // credential, so none is shown. Setting up a channel and sending a test are
 // CLI commands, shown as next steps.
-import { Bell, BellOff, HeartPulse, TerminalSquare } from "lucide-react";
+import { Bell, BellOff, BellRing, HeartPulse, TerminalSquare } from "lucide-react";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -44,7 +44,7 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
     <>
       <PageHeader
         title={t("screen.notifications")}
-        icon={Bell}
+        icon={BellRing}
         description={t("notifications.description")}
         actions={<RefreshButton onClick={channels.reload} />}
       />

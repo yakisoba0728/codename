@@ -53,7 +53,7 @@ export function ApprovalPage({ params }: PageProps<"approval">) {
         title={loaded ? <UntrustedText text={loaded.approval.metadata.name} source="approval" /> : t("screen.approval")}
         badges={state ? <PhaseBadge phase={state} /> : null}
         screen="SC-14"
-        icon={KeyRound}
+        icon={ClipboardCheck}
         description={t("approval.description")}
         back={{ to: { name: "approvals", params: { org } }, label: t("approval.back") }}
         actions={<RefreshButton onClick={detail.reload} />}

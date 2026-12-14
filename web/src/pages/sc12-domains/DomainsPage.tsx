@@ -79,18 +79,18 @@ export function DomainsPage({ params, query }: PageProps<"domains">) {
           const selected = selectRoute(sorted, query.route);
           return (
             <>
-              <NextSteps label={t("domains.nextTitle")}>
-                <NextStep command={domainCli.routeSet(scope)}>{t("domains.nextSet")}</NextStep>
-                <NextStep command={cli.planApply()}>{t("domains.nextApply")}</NextStep>
-                {selected ? (
-                  <NextStep command={domainCli.routeVerify(selected.metadata.uid, scope)}>{t("domains.nextVerify")}</NextStep>
-                ) : null}
-              </NextSteps>
               {data.routes.complete ? null : (
                 <PartialNote>{t("app.partialCount", { count: formatNumber(data.routes.items.length) })}</PartialNote>
               )}
               <RoutesTable params={params} view={data} routes={sorted} selected={selected} now={now} />
               {selected ? <RouteDetail params={params} view={data} route={selected} now={now} /> : null}
+              <NextSteps label={t("domains.nextTitle")}>
+                {selected ? (
+                  <NextStep command={domainCli.routeVerify(selected.metadata.uid, scope)}>{t("domains.nextVerify")}</NextStep>
+                ) : null}
+                <NextStep command={domainCli.routeSet(scope)}>{t("domains.nextSet")}</NextStep>
+                <NextStep command={cli.planApply()}>{t("domains.nextApply")}</NextStep>
+              </NextSteps>
             </>
           );
         }}

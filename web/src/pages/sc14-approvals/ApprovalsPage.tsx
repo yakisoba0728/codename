@@ -4,7 +4,7 @@
 // approving and denying are CLI actions, so the page shows the command on the
 // request's own screen. An approval is never shown as "executed"; the
 // operation of the applied plan is linked instead (D-044, D-046).
-import { Inbox, KeyRound } from "lucide-react";
+import { ClipboardCheck, Inbox } from "lucide-react";
 import { useId } from "react";
 import type { PageProps } from "@/app/page";
 import { useAppContext } from "@/app/AppContext";
@@ -57,7 +57,7 @@ export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
       <PageHeader
         title={t("screen.approvals")}
         screen="SC-14"
-        icon={KeyRound}
+        icon={ClipboardCheck}
         description={t("approvals.description")}
         actions={<RefreshButton onClick={list.reload} />}
       />
@@ -136,7 +136,7 @@ function ApprovalTable({ org, rows, filter, now }: { org: string; rows: readonly
     );
   }
   return (
-    <Section icon={KeyRound} title={t("approvals.tableTitle")} description={t("approvals.tableHint")} count={rows.length} flush>
+    <Section icon={ClipboardCheck} title={t("approvals.tableTitle")} description={t("approvals.tableHint")} count={rows.length} flush>
       <DataTable
         caption={t("approvals.tableTitle")}
         minWidth="min-w-[64rem]"
