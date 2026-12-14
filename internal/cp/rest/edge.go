@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/codename-dev/codename/internal/cp/rest/internal/paging"
+	"github.com/codename-dev/codename/internal/cp/rest/pagination"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -95,7 +96,8 @@ const edgeCursorPayloadSize = 16 + len(work.ID{})
 
 func (s *EdgeServices) cursorMAC(action model.Action, query ports.EdgeQuery, data []byte) []byte {
 	mac := hmac.New(sha256.New, s.CursorKey[:])
-	_, _ = mac.Write([]byte("codename/edge-inventory/v1/" + action + "\x00"))
+	pagination.WriteField(mac, "codename/edge-inventory/v1")
+	pagination.WriteField(mac, action)
 	ref := query.Scope.Ref()
 	for _, id := range []work.ID{ref.InstallationID, ref.OrganizationID, ref.ProjectID, ref.EnvironmentID,
 		work.ID(query.Scope.Subject().ID()), query.Application, query.Group} {
@@ -105,7 +107,7 @@ func (s *EdgeServices) cursorMAC(action model.Action, query ports.EdgeQuery, dat
 	_, _ = mac.Write(data)
 	if query.Service != nil {
 		_, _ = mac.Write([]byte{1})
-		_, _ = mac.Write([]byte(*query.Service))
+		pagination.WriteField(mac, *query.Service)
 	}
 	return mac.Sum(nil)
 }

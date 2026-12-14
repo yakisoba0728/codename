@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codename-dev/codename/internal/cp/rest/pagination"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -49,7 +50,7 @@ func TestReleaseCursorPreservesSignedMicrosecondEncoding(t *testing.T) {
 
 func legacyReleaseCursor(service Service, action model.Action, query ports.ReleaseQuery, legacy []byte) string {
 	mac := hmac.New(sha256.New, service.cursorKey[:])
-	_, _ = mac.Write([]byte("codename/release-history/v1/" + action))
+	pagination.WriteField(mac, "codename/release-history/v1/"+string(action))
 	ref := query.Scope.Ref()
 	for _, value := range []work.ID{ref.InstallationID, ref.OrganizationID, ref.ProjectID, ref.EnvironmentID,
 		query.Application, work.ID(query.Scope.Subject().ID())} {

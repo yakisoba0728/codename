@@ -104,3 +104,26 @@ func TestFleetAssignmentShowsEdgeDeficit(t *testing.T) {
 		t.Fatalf("a retired slot showed %v %v", view.Status.Phase, view.Status.Conditions)
 	}
 }
+
+func TestFleetCursorRejectsCoordinatedRuntimeRoleShift(t *testing.T) {
+	now := time.Unix(1000, 0)
+	f := Fleet{CursorKey: work.Digest{1}, Now: func() time.Time { return now }}
+	principal, err := model.NewSubject(model.SubjectID{1}, model.SubjectHuman)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := model.NewTenantScope(principal, work.ScopeOrganization,
+		model.ScopeRef{InstallationID: work.ID{2}, OrganizationID: work.ID{3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued := ports.FleetQuery{Scope: scope, Runtime: "a", Role: "\x00b"}
+	shifted := ports.FleetQuery{Scope: scope, Runtime: "a\x00", Role: "b"}
+	if string(f.cursorMAC("listServer", issued, nil)) == string(f.cursorMAC("listServer", shifted, nil)) {
+		t.Fatal("runtime/role field boundary is ambiguous: distinct queries share a cursor MAC")
+	}
+	token := f.encodeCursor("listServer", issued, work.ID{5})
+	if _, err := f.decodeCursor("listServer", shifted, token); !errors.Is(err, errcode.REQ002) {
+		t.Fatalf("cursor accepted under a shifted runtime/role binding: %v", err)
+	}
+}

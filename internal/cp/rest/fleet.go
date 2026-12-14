@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/codename-dev/codename/internal/cp/rest/pagination"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -92,14 +93,16 @@ func fleetQuery(ctx context.Context, f *Fleet, action model.Action, input fleetR
 
 func (f *Fleet) cursorMAC(action model.Action, query ports.FleetQuery, data []byte) []byte {
 	mac := hmac.New(sha256.New, f.CursorKey[:])
-	_, _ = mac.Write([]byte("codename/fleet/v1/" + action))
+	pagination.WriteField(mac, "codename/fleet/v1")
+	pagination.WriteField(mac, action)
 	ref := query.Scope.Ref()
 	for _, id := range []work.ID{ref.InstallationID, ref.OrganizationID, ref.ProjectID, ref.EnvironmentID,
 		work.ID(query.Scope.Subject().ID()), query.Group, query.Target} {
 		_, _ = mac.Write(id[:])
 	}
 	_, _ = mac.Write([]byte{byte(query.Scope.Subject().Kind())})
-	_, _ = mac.Write([]byte(query.Runtime + "\x00" + query.Role))
+	pagination.WriteField(mac, query.Runtime)
+	pagination.WriteField(mac, query.Role)
 	_, _ = mac.Write(data)
 	return mac.Sum(nil)
 }
