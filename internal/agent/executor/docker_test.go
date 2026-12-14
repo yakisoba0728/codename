@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	agentv1 "github.com/codename-dev/codename/internal/gen/agent/v1"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/workcodec"
@@ -61,7 +62,8 @@ func TestSignedDockerRevisionRejectsRuntimeVersionSubstitution(t *testing.T) {
 	}
 }
 
-func TestSignedDockerRevisionBinding(t *testing.T) {
+func dockerBindingFixture(t *testing.T) (DockerRevisionBinder, *workcodec.SignedEnvelope) {
+	t.Helper()
 	cluster, source := clusterRevisionFixture(t)
 	cluster.Target.Kind = work.RuntimeDocker
 	source.TargetKind, source.Role = workcodec.ServerTarget, workcodec.WorkloadRole
@@ -73,6 +75,11 @@ func TestSignedDockerRevisionBinding(t *testing.T) {
 	ensure.Settings = nil
 	binder := DockerRevisionBinder{Target: cluster.Target, Installation: cluster.Installation, Verify: acceptFixtureSignature}
 	digestFixture(t, source)
+	return binder, source
+}
+
+func TestSignedDockerRevisionBinding(t *testing.T) {
+	binder, source := dockerBindingFixture(t)
 	envelope, err := binder.Bind(t.Context(), source)
 	if err != nil {
 		t.Fatal(err)
@@ -100,6 +107,59 @@ func TestSignedDockerRevisionBinding(t *testing.T) {
 			digestFixture(t, wire)
 			if _, err := binder.Bind(t.Context(), wire); !errors.Is(err, workcodec.ErrWorkDenied) {
 				t.Fatalf("unsuitable Docker work accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestSignedDockerRevisionVolumes(t *testing.T) {
+	binder, source := dockerBindingFixture(t)
+	own := binder.Target.TargetID.String()
+	stateful := func(w *workcodec.SignedEnvelope) {
+		w.Input.GetEnsureRevision().Settings = &agentv1.WorkloadSettings{Availability: "stateful"}
+		w.Input.GetEnsureRevision().Volumes = []*agentv1.VolumeMount{{ClaimId: (work.ID{30}).String(), MountPath: "/data", PinnedTargetId: own}}
+	}
+	stateful(source)
+	digestFixture(t, source)
+	bound, err := binder.Bind(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := bound.Action().(runtime.DockerAction).Placement().Docker
+	if spec.Availability != "stateful" || len(spec.Volumes) != 1 || spec.Volumes[0] != (runtime.DockerVolume{
+		ClaimID: work.ID{30}, PinnedTargetID: binder.Target.TargetID, MountPath: "/data"}) {
+		t.Fatalf("incorrect volume projection: %+v", spec)
+	}
+	ensure := func(w *workcodec.SignedEnvelope) *agentv1.EnsureRevision { return w.Input.GetEnsureRevision() }
+	for _, tc := range []struct {
+		name   string
+		mutate func(*workcodec.SignedEnvelope)
+	}{
+		{"other target", func(w *workcodec.SignedEnvelope) { ensure(w).Volumes[0].PinnedTargetId = (work.ID{99}).String() }},
+		{"empty pinned target", func(w *workcodec.SignedEnvelope) { ensure(w).Volumes[0].PinnedTargetId = "" }},
+		{"read only", func(w *workcodec.SignedEnvelope) { ensure(w).Volumes[0].ReadOnly = true }},
+		{"replicated", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.Availability = "replicated" }},
+		{"no availability", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.Availability = "" }},
+		{"same claim twice", func(w *workcodec.SignedEnvelope) {
+			ensure(w).Volumes = append(ensure(w).Volumes, &agentv1.VolumeMount{ClaimId: (work.ID{30}).String(), MountPath: "/other", PinnedTargetId: own})
+		}},
+		{"reserved mount path", func(w *workcodec.SignedEnvelope) { ensure(w).Volumes[0].MountPath = "/proc/x" }},
+		{"legacy application resource", func(w *workcodec.SignedEnvelope) {
+			ensure(w).ApplicationId = w.ResourceId
+		}},
+		{"tmpfs paths", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.TmpfsPaths = []string{"/tmp"} }},
+		{"environment network", func(w *workcodec.SignedEnvelope) {
+			ensure(w).EnvironmentNetwork = &agentv1.EnvironmentNetwork{Alias: "db"}
+		}},
+		{"unknown availability", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.Availability = "bogus" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire, denier := workcodec.Clone(source), binder
+			tc.mutate(wire)
+			denier.LegacyApplicationResource = tc.name == "legacy application resource"
+			digestFixture(t, wire)
+			if _, err := denier.Bind(t.Context(), wire); !errors.Is(err, workcodec.ErrWorkDenied) {
+				t.Fatalf("unsuitable volume work accepted: %v", err)
 			}
 		})
 	}
