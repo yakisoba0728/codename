@@ -1,0 +1,25 @@
+import { createContext, useContext } from "react";
+import type { ApiClient } from "../api/client";
+import type { AccessStatus, Organization, SessionStatus } from "../api/types";
+
+/** What every signed-in screen can read. Use useAppContext(). */
+export interface AppContextValue {
+  client: ApiClient;
+  session: SessionStatus;
+  /** getAccess, refreshed on every navigation (SEC-REQ-028 indicator). */
+  access: AccessStatus;
+  orgs: readonly Organization[];
+  /** False when the organization list was longer than the shell reads. */
+  orgsComplete: boolean;
+  /** The organization in the route, else the last one visited, else the first. */
+  currentOrg: Organization | undefined;
+  signOut: () => void;
+}
+
+export const AppContext = createContext<AppContextValue | null>(null);
+
+export function useAppContext(): AppContextValue {
+  const value = useContext(AppContext);
+  if (value === null) throw new Error("useAppContext outside a signed-in shell");
+  return value;
+}

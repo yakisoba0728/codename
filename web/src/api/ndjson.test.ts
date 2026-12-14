@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { ApiError } from "./errors";
+import { readNdjson, readStreamRecords } from "./ndjson";
+
+/** A byte stream that delivers the given pieces as separate chunks. */
+function chunks(...pieces: string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    start(controller) {
+      for (const piece of pieces) controller.enqueue(encoder.encode(piece));
+      controller.close();
+    },
+  });
+}
+
+async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
+  const out: T[] = [];
+  for await (const item of iterable) out.push(item);
+  return out;
+}
+
+const end = '{"kind":"end","at":"2026-12-14T00:00:00Z","reason":"complete"}\n';
+
+describe("NDJSON reader", () => {
+  it("joins records split across chunks and skips blank lines", async () => {
+    const values = await collect(readNdjson(chunks('{"a":', "1}\n\n", '{"b":2}\n')));
+    expect(values).toEqual([{ a: 1 }, { b: 2 }]);
+  });
+
+  it("decodes UTF-8 split inside a character", async () => {
+    const bytes = new TextEncoder().encode('{"t":"한"}\n');
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, 7));
+        controller.enqueue(bytes.slice(7));
+        controller.close();
+      },
+    });
+    expect(await collect(readNdjson(stream))).toEqual([{ t: "한" }]);
+  });
+
+  it("drops a final record that is not terminated by LF", async () => {
+    expect(await collect(readNdjson(chunks('{"a":1}\n{"b":')))).toEqual([{ a: 1 }]);
+  });
+
+  it("rejects malformed JSON and over-long lines", async () => {
+    await expect(collect(readNdjson(chunks("not json\n")))).rejects.toMatchObject({ kind: "protocol" });
+    await expect(collect(readNdjson(chunks("x".repeat(20)), 10))).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("yields stream records through the end record and ignores unknown kinds", async () => {
+    const records = await collect(
+      readStreamRecords(
+        chunks(
+          '{"kind":"heartbeat","at":"2026-12-14T00:00:00Z"}\n',
+          '{"kind":"future-kind","at":"2026-12-14T00:00:00Z"}\n',
+          end,
+          '{"kind":"heartbeat","at":"2026-12-14T00:00:09Z"}\n',
+        ),
+      ),
+    );
+    expect(records.map((r) => r.kind)).toEqual(["heartbeat", "end"]);
+  });
+
+  it("fails when the stream closes without an end record", async () => {
+    await expect(
+      collect(readStreamRecords(chunks('{"kind":"heartbeat","at":"2026-12-14T00:00:00Z"}\n'))),
+    ).rejects.toMatchObject({ kind: "protocol", message: "stream closed before its end record" });
+  });
+
+  it("cancels the body when the consumer stops early", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"kind":"heartbeat","at":"2026-12-14T00:00:00Z"}\n'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    for await (const record of readStreamRecords(stream)) {
+      expect(record.kind).toBe("heartbeat");
+      break;
+    }
+    expect(cancelled).toBe(true);
+  });
+});
