@@ -61,7 +61,7 @@ draft 여부는 보지 않는다. 포크 PR은 접수 단계와 다시 읽은 �
 이 단계에서 구현한 것은 도메인 핵심(`internal/domain/supply/preview`), `pull_request` 배달 검증(`supply.VerifyGitHubPullRequest`), PR 다시 읽기(`github.Client.PullRequest`)다. 수신 경로는 아직 `pull_request` 이벤트를 받지 않는다. 다음은 순서대로 남는다.
 
 1. REST 수신이 `pull_request` 이벤트를 받고 배달 inbox에 기록한다(계약은 추가만).
-2. 프리뷰 그룹·PR 상태 표와 세대 라벨(이관, RLS, 권한 표), PR별 잠금 안의 다시 읽기.
+2. 프리뷰 그룹·PR 상태 표와 세대 라벨(이관, RLS, 권한 표). PR별 조회 펜스를 받고 다시 읽은 뒤 그 펜스로 `Policy.Observe`·`Admits`를 적용하고 의도를 같은 거래에서 큐에 넣는다.
 3. worker가 배포·정리 의도를 기존 배포 계획·적용 경로로 실행한다. 프리뷰 전용 변수 범위(`F-PRV-006`)와 운영 값 상속 0건 시험.
 4. TTL 타이머, 용량 한도 설정, 정리 뒤 주소·발급물 회수(`F-PRV-008`).
 5. `listPreview`·`planPreviewRevoke`와 D-070 증표·에지 집행(`F-PRV-007`).
