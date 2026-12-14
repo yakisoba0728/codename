@@ -21,6 +21,7 @@ v0.2 웹 1차(설치·서버·앱·배포·로그)의 React 앱이다. 조회 �
 $ cd web
 $ npm ci --ignore-scripts
 $ npm run dev          # 개발 서버(127.0.0.1:5173), /api를 CP로 프록시
+$ npm run dev:mock     # 같은 개발 서버, /api를 CP 없이 목 데이터로 응답(아래 「개발용 목 API」)
 $ npm run check        # 생성 타입 차이, 라이선스, 소스 규칙, tsc, vitest
 $ npm run build        # dist/ 출하 번들, 라이선스 고지 파일, 산출물 검사(check-dist)
 $ npm run generate     # api/openapi/openapi.yaml → src/api/schema.d.ts
@@ -53,12 +54,92 @@ CI의 `web` 잡도 같은 명령을 돈다. 추가로 다시 빌드해 두 결�
 - **코드 수정.** React Fast Refresh 플러그인은 쓰지 않는다. 대신 `main.tsx`가 수정된 모듈 아래의 앱을 다시 그린다. 세션 객체는 React 밖에 있으므로 로그인이 유지되고, 화면 상태만 초기화된다.
 - **출하 빌드.** 쿠키 세션만 쓴다(`src/session/cookie.ts`). `finishLogin`에 `sessionTransport: cookie`를 보내고, 응답의 `csrfToken`을 상태 변경 요청의 `X-CSRF-Token`으로 보낸다. 이 필드들은 아직 OpenAPI에 없다(R-6 1, `src/api/pending-contract.ts`). 그래서 지금 CP에서는 출하 빌드로 로그인할 수 없다.
 
+## 개발용 목 API
+
+CP 없이 화면을 만들고 볼 때 쓴다. `npm run dev:mock`(`vite --mode mock`)은 같은 개발 서버를 띄우되, `/api/v1/*`를 프록시하지 않고 `dev/mock`의 메모리 데이터로 응답한다. `npm run dev`(CP 프록시)는 그대로다.
+
+```console
+$ cd web
+$ npm run dev:mock                                   # http://127.0.0.1:5173/
+$ npm run dev:mock -- --host 0.0.0.0                 # 다른 기기에서 볼 때
+$ CODENAME_MOCK_SCENARIO="latency=800&exposure=public" npm run dev:mock
+```
+
+- **로그인.** 계정·비밀번호·TOTP는 아무 값이나 된다. 오류 화면을 보려면 비밀번호 `wrong`, TOTP `000000`을 넣는다(`E-AUTH-001`). 세션은 개발 Bearer(`mock-session-…`)이고, 새로 고치면 다시 로그인한다.
+- **계약.** 경로·쿼리·페이지 넘김(`pageSize` 1~100, `pageToken`/`nextPageToken`, 목록·필터에 묶인 토큰, 다른 목록의 토큰은 `E-REQ-002`)·응답 본문·problem+json(`type`·`title`·`code`·`requestId`·`retryable`, 401의 `WWW-Authenticate`, 429·503의 `Retry-After`)·NDJSON(LF로 끝나는 `StreamRecord`, `end` 레코드)을 OpenAPI대로 따른다. 없는 대상과 목에 없는 작업은 404 `E-RES-001`이다.
+- **고쳐도 끊기지 않는다.** `dev/mock`을 고치면 Vite가 서버를 다시 띄운다. 목이 발급한 토큰은 재시작 뒤에도 받으므로 로그인이 유지된다. 시나리오는 시작값으로 돌아간다.
+- **출하되지 않는다.** `vite.config.ts`가 mock 모드의 `vite serve`에서만 `dev/mock/plugin.ts`를 불러온다. `src/`·`test/`에서 `dev/mock`을 가져오면 `check-source`가, 번들에 들어가면 번들 가드와 `check-dist`가 실패한다.
+
+### 목이 답하는 작업
+
+| 묶음 | 작업 |
+|---|---|
+| 세션·접속 | `startLogin`, `finishLogin`, `logout`, `getSession`, `getAccess` |
+| 조직·프로젝트·환경 | `listOrg`, `getOrg`, `listProject`, `getProject`, `listEnv`, `getEnv` |
+| 인벤토리 | `listServer`(`role`·`runtime`·`groupRef`), `getServer`, `listCluster`, `getCluster`, `listTarget`, `getTarget`, `listPlacementGroup`, `getPlacementGroup`, `listAssignment`, `getAssignment` |
+| 앱 | `listApp`, `getApp`, `listRevision`, `getRevision`, `listRelease`, `getRelease`, `listRoute`, `getRoute` |
+| 작업·로그·계획 | `listOperations`(`organizationRef`·`projectRef`·`environmentRef`·`applicationRef`·`targetRef`·`phase`·`from`·`until`), `getOperation`, `streamOperation`(NDJSON, `cursor`·`includeLogs`·`limit`), `getAppLogs`(JSON 또는 NDJSON, `service`·`from`·`until`·`limit`·`cursor`·`follow`), `getChangePlan` |
+
+### 데모 데이터
+
+ID는 `00000000-0000-4000-8000-000000000<종류><번호>` 꼴이다. 종류 한 자리는 조직 `0`, 서버 `1`, 클러스터 `2`, 프로젝트 `3`, 환경 `4`, 앱 `5`, 리비전 `6`, 릴리스 `7`, 작업 `8`, 변경 계획 `9`다(`dev/mock/fixtures.ts`의 `KINDS`·`ID`). 아래 표는 끝 세 자리만 적는다.
+
+| 대상 | 내용 |
+|---|---|
+| 조직 | `0a1` hanbit-labs(데이터 전부), `0a2` sandbox(빈 조직: 빈 상태) |
+| 서버 | `101`~`103` Ready(workload·builder, workload, edge), `104` Degraded(디스크), `105` Unknown, `106` Pending, `107` Lost, `108` Decommissioned |
+| 클러스터 | `201` prod-k3s Ready, `202` staging-k3s Progressing, `203` analytics-k8s Degraded |
+| 프로젝트·환경 | `301` storefront(`401` production, `402` staging), `302` internal-tools(`403` production, `404` staging), `303` batch-jobs(`405` production, 앱 없음) |
+| 앱 | `501` web Ready, `502` api Progressing(배포 중), `503` admin Degraded(OOMKilled), `504`·`505` staging의 web·api(`505`는 마지막 배포가 빌드 실패), `506` wiki, `507` status-page Mixed, `508` wiki Pending(첫 배포 전) |
+| 작업 | `801` Shift(진행 중: 스트림이 열린 채 줄이 이어진다), `802` Succeeded, `803` Failed(`E-BUILD-001`), `804` RetryWait, `806` Queued, `807` PartiallyApplied, `808` Cancelled |
+| 변경 계획 | `901` Applied(`801`의 계획), `902` AwaitingApproval(`508`의 첫 배포), `903` Expired(파괴적 서버 제거), `904` Planned(도메인 소유권 TXT) |
+| 로그 | 앱마다 간격·서비스가 다르다. `503`에는 여러 줄·잘린 줄·가린 값·HTML/URL처럼 보이는 줄, `505`에는 관측 공백(`gap`)이 있다 |
+
+예: SC-03 `#/orgs/00000000-0000-4000-8000-0000000000a1/projects/00000000-0000-4000-8000-000000000301/envs/00000000-0000-4000-8000-000000000401/apps/00000000-0000-4000-8000-000000000502`, SC-05 `#/operations/00000000-0000-4000-8000-000000000801`, SC-08 `#/change-plans/00000000-0000-4000-8000-000000000902`.
+
+### 시나리오 전환
+
+화면이 처리할 상태를 코드 수정 없이 고른다. 실행 중인 목은 브라우저나 `curl`로 `/__mock/scenario?키=값&…`을 열어 바꾸고, 앱을 새로 고친다. `/__mock/scenario`는 지금 값과 도움말을, `?reset`은 시작값을 돌려준다. 시작값은 같은 형식의 `CODENAME_MOCK_SCENARIO`로 준다.
+
+| 키 | 값 | 보는 상태 |
+|---|---|---|
+| `latency` | 밀리초(기본 120) | 모든 `/api/v1` 응답 지연 |
+| `slow`, `slowMs` | operationId 목록 또는 `*`, 밀리초(기본 3000) | 한 화면의 로딩 |
+| `empty` | 목록 operationId 목록 또는 `*` | 빈 상태(`getAppLogs`는 레코드 없음) |
+| `fail`, `failCode` | operationId 목록 또는 `*`, 코드(기본 `E-PLATFORM-002` 503 재시도 가능) | 오류 카드·다시 시도. `E-PLATFORM-001`·`E-AUTH-002`·`E-RES-001`·`E-AUTH-004`·`E-AUTH-001`(로그아웃됨) 등 |
+| `exposure` | `private`(기본) · `public` | 공개 상태 표지, 로그인 응답의 `publicExposure` |
+| `alerts` | `write-lock`, `recovery`, `upgrade`, `evaluation`(쉼표) 또는 `none` | 인스턴스 알림 띠 |
+| `pageCap` | 1~100, 0은 제한 없음 | 작은 페이지로 `nextPageToken`·`collectPages` 확인 |
+| `streamSec` | 초(기본 300, 계약값) | NDJSON 연결 상한 뒤 `end{reason: deadline}`과 재연결 |
+
+```console
+$ curl 'http://127.0.0.1:5173/__mock/scenario?fail=listServer,listCluster'
+$ curl 'http://127.0.0.1:5173/__mock/scenario?empty=*&exposure=public&alerts=write-lock'
+$ curl 'http://127.0.0.1:5173/__mock/scenario?reset'
+```
+
+### 목에 데이터·작업 더하기
+
+화면을 구현하다 목에 없는 데이터나 작업이 필요하면 다음을 따른다.
+
+1. **OpenAPI가 기준이다.** 목에 맞춰 계약을 바꾸지 않는다. 경로·쿼리·본문은 `api/openapi/openapi.yaml`과 `src/api/schema.d.ts`대로 쓴다.
+2. **작업.** `dev/mock/api.ts`에 `route("get", "<OpenAPI 경로 문자열>", "<operationId>", (ctx) => …)`를 더한다. 경로와 operationId가 맞지 않거나 반환값이 그 작업의 200 본문 타입과 다르면 `tsc`가 막는다. 쿼리는 `ctx.query("이름")`으로 읽는다(계약에 없는 이름은 컴파일되지 않는다). 목록은 `ctx.page(items)`로 돌려준다. 없는 대상은 `throw notFound("…")`, 그 밖의 오류는 `throw new MockProblem("E-…", "detail")`이다. 스트림은 `new NdjsonReply(async generator)`다.
+3. **데이터.** `dev/mock/fixtures.ts`의 `buildWorld`에 생성 타입(`Schemas[…]`)으로 더한다. 시각은 `at(초 전)`으로 `now`에 상대적으로 쓴다. ID는 그 종류의 다음 번호를 쓰고, 부모(`org`·`project`·`environment`)와 참조(`groupRef`·`revisionRef`·`releaseRef`·`subjectRef` …)는 이미 있는 대상을 가리킨다. `dev/mock/api.test.ts`가 참조를 검사한다.
+4. **시험.** 새 작업은 `dev/mock/api.test.ts`에 실제 클라이언트로 부르는 시험을 하나 더한다. 화면 시험은 지금처럼 `test/fixtures.ts`와 가짜 fetch로 쓴다. 화면 시험에서 `dev/mock`을 가져오지 않는다.
+5. **확인.** `npm run check`(`tsc -p tsconfig.node.json`이 `dev/`를 검사한다)와 `npm run build`를 돌린다.
+
 ## 폴더 구조
 
 ```text
 web/
 ├── index.html              # 스크립트 하나(/src/main.tsx)만. 인라인 스크립트·스타일 금지
 ├── vite.config.ts          # 개발 프록시, Tailwind, 청크 분리(vendor·ui·index), 번들 가드, 고지 파일
+├── dev/mock/               # 개발용 목 API(npm run dev:mock 전용, 출하 안 함)
+│   ├── plugin.ts           # Vite 개발 서버 미들웨어
+│   ├── api.ts              # 작업별 route, 페이지 넘김, NDJSON 스트림, problem+json
+│   ├── fixtures.ts         # 생성 타입으로 쓴 데모 데이터(buildWorld, ID)
+│   ├── scenario.ts         # 시나리오 전환(/__mock/scenario, CODENAME_MOCK_SCENARIO)
+│   └── api.test.ts         # 실제 클라이언트로 부르는 시험
 ├── scripts/
 │   ├── runtime-packages.json # 런타임 패키지 목록(직접·React·UI 키트·글꼴)
 │   ├── check-generated.mjs # schema.d.ts가 OpenAPI와 같은지
@@ -153,6 +234,7 @@ v0.2 화면과 상태는 다음과 같다.
 - **접근성.** `PageHeader`의 `h1` 하나, 표에는 `caption`과 `th scope="col"`, 상태는 글자와 색을 함께 쓴다(`PhaseBadge`). 폼은 `ImeSafeForm`을 쓴다. 한국어 조합 중 Enter로 제출되지 않는다.
 - **모양.** 디자인 규칙은 아래 「디자인 규칙」을 따른다.
 - **시험.** `test/render.tsx`의 `renderPage`에 가짜 API 경로(`"GET /api/v1/…"`)를 주고 로딩·완료·빈 상태·오류(코드 표시와 다시 시도)를 확인한다. 픽스처는 `test/fixtures.ts`의 생성 타입 기반 함수로 만든다.
+- **눈으로 확인.** `npm run dev:mock`으로 네 상태를 직접 본다. 로딩은 `slow`, 빈 상태는 `empty`(또는 sandbox 조직), 오류는 `fail` 시나리오다(「개발용 목 API」). 목에 없는 데이터가 필요하면 「목에 데이터·작업 더하기」를 따른다.
 
 ### 디자인 규칙
 
@@ -200,7 +282,7 @@ shadcn CLI의 `add`는 쓰지 않는다. CLI는 패키지를 설치하고 `radix
 5. **API가 준 값은 텍스트로만 그린다.** 앱 로그·빌드 출력 같은 `UntrustedBlock`은 `<UntrustedText>`로만 그리고, 링크·명령·마크업으로 해석하지 않는다(SEC-REQ-012). URL처럼 보여도 링크로 만들지 않는다.
 6. **세션 자료를 스크립트가 읽는 저장소에 두지 않는다.** `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`를 쓰지 않는다. 출하 세션은 `HttpOnly` 쿠키다. 사이드바 열림·테마 같은 화면 상태도 메모리에만 둔다.
 7. **네트워크는 API 클라이언트로만 한다.** `fetch`는 `src/api/client.ts`에서만 부른다. `X-Codename-Client: web`, `credentials: same-origin`, `mode: same-origin`, 상태 변경의 `X-CSRF-Token`이 거기서 붙는다. `WebSocket`·`EventSource`는 일회 티켓이 생길 때까지 쓰지 않는다(R-4).
-8. **개발 Bearer를 출하하지 않는다.** `dev-bearer.ts`는 `src/session/index.ts`의 `import.meta.env.DEV` 분기에서만 가져온다. 번들 가드와 `check-dist`가 출하 번들에서 이를 찾으면 실패한다.
+8. **개발 Bearer를 출하하지 않는다.** `dev-bearer.ts`는 `src/session/index.ts`의 `import.meta.env.DEV` 분기에서만 가져온다. 번들 가드와 `check-dist`가 출하 번들에서 이를 찾으면 실패한다. 개발용 목 API(`dev/mock`)도 같다. `src/`·`test/`에서 가져오지 않는다.
 9. **부트스트랩 작업을 부르지 않는다.** SC-11은 정적 안내다. `bootstrapBegin`·`bootstrapComplete`·`getOnboardingStatus`와 `/api/v1/bootstrap`은 웹에서 부르지 않는다(R-3).
 10. **런타임 의존성을 더하지 않는다.** `dependencies`는 `scripts/runtime-packages.json`의 목록뿐이다. 더하려면 새 판정이 필요하다. 개발 도구를 더할 때도 라이선스 검사를 통과해야 하고, `DEPENDENCIES.md`에 적는다. Dependabot이 Tailwind·Radix 등을 올려 전이 패키지나 예외 버전(`lightningcss`·`tslib`·`pretendard`)이 바뀌면 `check-licenses`가 실패한다. 그때 목록과 예외를 다시 심사한다.
 11. **산출물은 결정적이어야 한다.** 빌드에 시각·절대 경로·난수를 넣지 않는다. 같은 소스면 같은 바이트가 나와야 한다(R-11).
