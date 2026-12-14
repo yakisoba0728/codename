@@ -6,8 +6,14 @@ import * as sc04 from "./screens/sc04";
 import * as sc05 from "./screens/sc05";
 import * as sc06 from "./screens/sc06";
 import * as sc08 from "./screens/sc08";
+import * as sc07 from "./screens/sc07";
+import * as sc12 from "./screens/sc12";
+import * as sc13 from "./screens/sc13";
+import * as sc14 from "./screens/sc14";
+import * as settings from "./screens/settings";
+import * as palette from "./screens/palette";
 
-const SCREENS = { sc02, sc03, sc04, sc05, sc06, sc08 };
+const SCREENS = { sc02, sc03, sc04, sc05, sc06, sc08, sc07, sc12, sc13, sc14, settings, palette };
 
 describe("messages", () => {
   it("has the same keys in Korean and English", () => {
