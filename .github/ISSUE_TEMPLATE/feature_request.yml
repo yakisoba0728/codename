@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Open ideas are welcome in [Discussions](https://github.com/yakisoba0728/codename/discussions); we turn a confirmed problem into an issue or an RFC. Changes to compatibility, the free/paid boundary, or the data or permission model need a public RFC with a 14-day comment period (see CONTRIBUTING.md).
+        Describe the problem first; we turn a confirmed problem into an RFC where needed. Changes to compatibility, the free/paid boundary, or the data or permission model need a public RFC with a 14-day comment period (see CONTRIBUTING.md).
 
         English or Korean (한국어) is fine.
   - type: textarea
