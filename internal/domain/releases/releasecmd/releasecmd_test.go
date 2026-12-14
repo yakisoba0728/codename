@@ -2,6 +2,7 @@ package releasecmd
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -226,5 +227,47 @@ func TestOnlyARunningDecisionAddsAReviewedStep(t *testing.T) {
 	}
 	if step, ok := decide(t, ledger(migrate, Failed), Request{Operation: current, Placement: first, Command: migrate}).Step(); ok {
 		t.Errorf("blocked decision added step %+v", step)
+	}
+}
+
+func TestRecordAppendsStartedRunsAndAdvancesStoredRuns(t *testing.T) {
+	l := ledger(idempotentMigrate)
+	start := decide(t, l, Request{Operation: current, Placement: first, Command: idempotentMigrate})
+	if err := l.Record(start.Run); err != nil || len(l.Runs) != 1 || l.Runs[0] != start.Run {
+		t.Fatalf("record start: %+v, %v", l.Runs, err)
+	}
+	settled := start.Run
+	settled.Phase = Failed
+	if err := l.Record(settled); err != nil || l.Runs[0].Phase != Failed {
+		t.Fatalf("record failure: %+v, %v", l.Runs, err)
+	}
+	retry := decide(t, l, Request{Operation: current, Placement: first, Command: idempotentMigrate})
+	if err := l.Record(retry.Run); err != nil || l.Runs[0].Phase != Pending || len(l.Runs) != 1 {
+		t.Fatalf("record retry: %+v, %v", l.Runs, err)
+	}
+	moved := retry.Run
+	moved.Placement, moved.Phase = second, Succeeded
+	wrongID := start.Run
+	wrongID.Number, wrongID.ID = 2, work.ID{9}
+	settledStart := start.Run
+	settledStart.Number, settledStart.ID, settledStart.Phase = 2, work.ReleaseRunID(org, app, revision, 2), Succeeded
+	succeeded := retry.Run
+	succeeded.Phase = Succeeded
+	if err := l.Record(succeeded); err != nil {
+		t.Fatalf("record success: %v", err)
+	}
+	rerun := succeeded
+	rerun.Phase = Pending
+	for name, run := range map[string]Run{
+		"changed placement":      moved,
+		"foreign run ID":         wrongID,
+		"start with a result":    settledStart,
+		"gap in run numbers":     {Number: 3, Phase: Pending},
+		"pending after a result": rerun,
+	} {
+		before := slices.Clone(l.Runs)
+		if err := l.Record(run); err == nil || !slices.Equal(l.Runs, before) {
+			t.Errorf("%s: recorded %+v (err %v)", name, l.Runs, err)
+		}
 	}
 }

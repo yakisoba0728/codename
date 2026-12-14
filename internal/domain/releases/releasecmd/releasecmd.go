@@ -6,6 +6,7 @@ package releasecmd
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -247,6 +248,35 @@ func (l Ledger) Decide(request Request) (Decision, error) {
 		// A pending run that an earlier operation left behind has no result either.
 	}
 	return Decision{Action: Await, Run: latest}, nil
+}
+
+// Record applies a run that Decide returned or that a result settled. The
+// next run number appends a started run; an existing number advances that
+// run, whose other fields stay as stored.
+func (l *Ledger) Record(run Run) error {
+	count := uint64(len(l.Runs))
+	if run.Number == count+1 {
+		next := *l
+		next.Runs = append(slices.Clone(l.Runs), run)
+		if run.Phase != Pending {
+			return errcode.WORK001
+		}
+		if err := next.validate(run.Digest, run.Idempotent); err != nil {
+			return err
+		}
+		*l = next
+		return nil
+	}
+	if run.Number == 0 || run.Number > count {
+		return errcode.WORK001
+	}
+	stored := &l.Runs[run.Number-1]
+	unchanged := run
+	unchanged.Phase = stored.Phase
+	if unchanged != *stored {
+		return errcode.WORK001
+	}
+	return stored.Advance(run.Phase)
 }
 
 // validate checks that the ledger is the one of this revision: consecutive
