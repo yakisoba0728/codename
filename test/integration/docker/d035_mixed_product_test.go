@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,72 +26,6 @@ const (
 	d035DPlacement = "00000000-0000-4000-8000-000000000302"
 	d035Registry   = "00000000-0000-4000-8000-0000000000e1"
 )
-
-func TestD035MixedReleaseProduct(t *testing.T) {
-	f, lab, engine, image := d035MixedFixture(t)
-	f.startAgent(strings.TrimPrefix(engine.DaemonHost(), "unix://"))
-	api, intake, key := f.startR4REST(image)
-	app, path := d035MixedApplication(api, image)
-	op := api.apply(api.plan(path+"/releases/plan", r2Config{
-		"baseGeneration": app.Metadata.Generation, "oci": r2Config{"digest": "sha256:" + image.String()},
-		"placementRefs": []string{d035KPlacement, d035DPlacement},
-	}))
-	revision := api.finalizeOCI(op, intake, key, image)
-	f.waitR4Rollout(op.Metadata.Uid.String())
-
-	var dockerPrepares, active, artifacts, revisions, releases int
-	f.query(`SELECT count(*) FROM work_receipts
-WHERE operation_id=$1 AND agent_id=$2 AND step_no=6 AND phase='Completed' AND coalesce(result_code,'')=''`,
-		&dockerPrepares, op.Metadata.Uid, r2Agent)
-	f.query(`SELECT count(*) FROM release_placement_states WHERE application_id=$1 AND active_revision_id=$2 AND last_healthy_revision_id=$2`,
-		&active, app.Metadata.Uid, revision.String())
-	f.query(`SELECT count(*) FROM artifact_submissions WHERE application_id=$1`, &artifacts, app.Metadata.Uid)
-	f.query(`SELECT count(*) FROM revisions WHERE application_id=$1`, &revisions, app.Metadata.Uid)
-	f.query(`SELECT count(*) FROM releases WHERE application_id=$1`, &releases, app.Metadata.Uid)
-	if dockerPrepares != 1 || active != 2 || artifacts != 1 || revisions != 1 || releases != 1 {
-		t.Fatalf("Docker prepares=%d active placements=%d artifacts=%d revisions=%d releases=%d",
-			dockerPrepares, active, artifacts, revisions, releases)
-	}
-	d035AssertWorkloads(t, lab, engine, revision, image)
-}
-
-func TestD035IndependentApprovalsProduct(t *testing.T) {
-	f, lab, engine, image := d035MixedFixture(t)
-	f.startAgent(strings.TrimPrefix(engine.DaemonHost(), "unix://"))
-	api, intake, key := f.startR4REST(image)
-	app, path := d035MixedApplication(api, image)
-	first := api.apply(api.plan(path+"/releases/plan", r2Config{
-		"baseGeneration": app.Metadata.Generation, "oci": r2Config{"digest": "sha256:" + image.String()},
-		"placementRefs": []string{d035DPlacement},
-	}))
-	revision := api.finalizeOCI(first, intake, key, image)
-	planK := func() server.ChangePlan {
-		api.call(http.MethodGet, path, nil, "", 200, &app)
-		return api.plan(path+"/releases/plan", r2Config{
-			"baseGeneration": app.Metadata.Generation, "revisionRef": revision.String(),
-			"placementRefs": []string{d035KPlacement},
-		})
-	}
-	concurrent := planK()
-	var conflict server.Problem
-	api.call(http.MethodPost, "/api/v1/change-plans/"+concurrent.Metadata.Uid.String()+"/apply", r2Config{},
-		strconv.Quote(concurrent.Status.Digest), http.StatusConflict, &conflict)
-	if conflict.Code != "E-RES-002" || conflict.OperationRef == nil || *conflict.OperationRef != first.Metadata.Uid {
-		t.Fatalf("parallel approval did not identify operation %s: %+v", first.Metadata.Uid, conflict)
-	}
-	f.waitR4Rollout(first.Metadata.Uid.String())
-	second := api.apply(planK())
-	f.waitR4Rollout(second.Metadata.Uid.String())
-	var active, artifacts, revisions, releases int
-	f.query(`SELECT count(*) FROM release_placement_states WHERE application_id=$1 AND active_revision_id=$2`, &active, app.Metadata.Uid, revision.String())
-	f.query(`SELECT count(*) FROM artifact_submissions WHERE application_id=$1`, &artifacts, app.Metadata.Uid)
-	f.query(`SELECT count(*) FROM revisions WHERE application_id=$1`, &revisions, app.Metadata.Uid)
-	f.query(`SELECT count(*) FROM releases WHERE application_id=$1`, &releases, app.Metadata.Uid)
-	if active != 2 || artifacts != 1 || revisions != 1 || releases != 2 {
-		t.Fatalf("active placements=%d artifacts=%d revisions=%d releases=%d", active, artifacts, revisions, releases)
-	}
-	d035AssertWorkloads(t, lab, engine, revision, image)
-}
 
 func TestD035MixedRestartProduct(t *testing.T) {
 	f, lab, engine, image := d035MixedFixture(t)

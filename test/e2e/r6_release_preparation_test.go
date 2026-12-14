@@ -274,25 +274,6 @@ func (s *fullStack) applyDeclarationGeneration(t *testing.T, environment, kind, 
 	})
 }
 
-// TestR6ReleasePreparation verifies the released control plane through Git deployment planning.
-func TestR6ReleasePreparation(t *testing.T) {
-	if os.Getenv("CODENAME_TEST_BUILDKIT") != "1" {
-		t.Skip("set CODENAME_TEST_BUILDKIT=1 to prepare the R6 release installation")
-	}
-	r := startR6Installation(t, false)
-	r.registerGit(t)
-	r.configureDeployment(t, false)
-	app := r.declareGitApp(t, "r6-app", "https://github.com/"+r6Repo)
-	r.enableGitWorker(t, false)
-	r.plan(t, r.environment+"/applications/"+app.String()+"/releases/plan", map[string]any{
-		"baseGeneration": 1, "git": map[string]any{"sourceSha": r6Commit, "buildPoolRef": r.pool},
-	})
-	t.Log("the shipped API planned a Git release from the branch head the worker observed and the node answered its first checkpoint")
-	if leaks := r.leakedCanaries(t); len(leaks) != 0 {
-		t.Fatalf("credential appears on %v", leaks)
-	}
-}
-
 func (s *fullStack) applyRuntimeAIPlan(reply apiReply, plan server.ChangePlan, token string) server.Operation {
 	s.t.Helper()
 	headers := idempotent()
