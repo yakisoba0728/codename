@@ -22,6 +22,7 @@ const ko = {
   "approvals.state.Approved": "승인됨",
   "approvals.state.Denied": "거부됨",
   "approvals.state.Superseded": "대체됨",
+  "approvals.state.Outdated": "계획 만료",
   "approvals.state.Expired": "만료됨",
   "approvals.state.Consumed": "사용됨",
   "approvals.empty": "승인 요청이 없습니다. 사람 승인이 필요한 계획(예: AI 토큰이 만든 변경)을 만들면 여기에 나타납니다.",
@@ -80,6 +81,7 @@ const ko = {
   "approval.nextConsumed": "이 승인은 계획 적용에 사용됐습니다. 진행과 결과는 작업에서 봅니다.",
   "approval.nextDenied": "거부된 요청입니다. 필요하면 원래 변경을 CLI로 다시 계획해 새 요청을 만듭니다.",
   "approval.nextSuperseded": "이 계획은 새 계획으로 대체됐습니다. 이 요청으로는 적용할 수 없습니다. 승인함에서 새 계획의 요청을 찾습니다.",
+  "approval.nextOutdated": "이 요청이 묶인 계획이 더 이상 적용될 수 없습니다(오래됨·만료·거부·이미 적용·내용 변경). 원래 변경을 CLI로 다시 계획해 새 요청을 만듭니다.",
   "approval.nextExpired": "만료된 요청입니다. 원래 변경을 CLI로 다시 계획해 새 승인을 받습니다.",
   "approval.supersededBadge": "대체된 계획",
 } as const;
@@ -103,6 +105,7 @@ const en: Record<keyof typeof ko, string> = {
   "approvals.state.Approved": "Approved",
   "approvals.state.Denied": "Denied",
   "approvals.state.Superseded": "Superseded",
+  "approvals.state.Outdated": "Plan outdated",
   "approvals.state.Expired": "Expired",
   "approvals.state.Consumed": "Used",
   "approvals.empty": "No approval requests. A plan that needs a person's approval (for example a change made with an AI token) shows up here.",
@@ -161,6 +164,7 @@ const en: Record<keyof typeof ko, string> = {
   "approval.nextConsumed": "This approval was used to apply the plan. See the operation for its progress and result.",
   "approval.nextDenied": "This request was denied. If needed, plan the change again in the CLI to create a new request.",
   "approval.nextSuperseded": "A newer plan replaced this plan. This request cannot apply it. Look for the new plan's request in the approvals.",
+  "approval.nextOutdated": "The plan behind this request can no longer be applied (stale, expired, denied, already applied or changed). Plan the change again in the CLI to create a new request.",
   "approval.nextExpired": "This request expired. Plan the change again in the CLI to get a new approval.",
   "approval.supersededBadge": "Superseded plan",
 };
