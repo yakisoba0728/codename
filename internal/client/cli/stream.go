@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"strconv"
 	"time"
 
@@ -46,24 +45,26 @@ func (s *session) streamLogs(ctx context.Context, api client.ClientInterface, in
 		if err != nil {
 			return reply{}, executionError(err)
 		}
-		return streamReply(response, guard)
+		return streamReply(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, response.Header.Get("Retry-After"), guard)
 	})
 	return err
 }
 
+// statusTooManyRequests is HTTP 429; this package may not import net/http.
+const statusTooManyRequests = 429
+
 // streamReply turns an over-cap open (429 before any stream header) into a
 // stream-cap failure that names Retry-After. It never retries.
-func streamReply(response *http.Response, guard protector) (reply, error) {
-	out := reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}
-	if response.StatusCode != http.StatusTooManyRequests {
+func streamReply(out reply, retryAfter string, guard protector) (reply, error) {
+	if out.status != statusTooManyRequests {
 		return out, nil
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer func() { _ = out.body.Close() }()
 	err := readProblem(out, guard)
 	var problem *failure
 	if errors.As(err, &problem) && problem.code == errcode.AUTH004 {
 		problem.text = "problem.stream-cap"
-		if seconds, convErr := strconv.ParseUint(response.Header.Get("Retry-After"), 10, 31); convErr == nil {
+		if seconds, convErr := strconv.ParseUint(retryAfter, 10, 31); convErr == nil {
 			problem.retryAfter = int(seconds)
 		}
 	}
@@ -323,7 +324,7 @@ func (s *session) readProgress(ctx context.Context, api client.ClientInterface, 
 		if err != nil {
 			return reply{}, executionError(err)
 		}
-		return streamReply(response, guard)
+		return streamReply(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, response.Header.Get("Retry-After"), guard)
 	})
 	if emit {
 		s.streamStarted = sink.streamStarted
