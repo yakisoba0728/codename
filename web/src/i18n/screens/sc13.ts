@@ -6,7 +6,6 @@ export const PREFIXES = ["backups."] as const;
 const ko = {
   "backups.description": "컨트롤 플레인(CP) 백업과 앱 데이터 백업의 검증 상태, 백업 위치, 정책, 복원 경로입니다.",
   "backups.emptyAll": "백업 정책도 백업 위치도 없습니다. CLI에서 백업 위치와 정책을 등록합니다.",
-  "backups.nextList": "등록된 백업 위치를 CLI에서 확인합니다. 웹은 조회 전용입니다.",
 
   // --- Scopes -----------------------------------------------------------------
   "backups.cpTitle": "컨트롤 플레인 백업",
@@ -21,7 +20,7 @@ const ko = {
   "backups.scopeVerified": "검증됨",
   "backups.scopeUnverified": "검증 기록 없음",
   "backups.checkpoint": "복구 체크포인트 위치",
-  "backups.checkpointNone": "복구 체크포인트 위치가 없습니다. 검증된 위치가 없으면 standard 설치는 CP 백업 정책을 받지 않습니다(evaluation은 «DR 증거 미설정» 경고).",
+  "backups.checkpointNone": "복구 체크포인트 위치가 없습니다. 검증된 위치가 없으면 standard 설치는 CP 백업 정책을 받지 않고, evaluation 설치는 «DR 증거 미설정» 경고를 보입니다.",
   "backups.noPolicies": "이 구분의 백업 정책이 없습니다.",
   "backups.noBackups": "이 구분의 백업이 없습니다.",
   "backups.moreBackups": "최근 {shown}개만 보입니다. 전체는 CLI에서 확인합니다.",
@@ -103,7 +102,6 @@ const ko = {
 const en: Record<keyof typeof ko, string> = {
   "backups.description": "Verification state, destinations, policies and the restore path for control-plane (CP) backups and app data backups.",
   "backups.emptyAll": "There are no backup policies or destinations. Register a destination and a policy in the CLI.",
-  "backups.nextList": "Check the registered destinations in the CLI. The web is read-only.",
 
   "backups.cpTitle": "Control-plane backups",
   "backups.cpHint": "Snapshots of the whole installation. Visible only with installation-level access.",

@@ -29,7 +29,6 @@ const ko = {
   "palette.hintMove": "이동",
   "palette.hintOpen": "열기",
   "palette.hintClose": "닫기",
-  "palette.openIn": "{name} 열기",
 } as const;
 
 const en: Record<keyof typeof ko, string> = {
@@ -59,7 +58,6 @@ const en: Record<keyof typeof ko, string> = {
   "palette.hintMove": "move",
   "palette.hintOpen": "open",
   "palette.hintClose": "close",
-  "palette.openIn": "Open {name}",
 };
 
 export const messages = { ko, en };
