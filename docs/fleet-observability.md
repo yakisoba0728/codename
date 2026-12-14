@@ -42,7 +42,7 @@ CPU 분자에서 idle, iowait, steal은 제외한다. guest와 guest_nice는 이
 
 ## 운영 메트릭
 
-제어면 역할(`gateway`, `worker`, `signer`)은 Prometheus 텍스트 형식(0.0.4)의 `/metrics`를 운영자 전용 경로로 노출할 수 있습니다. 기본값은 꺼짐이며, 역할 설정 파일(`/etc/codename/<역할>/server.json`)에 `MetricsAddress`를 지정한 역할에서만 수신을 시작합니다. 내장 시계열 저장소는 없으므로 수집과 보관은 운영자의 Prometheus가 맡습니다.
+제어면 역할(`gateway`, `worker`, `signer`, `api`)은 Prometheus 텍스트 형식(0.0.4)의 `/metrics`를 운영자 전용 경로로 노출할 수 있습니다. 기본값은 꺼짐이며, 역할 설정 파일(`/etc/codename/<역할>/server.json`)에 `MetricsAddress`를 지정한 역할에서만 수신을 시작합니다. `api` 역할은 설정 파일 대신 환경 변수 `CODENAME_METRICS_ADDRESS`로 같은 값을 받습니다. 내장 시계열 저장소는 없으므로 수집과 보관은 운영자의 Prometheus가 맡습니다.
 
 ```json
 {
@@ -53,7 +53,7 @@ CPU 분자에서 idle, iowait, steal은 제외한다. guest와 guest_nice는 이
 ```
 
 - 주소는 `IP:포트` 형식의 리터럴이어야 하며 루프백(`127.0.0.1`, `[::1]`)만 허용합니다. `0.0.0.0`, 사설·공인 주소, `localhost` 같은 호스트 이름이면 역할이 시작되지 않고 설정 오류로 종료합니다.
-- 역할마다 포트를 따로 지정합니다. 예시는 gateway `9465`, worker `9466`, signer `9467`입니다.
+- 역할마다 포트를 따로 지정합니다. 예시는 gateway `9465`, worker `9466`, signer `9467`, api `9468`입니다.
 - 이 경로를 관리 화면이나 앱 공개 경로로 전달하지 않습니다. 다른 호스트의 Prometheus가 읽어야 하면 SSH 터널이나 전용 계측망을 사용합니다.
 - `GET`과 `HEAD`만 `/metrics`에서 응답하며 다른 경로는 404, 다른 메서드는 405입니다. 응답에는 조직·프로젝트·앱 이름, 비밀, 접속 문자열, 파일 경로가 들어가지 않습니다.
 
@@ -70,6 +70,7 @@ codename_build_info{go_version="go1.27.5",revision="0123abc…",role="worker"} 1
 | `codename_process_start_time_seconds` | 프로세스 시작 시각(Unix 초)입니다. 재시작 감지에 사용합니다. |
 | `go_goroutines` | 현재 고루틴 수입니다. |
 | `go_memstats_heap_alloc_bytes` | 사용 중인 힙 바이트입니다. |
+| `codename_database_up` | 역할 자신의 데이터베이스 풀이 1초 안에 ping에 응답하면 1, 아니면 0입니다. 결과는 5초 동안 재사용하므로 잦은 수집이 풀에 부담을 주지 않습니다. 풀을 열기 전이나 데이터베이스 재연결 중에는 0입니다. |
 
 지표를 읽지 못하는 것(수집 실패)은 역할이 정상인지와 별개로 봅니다. Prometheus의 `up{job="codename-worker"} == 0`은 수집 실패이며, 역할 상태는 서비스 관리자와 서버 목록의 `status.phase`로 확인합니다.
 
@@ -81,6 +82,8 @@ scrape_configs:
     static_configs: [{ targets: ["127.0.0.1:9466"] }]
   - job_name: codename-signer
     static_configs: [{ targets: ["127.0.0.1:9467"] }]
+  - job_name: codename-api
+    static_configs: [{ targets: ["127.0.0.1:9468"] }]
 ```
 
-`api` 역할, 환경 변수로 시작하는 경로 방식의 gateway·signer, 설치 도구가 만드는 역할 설정에는 아직 `MetricsAddress`가 없습니다. 데이터베이스 연결 상태 지표도 아직 제공하지 않습니다.
+환경 변수로 시작하는 경로 방식의 gateway·signer와 설치 도구가 만드는 역할 설정에는 아직 `MetricsAddress`가 없습니다.

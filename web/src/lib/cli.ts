@@ -104,6 +104,63 @@ export function rollbackBody(placement?: string): string {
   return `{"baseGeneration":<n>,"placementRef":"${id(placement, "placement-id")}"}`;
 }
 
+// The minimal valid JSON bodies of the commands the empty states show, built
+// from the request schemas of the API (ServerPlan, NamedPlan, EnvironmentPlan,
+// SpecPlan). `<...>` marks a value the operator must choose. A new object has
+// baseGeneration 0. Two spaces of indent, so it pastes into a file as it is.
+
+function pretty(body: unknown): string {
+  return JSON.stringify(body, null, 2);
+}
+
+/** `server.json` for `server add`: a workload node on a network the operator already runs (BYO). */
+export function serverAddBody(): string {
+  return pretty({
+    name: "<name>",
+    spec: { roles: ["workload"], network: { provider: "byo", privateAddress: "<private-ip>" } },
+    baseGeneration: 0,
+  });
+}
+
+/** `project.json` for `project create`. */
+export function projectCreateBody(): string {
+  return pretty({ name: "<name>", baseGeneration: 0 });
+}
+
+/** `env.json` for `env create`. */
+export function envCreateBody(): string {
+  return pretty({ name: "<name>", baseGeneration: 0 });
+}
+
+/**
+ * `spec-plan.json` for `spec apply`: one OCI web service on port 8080, the
+ * first app of docs/first-deployment.md (docs/examples/application.json) with
+ * the base generation of the new app.
+ */
+export function specApplyBody(): string {
+  return pretty({
+    documents: [
+      {
+        apiVersion: "codename.example/v1alpha1",
+        kind: "Application",
+        metadata: { name: "hello" },
+        spec: {
+          source: { image: "<registry-host>/<repository>:<tag>" },
+          services: {
+            web: {
+              type: "web",
+              availability: "replicated",
+              ports: [{ name: "http", port: 8080, protocol: "http" }],
+            },
+          },
+          placements: [{ name: "default", service: "web", groupRef: "<placement-group-id>", replicas: 1 }],
+        },
+      },
+    ],
+    baseGenerations: { "Application/hello": 0 },
+  });
+}
+
 // SC-07 security and audit: token list/create/revoke, audit list, status, ai disable.
 
 /** An audit action filter value: an operation ID (the API's pattern), safe to paste unquoted into a shell. */

@@ -274,7 +274,7 @@ func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, 
 		},
 		HostConfig: &container.HostConfig{
 			NetworkMode: container.NetworkMode(netID), ReadonlyRootfs: true, CapDrop: []string{"ALL"},
-			SecurityOpt: []string{"no-new-privileges=true"}, Mounts: mounts, PortBindings: portBindings,
+			SecurityOpt: []string{"no-new-privileges=true"}, Mounts: mounts, PortBindings: portBindings, Tmpfs: workloadTmpfs(input),
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 		},
 		NetworkingConfig: &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
@@ -291,8 +291,44 @@ func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, 
 	return e.inspectOwnedContainer(ctx, input, result.ID)
 }
 
+// tmpfsOptions mounts a private, non-executable scratch directory owned by the workload user.
+var tmpfsOptions = "nosuid,nodev,noexec,mode=0700,size=64m,uid=" + strconv.Itoa(runtime.WorkloadUID) + ",gid=" + strconv.Itoa(runtime.WorkloadGID)
+
+// workloadTmpfs merges the declared scratch paths with the secret directory.
+func workloadTmpfs(input runtime.ResolvedPlacement) map[string]string {
+	if len(input.Docker.Tmpfs) == 0 && len(input.Docker.Secrets) == 0 {
+		return nil
+	}
+	mounts := make(map[string]string, len(input.Docker.Tmpfs)+1)
+	for _, target := range input.Docker.Tmpfs {
+		mounts[target] = "rw," + tmpfsOptions
+	}
+	if len(input.Docker.Secrets) != 0 {
+		mounts[runtime.WorkloadSecretDir] = tmpfsOptions
+	}
+	return mounts
+}
+
+func matchesTmpfs(item container.InspectResponse, input runtime.ResolvedPlacement) bool {
+	want := workloadTmpfs(input)
+	var got map[string]string
+	if item.HostConfig != nil {
+		got = item.HostConfig.Tmpfs
+	}
+	if len(got) != len(want) {
+		return false
+	}
+	for target := range want {
+		if _, ok := got[target]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func matchesContainer(item container.InspectResponse, input runtime.ResolvedPlacement, netID, imageID string) bool {
 	if netID == "" || item.Config.Labels[specLabel] != specDigest(input) || item.Image != imageID || !matchesSecretBindings(item, input) ||
+		!matchesTmpfs(item, input) ||
 		item.NetworkSettings == nil || len(item.NetworkSettings.Networks) != 1 {
 		return false
 	}

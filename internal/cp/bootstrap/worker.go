@@ -74,6 +74,7 @@ type WorkerDependencies struct {
 	productGitHub          *productGitHubConfig
 	productRollouts        bool
 	productWorker          *productWorkerServices
+	observeDatabase        func(*postgres.Store)
 }
 
 func RunWorker(ctx context.Context, config WorkerConfig, deps WorkerDependencies) error {
@@ -102,6 +103,9 @@ func RunWorker(ctx context.Context, config WorkerConfig, deps WorkerDependencies
 		return err
 	}
 	defer store.Close()
+	if deps.observeDatabase != nil {
+		deps.observeDatabase(store)
+	}
 	if client, ok := signer.(*cpipc.SignerClient); ok && deps.productRollouts {
 		store.ConfigureHeldQuarantineChecker(client.HeldIdentityQuarantined)
 	}
