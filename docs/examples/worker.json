@@ -1,0 +1,31 @@
+{
+  "documents": [
+    {
+      "apiVersion": "codename.example/v1alpha1",
+      "kind": "Application",
+      "metadata": {"name": "queue-worker"},
+      "spec": {
+        "source": {"image": "registry.example.test/team/queue-worker:2.3.1"},
+        "services": {
+          "worker": {
+            "type": "worker",
+            "availability": "singleton",
+            "env": {"QUEUE_NAME": "default", "LOG_LEVEL": "info"},
+            "resources": {
+              "requests": {"cpu": "100m", "memory": "128Mi"},
+              "limits": {"cpu": "500m", "memory": "256Mi"}
+            }
+          }
+        },
+        "placements": [
+          {
+            "name": "default",
+            "service": "worker",
+            "groupRef": "00000000-0000-4000-8000-000000000001",
+            "replicas": 1
+          }
+        ]
+      }
+    }
+  ]
+}
