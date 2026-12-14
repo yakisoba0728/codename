@@ -3,7 +3,6 @@ package routing
 
 import (
 	"context"
-	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -93,12 +92,11 @@ type RoutePlan struct {
 func (p RoutePlan) Ingress() IngressPath          { return p.spec.Path }
 func (p RoutePlan) Certificate() CertificateOwner { return p.owner }
 
+// validHost admits only what every runtime consumer accepts (validate.ApplicationHostname), so a declared host
+// cannot pass the API and fail later at the agent.
 func validHost(host runtime.ApprovedHostname) bool {
-	name, err := validate.DNSName(string(host))
-	if err != nil || name != string(host) || !strings.Contains(name, ".") {
-		return false
-	}
-	if _, err := netip.ParseAddr(name); err == nil {
+	name := string(host)
+	if !validate.ApplicationHostname(name) {
 		return false
 	}
 	for label := range strings.SplitSeq(name, ".") {
