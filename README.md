@@ -2,6 +2,8 @@
 
 Docker 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트롤 플레인으로 다루는 셀프호스팅 PaaS. 제품명은 미정이며 코드명 `Codename`을 쓴다.
 
+English: [docs/en/README.md](docs/en/README.md) — English edition of the core user docs (alpha).
+
 ## 저장소 구성
 
 백엔드와 프론트엔드, 설계 문서를 한 저장소에 둔다. Go 모듈(`github.com/codename-dev/codename`)은 저장소 최상위다.
