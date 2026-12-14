@@ -7,7 +7,9 @@
 ## 준비
 
 - [역할 배치](../deploy/roles/README.md)에 따라 등록 토큰 발급, signer, gateway를 구성하고
-  서버와 Docker 배치 대상을 먼저 등록한다. 노드에서 등록용 HTTPS 원본(기본 7444)과
+  서버와 Docker 배치 대상을 먼저 등록한다. `codename server add --dry-run --from-stdin`이
+  서버와 Docker 배치 대상을 함께 만들고, `codename placement-group set --dry-run --from-stdin`이
+  배치 그룹을 만든다. 요청 본문과 적용 절차는 [빠른 시작](quickstart.md#서버와-배치-그룹-만들기)을 따른다. 노드에서 등록용 HTTPS 원본(기본 7444)과
   운영 mTLS 원본(기본 7443)에 접속할 수 있어야 한다.
 - 노드에는 검증한 `codename-agent`와 Linux Docker Engine이 필요하다. 설치 명령은 Unix 소켓에서
   버전만 조회한다. 런타임과 같은 기준으로 Linux 및 협상된 API 1.57 이상을 확인한다.
