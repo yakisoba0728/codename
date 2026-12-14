@@ -28,19 +28,27 @@ func ApplicationHostname(host string) bool {
 }
 
 // numericHost reports names that inet_aton-style resolvers parse as an IPv4 address, such as "127.1" or
-// "0x7f.0.0.1": a numeric top-level label, or a name whose labels are all decimal or hexadecimal numbers.
+// "0x7f.0.0.1": a numeric (decimal or hexadecimal) top-level label, or a name whose labels are all decimal or hexadecimal numbers. A bare "0x"
+// counts as a hexadecimal number because WHATWG URL parsers read it as zero.
 func numericHost(name string) bool {
 	labels := strings.Split(name, ".")
-	if strings.Trim(labels[len(labels)-1], "0123456789") == "" {
+	if inetNumber(labels[len(labels)-1]) {
 		return true
 	}
 	for _, label := range labels {
-		digits := strings.TrimPrefix(label, "0x")
-		if digits == "" || strings.Trim(digits, "0123456789abcdef") != "" || (digits == label && strings.Trim(label, "0123456789") != "") {
+		if !inetNumber(label) {
 			return false
 		}
 	}
 	return true
+}
+
+// inetNumber reports a decimal label or "0x" followed by any number of hexadecimal digits.
+func inetNumber(label string) bool {
+	if digits, hex := strings.CutPrefix(label, "0x"); hex {
+		return strings.Trim(digits, "0123456789abcdef") == ""
+	}
+	return label != "" && strings.Trim(label, "0123456789") == ""
 }
 
 // OCIRepository requires a registry and a canonical repository name without a tag or digest.
