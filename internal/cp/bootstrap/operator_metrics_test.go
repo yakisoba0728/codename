@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStartOperatorMetricsEmptyAddressStartsNothing(t *testing.T) {
@@ -14,7 +15,7 @@ func TestStartOperatorMetricsEmptyAddressStartsNothing(t *testing.T) {
 	if metrics != nil || err != nil {
 		t.Fatalf("empty address = %v, %v", metrics, err)
 	}
-	metrics.close()
+	metrics.Close()
 }
 
 func TestStartOperatorMetricsAcceptsLoopbackOnly(t *testing.T) {
@@ -23,8 +24,8 @@ func TestStartOperatorMetricsAcceptsLoopbackOnly(t *testing.T) {
 		if err != nil {
 			t.Skipf("%s unavailable: %v", address, err)
 		}
-		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+metrics.address+"/metrics", nil)
-		response, err := http.DefaultClient.Do(request)
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+metrics.Address+"/metrics", nil)
+		response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -34,7 +35,7 @@ func TestStartOperatorMetricsAcceptsLoopbackOnly(t *testing.T) {
 			!strings.Contains(string(body), `role="gateway"`) {
 			t.Fatalf("%s: %d %s", address, response.StatusCode, body)
 		}
-		metrics.close()
+		metrics.Close()
 	}
 	for _, address := range []string{"0.0.0.0:9464", "10.0.0.5:9464", "localhost:9464", "[::]:9464", "127.0.0.1"} {
 		if metrics, err := startOperatorMetrics(t.Context(), "api", address); metrics != nil || !errors.Is(err, errProductConfig) {

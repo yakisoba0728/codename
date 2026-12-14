@@ -63,7 +63,7 @@ func runProductRole(ctx context.Context, role, configPath string) error {
 	if err != nil {
 		return err
 	}
-	defer metrics.close()
+	defer metrics.Close()
 	rawDSN, err := config.ReadPrivate(roleConfig.DatabaseDSNFile)
 	if err != nil {
 		return errProductConfig

@@ -44,13 +44,13 @@ func TestHandler(t *testing.T) {
 	}
 	for _, c := range cases {
 		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(c.method, c.path, nil))
+		handler.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), c.method, c.path, nil))
 		if recorder.Code != c.status {
 			t.Fatalf("%s %s = %d, want %d", c.method, c.path, recorder.Code, c.status)
 		}
 	}
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
 	if recorder.Header().Get("Content-Type") != "text/plain; version=0.0.4; charset=utf-8" ||
 		recorder.Header().Get("Cache-Control") != "no-store" || !strings.Contains(recorder.Body.String(), "codename_up 1\n") {
 		t.Fatalf("headers %v body %q", recorder.Header(), recorder.Body.String())

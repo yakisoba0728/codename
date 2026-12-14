@@ -3,8 +3,10 @@ package opsmetrics
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"maps"
+	"net"
 	"net/http"
 	"net/netip"
 	"runtime"
@@ -14,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/codename-dev/codename/internal/platform/lifecycle"
 )
 
 const contentType = "text/plain; version=0.0.4; charset=utf-8"
@@ -59,6 +63,40 @@ func ValidateAddress(address string) error {
 		return ErrAddress
 	}
 	return nil
+}
+
+// Server serves one registry on a loopback listener.
+type Server struct {
+	Address string
+	server  *http.Server
+	task    *lifecycle.Task
+}
+
+// Start listens on a loopback address and serves the registry until Close.
+func (r *Registry) Start(ctx context.Context, address string) (*Server, error) {
+	if err := ValidateAddress(address); err != nil {
+		return nil, err
+	}
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	server := &http.Server{Handler: r.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	return &Server{Address: listener.Addr().String(), server: server, task: lifecycle.Start(func() error {
+		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	})}, nil
+}
+
+// Close stops serving and waits for the listener to be released. A nil Server is a no-op.
+func (s *Server) Close() {
+	if s == nil {
+		return
+	}
+	_ = s.server.Close()
+	_ = s.task.Wait()
 }
 
 // Handler serves GET and HEAD on /metrics only.
