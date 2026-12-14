@@ -15,10 +15,9 @@ import { PageHeader } from "@/components/PageHeader";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section, SectionBody, SectionNote } from "@/components/Section";
-import { TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
-import { Code, Dash, YesNo } from "@/components/Values";
+import { Code, Dash, NotObserved, YesNo } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -30,7 +29,7 @@ import {
   formatMillicores,
   loadServer,
   serverNextSteps,
-  serverRuntimes,
+  serverRuntime,
   type NextCommand,
 } from "./servers";
 
@@ -46,7 +45,7 @@ export function ServerPage({ params }: PageProps<"server">) {
   const { t } = useI18n();
   const { org, server: serverId } = params;
   const detail = useApi((signal) => loadServer(client, org, serverId, signal), [client, org, serverId]);
-  const loaded = detail.status === "ready" ? detail.data.server : undefined;
+  const loaded = detail.status === "ready" ? detail.data : undefined;
 
   return (
     <>
@@ -60,9 +59,9 @@ export function ServerPage({ params }: PageProps<"server">) {
         actions={<RefreshButton onClick={detail.reload} />}
       />
       <AsyncContent state={detail}>
-        {({ server, cluster }) => {
+        {(server) => {
           const { status, spec, metadata } = server;
-          const runtimes = serverRuntimes(server);
+          const runtime = serverRuntime(server);
           const steps = serverNextSteps(server);
           const metrics = status.metrics;
           const labels = Object.entries(metadata.labels ?? {});
@@ -78,18 +77,8 @@ export function ServerPage({ params }: PageProps<"server">) {
                 <Facts
                   items={[
                     [t("server.roles"), <RoleBadges key="roles" roles={spec.roles} />],
-                    [t("server.runtime"), runtimes.length > 0 ? <Code key="runtime">{runtimes.join(", ")}</Code> : <Dash key="runtime" />],
-                    [t("server.architecture"), status.architecture ? <Code key="arch">{status.architecture}</Code> : <Dash key="arch" />],
-                    [
-                      t("server.cluster"),
-                      cluster ? (
-                        <TextLink key="cluster" to={{ name: "cluster", params: { org, cluster: cluster.metadata.uid } }}>
-                          <UntrustedText text={cluster.metadata.name} source="cluster" />
-                        </TextLink>
-                      ) : (
-                        <span key="cluster" className="text-muted-foreground">{t("server.noCluster")}</span>
-                      ),
-                    ],
+                    [t("server.runtime"), runtime ? <Code key="runtime">{runtime}</Code> : <Dash key="runtime" />],
+                    [t("server.architecture"), status.architecture ? <Code key="arch">{status.architecture}</Code> : <NotObserved key="arch" />],
                     [t("server.lastSeen"), <Time key="seen" value={status.lastSeenAt} mode="both" />],
                     [t("server.uid"), <Ident key="uid" value={metadata.uid} />],
                     [t("server.createdAt"), <Time key="created" value={metadata.createdAt} mode="both" />],
@@ -110,7 +99,7 @@ export function ServerPage({ params }: PageProps<"server">) {
                     [
                       t("server.dataReachable"),
                       status.dataReachable === undefined ? (
-                        <span key="data" className="text-muted-foreground">{t("server.dataUnknown")}</span>
+                        <NotObserved key="data" />
                       ) : (
                         <YesNo key="data" value={status.dataReachable} />
                       ),
@@ -147,10 +136,15 @@ export function ServerPage({ params }: PageProps<"server">) {
                 reasons={exclusionReasons(status)}
                 title={t("server.exclusionsTitle")}
                 description={t("server.exclusionsHint")}
-                noneText={t("server.exclusionsNone")}
+                // Without a capability report or a data-path observation, "no reason" only covers the conditions.
+                noneText={
+                  Object.keys(status.capabilities ?? {}).length === 0 || status.dataReachable === undefined
+                    ? t("server.exclusionsNoneUnobserved")
+                    : t("server.exclusionsNone")
+                }
               />
 
-              <PortsTable ports={status.ports ?? []} />
+              <PortsTable ports={status.ports} />
 
               <ConditionsSection
                 conditions={status.conditions}
@@ -179,10 +173,21 @@ function Measured({ value, format = formatBytes }: { value: number | undefined; 
   );
 }
 
-function PortsTable({ ports }: { ports: ReadonlyArray<{ port: number; protocol: string; occupied: boolean; serviceRef?: string | undefined }> }) {
+function PortsTable({
+  ports = [],
+}: {
+  /** Undefined or empty: the platform has not observed any port (an empty list is not "all ports free"). */
+  ports?: ReadonlyArray<{ port: number; protocol: string; occupied: boolean; serviceRef?: string | undefined }> | undefined;
+}) {
   const { t } = useI18n();
   return (
-    <Section icon={Cable} title={t("server.portsTitle")} description={t("server.portsHint")} count={ports.length} flush>
+    <Section
+      icon={Cable}
+      title={t("server.portsTitle")}
+      description={t("server.portsHint")}
+      count={ports.length > 0 ? ports.length : undefined}
+      flush
+    >
       {ports.length === 0 ? (
         <SectionBody>
           <SectionNote>{t("server.portsNone")}</SectionNote>

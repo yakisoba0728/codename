@@ -10,6 +10,7 @@ import { ConditionsSection } from "@/components/ConditionsTable";
 import { DataTable } from "@/components/DataTable";
 import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
+import { NamedRef, PlacementRef } from "@/components/NamedRef";
 import { PageHeader } from "@/components/PageHeader";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
@@ -24,7 +25,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cli, rollbackBody, routeScope } from "@/lib/cli";
-import { loadReleaseDetail, placementNames, rollbackCandidates, type ReleaseDetail } from "./app";
+import { loadReleaseDetail, rollbackCandidates, type ReleaseDetail } from "./app";
 import { RevisionRef } from "./parts";
 
 type ReleaseParams = PageProps<"release">["params"];
@@ -58,8 +59,6 @@ export function ReleasePage({ params }: PageProps<"release">) {
 function ReleaseBody({ detail, params }: { detail: ReleaseDetail; params: ReleaseParams }) {
   const { t, formatNumber } = useI18n();
   const { release, app, revision } = detail;
-  const specPlacements = app?.spec.placements ?? [];
-  const placementLabels = placementNames(release.spec.placementRefs, detail.assignments?.items ?? [], specPlacements);
   // revisionNames lists every revision of the app, so placements that run an older revision resolve too.
   const names = detail.revisionNames;
   const candidates = rollbackCandidates(release);
@@ -110,14 +109,14 @@ function ReleaseBody({ detail, params }: { detail: ReleaseDetail; params: Releas
       </Section>
 
       <ConditionsSection conditions={release.status.conditions} title={t("release.conditionsTitle")} />
-      <PlacementsSection detail={detail} labels={placementLabels} />
+      <PlacementsSection detail={detail} />
       <TargetsSection detail={detail} params={params} />
       <RollbackSection candidates={candidates} params={params} />
     </>
   );
 }
 
-function PlacementsSection({ detail, labels }: { detail: ReleaseDetail; labels: ReadonlyMap<string, string> }) {
+function PlacementsSection({ detail }: { detail: ReleaseDetail }) {
   const { t } = useI18n();
   const states = detail.release.status.placements ?? [];
   return (
@@ -144,21 +143,11 @@ function PlacementsSection({ detail, labels }: { detail: ReleaseDetail; labels: 
           ]}
         >
           {states.map((state) => {
-            const label = labels.get(state.placementRef);
             const differs = state.lastHealthyRevision !== undefined && state.lastHealthyRevision !== state.activeRevision;
             return (
               <TableRow key={state.placementRef}>
-                <TableCell className="whitespace-normal">
-                  <span className="flex flex-col gap-0.5">
-                    <span className="font-medium">
-                      {label !== undefined ? (
-                        <UntrustedText text={label} source="placement" />
-                      ) : (
-                        t("release.unnamedPlacement")
-                      )}
-                    </span>
-                    <Ident value={state.placementRef} className="text-xs text-muted-foreground" />
-                  </span>
+                <TableCell>
+                  <PlacementRef uid={state.placementRef} />
                 </TableCell>
                 <TableCell>
                   {differs ? (
@@ -217,25 +206,33 @@ function TargetsSection({ detail, params }: { detail: ReleaseDetail; params: Rel
             return (
               <TableRow key={endpoint.targetRef}>
                 <TableCell className="whitespace-normal">
-                  <span className="flex flex-col gap-0.5">
+                  <span className="flex flex-col gap-1">
                     {serverRef !== undefined ? (
-                      <span className="flex items-baseline gap-1.5">
-                        <span className="text-xs text-muted-foreground">{t("release.kindServer")}</span>
-                        <TextLink to={{ name: "server", params: { org: params.org, server: serverRef } }}>
-                          <Ident value={serverRef} />
-                        </TextLink>
+                      <span className="flex items-start gap-1.5">
+                        <span className="pt-px text-xs text-muted-foreground">{t("release.kindServer")}</span>
+                        <NamedRef
+                          uid={serverRef}
+                          name={target?.metadata.name}
+                          source="server"
+                          to={{ name: "server", params: { org: params.org, server: serverRef } }}
+                        />
                       </span>
                     ) : clusterRef !== undefined ? (
-                      <span className="flex items-baseline gap-1.5">
-                        <span className="text-xs text-muted-foreground">{t("release.kindCluster")}</span>
-                        <TextLink to={{ name: "cluster", params: { org: params.org, cluster: clusterRef } }}>
-                          <Ident value={clusterRef} />
-                        </TextLink>
+                      <span className="flex items-start gap-1.5">
+                        <span className="pt-px text-xs text-muted-foreground">{t("release.kindCluster")}</span>
+                        <NamedRef
+                          uid={clusterRef}
+                          name={target?.metadata.name}
+                          source="cluster"
+                          to={{ name: "cluster", params: { org: params.org, cluster: clusterRef } }}
+                        />
                       </span>
                     ) : (
-                      <span className="text-xs text-muted-foreground">{t("release.targetUnresolved")}</span>
+                      <>
+                        <span className="text-xs text-muted-foreground">{t("release.targetUnresolved")}</span>
+                        <Ident value={endpoint.targetRef} className="text-xs text-muted-foreground" />
+                      </>
                     )}
-                    <Ident value={endpoint.targetRef} className="text-xs text-muted-foreground" />
                   </span>
                 </TableCell>
                 <TableCell>{endpoint.phase ? <PhaseBadge phase={endpoint.phase} /> : <Dash />}</TableCell>

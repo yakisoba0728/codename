@@ -104,8 +104,8 @@ ID는 `00000000-0000-4000-8000-000000000<종류><번호>` 꼴이다. 종류 한 
 | 대상 | 내용 |
 |---|---|
 | 조직 | `0a1` hanbit-labs(데이터 전부), `0a2` sandbox(빈 조직: 빈 상태) |
-| 서버 | `101`~`103` Ready(workload·builder, workload, edge), `104` Degraded(디스크), `105` Unknown, `106` Pending, `107` Lost, `108` Decommissioned, `109`~`10b` seoul-k3s-01~03 Ready(prod-k3s 노드) |
-| 클러스터 | `201` prod-k3s Ready(노드 `109`~`10b`), `202` staging-k3s Progressing(노드 `105`와 인벤토리 밖 노드 둘), `203` analytics-k8s Degraded(인벤토리 밖 노드). 노드가 인벤토리 서버면 서버·클러스터 화면이 서로 링크한다 |
+| 서버 | `101`~`103` Ready(workload·builder, workload, edge), `104` Degraded(디스크), `105` Unknown, `106` Pending, `107` Lost, `108` Decommissioned |
+| 클러스터 | `201` prod-k3s Ready, `202` staging-k3s Progressing, `203` analytics-k8s Degraded. 노드 값은 서버 UID가 아니다(설계는 Kubernetes 노드를 서버 인벤토리와 따로 본다). 서버와 클러스터 화면은 서로 링크하지 않는다 |
 | 프로젝트·환경 | `301` storefront(`401` production, `402` staging), `302` internal-tools(`403` production, `404` staging), `303` batch-jobs(`405` production, 앱 없음) |
 | 앱 | `501` web Ready, `502` api Progressing(배포 중), `503` admin Degraded(OOMKilled), `504`·`505` staging의 web·api(`505`는 마지막 배포가 빌드 실패), `506` wiki, `507` status-page Mixed, `508` wiki Pending(첫 배포 전) |
 | 작업 | `801` Shift(진행 중: 스트림이 열린 채 줄이 이어진다), `802` Succeeded, `803` Failed(`E-BUILD-001`), `804` RetryWait, `806` Queued, `807` PartiallyApplied, `808` Cancelled |
@@ -165,10 +165,10 @@ web/
 │   └── check-dist.mjs      # 같은 규칙(산출물), 글꼴·고지 파일
 ├── src/
 │   ├── main.tsx            # 진입점. nonce를 넘기고 세션을 만들고 App을 그린다
-│   ├── api/                # 생성 타입, 타입 있는 클라이언트, 오류, NDJSON, 페이지 넘김
+│   ├── api/                # 생성 타입, 타입 있는 클라이언트, 오류, NDJSON, 페이지 넘김, UID→이름 목록(names)
 │   ├── session/            # cookie(출하) / dev-bearer(개발 전용)
 │   ├── router/             # 해시 라우트 표, useRoute, navigate, <Link>
-│   ├── app/                # App(인증 흐름), Shell·Frame·AppSidebar·Breadcrumbs(대상 이름), 공개 상태 표지, 테마·언어 전환, 화면 표
+│   ├── app/                # App(인증 흐름), Shell·Frame·AppSidebar·Breadcrumbs·names(대상 이름), 공개 상태 표지, 테마·언어 전환, 화면 표
 │   ├── components/
 │   │   ├── ui/             # shadcn/ui 소스(button, card, sidebar, sheet, dropdown-menu, table …)
 │   │   └── *.tsx           # 우리 공통 부품(아래 「공통 부품」)
@@ -190,11 +190,11 @@ v0.2 화면과 상태는 다음과 같다.
 |---|---|---|---|
 | SC-01 개요·인벤토리 | `#/` | 완성 | `listOrg`·`getAccess`(셸), `listServer`, `listCluster` |
 | SC-02 프로젝트·환경 | `#/orgs/:org/projects`, `…/projects/:project/envs/:env` | 완성 | `listProject`, `listEnv`, `getProject`, `getEnv`, `listApp`, `listRelease` |
-| SC-03 앱·서비스 상세 | `…/envs/:env/apps/:app`, `…/releases/:release` | 완성 | `getApp`, `listRelease`, `listRevision`, `listAssignment`, `getRelease`, `listTarget` |
+| SC-03 앱·서비스 상세 | `…/envs/:env/apps/:app`, `…/releases/:release` | 완성 | `getApp`, `listRelease`, `listRevision`, `listAssignment`, `getRelease`, `listTarget`, 이름용 `listServer`·`listPlacementGroup` |
 | SC-04 서버·클러스터 | `#/orgs/:org/servers[/:server]`, `#/orgs/:org/clusters/:cluster` | 완성 | `listServer`, `listCluster`, `getServer`, `getCluster` |
-| SC-05 배포 진행 | `#/operations[?org=&app=]`, `#/operations/:operation` | 완성 | `listOperations`, `getOperation`, `streamOperation`, `getApp`, `getRelease`, `listRoute` |
+| SC-05 배포 진행 | `#/operations[?org=&app=]`, `#/operations/:operation` | 완성 | `listOperations`, `getOperation`, `streamOperation`, `getApp`, `getRelease`, `listRoute`, 이름용 `listTarget` |
 | SC-06 로그 | `…/apps/:app/logs` | 완성 | `getApp`, `getAppLogs` |
-| SC-08 변경 차이 검토 | `#/change-plans/:plan` | 완성 | `getChangePlan`, 대상 이름용 `getApp`·`getServer`·`getCluster`·`getProject`·`getEnv` |
+| SC-08 변경 차이 검토 | `#/change-plans/:plan` | 완성 | `getChangePlan`, 대상·범위 이름용 `getApp`·`getServer`·`getCluster`·`getProject`·`getEnv`. 차이의 `before`/`after`가 보이는 「출처」는 `UntrustedBlock.source`(글의 출처 표식)이며 변경의 근거가 아니다 |
 | SC-11 설치 안내 | `#/setup` | 완성(정적) | 없음(R-3) |
 | SC-07 공개 상태 표지 | 공통 틀 | 완성 | `getAccess`(이동할 때마다 다시 읽음) |
 | 빵부스러기 | 공통 틀 | 완성 | `getProject`·`getEnv`·`getApp`·`getServer`·`getCluster`(이름 표시, 클라이언트마다 캐시) |
@@ -263,7 +263,10 @@ v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubP
 - **색.** `globals.css`의 토큰 클래스만 쓴다. `bg-card`, `text-muted-foreground`, `border` 같은 shadcn 토큰과 상태 토큰 `success`·`warning`·`info`·`destructive`다. `text-zinc-400`, `#…` 같은 값을 직접 적지 않는다. 두 테마에서 함께 확인한다.
 - **글꼴.** 본문은 Pretendard(`font-sans`), 기계 값(ID·phase·명령·경로)은 `font-mono`다. `--font-mono`는 일반 `monospace`를 Pretendard보다 앞에 둔다. 이름 있는 고정폭 글꼴이 없는 기기에서도 라틴 문자는 고정폭으로, 한글만 Pretendard로 그린다. 한국어 줄바꿈은 `globals.css`의 `word-break: keep-all`이 맡는다.
 - **머리.** 화면은 `PageHeader`로 시작한다. `icon`(lucide 아이콘), `screen`(화면 ID), `description`, `actions`(`RefreshButton`, 보조 화면은 `HeaderLink`)를 준다. 대상 하나를 보는 화면(환경·앱·릴리스·로그·서버·클러스터·작업·계획)은 제목이 대상 이름이고, 상태는 `badges`, 상위 화면은 `back`이다.
-- **빵부스러기.** 상단 막대는 조직 › 프로젝트 › 환경 › 앱, 또는 조직 › 서버·클러스터 › 대상을 이름으로 보인다(`src/app/Breadcrumbs.tsx`). 이름은 API 클라이언트마다 캐시하고, 읽지 못하면 줄인 ID를 보인다.
+- **빵부스러기.** 상단 막대는 조직 › 프로젝트 › 환경 › 앱, 또는 조직 › 서버·클러스터 › 대상을 이름으로 보인다(`src/app/Breadcrumbs.tsx`). 이름은 API 클라이언트마다 캐시하고(`src/app/names.ts`, SC-08의 대상·범위 이름도 같은 캐시), 읽지 못하면 줄인 ID를 보인다.
+- **UID만 주는 참조의 이름.** 계약은 서버·배치 그룹·대상을 UID로만 가리키지만(`AssignmentSpec.serverRef`, `Placement.groupRef`, 릴리스 끝점의 `targetRef`, 파드의 `nodeRef`) 이름은 같은 범위에서 읽힌다. 화면은 UID마다 요청하지 않고 목록을 한 번씩만 읽어(`src/api/names.ts`의 `loadServerNames`·`loadGroupNames`·`loadTargets`, 쪽 수 상한 3) 이름을 `NamedRef`로 보인다. UID는 이름 아래에 그대로 남아 복사할 수 있고, 목록을 읽지 못하면 UID만 보인다.
+- **배치는 UID만.** 계약에 배치 이름이 없고(선언의 `Placement`는 UID가 없고, 릴리스·배정의 `placementRef`는 이름이 없다) 실제 서버의 배정 이름은 UUID라서, 화면은 이름을 추측하지 않는다. 배치 검토는 UID(`PlacementRef`, 「배치」+줄인 UID)로 나열하고, 선언한 배치는 따로 표로 보인다.
+- **관측하지 않은 값.** 실제 서버는 `Server.status`의 `capabilities`·`architecture`·`dataReachable`·`ports`를 채우지 않는다. 이 값이 없으면 빈 표나 기본값 대신 「관측 없음」(`NotObserved`)을 보인다. 서버의 런타임은 `runtime.*` 능력이 아니라 상수 docker다(서버는 Docker 호스트, 클러스터가 Kubernetes).
 - **묶음.**
   - 정보 묶음은 `Section`이다. 이름·값 목록은 `Facts`다. `Card`를 직접 쓰는 곳은 묶음이 아닌 SC-01 `StatCard`, SC-06 조회 조건, SC-11 안내, 로그인뿐이다.
   - 목록은 `Section flush` 안의 `DataTable`이다. 수는 `Section`의 `count`(읽을 글자는 `countLabel`)다.
@@ -288,7 +291,8 @@ v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubP
 | `ConditionsTable`, `ConditionsSection` | API `conditions`. 비어 있고 `none` 문구가 없으면 묶음을 그리지 않는다 |
 | `PhaseBadge`, `ToneBadge` | API phase는 글자 그대로 `PhaseBadge`로 보인다(색·아이콘은 `src/lib/phase.ts`의 한 표). 「확인 필요」「실시간」「되돌릴 수 없음」처럼 phase가 아닌 상태는 `ToneBadge tone="ok\|progress\|warn\|bad\|neutral"` |
 | `TextLink`, `RowLink` | 본문 링크, 표 행 끝의 「… 보기」 링크. 둘 다 `<Link>` 위에 있다 |
-| `Code`, `Dash`, `YesNo`, `Ident`, `Time` | 기계 값(`font-mono`), 값 없음(—), 예·아니요(글자+아이콘), UID(줄여 보이고 전체는 `title`), 시각(절대·상대·둘 다, 시간대 포함) |
+| `Code`, `Dash`, `NotObserved`, `YesNo`, `Ident`, `Time` | 기계 값(`font-mono`), 값 없음(—), 관측하지 않음(「관측 없음」), 예·아니요(글자+아이콘), UID(줄여 보이고 전체는 `title`), 시각(절대·상대·둘 다, 시간대 포함) |
+| `NamedRef`, `PlacementRef` | UID로만 받은 서버·그룹·대상의 이름(아래에 UID), 이름이 없는 배치의 「배치」+줄인 UID |
 | `UntrustedText` | API가 준 이름·메시지·로그. 텍스트로만 그린다 |
 | `EmptyState`, `NextStep`, `NextSteps`, `Command` | 빈 상태, 다음 할 일(여럿이면 `NextSteps`로 묶는다), 복사할 명령. 명령 문자열은 아래 「CLI 명령」을 따른다 |
 | `PartialNote` | `collectPages`가 상한에 걸려 일부만 읽은 목록 |

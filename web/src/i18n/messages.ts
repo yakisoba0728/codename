@@ -45,6 +45,8 @@ const baseKo = {
   "app.orgsPartial": "조직이 많아 앞쪽 일부만 보입니다.",
   "app.readOnlyNote": "웹 v0.2는 조회 전용입니다. 변경은 CLI·MCP의 계획 → 검토 → 적용으로 합니다.",
   "app.backTo": "상위 화면:",
+  "app.placement": "배치",
+  "app.notObserved": "관측 없음",
 
   "nav.overview": "개요",
   "nav.projects": "프로젝트",
@@ -200,6 +202,8 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "app.orgsPartial": "There are many organizations; only the first ones are listed.",
   "app.readOnlyNote": "The v0.2 web UI is read-only. Changes go through CLI or MCP plan → review → apply.",
   "app.backTo": "Back to",
+  "app.placement": "Placement",
+  "app.notObserved": "Not observed",
 
   "nav.overview": "Overview",
   "nav.projects": "Projects",

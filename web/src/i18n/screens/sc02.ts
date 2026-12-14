@@ -4,7 +4,7 @@
 export const PREFIXES = ["projects.", "environment."] as const;
 
 const ko = {
-  "projects.description": "조직의 프로젝트와 환경입니다. 운영(production) 환경을 먼저 보여 줍니다.",
+  "projects.description": "조직의 프로젝트와 환경입니다. 이름이 production인 환경을 운영 환경으로 추정해 먼저 보여 줍니다.",
   "projects.projectsOf": "{name}의 프로젝트",
   "projects.projectCount": "프로젝트 {count}개",
   "projects.envCount": "환경 {count}개",
@@ -13,7 +13,7 @@ const ko = {
   "projects.colCreated": "생성",
   "projects.envsOf": "{name}의 환경",
   "projects.production": "운영",
-  "projects.productionHint": "이름이 production인 환경입니다.",
+  "projects.productionHint": "이름이 production이라 운영 환경으로 추정했습니다. API에는 운영 환경 표시가 없습니다.",
   "projects.protected": "AI 보호",
   "projects.protectedHint": "이 환경은 AI 정책으로 보호됩니다. 변경은 사람의 확인이 필요합니다.",
   "projects.openEnv": "환경 보기",
@@ -52,7 +52,7 @@ const ko = {
 } as const;
 
 const en: Record<keyof typeof ko, string> = {
-  "projects.description": "Projects of the organization and their environments. The production environment comes first.",
+  "projects.description": "Projects of the organization and their environments. An environment named production is inferred to be the production one and comes first.",
   "projects.projectsOf": "Projects of {name}",
   "projects.projectCount": "{count} projects",
   "projects.envCount": "{count} environments",
@@ -61,7 +61,7 @@ const en: Record<keyof typeof ko, string> = {
   "projects.colCreated": "Created",
   "projects.envsOf": "Environments of {name}",
   "projects.production": "Production",
-  "projects.productionHint": "The environment named production.",
+  "projects.productionHint": "Inferred as production from the name production. The API has no production flag.",
   "projects.protected": "AI-protected",
   "projects.protectedHint": "This environment is protected by its AI policy. Changes need a human's confirmation.",
   "projects.openEnv": "Open environment",

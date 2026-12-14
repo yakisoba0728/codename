@@ -17,6 +17,12 @@ export function Dash() {
   return <span className="text-muted-foreground">—</span>;
 }
 
+/** A value the platform has not observed (not the same as a value that is empty or false). */
+export function NotObserved() {
+  const { t } = useI18n();
+  return <span className="text-muted-foreground">{t("app.notObserved")}</span>;
+}
+
 /** A yes/no value with an icon, so the answer does not rely on color. Undefined is shown as absent. */
 export function YesNo({ value, yes, no }: { value: boolean | undefined; yes?: string; no?: string }) {
   const { t } = useI18n();

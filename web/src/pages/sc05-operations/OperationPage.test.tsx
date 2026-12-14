@@ -21,6 +21,7 @@ import {
   progress,
   rolloutRelease,
   route,
+  target,
 } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { OperationPage } from "./OperationPage";
@@ -51,6 +52,7 @@ function running(extra: Record<string, Reply> = {}) {
       ),
     ),
     [get(ROUTES_PATH)]: json({ items: [route("api.hanbit.example", "Ready", "2026-12-15T00:03:00Z")] }),
+    [get(`/api/v1/organizations/${ORG_ID}/targets`)]: json({ items: [target("00000000-0000-4000-8000-000000000a01", "seoul-app-01")] }),
     ...extra,
   };
 }
@@ -67,6 +69,13 @@ describe("SC-05 operation", () => {
     // targets and current traffic
     expect(text).toContain("1 / 2");
     expect(page.container.querySelectorAll("section")[2]?.textContent).toContain("새 리비전이 받는 대상");
+    // an endpoint's target is named from one listTarget call; the one without a match keeps its UID
+    expect(text).toContain("seoul-app-01");
+    expect(page.container.querySelector('[title="00000000-0000-4000-8000-000000000a01"]')).not.toBeNull();
+    expect(page.container.querySelector('[title="00000000-0000-4000-8000-000000000a02"]')).not.toBeNull();
+    expect(page.calls.filter((c) => c.path.endsWith("/targets"))).toHaveLength(1);
+    // the placement shows a neutral label and the UID
+    expect(page.container.querySelector('[title="00000000-0000-4000-8000-000000000b01"]')).not.toBeNull();
     // the URL is plain text, never a link
     expect(text).toContain("api.hanbit.example");
     expect(page.container.querySelector('a[href*="api.hanbit.example"]')).toBeNull();

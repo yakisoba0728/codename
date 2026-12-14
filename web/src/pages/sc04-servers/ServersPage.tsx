@@ -25,7 +25,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { cli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { RoleBadges } from "./parts";
-import { clusterRuntime, latestCondition, loadInventory, serverRuntimes, sortByPhase } from "./servers";
+import { clusterRuntime, latestCondition, loadInventory, serverRuntime, sortByPhase } from "./servers";
 
 
 export function ServersPage({ params }: PageProps<"servers">) {
@@ -102,7 +102,7 @@ function ServersTable({ org, servers }: { org: string; servers: readonly ServerR
           ]}
         >
           {rows.map((server) => {
-            const runtimes = serverRuntimes(server);
+            const runtime = serverRuntime(server);
             const to = { name: "server", params: { org, server: server.metadata.uid } } as const;
             return (
               <TableRow key={server.metadata.uid} className={cn(server.status.phase === "Decommissioned" && "opacity-70")}>
@@ -118,7 +118,7 @@ function ServersTable({ org, servers }: { org: string; servers: readonly ServerR
                   <RoleBadges roles={server.spec.roles} />
                 </TableCell>
                 <TableCell>
-                  {runtimes.length > 0 ? <Code>{runtimes.join(", ")}</Code> : <Dash />}
+                  {runtime ? <Code>{runtime}</Code> : <Dash />}
                 </TableCell>
                 <TableCell>
                   <Ident value={server.spec.network.privateAddress} />
