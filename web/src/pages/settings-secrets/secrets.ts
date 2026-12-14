@@ -3,7 +3,7 @@
 // name, key, version, state and what uses it. The API never returns a value,
 // and this screen renders none of the free-form fields beyond these.
 import type { ApiClient } from "../../api/client";
-import { collectPages, type Collected } from "../../api/paging";
+import { collectPages, mapLimit, type Collected } from "../../api/paging";
 import type { SecretRef, SubjectRef } from "../../api/types";
 import { ATTENTION_PHASES } from "../../lib/phase";
 
@@ -23,6 +23,12 @@ export interface SecretsData {
 
 /** Environments read at most, so a large organization does not start hundreds of requests. */
 const MAX_ENVIRONMENTS = 30;
+
+/** Projects read at most (as in the command palette); the rest show shortened IDs. */
+export const MAX_PROJECTS = 50;
+
+/** Requests in flight at once, so a large organization does not hit the rate limit. */
+const LOOKUP_CONCURRENCY = 6;
 
 /** Runs a best-effort request: a failure leaves the names out; an abort ends the load. */
 async function optional<T>(signal: AbortSignal, load: () => Promise<T>): Promise<T | undefined> {
@@ -60,8 +66,10 @@ export async function loadSecrets(client: ApiClient, orgId: string, signal: Abor
     ),
   );
   const envPairs: { project: string; env: string }[] = [];
-  await Promise.all(
-    (projectList?.items ?? []).map(async (project) => {
+  await mapLimit(
+    (projectList?.items ?? []).slice(0, MAX_PROJECTS),
+    LOOKUP_CONCURRENCY,
+    async (project) => {
       projects.set(project.metadata.uid, project.metadata.name);
       const envs = await optional(signal, () =>
         collectPages((pageToken) =>
@@ -76,11 +84,14 @@ export async function loadSecrets(client: ApiClient, orgId: string, signal: Abor
         environments.set(env.metadata.uid, env.metadata.name);
         envPairs.push({ project: project.metadata.uid, env: env.metadata.uid });
       }
-    }),
+    },
+    signal,
   );
   if (needsApps) {
-    await Promise.all(
-      envPairs.slice(0, MAX_ENVIRONMENTS).map(async ({ project, env }) => {
+    await mapLimit(
+      envPairs.slice(0, MAX_ENVIRONMENTS),
+      LOOKUP_CONCURRENCY,
+      async ({ project, env }) => {
         const list = await optional(signal, () =>
           collectPages((pageToken) =>
             client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications", {
@@ -91,7 +102,8 @@ export async function loadSecrets(client: ApiClient, orgId: string, signal: Abor
           ),
         );
         for (const app of list?.items ?? []) apps.set(app.metadata.uid, { name: app.metadata.name, project, env });
-      }),
+      },
+      signal,
     );
   }
   return { secrets, projects, environments, apps };
