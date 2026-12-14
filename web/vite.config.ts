@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type PluginOption, type UserConfig } from "vite";
 
 // The development server forwards REST calls to a running control plane so the
 // browser talks to a single origin. CODENAME_API_ORIGIN must be the control
@@ -47,7 +47,8 @@ function chunkOf(id: string): "vendor" | "ui" | undefined {
 /**
  * Fails the production build when the module graph breaks a shipping rule:
  * a node_modules package outside scripts/runtime-packages.json, a module in
- * the wrong chunk, or the development bearer session (ruling R-6 3).
+ * the wrong chunk, the development bearer session (ruling R-6 3) or the
+ * development API mock (dev/mock).
  * check-dist.mjs then inspects the emitted files; this guard sees module ids,
  * which the files no longer carry.
  */
@@ -70,6 +71,9 @@ function bundleGuard(): Plugin {
           }
           if (/[\\/]src[\\/]session[\\/]dev-bearer/.test(path)) {
             failures.add(`${output.fileName}: bundles the development bearer session`);
+          }
+          if (/[\\/]dev[\\/]mock[\\/]/.test(path)) {
+            failures.add(`${output.fileName}: bundles the development API mock (dev/mock)`);
           }
           const expected = chunkOf(path) ?? "index";
           if (output.name !== expected && !path.startsWith("commonjsHelpers")) {
@@ -133,7 +137,19 @@ function licenseNotices(): Plugin {
   };
 }
 
-export default defineConfig({
+/**
+ * `npm run dev:mock` (vite --mode mock) answers /api/v1 from the in-memory
+ * mock under dev/mock instead of proxying to a control plane (README: 개발용
+ * 목 API). The mock is imported only here, only in that mode and only for
+ * `vite serve`; a build never loads it.
+ */
+async function devMock(command: string, mode: string): Promise<PluginOption[]> {
+  if (command !== "serve" || mode !== "mock") return [];
+  const { codenameDevMock } = await import("./dev/mock/plugin");
+  return [codenameDevMock()];
+}
+
+export default defineConfig(async ({ command, mode }): Promise<UserConfig> => ({
   base: "/",
   // shadcn/ui imports project files as @/…
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
@@ -142,12 +158,13 @@ export default defineConfig({
   esbuild: { jsx: "automatic", legalComments: "eof" },
   // Tailwind CSS v4 compiles src/styles/globals.css into the one hashed
   // stylesheet; lightningcss runs here at build time and never ships.
-  plugins: [tailwindcss(), bundleGuard(), licenseNotices()],
+  plugins: [tailwindcss(), bundleGuard(), licenseNotices(), ...(await devMock(command, mode))],
   server: {
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
-    proxy: {
+    // With the mock, /api never leaves the dev server.
+    proxy: mode === "mock" ? {} : {
       "/api": {
         target,
         changeOrigin: true,
@@ -189,4 +206,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

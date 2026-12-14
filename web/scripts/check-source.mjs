@@ -32,6 +32,9 @@ const SCOPED = [
   // The CSP nonce for the Radix scroll-lock <style> is set in one place.
   [/["']get-nonce["']/, "get-nonce outside src/lib/csp-nonce.ts", ["src/lib/csp-nonce.ts"]],
   [/["']pretendard\//, "font import outside src/main.tsx", ["src/main.tsx"]],
+  // The development API mock (dev/mock) is loaded by vite.config.ts in
+  // `npm run dev:mock` only; application code never imports it.
+  [/\b(from|import)\s*\(?\s*["'][^"']*\bdev\/mock\b/, "development API mock import (dev/mock)", []],
   [/\shref=/, "raw href (use <Link to={...}>)", ["src/router/Link.tsx"]],
 ];
 

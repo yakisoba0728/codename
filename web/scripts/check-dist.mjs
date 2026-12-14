@@ -3,8 +3,8 @@
 // - index.html: one module script by src and nothing inline (the control
 //   plane adds the per-response nonce), stylesheets by href, no modulepreload;
 // - no source maps, no eval, no build-only or generator-only license
-//   exceptions, no development bearer session, no bootstrap operation, no
-//   absolute build path;
+//   exceptions, no development bearer session, no development API mock, no
+//   bootstrap operation, no absolute build path;
 // - three chunks: React (vendor-*.js), the UI kit (ui-*.js: Radix primitives
 //   and helpers, lucide-react, class name helpers) and the application
 //   (index-*.js). The bundle guard in vite.config.ts verified which module
@@ -37,6 +37,9 @@ const EVERYWHERE = [
   [/argparse|type-fest|lightningcss/, "build-only or generator-only license exception (R-5)"],
   [/Bearer|Authorization|dev-bearer/, "development bearer session (R-6 3)"],
   [/\/api\/v1\/bootstrap|getOnboardingStatus|bootstrapBegin|bootstrapComplete/, "bootstrap operation (R-3)"],
+  // Strings only the development API mock (dev/mock) carries: its plugin
+  // name, its scenario endpoint and the demo organization.
+  [/codename-dev-mock|__mock\/scenario|hanbit-labs|mock-session-/, "development API mock (dev/mock)"],
   [new RegExp(resolve(".").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "absolute build path (R-11)"],
   [/\/home\/|\/Users\/|[A-Z]:\\\\/, "absolute path (R-11)"],
 ];

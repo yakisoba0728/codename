@@ -6,6 +6,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "dev": "vite",
+    "dev:mock": "vite --mode mock",
     "generate": "openapi-typescript ../api/openapi/openapi.yaml -o src/api/schema.d.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
