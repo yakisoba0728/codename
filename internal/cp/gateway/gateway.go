@@ -25,6 +25,10 @@ const (
 	EnrollmentPort = 7444
 	checkInterval  = 15 * time.Second
 	checkTimeout   = 5 * time.Second
+
+	// Agent calls carry their payload in the body; headers stay small.
+	gatewayHeaderBytes = 16 << 10
+	gatewayIdleTimeout = 60 * time.Second
 )
 
 type Peer struct {
@@ -147,7 +151,8 @@ func (g *Gateway) Operations(certificate tls.Certificate, clientCA *x509.CertPoo
 		defer cancel()
 		handler.ServeHTTP(w, r.WithContext(context.WithValue(ctx, peerKey{}, peerTransport{cert, r.Body.Close, http.NewResponseController(w), connectionAddress(r.RemoteAddr)})))
 	}))
-	return &http.Server{Addr: net.JoinHostPort("", strconv.Itoa(OperationsPort)), Handler: mux, TLSConfig: agentwire.ServerTLS(certificate, clientCA), ReadHeaderTimeout: 5 * time.Second}, nil
+	return &http.Server{Addr: net.JoinHostPort("", strconv.Itoa(OperationsPort)), Handler: mux, TLSConfig: agentwire.ServerTLS(certificate, clientCA), ReadHeaderTimeout: 5 * time.Second,
+		MaxHeaderBytes: gatewayHeaderBytes, IdleTimeout: gatewayIdleTimeout}, nil
 }
 
 type peerKey struct{}
