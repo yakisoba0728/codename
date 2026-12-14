@@ -111,11 +111,6 @@ export function appendBatch(
   return { items: dropped ? next.slice(dropped) : next, dropped };
 }
 
-/** The cursor to continue after: the newest item's. */
-export function newestCursor(items: readonly LogItem[]): string | undefined {
-  return items.at(-1)?.record.cursor;
-}
-
 /** The time before which "load older" should read: the oldest item's time. */
 export function oldestAt(items: readonly LogItem[]): string | undefined {
   return items[0]?.record.at;
@@ -194,8 +189,11 @@ export function loadOlder(
 }
 
 /**
- * Follows new records (NDJSON) from `cursor`; with no cursor, from the end of
- * the range, so lines already shown are not read twice.
+ * Follows new records (NDJSON) from the end of the range, so lines already
+ * shown are not read twice. The server binds a cursor to the request that
+ * issued it (follow, from, until, service; docs/design/05-ux.md §2.6), so a
+ * JSON page's cursor is not valid here: `cursor` is only the stream's own,
+ * and a resumed connection repeats the same query with it.
  */
 export function followLogs(
   client: ApiClient,
@@ -209,7 +207,8 @@ export function followLogs(
     query: {
       ...(query.service ? { service: query.service } : {}),
       follow: true,
-      ...(cursor ? { cursor } : { from: query.range.until }),
+      from: query.range.until,
+      ...(cursor ? { cursor } : {}),
     },
     signal,
   });

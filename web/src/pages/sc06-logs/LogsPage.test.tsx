@@ -133,23 +133,38 @@ describe("SC-06 logs", () => {
     expect((page.container.querySelector('input[role="switch"]') as HTMLInputElement).disabled).toBe(true);
   });
 
-  it("follows new lines when asked, from the page's cursor, and shows the end of the stream", async () => {
+  it("follows new lines when asked, from the end of the range, and shows the end of the stream", async () => {
+    const pageRequests: string[] = [];
     const streamRequests: string[] = [];
     const page = await renderPage(<LogsPage params={params} query={{}} />, {
       routes: routes((request) => {
-        if (!wantsStream(request)) return json(jsonPage());
+        if (!wantsStream(request)) {
+          pageRequests.push(request.url);
+          return json(jsonPage());
+        }
         streamRequests.push(request.url);
-        return ndjson([line(logRecord("L6", at(6), "fresh line")), line(endRecord("complete"))]);
+        // A connection cap ends the first connection; the second carries on.
+        return streamRequests.length === 1
+          ? ndjson([line(logRecord("L6", at(6), "fresh line")), line(endRecord("deadline"))])
+          : ndjson([line(logRecord("L7", at(7), "later line")), line(endRecord("complete"))]);
       }),
     });
     expect(streamRequests).toHaveLength(0);
     await click(page.container.querySelector('input[role="switch"]') as HTMLInputElement);
     await wait(150);
-    expect(streamRequests).toHaveLength(1);
-    const url = new URL(streamRequests[0] ?? "", "http://ui.test");
-    expect(url.searchParams.get("follow")).toBe("true");
-    expect(url.searchParams.get("cursor")).toBe("L5");
+    expect(streamRequests).toHaveLength(2);
+    const snapshot = new URL(pageRequests[0] ?? "", "http://ui.test");
+    const [first, second] = streamRequests.map((u) => new URL(u, "http://ui.test"));
+    // The server binds a cursor to its request: a JSON page's cursor never goes into a follow request, and the
+    // resumed connection repeats the first one's query with the stream's own cursor.
+    expect(first?.searchParams.get("follow")).toBe("true");
+    expect(first?.searchParams.get("from")).toBe(snapshot.searchParams.get("until"));
+    expect(first?.searchParams.has("cursor")).toBe(false);
+    expect(second?.searchParams.get("cursor")).toBe("L6");
+    expect(second?.searchParams.get("from")).toBe(first?.searchParams.get("from"));
+    expect(second?.searchParams.get("follow")).toBe("true");
     expect(page.text()).toContain("fresh line");
+    expect(page.text()).toContain("later line");
     expect(page.text()).toContain("스트림 종료");
   });
 

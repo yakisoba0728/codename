@@ -136,6 +136,9 @@ SUITES = {
     "e2e-cp": {"path": "test/e2e", "labs": ["postgres"], "tags": "e2e,integration",
                "run": tests("TestCriticalAdvisories", "TestAdvisoryProductContracts"), "timeout": "15m",
                "about": "보안 권고 회귀 (컨트롤 플레인)"},
+    # A real Chrome against the API role on PostgreSQL (ruling web-ui-v02 R-6 5-7); the PR smoke is ci.yml's browser job.
+    "e2e-web": {"path": "test/e2e", "labs": ["postgres"], "fixtures": ["browser"], "tags": "e2e,integration",
+                "run": tests("TestWebUIBrowser"), "timeout": "10m", "about": "웹 UI 실제 브라우저 보안 (R-6 5~7)"},
     # Manual only: each journey starts the whole stack. Pick one with --run.
     "e2e-journeys": {"path": "test/e2e", "labs": ["postgres", "dind", "buildkit"],
                      "fixtures": ["goose", "host-builder-images"], "tags": "deploy,integration",
@@ -148,7 +151,7 @@ GROUPS = {
     "docker": ["docker", "docker-r2", "docker-r4", "docker-held", "rollout", "edge"],
     "k3s": ["k3s-gateway", "k3s-ingress", "k3s-product", "k3s-transition", "k3s-enrollment"],
     "build": ["supply", "runbuild", "agentupgrade", "bootstrap"],
-    "e2e": ["e2e-stack", "e2e-traffic", "e2e-advisories", "e2e-deploy", "e2e-builder", "e2e-cp"],
+    "e2e": ["e2e-stack", "e2e-traffic", "e2e-advisories", "e2e-deploy", "e2e-builder", "e2e-cp", "e2e-web"],
 }
 
 
@@ -158,6 +161,18 @@ def run(*args, **kwargs):
 
 def tool(name):
     return subprocess.check_output([ROOT / "scripts/lab/install-tool", name], text=True, cwd=ROOT).strip()
+
+
+def browser():
+    """The native Chrome the browser tests drive: CODENAME_TEST_BROWSER, or the one GitHub's Ubuntu runners ship.
+
+    Not the google-chrome wrapper script: internal/platform/execargv runs native executables only. Nothing is
+    downloaded at test time.
+    """
+    path = os.environ.get("CODENAME_TEST_BROWSER") or "/opt/google/chrome/chrome"
+    if not (os.path.isabs(path) and os.access(path, os.X_OK)):
+        sys.exit(f"브라우저 실행 파일이 없습니다: {path} (CODENAME_TEST_BROWSER에 Chrome·Chromium 절대 경로를 지정)")
+    return path
 
 
 @contextmanager
@@ -181,6 +196,8 @@ def fixtures(names, scratch):
             env["CN_TEST_CHECKPOINT_CREDENTIAL_BINARY"] = str(binary)
         elif name == "cosign":
             env["CODENAME_TEST_COSIGN"] = tool("cosign")
+        elif name == "browser":
+            env["CODENAME_TEST_BROWSER"] = browser()
         elif name == "docker":
             agent, images = scratch / "codename-agent", scratch / "dind-images"
             run("go", "build", "-o", agent, "./cmd/codename-agent", env=os.environ | {"CGO_ENABLED": "0"})
