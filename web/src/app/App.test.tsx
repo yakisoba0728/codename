@@ -102,7 +102,7 @@ describe("app shell", () => {
       [...app.container.querySelectorAll("button")].find((b) => b.textContent === "로그아웃") as HTMLButtonElement;
 
     it.each([
-      ["503", problem(503, "E-PLATFORM-002", "Unavailable")],
+      ["503", problem(503, "E-PLATFORM-002", "Unavailable", { retryable: true })],
       ["a network error", () => Promise.reject(new TypeError("Failed to fetch"))],
     ] as const)("stays signed in with a retry when logout fails with %s", async (_, failure) => {
       let reply: Reply = failure;
