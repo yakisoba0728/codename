@@ -124,6 +124,10 @@ const baseKo = {
   "problem.http": "요청이 실패했습니다(HTTP {status}).",
   "problem.request": "요청을 만들 수 없습니다.",
   "problem.unknown": "알 수 없는 오류가 발생했습니다.",
+  "problem.reload": "다시 불러오기",
+  "problem.reloadHintActions": "같은 요청은 같은 결과를 냅니다. 아래 조치를 먼저 합니다.",
+  "problem.reloadHint": "원인을 해결한 뒤 다시 불러옵니다.",
+  "problem.copySupport": "지원 요청용 정보 복사",
 
   "login.account": "계정",
   "login.title": "Codename에 로그인",
@@ -270,6 +274,10 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "problem.http": "The request failed (HTTP {status}).",
   "problem.request": "The request could not be built.",
   "problem.unknown": "An unknown error occurred.",
+  "problem.reload": "Reload",
+  "problem.reloadHintActions": "The same request gives the same result. Do the steps below first.",
+  "problem.reloadHint": "Fix the cause, then reload.",
+  "problem.copySupport": "Copy support details",
 
   "login.account": "Account",
   "login.title": "Sign in to Codename",
