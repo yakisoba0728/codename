@@ -281,6 +281,11 @@ func register(service *strictServer, listener surface, origin middleware.Origin,
 	if listener == management && service.deps.Identity != nil {
 		service.registerMCPMetadata(mux, origin, operations)
 	}
+	if listener == management {
+		if err := mountWebUI(mux, origin); err != nil {
+			return nil, err
+		}
+	}
 	return mux, nil
 }
 
