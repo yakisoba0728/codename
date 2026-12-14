@@ -38,7 +38,7 @@ for kind in container network volume; do
         labels=.Config.Labels
     fi
     if [[ $kind == volume ]]; then options=(); fi
-    ids=$(docker "$kind" ls "${options[@]}" --quiet --filter "label=$project=codename-paas")
+    ids=$(docker "$kind" ls "${options[@]}" --quiet --filter "label=$project=codename")
     format="{{.Name}}|{{index $labels \"$project\"}}|{{index $labels \"$pid_label\"}}|{{index $labels \"$created_label\"}}|{{index $labels \"$ns_label\"}}"
     while IFS= read -r id; do
         [[ -n $id ]] || continue
@@ -49,7 +49,7 @@ for kind in container network volume; do
         IFS='|' read -r name owner pid created owner_namespace <<< "$record"
         name=${name#/}
         case "$name" in labflow-*|devdb-*|ctf-harness-*) continue ;; esac
-        [[ $name == "$prefix"* && $owner == codename-paas && $owner_namespace == "$namespace" ]] || continue
+        [[ $name == "$prefix"* && $owner == codename && $owner_namespace == "$namespace" ]] || continue
         [[ $pid =~ ^[1-9][0-9]{0,6}$ && $created =~ ^[1-9][0-9]{0,11}$ ]] || continue
         # 권한 오류와 PID가 존재하지 않는 경우를 구별한다.
         if error=$(LC_ALL=C kill -0 "$pid" 2>&1) || [[ $error != *" No such process" ]]; then

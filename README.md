@@ -1,7 +1,25 @@
-# Codename backend
+# Codename
 
-셀프호스팅 PaaS 백엔드(컨트롤 플레인, 에이전트, CLI, MCP). 제품명은 미정이며 코드명 `Codename`을 쓴다.
+Docker 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트롤 플레인으로 다루는 셀프호스팅 PaaS. 제품명은 미정이며 코드명 `Codename`을 쓴다.
 
-설계 기준: 상위 작업 폴더의 `final/` 문서와 `final/12-impl-blueprint.md`.
+## 저장소 구성
 
-개발 검사와 시험 실행: [`docs/ci.md`](docs/ci.md). PR 검사 전체는 `make check`.
+백엔드와 프론트엔드, 설계 문서를 한 저장소에 둔다. Go 모듈(`github.com/codename-dev/codename`)은 저장소 최상위다.
+
+| 경로 | 내용 |
+|---|---|
+| `cmd/`, `internal/` | Go 백엔드. 컨트롤 플레인 `codename-server`, 노드 에이전트 `codename-agent`, CLI·MCP `codename` |
+| `api/` | REST(OpenAPI 3.1)와 에이전트(protobuf) 계약, 코드 생성 |
+| `db/` | PostgreSQL 마이그레이션과 sqlc 쿼리 |
+| `deploy/` | systemd 유닛, 역할 계정, Helm 차트, 설치 스크립트 |
+| `test/` | 통합·계약·E2E 시험 |
+| `scripts/`, `tools/` | 실험실·출시 스크립트, 개발 도구 잠금 |
+| `web/` | 웹 UI(v0.2, 준비 중). 빌드 결과는 `codename-server`에 내장해 관리 출처에서 제공한다. |
+| `docs/` | 설치·운영·CLI·MCP 안내 |
+| `docs/design/` | 설계 원본. 결정 로그, PRD, 아키텍처, 보안, 구현 청사진, 설계 판정(`rulings/`) |
+
+## 개발
+
+- 검사와 시험 실행: [`docs/ci.md`](docs/ci.md). PR 검사 전체는 `make check`다.
+- 현재 상태와 설계 기준: [`docs/design/README.md`](docs/design/README.md), 구현 청사진 [`docs/design/12-impl-blueprint.md`](docs/design/12-impl-blueprint.md).
+- 웹 UI의 세션·서빙 규칙: [`docs/design/rulings/web-ui-v02.md`](docs/design/rulings/web-ui-v02.md).

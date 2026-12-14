@@ -43,7 +43,7 @@ volume_runs=$(docker volume ls --filter "label=$run_label" --format "{{.Label \"
 standalone=$(docker container ls --all --format     "{{.Label \"$run_label\"}}|{{.Label \"codename.example/fixture-project\"}}|{{.Label \"codename.example/fixture\"}}|{{.Label \"codename.local-candidate\"}}")
 labs=$(awk 'NF' <<< "$runs"$'\n'"$network_runs"$'\n'"$volume_runs" | sort -u | wc -l)
 # run 라벨이 없는 PostgreSQL 템플릿과 webhook 등은 컨테이너 단위로 센다.
-fixtures=$(awk -F '|' '$1 == "" && ($2 == "codename-paas" || $3 != "" || $4 != "") { count++ }
+fixtures=$(awk -F '|' '$1 == "" && ($2 == "codename" || $3 != "" || $4 != "") { count++ }
     END { print count+0 }' <<< "$standalone")
 printf '남아 있는 프로젝트 랩 %s개, 독립 픽스처 컨테이너 %s개\n' "$labs" "$fixtures"
 

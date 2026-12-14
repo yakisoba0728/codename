@@ -3,7 +3,7 @@
 fixture_labels() {
     local label
     FIXTURE_LABELS=(
-        codename.example/fixture-project=codename-paas
+        codename.example/fixture-project=codename
         "codename.example/fixture-owner-pid=$$"
         "codename.example/fixture-created-at=$(date +%s)"
         "codename.example/fixture-pid-namespace=$(readlink /proc/self/ns/pid)"

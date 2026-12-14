@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-blueprint=$(cd -- "${1:?final/blueprint 경로를 지정하세요.}" && pwd)
+blueprint=$(cd -- "${1:?docs/design/blueprint 경로를 지정하세요.}" && pwd)
 ref=$(git rev-parse --verify "${2:-HEAD}^{commit}")
 goose_bin=${CN_TEST_GOOSE:-$(command -v goose)}
 goose_bin=$(readlink -f "${goose_bin:?CN_TEST_GOOSE 또는 PATH에 goose 바이너리가 필요합니다.}")
