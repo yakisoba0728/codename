@@ -3,7 +3,7 @@ import { json, problem } from "../../../test/fake-fetch";
 import { ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { ApprovalsPage } from "./ApprovalsPage";
-import { approval, DIGEST, plan } from "./approvals.fixtures";
+import { approval, changePlan as plan, PLAN_DIGEST as DIGEST } from "../../../test/fixtures";
 
 const LIST = `GET /api/v1/organizations/${ORG_ID}/approvals`;
 const planRoute = (id: string) => `GET /api/v1/change-plans/${id}`;

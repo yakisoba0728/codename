@@ -4,8 +4,7 @@
 // the API has no org-wide route list.
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
-import type { Environment, Project, Route } from "../../api/types";
-import type { ProviderAccount, Tunnel } from "./types";
+import type { Environment, Project, ProviderAccount, Route, Tunnel } from "../../api/types";
 
 async function bestEffort<T>(load: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
   try {

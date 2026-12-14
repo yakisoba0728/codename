@@ -3,12 +3,8 @@
 // subject reference leads. No React here, so each piece has a unit test.
 import type { ApiClient } from "@/api/client";
 import { collectPages, type Collected } from "@/api/paging";
-import type { Schemas } from "@/api/types";
+import type { SubjectRef, TokenMetadata } from "@/api/types";
 import type { RouteRef } from "@/router/routes";
-
-export type TokenMetadata = Schemas["TokenMetadata"];
-export type AuditEntry = Schemas["AuditEntry"];
-export type SubjectRef = Schemas["SubjectRef"];
 
 export const PAGE_SIZE = 50;
 export const TOKEN_MAX_PAGES = 4;

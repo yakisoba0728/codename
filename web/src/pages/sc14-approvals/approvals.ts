@@ -6,10 +6,9 @@
 import type { ApiClient } from "@/api/client";
 import { isAbortError } from "@/api/errors";
 import { collectPages, type Collected } from "@/api/paging";
-import type { ChangePlan, Schemas } from "@/api/types";
+import type { Approval, ChangePlan } from "@/api/types";
 import type { RouteRef } from "@/router/routes";
 
-export type Approval = Schemas["Approval"];
 export type ApprovalPhase = Approval["status"]["phase"];
 
 /**

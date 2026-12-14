@@ -36,8 +36,8 @@ import {
   type ApprovalDetail,
   type ApprovalState,
 } from "./approvals";
-import { approvalCli } from "./commands";
 import { approvalKindLabel, expiryText, IMPACT_LABEL, RiskBadge, Target } from "./parts";
+import { approvalCli } from "@/lib/cli";
 
 export function ApprovalPage({ params }: PageProps<"approval">) {
   const { client } = useAppContext();
@@ -53,7 +53,7 @@ export function ApprovalPage({ params }: PageProps<"approval">) {
         title={loaded ? <UntrustedText text={loaded.approval.metadata.name} source="approval" /> : t("screen.approval")}
         badges={state ? <PhaseBadge phase={state} /> : null}
         screen="SC-14"
-        icon={KeyRound}
+        icon={ClipboardCheck}
         description={t("approval.description")}
         back={{ to: { name: "approvals", params: { org } }, label: t("approval.back") }}
         actions={<RefreshButton onClick={detail.reload} />}
@@ -68,8 +68,9 @@ function ApprovalView({ org, detail }: { org: string; detail: ApprovalDetail }) 
   const state = stateOf(approval, plan, Date.now());
   return (
     <>
-      <Next org={org} detail={detail} state={state} />
+      {/* Same order as SC-08: what it is, then what to do, then the details. */}
       <Summary detail={detail} state={state} />
+      <Next org={org} detail={detail} state={state} />
       {plan ? <DiffSummary plan={plan} /> : null}
       {plan ? <Requirements requirements={plan.status.requiredApprovals} /> : null}
       <OperationSection plan={plan} state={state} />
