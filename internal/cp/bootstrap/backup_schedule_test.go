@@ -34,7 +34,9 @@ func (s *scriptedBackupScheduler) ScheduleDailyBackups(_ context.Context, _ port
 	}
 	s.actors = append(s.actors, actor)
 	pass := len(s.actors) - 1
-	if pass == len(s.passes)-1 {
+	// The scheduler logs a pass before it asks for the next one, so the call after the last scripted pass proves
+	// that pass was reported; closing earlier lets stop() cancel the scheduler before it logs the last result.
+	if pass == len(s.passes) {
 		close(s.done)
 	}
 	if pass >= len(s.passes) {
