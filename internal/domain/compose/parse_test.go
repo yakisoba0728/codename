@@ -83,6 +83,26 @@ func TestParseRejects(t *testing.T) {
 		{"env_file escape", web + "    env_file: ../shared.env\n", "/services/web/env_file", compose.RuleFilePath},
 		{"env_file absolute", web + "    env_file: [/etc/environment]\n", "/services/web/env_file/0", compose.RuleFilePath},
 		{"env_file home", web + "    env_file: [~/.env]\n", "/services/web/env_file/0", compose.RuleFilePath},
+		{"mount mode", web + "    volumes: [\"data:/data:z\"]\nvolumes: {data: }\n", "/services/web/volumes/0", compose.RuleInvalidValue},
+		{"tmpfs mount", web + "    volumes: [{type: tmpfs, target: /tmp}]\n", "/services/web/volumes/0/type", compose.RuleInvalidValue},
+		{"mount option", web + "    volumes: [{source: data, target: /data, volume: {nocopy: true}}]\nvolumes: {data: }\n",
+			"/services/web/volumes/0/volume", compose.RuleUnknownKey},
+		{"mount read_only", web + "    volumes: [{source: data, target: /data, read_only: yes}]\nvolumes: {data: }\n",
+			"/services/web/volumes/0/read_only", compose.RuleInvalidValue},
+		{"mount without source", web + "    volumes: [{type: volume, target: /data}]\n", "/services/web/volumes/0", compose.RuleReference},
+		{"volume name", web + "volumes: {\"-data\": }\n", "/volumes/-data", compose.RuleInvalidValue},
+		{"network option", web + "networks: {backend: {internal: true}}\n", "/networks/backend/internal", compose.RuleUnknownKey},
+		{"network alias", web + "    networks: {backend: {aliases: [api]}}\nnetworks: {backend: }\n",
+			"/services/web/networks/backend/aliases", compose.RuleUnknownKey},
+		{"dependency restart", web + "    depends_on: {db: {restart: true}}\n  db:\n    image: registry.example.com/db:1\n",
+			"/services/web/depends_on/db/restart", compose.RuleUnknownKey},
+		{"health retries", web + "    healthcheck: {retries: 0}\n", "/services/web/healthcheck/retries", compose.RuleInvalidValue},
+		{"health disable", web + "    healthcheck: {disable: maybe}\n", "/services/web/healthcheck/disable", compose.RuleInvalidValue},
+		{"health option", web + "    healthcheck: {probe: http}\n", "/services/web/healthcheck/probe", compose.RuleUnknownKey},
+		{"pids limit", web + "    deploy: {resources: {limits: {pids: 10}}}\n", "/services/web/deploy/resources/limits/pids", compose.RuleUnknownKey},
+		{"reservations", web + "    deploy: {resources: {reservations: {cpus: \"1\"}}}\n", "/services/web/deploy/resources/reservations", compose.RuleUnknownKey},
+		{"mapping command", web + "    command: {run: x}\n", "/services/web/command", compose.RuleInvalidValue},
+		{"null label list item", web + "    labels: [~]\n", "/services/web/labels/0", compose.RuleInvalidValue},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -138,6 +158,26 @@ func TestParseKeepsSecretsAsReferences(t *testing.T) {
 	}
 	if plain.Rendered != "override" || plain.Variables[0].Source != compose.SourceProvided {
 		t.Fatalf("plain substitution = %+v", plain)
+	}
+}
+
+func TestParseNormalizesOptionalForms(t *testing.T) {
+	t.Parallel()
+	src := "services:\n  db:\n    image: registry.example.com/db@sha256:" + strings.Repeat("ab", 32) + "\n" +
+		"    volumes: [{type: volume, source: data, target: /data, read_only: true}, \"logs:/logs:ro\"]\n" +
+		"    healthcheck: {test: [NONE]}\n    command: ~\n    expose: [\"5432/tcp\"]\n" +
+		"    depends_on: [cache]\n  cache:\n    image: registry.example.com/cache:7\n    healthcheck: {disable: true}\n" +
+		"volumes: {data: , logs: }\n"
+	project, problems := compose.Parse([]byte(src), compose.Options{})
+	if project == nil {
+		t.Fatalf("project rejected: %+v", problems)
+	}
+	cache, db := project.Services[0], project.Services[1]
+	want := []compose.Mount{{Volume: "data", Target: "/data", ReadOnly: true}, {Volume: "logs", Target: "/logs", ReadOnly: true}}
+	if !db.Image.Pinned() || cache.Image.Pinned() || !reflect.DeepEqual(db.Mounts, want) || db.Command != nil ||
+		!db.Healthcheck.Disable || db.Healthcheck.Test != nil || !cache.Healthcheck.Disable ||
+		!slices.Equal(db.Expose, []uint16{5432}) || db.DependsOn[0] != (compose.Dependency{Service: "cache", Condition: "service_started"}) {
+		t.Fatalf("services = %+v", project.Services)
 	}
 }
 

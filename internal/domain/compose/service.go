@@ -174,8 +174,9 @@ func (p *parser) environment(node *yaml.Node, path string) []EnvVar {
 // envValue keeps a secret only as a whole value such as ${DB_PASSWORD}, so the
 // rendered spec can carry the reference instead of the value.
 func (p *parser) envValue(name string, node *yaml.Node, path string) EnvVar {
-	if variable, ok := p.vars[wholeReference(node.Value)]; ok && variable.Source == SourceSecret && node.Kind == yaml.ScalarNode {
-		reference := Reference{Name: wholeReference(node.Value), Source: SourceSecret, Shadowed: variable.Shadowed}
+	secret := wholeReference(node.Value)
+	if variable, ok := p.vars[secret]; ok && secret != "" && variable.Source == SourceSecret && node.Kind == yaml.ScalarNode {
+		reference := Reference{Name: secret, Source: SourceSecret, Shadowed: variable.Shadowed}
 		p.subs = append(p.subs, Substitution{Path: path, Original: node.Value, Redacted: true, Variables: []Reference{reference}})
 		return EnvVar{Name: name, SecretRef: variable.SecretRef, Source: SourceSecret}
 	}

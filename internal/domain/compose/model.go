@@ -14,7 +14,8 @@ type Project struct {
 
 // Service is one normalized service. Command and Entrypoint keep the
 // difference between an omitted value (nil, image default) and an explicit
-// empty list.
+// empty list. Environment holds the inline entries in document order until
+// CheckFiles merges the env_file entries and sorts the result by name.
 type Service struct {
 	Name        string            `json:"name"`
 	Image       Image             `json:"image"`
