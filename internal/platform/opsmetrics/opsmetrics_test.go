@@ -1,6 +1,7 @@
 package opsmetrics
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -75,6 +76,44 @@ func TestValidateAddress(t *testing.T) {
 	for _, address := range []string{"", "0.0.0.0:9464", "10.0.0.5:9464", "localhost:9464", "[::]:9464", "127.0.0.1", ":9464"} {
 		if err := ValidateAddress(address); !errors.Is(err, ErrAddress) {
 			t.Fatalf("%q accepted: %v", address, err)
+		}
+	}
+}
+
+func TestDatabaseUpHandlerCachesProbe(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	var pings int
+	var pingErr error
+	var registry Registry
+	registry.Register(DatabaseUp(t.Context(), func(ctx context.Context) error {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > time.Second {
+			t.Errorf("ping deadline = %v, %v", deadline, ok)
+		}
+		pings++
+		return pingErr
+	}, func() time.Time { return now }))
+	handler := registry.Handler()
+	scrape := func() string {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+		return recorder.Body.String()
+	}
+	steps := []struct {
+		advance time.Duration
+		err     error
+		value   string
+		pings   int
+	}{
+		{0, nil, "codename_database_up 1\n", 1},
+		{4*time.Second + 999*time.Millisecond, errors.New("down"), "codename_database_up 1\n", 1},
+		{time.Millisecond, errors.New("down"), "codename_database_up 0\n", 2},
+		{time.Second, nil, "codename_database_up 0\n", 2},
+		{4 * time.Second, nil, "codename_database_up 1\n", 3},
+	}
+	for i, step := range steps {
+		now, pingErr = now.Add(step.advance), step.err
+		if body := scrape(); !strings.Contains(body, step.value) || !strings.Contains(body, "# TYPE codename_database_up gauge\n") || pings != step.pings {
+			t.Fatalf("step %d: pings=%d body=%q", i, pings, body)
 		}
 	}
 }

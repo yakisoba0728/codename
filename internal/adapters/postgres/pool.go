@@ -119,6 +119,9 @@ func open(ctx context.Context, dsn string, role Role, maxConns int32, installati
 	return &Store{pool: pool, role: role, installation: installation, leaseTTL: leaseTTL}, nil
 }
 
+// Ping checks that the role's pool can reach the database.
+func (store *Store) Ping(ctx context.Context) error { return store.pool.Ping(ctx) }
+
 // Close waits for outstanding transactions and closes their pool.
 func (store *Store) Close() {
 	store.pool.Close()
