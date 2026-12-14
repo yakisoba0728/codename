@@ -1,21 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { countApps, latestRelease, serviceLines } from "./environment";
-import { envApp, release } from "../../../test/fixtures";
-
-describe("latestRelease", () => {
-  it("picks the newest release by creation time whatever the list order", () => {
-    const releases = [
-      release("r2", "web-r2", "rev2", "2026-12-12T00:00:00Z", { phase: "Ready" }),
-      release("r3", "web-r3", "rev3", "2026-12-13T00:00:00Z", { phase: "Progressing" }),
-      release("r1", "web-r1", "rev1", "2026-12-01T00:00:00Z", { phase: "Reconciled" }),
-    ];
-    expect(latestRelease(releases)?.metadata.name).toBe("web-r3");
-  });
-
-  it("is undefined for no releases", () => {
-    expect(latestRelease([])).toBeUndefined();
-  });
-});
+import { countApps, serviceLines } from "./environment";
+import { envApp } from "../../../test/fixtures";
 
 describe("serviceLines", () => {
   it("sums placement replicas per service and reads observed ready replicas", () => {

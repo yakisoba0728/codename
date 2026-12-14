@@ -293,8 +293,9 @@ v0.3 화면은 다음과 같다. 모두 조회 전용이고, 변경은 `cli.ts`�
 - **머리.** 화면은 `PageHeader`로 시작한다. `icon`(lucide 아이콘, 메뉴에 있는 화면은 `navigation.ts`의 같은 아이콘), `screen`(화면 ID), `description`, `actions`(`RefreshButton`, 보조 화면은 `HeaderLink`)를 준다. 대상 하나를 보는 화면(환경·앱·릴리스·로그·서버·클러스터·작업·계획)은 제목이 대상 이름이고, 상태는 `badges`, 상위 화면은 `back`이다.
 - **빵부스러기.** 상단 막대는 조직 › 프로젝트 › 환경 › 앱, 또는 조직 › 서버·클러스터 › 대상을 이름으로 보인다(`src/app/Breadcrumbs.tsx`). 이름은 API 클라이언트마다 캐시하고(`src/app/names.ts`, SC-08의 대상·범위 이름도 같은 캐시), 읽지 못하면 줄인 ID를 보인다.
 - **UID만 주는 참조의 이름.** 계약은 서버·배치 그룹·대상을 UID로만 가리키지만(`AssignmentSpec.serverRef`, `Placement.groupRef`, 릴리스 끝점의 `targetRef`, 파드의 `nodeRef`) 이름은 같은 범위에서 읽힌다. 화면은 UID마다 요청하지 않고 목록을 한 번씩만 읽어(`src/api/names.ts`의 `loadServerNames`·`loadGroupNames`·`loadTargets`, 쪽 수 상한 3) 이름을 `NamedRef`로 보인다. UID는 이름 아래에 그대로 남아 복사할 수 있고, 목록을 읽지 못하면 UID만 보인다.
-- **배치는 UID만.** 계약에 배치 이름이 없고(선언의 `Placement`는 UID가 없고, 릴리스·배정의 `placementRef`는 이름이 없다) 실제 서버의 배정 이름은 UUID라서, 화면은 이름을 추측하지 않는다. 배치 검토는 UID(`PlacementRef`, 「배치」+줄인 UID)로 나열하고, 선언한 배치는 따로 표로 보인다.
-- **관측하지 않은 값.** 실제 서버는 `Server.status`의 `capabilities`·`architecture`·`dataReachable`·`ports`를 채우지 않는다. 이 값이 없으면 빈 표나 기본값 대신 「관측 없음」(`NotObserved`)을 보인다. 서버의 런타임은 `runtime.*` 능력이 아니라 상수 docker다(서버는 Docker 호스트, 클러스터가 Kubernetes).
+- **배치 이름.** 릴리스·배정의 `placementRef`는 UID다. 이름은 `getApp`의 `ApplicationStatus.placements[]`(`{name, placementRef}`)에서 읽는다. 배정 이름(실제 서버에서는 UUID)으로 추측하지 않는다. 앱이 더는 선언하지 않는 배치는 이름이 없어 `PlacementRef`가 「배치」+줄인 UID로 보인다.
+- **목록 순서와 필터.** `listRelease`·`listRevision`은 최신순(`createdAt` 내림차순, 같으면 `uid` 내림차순)을 계약으로 약속한다. 화면은 다시 정렬하지 않고, 최신 하나만 필요하면 `pageSize=1`로 읽는다(SC-02). 앱 화면의 배정은 `listAssignment?applicationRef=`로 그 앱 것만 읽는다(SC-03).
+- **관측하지 않은 값.** 실제 서버는 `Server.status`의 `architecture`·`dataReachable`·`ports`를 채우지 않는다. `capabilities`는 연결된 에이전트 세션이 확인한 키만 `supported: true`로 준다(지금은 `rollout.restart`뿐이다). 이 값이 없으면 빈 표나 기본값 대신 「관측 없음」(`NotObserved`)을 보인다. 서버의 런타임은 `runtime.*` 능력이 아니라 상수 docker다(서버는 Docker 호스트, 클러스터가 Kubernetes).
 - **묶음.**
   - 정보 묶음은 `Section`이다. 이름·값 목록은 `Facts`다. `Card`를 직접 쓰는 곳은 묶음이 아닌 SC-01 `StatCard`, SC-06 조회 조건, SC-11 안내, 로그인뿐이다.
   - 목록은 `Section flush` 안의 `DataTable`이다. 수는 `Section`의 `count`(읽을 글자는 `countLabel`)다.
@@ -321,7 +322,7 @@ v0.3 화면은 다음과 같다. 모두 조회 전용이고, 변경은 `cli.ts`�
 | `PhaseBadge`, `ToneBadge` | API phase는 글자 그대로 `PhaseBadge`로 보인다(색·아이콘은 `src/lib/phase.ts`의 한 표). 「확인 필요」「실시간」「되돌릴 수 없음」처럼 phase가 아닌 상태는 `ToneBadge tone="ok\|progress\|warn\|bad\|neutral"` |
 | `TextLink`, `RowLink` | 본문 링크, 표 행 끝의 「… 보기」 링크. 둘 다 `<Link>` 위에 있다 |
 | `Code`, `Dash`, `NotObserved`, `YesNo`, `Ident`, `Time` | 기계 값(`font-mono`), 값 없음(—), 관측하지 않음(「관측 없음」), 예·아니요(글자+아이콘), UID(줄여 보이고 전체는 `title`), 시각(절대·상대·둘 다, 시간대 포함) |
-| `NamedRef`, `PlacementRef` | UID로만 받은 서버·그룹·대상의 이름(아래에 UID), 이름이 없는 배치의 「배치」+줄인 UID |
+| `NamedRef`, `PlacementRef` | UID로만 받은 서버·그룹·대상·배치의 이름(아래에 UID). 이름을 모르는 배치는 「배치」+줄인 UID |
 | `UntrustedText` | API가 준 이름·메시지·로그. 텍스트로만 그린다 |
 | `EmptyState`, `NextStep`, `NextSteps`, `Command` | 빈 상태, 다음 할 일(여럿이면 `NextSteps`로 묶는다), 복사할 명령. 명령 문자열은 아래 「CLI 명령」을 따른다 |
 | `PartialNote` | `collectPages`가 상한에 걸려 일부만 읽은 목록 |

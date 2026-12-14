@@ -25,7 +25,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cli, rollbackBody, routeScope } from "@/lib/cli";
-import { loadReleaseDetail, rollbackCandidates, type ReleaseDetail } from "./app";
+import { loadReleaseDetail, placementNames, rollbackCandidates, type ReleaseDetail } from "./app";
 import { RevisionRef } from "./parts";
 
 type ReleaseParams = PageProps<"release">["params"];
@@ -119,6 +119,7 @@ function ReleaseBody({ detail, params }: { detail: ReleaseDetail; params: Releas
 function PlacementsSection({ detail }: { detail: ReleaseDetail }) {
   const { t } = useI18n();
   const states = detail.release.status.placements ?? [];
+  const names = placementNames(detail.app);
   return (
     <Section
       icon={Layers}
@@ -147,7 +148,7 @@ function PlacementsSection({ detail }: { detail: ReleaseDetail }) {
             return (
               <TableRow key={state.placementRef}>
                 <TableCell>
-                  <PlacementRef uid={state.placementRef} />
+                  <PlacementRef uid={state.placementRef} name={names.get(state.placementRef)} />
                 </TableCell>
                 <TableCell>
                   {differs ? (

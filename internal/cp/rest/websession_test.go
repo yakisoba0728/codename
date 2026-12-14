@@ -147,6 +147,40 @@ func (idleSource) CheckLogSelection(context.Context, observability.Target) error
 type webFixture struct {
 	store   *webStore
 	service *identity.Service
+	audit   webAudit
+}
+
+// webAudit keeps the request audit entries the routers write.
+type webAudit struct {
+	mu      sync.Mutex
+	entries []ports.RequestAudit
+}
+
+func (*webAudit) AppendAuthenticationSummaries(context.Context, []ports.AuthenticationSummary) error {
+	return nil
+}
+
+func (*webAudit) StartAuthenticationSummaryRun(context.Context, work.ID, time.Time) error { return nil }
+
+func (*webAudit) EndAuthenticationSummaryRun(context.Context, work.ID) error { return nil }
+
+func (a *webAudit) AppendRequestAudit(_ context.Context, entry ports.RequestAudit) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.entries = append(a.entries, entry)
+	return nil
+}
+
+func (a *webAudit) rejected(action ports.Action) []ports.RequestAudit {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var found []ports.RequestAudit
+	for _, entry := range a.entries {
+		if entry.Action == action && entry.Code != "" {
+			found = append(found, entry)
+		}
+	}
+	return found
 }
 
 func newWebFixture(t *testing.T) *webFixture {
@@ -167,7 +201,11 @@ func (f *webFixture) routers(t *testing.T, origin string) *Routers {
 	t.Helper()
 	deps := IdentityDependencies(f.service, webBackend{}, model.InstallAction{},
 		func(context.Context) (AccessState, error) { return AccessState{}, nil })
+	deps.RequestAudit = &f.audit
 	deps.Hierarchy, deps.StreamSource, deps.HierarchyInstallation = webHierarchy{}, idleSource{}, work.ID{3}
+	deps.Edge = &EdgeServices{TailnetClaim: func(context.Context, ports.TenantScope, ports.HumanSession, work.ID, model.OperationID, ports.StepUpToken) (secretvalue.Value, time.Time, error) {
+		return secretvalue.Value{}, time.Time{}, errcode.PLATFORM001
+	}}
 	routers, err := New(t.Context(), Config{ManagementOrigin: origin, AccessProfile: "local"}, deps)
 	if err != nil {
 		t.Fatal(err)
@@ -390,11 +428,29 @@ func TestWebSessionRejectsAmbiguousCredentials(t *testing.T) {
 			expectProblem(t, serve(t, api, webOrigin, http.MethodGet, "/api/v1/auth/session", "", header), errcode.AUTH001)
 		})
 	}
-	// reauthenticate returns a new session credential in its body, so the
-	// contract leaves the cookie out of it.
-	w := serve(t, api, webOrigin, http.MethodPost, "/api/v1/auth/reauth",
-		`{"password":"test-only password value","totp":"123456"}`, browserWrite(cookie, "", webOrigin))
-	expectProblem(t, w, errcode.AUTH001)
+}
+
+func TestWebSessionCannotObtainNewCredentials(t *testing.T) {
+	f := newWebFixture(t)
+	api := f.routers(t, webOrigin).management
+	cookie, csrf := webLogin(t, api, webOrigin)
+	// These operations return a new credential in their body, which a
+	// script in the page could carry off past the session's end, so the
+	// contract leaves the cookie out of them.
+	const org = "/api/v1/organizations/00000000-0000-4000-8000-000000000011"
+	for _, target := range []struct{ name, path, body string }{
+		{"reauthenticate", "/api/v1/auth/reauth", `{"password":"test-only password value","totp":"123456"}`},
+		{"createToken", org + "/tokens", `{"kind":"pat","scopes":["organizations:read"]}`},
+		{"issueTailnetJoin", org + "/servers/00000000-0000-4000-8000-000000000015/tailnet-join",
+			`{"operationRef":"00000000-0000-4000-8000-000000000016"}`},
+	} {
+		t.Run(target.name, func(t *testing.T) {
+			header := browserWrite(cookie, csrf, webOrigin)
+			header.Set("Idempotency-Key", "web-session-credential-test")
+			header.Set("Codename-Step-Up", strings.Repeat("A", 43))
+			expectProblem(t, serve(t, api, webOrigin, http.MethodPost, target.path, target.body, header), errcode.AUTH001)
+		})
+	}
 }
 
 func TestWebSessionReadsNeedFetchMetadata(t *testing.T) {
@@ -505,6 +561,70 @@ func TestWebSessionEndsWhenManagementOriginChanges(t *testing.T) {
 	newCookie, _ := webLogin(t, after, movedOrigin)
 	if w := serve(t, after, movedOrigin, http.MethodGet, "/api/v1/auth/session", "", browser(newCookie)); w.Code != http.StatusOK {
 		t.Fatalf("new login on the new origin: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestWebSessionTokenIsNoBearerCredential(t *testing.T) {
+	f := newWebFixture(t)
+	api := f.routers(t, webOrigin).management
+	cookie, _ := webLogin(t, api, webOrigin)
+
+	// The token part of a leaked cookie skips the browser checks as a bearer
+	// credential; the web session is stored where a bearer lookup cannot
+	// find it (SEC-REQ-028 binds the session, not only the cookie).
+	token, _, _ := strings.Cut(cookie, ".")
+	asBearer := http.Header{"Accept": {"application/json"}, "Authorization": {"Bearer " + token}}
+	moved := f.routers(t, movedOrigin).management
+	for _, target := range []struct {
+		name, origin, method, path string
+		handler                    http.Handler
+	}{
+		{"getSession", webOrigin, http.MethodGet, "/api/v1/auth/session", api},
+		{"getAccess", webOrigin, http.MethodGet, "/api/v1/access", api},
+		{"getAppLogs", webOrigin, http.MethodGet, webLogsPath, api},
+		{"logout", webOrigin, http.MethodPost, "/api/v1/auth/logout", api},
+		{"getSession on a moved origin", movedOrigin, http.MethodGet, "/api/v1/auth/session", moved},
+	} {
+		t.Run(target.name, func(t *testing.T) {
+			body := ""
+			if target.method == http.MethodPost {
+				body = "{}"
+			}
+			expectProblem(t, serve(t, target.handler, target.origin, target.method, target.path, body, asBearer), errcode.AUTH001)
+		})
+	}
+	if w := serve(t, api, webOrigin, http.MethodGet, "/api/v1/auth/session", "", browser(cookie)); w.Code != http.StatusOK {
+		t.Fatalf("the cookie stopped working after bearer attempts: %d %s", w.Code, w.Body)
+	}
+
+	// Nor does a bearer session travel in the cookie, even with a valid tag.
+	issued := secretvalue.New([]byte(bearerLogin(t, api)))
+	t.Cleanup(issued.Destroy)
+	wrapped := mustValue(f.service.WebSessionCookie(issued, webOrigin))
+	expectProblem(t, serve(t, api, webOrigin, http.MethodGet, "/api/v1/auth/session", "", browser(wrapped)), errcode.AUTH001)
+}
+
+func TestWebSessionNamesSubjectOfRejectedRequest(t *testing.T) {
+	f := newWebFixture(t)
+	api := f.routers(t, webOrigin).management
+	cookie, _ := webLogin(t, api, webOrigin)
+	var status struct{ SubjectRef string }
+	if w := serve(t, api, webOrigin, http.MethodGet, "/api/v1/auth/session", "", browser(cookie)); json.Unmarshal(w.Body.Bytes(), &status) != nil {
+		t.Fatalf("getSession: %d %s", w.Code, w.Body)
+	}
+
+	// A request that fails validation before authorization still names the
+	// cookie session's subject, as a bearer request does.
+	header := browser(cookie)
+	header.Set("Accept", "text/html")
+	expectProblem(t, serve(t, api, webOrigin, http.MethodGet, "/api/v1/auth/session", "", header), errcode.REQ005)
+	// Without the browser checks the cookie names no one.
+	header.Del("Sec-Fetch-Site")
+	expectProblem(t, serve(t, api, webOrigin, http.MethodGet, "/api/v1/auth/session", "", header), errcode.REQ005)
+
+	entries := f.audit.rejected("getSession")
+	if len(entries) != 1 || entries[0].Code != string(errcode.REQ005) || work.ID(entries[0].Subject).String() != status.SubjectRef {
+		t.Fatalf("rejected request audit = %+v, want one %s entry for %s", entries, errcode.REQ005, status.SubjectRef)
 	}
 }
 

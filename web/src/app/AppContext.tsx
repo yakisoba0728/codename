@@ -14,6 +14,8 @@ export interface AppContextValue {
   /** The organization in the route, else the last one visited, else the first. */
   currentOrg: Organization | undefined;
   signOut: () => void;
+  /** Why the last sign-out failed; the session is still live. Undefined when it did not fail. */
+  signOutError?: unknown;
 }
 
 export const AppContext = createContext<AppContextValue | null>(null);

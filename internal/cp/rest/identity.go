@@ -61,7 +61,13 @@ func authSession(ctx context.Context) authenticatedSession {
 }
 
 func (h *IdentityHandlers) authorize(ctx context.Context, req Authorization) (context.Context, ports.Principal, error) {
-	session, err := h.service.AuthenticateSession(ctx, req.Bearer)
+	var session ports.HumanSession
+	var err error
+	if origin := webSessionOrigin(ctx); origin != "" {
+		session, err = h.service.AuthenticateWebSession(ctx, req.Bearer, origin)
+	} else {
+		session, err = h.service.AuthenticateSession(ctx, req.Bearer)
+	}
 	if err != nil {
 		observeAuthFailure(ctx, err, "invalid")
 		return ctx, ports.Principal{}, err
@@ -137,7 +143,13 @@ func (h *IdentityHandlers) finishLogin(ctx context.Context, body server.MFAInput
 	}
 	evidence := secretString(value)
 	defer evidence.Destroy()
-	session, err := h.service.FinishLogin(ctx, challenge, factor, evidence)
+	var session identity.IssuedSession
+	var err error
+	if origin := webSessionOrigin(ctx); origin != "" {
+		session, err = h.service.FinishWebLogin(ctx, challenge, factor, evidence, origin)
+	} else {
+		session, err = h.service.FinishLogin(ctx, challenge, factor, evidence)
+	}
 	return sessionResponse(session, err)
 }
 
@@ -178,11 +190,18 @@ func (s *strictServer) logout(ctx context.Context, _ server.LogoutRequestObject)
 	if s.deps.Identity == nil {
 		return nil, errcode.RES001
 	}
-	if err := s.deps.Identity.service.RevokeSession(ctx, authSession(ctx).token); err != nil {
+	service, token, origin := s.deps.Identity.service, authSession(ctx).token, webSessionOrigin(ctx)
+	var err error
+	if origin != "" {
+		err = service.RevokeWebSession(ctx, token, origin)
+	} else {
+		err = service.RevokeSession(ctx, token)
+	}
+	if err != nil {
 		return nil, err
 	}
 	var response server.Logout204Response
-	if webSession(ctx) {
+	if origin != "" {
 		response.Headers.SetCookie = clearedSessionCookie()
 	}
 	return response, nil

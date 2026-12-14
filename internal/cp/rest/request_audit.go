@@ -76,12 +76,14 @@ func (s *strictServer) observeRejectedRequest(r *http.Request, op operation) {
 	if s.deps.RequestAudit == nil || s.deps.Identity == nil || op.surface != management {
 		return
 	}
-	token, err := bearer(r.Header)
+	// The credential checks of an accepted request, so a web cookie names its
+	// subject only on a request the browser checks would admit.
+	ctx, token, err := s.requestCredential(r.Context(), management, op, r)
 	if err != nil {
 		return
 	}
 	defer token.Destroy()
-	_, _, _ = s.deps.Identity.authenticateCredential(r.Context(), Authorization{Bearer: token})
+	_, _, _ = s.deps.Identity.authenticateCredential(ctx, Authorization{Bearer: token})
 }
 
 func (s surface) listenerName() string {

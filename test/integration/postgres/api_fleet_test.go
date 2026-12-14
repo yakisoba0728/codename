@@ -188,8 +188,35 @@ func (f fleetFixture) checkInventory(t *testing.T, ids fleetIDs, cluster work.ID
 		t.Fatal("cursor repeated the first server")
 	}
 	f.call(t, false, "GET", paged+cursor+"&role=workload", f.human, nil, 400, nil)
+	f.checkAssignmentApplicationFilter(t, ids, env)
 	f.call(t, false, "GET", org+"/servers", f.pat, nil, 404, nil)
 	f.call(t, false, "GET", org+"/enrollments", f.pat, nil, 401, nil)
+}
+
+// listAssignment filters by application, and the CLI flag generated from the
+// same query parameter returns the same page.
+func (f fleetFixture) checkAssignmentApplicationFilter(t *testing.T, ids fleetIDs, env string) {
+	t.Helper()
+	var page server.AssignmentPage
+	f.call(t, false, "GET", env+"/assignments?applicationRef="+ids.application.String(), f.human, nil, 200, &page)
+	if len(page.Items) != 1 || work.ID(page.Items[0].Metadata.Uid) != ids.assignment {
+		t.Fatalf("application filter returned %+v", page.Items)
+	}
+	var other server.AssignmentPage
+	f.call(t, false, "GET", env+"/assignments?applicationRef="+newFixtureID(t).String(), f.human, nil, 200, &other)
+	if len(other.Items) != 0 {
+		t.Fatalf("another application's filter returned %+v", other.Items)
+	}
+	f.call(t, false, "GET", env+"/assignments?applicationRef=malformed", f.human, nil, 400, nil)
+	var stdout, stderr bytes.Buffer
+	f.runFleetCLI(t, &stdout, &stderr, nil, []string{"assignment", "list", "--org-id", f.org.String(),
+		"--project-id", ids.project.String(), "--environment-id", ids.environment.String(),
+		"--application-ref", ids.application.String(), "-o", "json"})
+	var cli server.AssignmentPage
+	require(t, json.Unmarshal(stdout.Bytes(), &cli))
+	if !reflect.DeepEqual(cli, page) {
+		t.Fatalf("CLI assignment page = %+v, REST page = %+v", cli, page)
+	}
 }
 
 func (f fleetFixture) checkExplanation(t *testing.T, ids fleetIDs, env string) {

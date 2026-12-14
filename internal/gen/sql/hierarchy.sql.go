@@ -65,7 +65,15 @@ const readHierarchyApplications = `-- name: ReadHierarchyApplications :many
 SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resource_version::bigint AS version,
        a.created_at, a.updated_at, a.spec, coalesce(release.phase, 'Unknown')::text AS phase,
        coalesce(release.observed_generation, 0)::bigint AS observed_generation,
-       checkpoint.payload AS retained_checkpoint
+       checkpoint.payload AS retained_checkpoint,
+       -- The declared placements' server-assigned IDs. Both arrays use the same
+       -- order; a name is unique within its application.
+       ARRAY(SELECT p.name::text FROM placements p
+             WHERE p.org_id = a.org_id AND p.application_id = a.id AND p.archived_at IS NULL
+             ORDER BY p.name)::text[] AS placement_names,
+       ARRAY(SELECT p.id FROM placements p
+             WHERE p.org_id = a.org_id AND p.application_id = a.id AND p.archived_at IS NULL
+             ORDER BY p.name)::uuid[] AS placement_ids
 FROM applications a
 LEFT JOIN LATERAL (
     SELECT r.phase, r.observed_generation
@@ -105,6 +113,8 @@ type ReadHierarchyApplicationsRow struct {
 	Phase              string
 	ObservedGeneration int64
 	RetainedCheckpoint []byte
+	PlacementNames     []string
+	PlacementIds       []pgtype.UUID
 }
 
 // Apply the candidate filter after LIMIT so a newer cleanup hides old evidence.
@@ -135,6 +145,8 @@ func (q *Queries) ReadHierarchyApplications(ctx context.Context, arg ReadHierarc
 			&i.Phase,
 			&i.ObservedGeneration,
 			&i.RetainedCheckpoint,
+			&i.PlacementNames,
+			&i.PlacementIds,
 		); err != nil {
 			return nil, err
 		}

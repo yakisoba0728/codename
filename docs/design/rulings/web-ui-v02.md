@@ -604,7 +604,7 @@ React 보충의 조건은 그대로다. 다음을 더한다.
 
 - **R-6 2항.** R-4의 요청 검사는 이번에 들어갔다. 내장 번들 서빙과 R-2 헤더는 따로 한다.
 - **R-6 5·6항의 실제 브라우저 시험(UI-12).** CP가 번들을 서빙한 뒤에 한다. 같은 규칙은 위 Go 시험으로 먼저 확인했다.
-- **세션 기록의 출처 변경 무효화.** 이번에는 쿠키 태그로 이전 쿠키를 거부한다. 세션 자체의 회수는 관리 출처 변경 절차(03 §8.2)의 몫이다.
+- **세션 기록의 출처 변경 무효화.** 이번에는 쿠키 태그로 이전 쿠키를 거부한다. 세션 자체의 회수는 관리 출처 변경 절차(03 §8.2)의 몫이다. (2026-12-15 보안 검토 보충으로 개정: 세션 조회 키를 전송 방식과 관리 출처에 결속했다. 출처를 바꾸면 세션 자체에 닿지 않는다)
 - **인증 실패 때 쿠키 삭제.** 하지 않는다. 지난 쿠키는 매번 `E-AUTH-001`이고, 웹은 로그인 화면으로 돌아간다. 로그아웃만 쿠키를 지운다.
 - **웹의 쓰기.** 웹은 여전히 조회 전용이다(R-1의 「기존 규칙」). 웹이 보내는 상태 변경 요청은 로그아웃 하나다.
 
@@ -643,6 +643,119 @@ R-2(서빙·헤더, 2026-12-14 개정 `style-src` 포함)와 R-11(커밋된 번�
 - R-4의 쿠키 세션 요청 검사(Fetch Metadata·`X-Codename-Client`)와 R-1의 쿠키·CSRF는 이 변경에 없다. 쿠키 세션 구현이 맡는다.
 - R-6 5항(SEC-REQ-012 브라우저 시험)은 따로 한다. 이 변경에서는 출하 번들이 요청마다 새 nonce와 R-2의 CSP로 열리는지만 headless Chromium으로 확인했다: CSP·Trusted Types 위반 0건, nonce는 응답마다 다름, 인라인 `<script>` 삽입은 차단.
 - 릴리스 SBOM에 번들 해시·원본 커밋을 적는 일과 빌드 도구 목록의 Node·`package-lock.json` 해시 기록은 릴리스 도구 쪽 작업이다.
+
+## 보충(2026-12-15): 웹 화면의 가산 계약 보강(1차)
+
+웹 화면 조사(R2)가 찾은 계약 공백 가운데 소유자 결정(D-1~D-7)이 필요 없는 가산 변경 넷을 반영했다. 모두 응답·쿼리에 선택 값을 더하는 변경이라 기존 CLI·클라이언트는 그대로다. `oasdiff` 알파 예외는 늘지 않았다.
+
+### 계약
+
+| 항목 | 변경 | 근거 |
+|---|---|---|
+| X-5 · 2① | `listRelease`·`listRevision` 설명에 순서를 적었다. 최신순이다. `metadata.createdAt` 내림차순이고 같은 시각이면 `metadata.uid` 내림차순이며, 다음 페이지 토큰도 같은 순서를 잇는다. | 서버는 이미 `ORDER BY created_at DESC, id DESC`(`db/queries/releases.sql`)로 주고 Go 처리기도 순서를 바꾸지 않는다. 동작 변경은 없다. |
+| X-3 | `listAssignment`에 `applicationRef` 쿼리(기존 `ApplicationRef` 매개변수)를 더했다. | 다른 필터처럼 다음 페이지 토큰의 MAC에 결속한다. 필터를 바꾸면 이전 토큰은 `E-REQ-002`다. |
+| 5 | `ApplicationStatus.placements[]`(`ApplicationPlacementRef{name, placementRef}`, 최대 100)를 더했다. 서버가 채우는 읽기 전용 값이며 `ApplicationSpec`에는 없다. | 05 §2.2 「쓰기 스키마는 서버가 정하는 필드를 받지 않는다」. 선언·내보내기·`spec plan`은 바뀌지 않는다. |
+| X-1 | 계약은 그대로다. 서버가 `Server.status.capabilities`를 채운다. | 아래 「서버」. |
+
+새 이름은 `ApplicationPlacementRef` 하나다. 02 A.3에 `Application.status.placements[]` 행을 더했다.
+
+### 서버
+
+- **순서.** 바꾸지 않았다. 대량 시드(동률 시각 약 19,000건)에서 API 역할로 읽은 쪽이 관리자 `ORDER BY created_at DESC, id DESC`와 같은지 시험으로 고정했다(`index_migrations_test.go`의 `checkHistoryOrder`).
+- **`applicationRef`.** `ReadFleetAssignments`가 `assignments.application_id`로 거른다. `ports.FleetQuery.Application`을 커서 MAC에 넣었다.
+- **배치 이름.** `ReadHierarchyApplications`가 보관되지 않은(`archived_at IS NULL`) 배치의 이름과 UID를 함께 읽는다. 응답은 `spec.placements[]` 순서를 따르고, 저장된 UID가 없는 선언 배치는 빠진다. 앱 읽기와 같은 범위이며 새 노출은 없다.
+- **서버 능력(X-1).** 실제 관측이 있는 값만 채운다.
+  - `capabilities`: 연결된(`connected`) 에이전트 세션이 hello에서 확인한 능력이다. 지금 A.7 등록 키와 1:1로 맞는 것은 `rollout.restart`(`agent_progress_checkpoints.restart_capable`, 세션마다 초기화) 하나라서 `{"rollout.restart": {"supported": true}}`만 싣는다. 세션이 확인하지 않은 키는 `supported: false`로 싣지 않고 뺀다. 웹은 `supported: false`를 「제외 이유」로 읽기 때문이다. 연결이 끊기면(`Lost`·`Pending`·`Unknown`) 비운다.
+  - `architecture`·`dataReachable`·`ports`: 비워 둔다. 에이전트 프로토콜에 아키텍처·서버 단위 사설 경로·포트 관측이 없다. `ResourceObservation.data_reachable`은 워크로드 인스턴스 값이라 서버의 사설 경로 결과가 아니다.
+  - 조사 보고의 「`Target.status.capabilities`를 복사」는 하지 않았다. `targets.capabilities`는 운영 경로가 쓰지 않는 열(시험 픽스처만 쓴다)이고 저장 형식도 `Capability` 맵이 아니라서 그 응답도 지금 비어 있다.
+
+### CLI·MCP(05 §7)
+
+- `assignment list --application-ref`와 MCP `assignment_list`의 `applicationRef` 입력은 같은 OpenAPI 요청에서 생성된다(`internal/client/cli/catalog.gen.go`, MCP 바인딩은 생성 클라이언트의 매개변수 형식을 쓴다). 플래그 이름은 `route list`·`artifact list`의 `--application-ref`와 같다.
+- `status.placements`와 서버 능력은 `-o json`·`-o yaml`과 MCP 구조화 결과에 그대로 실린다. CLI 표 출력은 범용(이름·ID·상태)이라 칸을 더할 것이 없다.
+
+### 웹
+
+- SC-02 환경: 앱마다 `listRelease?pageSize=1`의 첫 항목을 현재 릴리스로 쓴다. 클라이언트 재정렬(`latestRelease`)을 지웠다.
+- SC-03 앱: 릴리스를 다시 정렬하지 않는다(`currentRelease`는 첫 항목). 배정은 `listAssignment?applicationRef=<앱>`으로 읽는다. 배치 검토와 릴리스 화면의 배치 행은 `status.placements`의 이름을 UID와 함께 보인다. 앱이 더는 선언하지 않는 배치만 UID로 남는다.
+- 목 API: `applicationRef` 필터, `status.placements`, 동률 `uid` 내림차순을 계약대로 구현했다.
+
+### 시험
+
+- Go 단위: 커서의 `applicationRef` 결속, 서버 능력 뷰(확인한 키만, 끊긴 서버는 비움, 관측 없는 필드는 비움), 앱 배치 이름(선언 순서, 선언하지 않은 저장 배치 제외).
+- PostgreSQL: `listAssignment`의 `applicationRef`(일치·다른 앱·형식 오류)와 같은 요청의 CLI `--application-ref` 결과 대조, `getApp`·`listApp`의 `status.placements`, 실제 세션의 `rollout.restart` 확인·새 세션 초기화·끊김, 위 순서 대조.
+- 웹: SC-02의 `pageSize=1`, SC-03의 `applicationRef`·배치 이름, 목의 필터·순서.
+
+### 남은 것
+
+- `architecture`·`dataReachable`·`ports`의 관측은 에이전트 프로토콜(protobuf)과 저장소가 필요하다. 별도 작업이다.
+- 다른 A.7 키(`replicas`, `rollout.trafficGated` 등)와 에이전트 프로토콜 능력(Docker 워크로드·서빙 증거)의 대응은 정하지 않았다. 정해지면 같은 자리(`fleetSessionCapabilities`)에서 키를 더한다.
+- `Target.status.capabilities`도 같은 이유로 비어 있다. 채울지는 D-5와 함께 정한다.
+- SC-05 작업 화면의 배치 행은 앱을 읽지 않아 여전히 UID다.
+
+## 보충(2026-12-15): 웹 세션 보안 검토 반영
+
+웹 UI 스택 보안 검토(쿠키 세션·CSRF·번들 서빙·웹 클라이언트)의 지적 넷과 참고 셋을 반영했다. 인증·CSRF·Fetch Metadata 우회는 없었다. 아래는 쿠키 세션이 의도한 성질을 세션 전체로 넓히는 수정이다.
+
+### 1. 로그아웃 실패는 로그아웃이 아니다(R-1, 웹)
+
+- **문제.** 웹은 로그아웃 응답과 상관없이 로그인 화면으로 바꿨다. 쿠키 세션의 자격은 `HttpOnly` 쿠키와 서버 세션이다. 그래서 네트워크 오류·5xx·429에서 둘 다 살아 있는 채로 화면만 바뀌었다. 공용 단말에서는 다음 사람이 새로 고치면 앞 사용자로 로그인된다.
+- **판정.** 쿠키 세션은 `logout`이 204이거나 401(이미 세션 없음)일 때만 로그아웃 상태로 바꾼다. 그 밖의 실패는 로그인 상태와 CSRF 토큰을 그대로 두고, 상단 막대 아래에 「로그아웃하지 못했습니다」와 오류 카드·다시 시도를 보인다. 개발 Bearer는 탭 메모리의 토큰이 자격이므로 지금처럼 어느 경우든 잊는다.
+- **위치.** `web/src/app/auth.ts`(`signOut`), `web/src/app/App.tsx`, `web/src/app/Shell.tsx`, 메시지 `app.signOutFailed`.
+
+### 2. 웹 세션은 Bearer 자격이 아니다(R-1, SEC-REQ-028)
+
+- **문제.** 쿠키 값은 `<세션 토큰>.<출처 태그>`다. 세션은 Bearer 세션과 같은 조회 키(토큰 MAC)로 저장됐다. 그래서 쿠키를 얻은 쪽은 태그를 떼고 `Authorization: Bearer`로 보내면 Fetch Metadata·`X-Codename-Client`·Origin·CSRF·출처 결속을 모두 건너뛰었다. 관리 출처를 바꿔도 세션은 Bearer로 살아 있었다(검토 실험: 쿠키는 401, 같은 토큰의 Bearer는 200).
+- **판정.** 쿠키 전달로 발급한 세션은 저장 조회 키를 전송 방식(`web`)과 발급 때의 관리 출처에 결속한다. 조회 키는 `MAC(session, "web", 관리 출처, 토큰)`이고, Bearer 세션의 키 `MAC(session, 토큰)`과 겹치지 않는다. 저장 스키마는 바뀌지 않는다.
+  - Bearer 경로는 웹 세션을 찾지 못한다. `getSession`·`logout`·사람 작업 모두 `E-AUTH-001`이다.
+  - 반대로 Bearer 세션은 쿠키로 옮길 수 없다. 설치 MAC 키로 태그를 만들어도 웹 조회 키로는 찾지 못한다.
+  - 관리 출처를 바꾸면 쿠키뿐 아니라 세션 자체에 닿지 않는다. 세션은 만료(최대 12시간)로 사라진다. 출처 변경 절차(03 §8.2)의 일괄 회수는 그대로 유효하다.
+  - 웹 세션은 Bearer 경로의 세션 회전(`reauthenticate`)도 받지 않는다. `reauthenticate`는 원래 쿠키를 받지 않는다.
+- **위치.** `internal/domain/identity/websession.go`(`FinishWebLogin`·`AuthenticateWebSession`·`RevokeWebSession`), `internal/domain/identity/session.go`(조회 키 결속), `internal/cp/rest/websession.go`·`identity.go`·`handlers.go`·`streaming.go`(요청 맥락에 웹 세션의 출처를 싣는다).
+
+### 3. 같은 호스트의 다른 포트(잔여 위험, 배치 의존)
+
+- **기제.** 쿠키는 포트를 가리지 않는다(RFC 6265 §8.5). `__Host-`도 호스트만 고정한다. `local`·`lan`의 관리 출처가 `scheme://<IP 또는 이름>:<포트>`이고 같은 호스트에 다른 서비스가 있으면, 관리자가 그 서비스를 열 때 관리 쿠키가 함께 간다. 같은 사이트이므로 `SameSite=Strict`도 막지 않는다. 그 서비스는 같은 이름의 쿠키를 덮어써 로그아웃시키거나 자기 세션을 심을 수도 있다.
+- **2번 뒤에 남는 것.**
+  - 새어 나간 쿠키 값은 더는 Bearer로 쓰이지 않고, 관리 출처를 바꾸면 무효다.
+  - 하지만 쿠키 자체는 자격이다. 브라우저 밖의 클라이언트는 `Sec-Fetch-Site`·`X-Codename-Client`·`Origin` 헤더를 꾸밀 수 있다. 쿠키를 받은 서비스는 그 쿠키를 관리 출처로 그대로 보내 세션이 끝날 때까지 쓸 수 있다. CSRF 토큰은 `getSession`이 돌려준다.
+  - Codename이 배포한 앱 라우트는 IP를 받지 않고 관리·예약 이름을 HostClaim으로 막는다. 그래서 이 위험은 Codename 밖에서 같은 호스트에 띄운 서비스(NAS·대시보드·개발 서버)에만 해당한다.
+- **판정.** 쿠키 설계 안에서 포트를 격리하는 방법은 없다. 그래서 코드로는 더 막지 않고, 배치로 줄인다.
+  - `lan`은 관리 전용 이름을 `OriginHost`로 두기를 권장한다. 다른 서비스와 관리 호스트를 나누지 않는다.
+  - `local`은 다른 로컬 서비스와 겹치지 않는 루프백 이름(예: `codename.localhost`)을 권장한다. `127.0.0.1`·`localhost`의 다른 포트에서 도는 개발 서버로 쿠키가 가지 않는다. 브라우저별 `Secure`·`__Host-` 처리는 R-6 5·6항의 실제 브라우저 시험에서 함께 확인한다.
+  - 관리 호스트를 다른 서비스와 공유하는지 `doctor`·`getAccess`가 경고하는 일은 남은 것에 둔다. 공유 여부는 CP가 혼자 알 수 없어 따로 설계가 필요하다.
+  - 운영 문서(접속 프로필 안내)에 이 권장을 옮기는 일도 남은 것이다.
+
+### 4. 새 자격을 돌려주는 작업은 쿠키를 받지 않는다(R-1, 계약)
+
+- **문제.** `reauthenticate`는 새 세션 자격을 본문으로 돌려주므로 쿠키에서 뺐다. 같은 이유가 `createToken`(자동화·AI·등록 토큰)과 `issueTailnetJoin`(tailnet 인증 키)에도 해당한다. 페이지 안에서 실행되는 스크립트가 쿠키·CSRF로 이 작업을 부르면 로그아웃·쿠키 만료 뒤에도 남는 자격을 밖으로 가져갈 수 있다.
+- **판정.** 두 작업의 `security`에서 `HumanCookie`를 뺀다. 둘 다 `HumanBearer` 전용이다. 웹은 두 작업을 부르지 않는다. `HumanCookie`를 받는 작업은 128개 사람 세션 작업 가운데 125개다.
+  - 청사진 `openapi.yaml`, `api/openapi/openapi.yaml`, `api/blueprint.sha256`을 함께 고쳤다. 서버 코드를 다시 생성했다. Go 클라이언트와 웹 타입은 `security`를 담지 않아 바뀌지 않는다.
+  - oasdiff의 `api-security-removed` 두 건은 알파 예외(`api/openapi/oasdiff-alpha-exceptions.txt`)에 사유와 함께 적었다.
+- **남은 것.** 승인·AI 켜기 같은 다른 쓰기도 쿠키를 받는다. 웹이 쓰기를 얻을 때 허용 목록을 판정과 함께 정한다(R-1의 「기존 규칙」).
+
+### 참고 반영
+
+- **Trusted Types 정책 제한(R-2 개정).** `require-trusted-types-for 'script'`만으로는 어떤 코드든 정책을 만들 수 있다. 모든 문자열을 통과시키는 `default` 정책도 만들 수 있어, 나중에 들어온 의존성이 TT 집행을 조용히 무력화할 수 있다. React는 정책이 필요 없고 번들에는 `createPolicy`가 없다. `index.html`의 CSP 끝에 `trusted-types 'none'`을 더해 보았지만 되돌렸다. CI의 정식 Chrome에서 로그인 화면이 깨끗하게 뜨지 않았다(R-6 브라우저 스모크 실패, 헤드리스 셸에서는 통과). 브라우저 자체 기능이 만드는 정책까지 막는 것으로 보인다. 정책 생성 제한은 「남은 것」으로 둔다. 대신 `createPolicy`는 소스 검사로 막는 것을 검토한다.
+- **검증 실패 요청의 감사 주체.** 요청 검증(본문·파라미터·`Accept`)에서 거부된 요청은 Bearer만 읽어 주체를 적었다. 이제 받아들인 요청과 같은 자격 읽기(`requestCredential`)를 쓴다. 쿠키 세션도 브라우저 검사를 통과할 때만 주체가 적힌다.
+- **소스 검사의 주석 생략(`web/scripts/check-source.mjs`).** 줄 머리가 `//`·`/*`·`*`인 줄을 통째로 건너뛰었다. 그래서 `/* … */ el.innerHTML = x;`처럼 주석 뒤에 이어진 코드와 `*`로 시작하는 연속 줄을 보지 않았다. 이제 TypeScript 파서로 주석만 공백으로 지우고(줄 바꿈은 남긴다) 남은 텍스트에 규칙을 적용한다. 파서가 주석을 문자열·정규식·JSX와 구별한다. CSS는 블록 주석을 같은 방식으로 지운다. 주석이 금지 구문을 이름으로 설명하는 것은 그대로 된다.
+
+### 시험
+
+- **Go(`internal/cp/rest/websession_test.go`).**
+  - 쿠키의 토큰을 Bearer로 보낸 `getSession`·`getAccess`·`getAppLogs`·`logout`, 바뀐 출처의 `getSession`이 모두 `E-AUTH-001`이다. 쿠키는 계속 쓰인다. Bearer 세션을 유효한 태그로 감싼 쿠키도 `E-AUTH-001`이다.
+  - `reauthenticate`·`createToken`·`issueTailnetJoin`은 CSRF가 맞는 쿠키 요청도 `E-AUTH-001`이다.
+  - 검증에서 거부된 쿠키 요청이 세션 주체로 감사되고, 브라우저 검사가 없으면 주체가 없다.
+- **Go(`internal/domain/identity/websession_test.go`).** 웹 세션은 발급 출처의 웹 조회로만 인증·회수되고, Bearer 조회·회전·다른 출처·빈 출처는 `E-AUTH-001`이다. Bearer 세션은 웹 조회로 찾지 못한다.
+- **Go(`internal/cp/webui/webui_test.go`).** CSP 문자열.
+- **웹(`web/src/app/App.test.tsx`).** 쿠키 세션의 로그아웃 503·네트워크 오류에서 로그인 유지·오류 표시·CSRF를 실은 재시도, 401에서 로그아웃, 개발 Bearer는 실패해도 로그아웃.
+- **소스 검사.** 주석 뒤 같은 줄의 싱크, `*`로 시작하는 코드 줄, 문자열 속 `/*`를 잡고, JSX 주석·JSDoc·정규식 속 `//`·뒤따르는 주석은 건너뛰는지 임시 파일로 확인했다(저장소에 남기지 않았다).
+
+### 남은 것
+
+- 3번의 `doctor`·`getAccess` 경고와 운영 문서 반영
+- R-6 5·6항의 실제 브라우저 시험(`local` 루프백 이름의 `__Host-` 쿠키 포함)
+- Trusted Types 정책 생성 제한: 정식 Chrome에서 콘솔 위반 없이 쓸 수 있는 형태(`trusted-types` 허용 목록 등)를 찾거나, `createPolicy`를 소스 검사로 막기
 
 ## 보충(2026-12-15): R-6 5~7 실제 브라우저 시험
 
