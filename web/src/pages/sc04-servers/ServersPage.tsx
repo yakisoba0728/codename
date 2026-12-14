@@ -22,7 +22,7 @@ import { Code, Dash } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli } from "@/lib/cli";
+import { cli, serverAddBody } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { RoleBadges } from "./parts";
 import { clusterRuntime, latestCondition, loadInventory, serverRuntime, sortByPhase } from "./servers";
@@ -47,7 +47,7 @@ export function ServersPage({ params }: PageProps<"servers">) {
         state={inventory}
         isEmpty={(data) => data.servers.items.length === 0 && data.clusters.items.length === 0}
         empty={
-          <EmptyState icon={ServerOff} command={cli.serverAdd({ org })}>
+          <EmptyState icon={ServerOff} command={cli.serverAdd({ org })} example={{ file: "server.json", body: serverAddBody() }}>
             {t("servers.emptyAll")}
           </EmptyState>
         }
