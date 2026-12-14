@@ -23,6 +23,7 @@ const (
 	// volumeRoot is where a helper container mounts the volume, so Docker's
 	// archive API names every entry under this directory.
 	volumeRoot       = "cn-volume"
+	volumeMount      = "/" + volumeRoot
 	maxVolumeEntries = 1 << 20
 	xattrRecord      = "SCHILY.xattr."
 )
