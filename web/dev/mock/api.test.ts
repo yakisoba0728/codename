@@ -100,6 +100,20 @@ describe("dev mock: session and errors", () => {
     expect(error.status).toBe(401);
   });
 
+  it("issues only the development bearer and refuses the cookie transport like a non-management origin", async () => {
+    const { client } = setup();
+    const challenge = await client.post("/api/v1/auth/login", { body: { account: "a", password: "x" } });
+    const refused = await problemOf(
+      client.post("/api/v1/auth/login/verify", { body: { challengeToken: challenge.challengeToken, totp: "123456", sessionTransport: "cookie" } }),
+    );
+    expect([refused.status, refused.code]).toEqual([403, "E-AUTH-002"]);
+    const issued = await client.post("/api/v1/auth/login/verify", {
+      body: { challengeToken: challenge.challengeToken, totp: "123456", sessionTransport: "bearer" },
+    });
+    expect(issued.sessionToken).toMatch(/^mock-session-/);
+    expect(issued.csrfToken).toBeUndefined();
+  });
+
   it("answers unknown paths and objects with 404 E-RES-001", async () => {
     const { client, session } = setup();
     await signIn(client, session);

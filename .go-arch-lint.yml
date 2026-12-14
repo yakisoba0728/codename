@@ -28,6 +28,8 @@ components:
     in:
     - internal/cp/rest
     - internal/cp/rest/**
+  cp-webui:
+    in: internal/cp/webui
   cp-gateway:
     in: internal/cp/gateway
   cp-worker:
@@ -452,6 +454,7 @@ deps:
     mayDependOn:
     - request-proof
     - cp-rest
+    - cp-webui
     - model
     - ports
     - runtime-ports

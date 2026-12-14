@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createClient } from "../api/client";
-import { fakeFetch, json } from "../../test/fake-fetch";
+import { finishLogin, loadSignedIn, signOut } from "../app/auth";
+import { fakeFetch, json, ndjson } from "../../test/fake-fetch";
 import { createCookieSession } from "./cookie";
 import { createDevBearerSession } from "./dev-bearer";
 
@@ -55,6 +56,80 @@ describe("cookie session (shipped)", () => {
     const session = createCookieSession();
     session.confirm({ ...issued.session, csrfToken: "csrf-2" });
     expect(session.requestHeaders("POST")).toEqual({ "X-CSRF-Token": "csrf-2" });
+  });
+});
+
+describe("cookie session against the contract (R-1, R-4)", () => {
+  const status = issued.session;
+
+  it("asks for the cookie transport and keeps only the CSRF token from the reply", async () => {
+    const session = createCookieSession();
+    const fake = fakeFetch({
+      "POST /api/v1/auth/login/verify": json({ ...issued, csrfToken: "csrf-login" }),
+      "POST /api/v1/auth/logout": new Response(null, { status: 204 }),
+    });
+    const client = createClient({ session, fetch: fake.fetch });
+
+    await finishLogin(client, session, { challengeToken: "c".repeat(43), totp: "123456" });
+    expect(fake.calls[0]?.body).toEqual({ challengeToken: "c".repeat(43), totp: "123456", sessionTransport: "cookie" });
+
+    await signOut(client, session);
+    expect(fake.calls[1]?.headers["x-csrf-token"]).toBe("csrf-login");
+    expect(fake.calls[1]?.headers.authorization).toBeUndefined();
+  });
+
+  it("recovers the CSRF token from getSession after a reload, then signs out with it", async () => {
+    // A reload builds a new session object: the HttpOnly cookie survived, the token did not.
+    const session = createCookieSession();
+    expect(session.requestHeaders("POST")).toEqual({});
+    const fake = fakeFetch({
+      "GET /api/v1/auth/session": json({ ...status, csrfToken: "csrf-after-reload" }),
+      "GET /api/v1/access": json({}),
+      "GET /api/v1/organizations": json({ items: [] }),
+      "POST /api/v1/auth/logout": new Response(null, { status: 204 }),
+    });
+    const client = createClient({ session, fetch: fake.fetch });
+
+    await loadSignedIn(client, session, new AbortController().signal);
+    await signOut(client, session);
+
+    const logout = fake.calls.find((c) => c.path === "/api/v1/auth/logout");
+    expect(logout?.headers["x-csrf-token"]).toBe("csrf-after-reload");
+    expect(logout?.init).toMatchObject({ credentials: "same-origin", mode: "same-origin" });
+    for (const call of fake.calls) {
+      expect(call.headers["x-codename-client"]).toBe("web");
+      expect(call.headers.authorization).toBeUndefined();
+      if (call.method === "GET") expect(call.headers["x-csrf-token"]).toBeUndefined();
+    }
+    // Signing out forgets the token; the next page starts from getSession again.
+    expect(session.requestHeaders("POST")).toEqual({});
+  });
+
+  it("opens NDJSON streams as same-origin web reads without the CSRF token", async () => {
+    const session = createCookieSession();
+    session.accept({ ...issued, csrfToken: "csrf-1" });
+    const fake = fakeFetch({
+      "GET /api/v1/operations/op1/stream": ndjson(['{"kind":"end","at":"2026-12-14T00:00:01Z","reason":"revoked"}\n']),
+    });
+    const client = createClient({ session, fetch: fake.fetch });
+    const reasons: string[] = [];
+    for await (const record of client.stream("/api/v1/operations/{operationId}/stream", { path: { operationId: "op1" } })) {
+      if (record.kind === "end") reasons.push(record.reason);
+    }
+    expect(reasons).toEqual(["revoked"]);
+    const [call] = fake.calls;
+    expect(call?.headers["x-codename-client"]).toBe("web");
+    expect(call?.headers["x-csrf-token"]).toBeUndefined();
+    expect(call?.headers.authorization).toBeUndefined();
+    expect(call?.init).toMatchObject({ credentials: "same-origin", mode: "same-origin" });
+  });
+
+  it("keeps the CSRF token when a getSession reply carries none", () => {
+    const session = createCookieSession();
+    session.accept({ ...issued, csrfToken: "csrf-1" });
+    session.confirm(status);
+    expect(session.requestHeaders("POST")).toEqual({ "X-CSRF-Token": "csrf-1" });
+    expect(session.requestHeaders("get")).toEqual({});
   });
 });
 

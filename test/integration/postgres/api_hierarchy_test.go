@@ -98,7 +98,7 @@ func newHierarchyFixture(t *testing.T, f *apiFixture, admin *pgx.Conn, installat
 	testTime := &testClock{now: time.Now()}
 	auth, err := identity.New(backend, testTime, id.Random{}, installation, key)
 	require(t, err)
-	credential := secretvalue.New([]byte(session.SessionToken))
+	credential := secretvalue.New([]byte(bearerSessionToken(session.SessionToken)))
 	defer credential.Destroy()
 	human, err := auth.AuthenticateSession(ctx, credential)
 	require(t, err)
@@ -106,7 +106,7 @@ func newHierarchyFixture(t *testing.T, f *apiFixture, admin *pgx.Conn, installat
 	require(t, err)
 	h := &hierarchyFixture{apiFixture: f, admin: admin, backend: backend, principal: principal, auth: auth,
 		ref:   model.ScopeRef{InstallationID: installation, OrganizationID: f.org},
-		other: otherOrg, token: session.SessionToken, clock: testTime, session: human, nextStep: f.step + 1,
+		other: otherOrg, token: bearerSessionToken(session.SessionToken), clock: testTime, session: human, nextStep: f.step + 1,
 		org: "/api/v1/organizations/" + f.org.String()}
 	h.readOnly = h.issue(t, identity.TokenSpec{Kind: identity.TokenPAT, Scope: h.ref, Permissions: []string{"organizations:read"}})
 	return h

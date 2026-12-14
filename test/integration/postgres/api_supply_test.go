@@ -164,7 +164,7 @@ VALUES ($1,'local','standard',$2)`, f.installation.String(), f.origin)
 	f.call(t, false, "POST", "/api/v1/auth/login/verify", "", map[string]string{
 		"challengeToken": challenge.ChallengeToken, "totp": f.code(f.step),
 	}, 200, &issued)
-	f.bearer = issued.SessionToken
+	f.bearer = bearerSessionToken(issued.SessionToken)
 	f.seedSupply(t)
 	return f
 }

@@ -59,14 +59,18 @@ func (s *strictServer) authorize(listener surface) server.StrictMiddlewareFunc {
 			peer, _ := requestPeer(r)
 			ctx = context.WithValue(ctx, peerAddressKey{}, peer)
 			switch op.policy {
-			case "credentials", "login-proof", "local-operator":
+			case "login-proof":
+				// finishLogin decides on its transport after decoding the body.
+				ctx = context.WithValue(ctx, loginRequestKey{}, loginRequest{listener: listener, header: r.Header})
+				return next(ctx, w, r, request)
+			case "credentials", "local-operator":
 				return next(ctx, w, r, request)
 			}
 
-			token, err := bearer(r.Header)
+			ctx, token, err := s.requestCredential(ctx, listener, op, r)
 			if err != nil {
 				reason := "malformed"
-				if len(r.Header.Values("Authorization")) == 0 {
+				if len(r.Header.Values("Authorization")) == 0 && len(sessionCookieValues(r.Header)) == 0 {
 					reason = "missing"
 				}
 				observeAuthFailure(ctx, err, reason)

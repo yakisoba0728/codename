@@ -155,7 +155,7 @@ func (s *session) login(ctx context.Context, cmd *cobra.Command, api client.Clie
 	if err := decodeIssued(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, &issued); err != nil {
 		return err
 	}
-	return s.saveSession(ctx, saved, link, issued.SessionToken, map[string]any{
+	return s.saveSession(ctx, saved, link, bearerToken(issued.SessionToken), map[string]any{
 		"session": issued.Session, "publicExposure": issued.PublicExposure,
 	}, guard)
 }

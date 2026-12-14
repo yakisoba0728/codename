@@ -4,16 +4,25 @@ CI는 세 단계로 나뉜다. PR마다 도는 검사는 빠르게 끝나는 것
 
 | 단계 | 언제 | 무엇 | 워크플로 |
 | --- | --- | --- | --- |
-| PR 검사 | 모든 PR, main push | gofmt·golangci-lint·vet, 아키텍처 의존 검사, 빌드, 생성물 일치, 단위 시험(`-race`, 2샤드). `web/`이 바뀌면 웹 검사(생성 타입·라이선스·소스 규칙·tsc·vitest·출하 번들 검사·재빌드 대조) | `.github/workflows/ci.yml` |
+| PR 검사 | 모든 PR, main push | gofmt·golangci-lint·vet, 아키텍처 의존 검사, 빌드, 생성물 일치, 단위 시험(`-race`, 2샤드). `web/`이나 내장 번들이 바뀌면 웹 검사(생성 타입·라이선스·소스 규칙·tsc·vitest·출하 번들 검사·커밋된 내장 번들과 바이트 대조) | `.github/workflows/ci.yml` |
 | 실환경 시험 | 수동 실행, `v*` 태그 | `scripts/lab/suite.py`의 suite를 잡 하나씩 병렬 실행 | `.github/workflows/integration.yml` |
 | 보안 스캔 | 매주 월요일, 수동 | govulncheck. PR을 막지 않는다. 의존성 갱신은 Dependabot이 PR로 연다 | `.github/workflows/security.yml`, `.github/dependabot.yml` |
 
-브랜치 보호에는 `ci.yml`의 `ci-ok` 잡 하나만 필수로 등록한다. 문서(`*.md`, `docs/`)나 `web/`만 바뀐 PR은 Go 검사를 건너뛴다. 웹 검사(`web` 잡)는 `web/`, `ci.yml`, `api/openapi/openapi.yaml`이 바뀔 때만 돈다. 로컬에서는 `web/`에서 `npm run check`와 `npm run build`로 같은 검사를 한다(`web/README.md`).
+브랜치 보호에는 `ci.yml`의 `ci-ok` 잡 하나만 필수로 등록한다. 문서(`*.md`, `docs/`)나 `web/`만 바뀐 PR은 Go 검사를 건너뛴다. 웹 검사(`web` 잡)는 `web/`, `ci.yml`, `api/openapi/openapi.yaml`, 내장 번들(`internal/cp/webui/dist/`, `dist.sha256`)이 바뀔 때만 돈다. 로컬에서는 `web/`에서 `npm run check`와 `npm run build`로 같은 검사를 한다(`web/README.md`).
+
+### 내장 웹 번들
+
+관리 출처가 제공하는 웹 UI는 `internal/cp/webui/dist/`에 커밋된 빌드 결과를 `go:embed`한 것이다(판정 [web-ui-v02](design/rulings/web-ui-v02.md) R-2·R-11). Go 잡과 릴리스 빌드는 Node를 쓰지 않는다. 대신 `web` 잡이 `npm ci --ignore-scripts` → `npm run build`로 다시 빌드한 결과를 커밋된 `dist/`·`dist.sha256`과 바이트 단위로 대조하고(`node scripts/embed-dist.mjs --check`), 한 번 더 지우고 빌드해 같은지 본다. 다르면 실패한다.
+
+- `web/src`나 `web/package-lock.json`을 바꾼 커밋은 같은 커밋에서 `make web-dist`로 번들을 갱신한다. 번들만 고치거나 소스만 고쳐도 `web` 잡이 실패한다.
+- `internal/cp/webui/dist/`와 `dist.sha256`은 생성물이다. 손으로 고치지 않는다.
+- Go 시험(`internal/cp/webui`)이 내장 파일이 `dist.sha256`과 같은지 본다. Node 없이 돈다.
 
 ## 로컬에서
 
 ```sh
 make check          # PR 검사 전체: lint vet build test arch-lint check-generated
+make web-dist       # 웹 번들 갱신(Node 필요): npm ci, build, internal/cp/webui/dist 복사, dist.sha256
 make help           # 타깃과 실환경 suite 목록
 ```
 

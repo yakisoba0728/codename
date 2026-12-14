@@ -3,8 +3,7 @@
 import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/errors";
 import { collectPages, type Collected } from "../api/paging";
-import type { PendingFinishLoginFields, SessionIssuedReply, SessionStatusReply } from "../api/pending-contract";
-import type { AccessStatus, Organization, Schemas, SessionStatus } from "../api/types";
+import type { AccessStatus, MFAInput, Organization, Schemas, SessionIssued, SessionStatus } from "../api/types";
 import type { Session } from "../session/types";
 
 /** Everything the shell needs once a session is confirmed. */
@@ -18,9 +17,12 @@ export function isUnauthorized(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401;
 }
 
-/** Confirms the session with getSession, then loads the shell's context. */
+/**
+ * Confirms the session with getSession, then loads the shell's context. On a
+ * cookie session the reply also restores the CSRF token after a reload.
+ */
 export async function loadSignedIn(client: ApiClient, session: Session, signal: AbortSignal): Promise<SignedIn> {
-  const status: SessionStatusReply = await client.get("/api/v1/auth/session", { signal });
+  const status = await client.get("/api/v1/auth/session", { signal });
   session.confirm(status);
   const [access, orgs] = await Promise.all([
     client.get("/api/v1/access", { signal }),
@@ -35,12 +37,13 @@ export function startLogin(client: ApiClient, input: Schemas["LoginInput"]): Pro
 
 /**
  * Finishes the MFA step and hands the reply to the session transport. The
- * cookie transport adds `sessionTransport: cookie` (ruling R-1), a field the
- * OpenAPI document does not have yet (src/api/pending-contract.ts).
+ * transport, not the caller, picks `sessionTransport`: the shipped cookie
+ * session asks for `cookie` (ruling R-1), the development bearer leaves the
+ * default.
  */
-export async function finishLogin(client: ApiClient, session: Session, input: Schemas["MFAInput"]): Promise<void> {
-  const body: Schemas["MFAInput"] & PendingFinishLoginFields = { ...input, ...session.finishLoginFields() };
-  const reply: SessionIssuedReply = await client.post("/api/v1/auth/login/verify", { body });
+export async function finishLogin(client: ApiClient, session: Session, input: MFAInput): Promise<void> {
+  const body: MFAInput = { ...input, ...session.finishLoginFields() };
+  const reply: SessionIssued = await client.post("/api/v1/auth/login/verify", { body });
   session.accept(reply);
 }
 
