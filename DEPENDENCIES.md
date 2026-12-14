@@ -29,7 +29,7 @@ Go 직접 모듈의 버전은 `go.mod`가 기준이다. Dependabot이 매주 올
 | `github.com/testcontainers/testcontainers-go` | Testcontainers | 통합 시험에서 이미지·컨테이너 프로비저닝을 공유한다. 개별 Docker CLI 설정을 대체한다. | MIT |
 | `github.com/theupdateframework/go-tuf/v2` | The Update Framework | 플랫폼 릴리스 메타데이터 검증과 신뢰 루트 교체. | Apache-2.0 |
 | `github.com/zalando/go-keyring` | Zalando | 운영체제 키링에 CLI 자격을 보관한다. 키링을 사용할 수 없으면 보호된 프로세스 입력을 사용한다. | MIT |
-| `go.yaml.in/yaml/v3` | YAML 프로젝트 | YAML 계약·픽스처 파싱. JSON 사전 변환 단계를 줄인다. | MIT / Apache-2.0 |
+| `go.yaml.in/yaml/v3` | YAML 프로젝트 | YAML 계약·픽스처 파싱. JSON 사전 변환 단계를 줄인다. 사용자 Compose 파일은 노드 트리로만 읽고 별칭을 펼치지 않는다(`internal/domain/compose`). | MIT / Apache-2.0 |
 | `golang.org/x/crypto` | Go 프로젝트 | Argon2id 암호 해시. 표준 라이브러리에 없는 KDF만 쓰고 나머지 암호는 표준 라이브러리를 우선한다. | BSD-3-Clause |
 | `golang.org/x/sys` | Go 프로젝트 | 빌더의 Linux nf_tables 신호 구독과 파일시스템 여유 공간 조회. | BSD-3-Clause |
 | `golang.org/x/term` | Go Authors | CLI의 TTY 확인과 비밀번호·MFA 입력의 화면 에코 차단 | BSD-3-Clause |
@@ -42,6 +42,8 @@ Go 직접 모듈의 버전은 `go.mod`가 기준이다. Dependabot이 매주 올
 | `sigs.k8s.io/gateway-api` | Kubernetes SIG Network | HTTPRoute·Gateway 타입과 적용 입력. 수동 비정형 객체를 피한다. | Apache-2.0 |
 
 전이 모듈의 해결 버전과 체크섬은 `go.mod`와 `go.sum`이 기록한다. 실제 제품에서 사용하는 범위와 라이선스는 바이너리별 SBOM으로 판정하고, 통합 시험 전용 라이브러리의 합류는 배포 의존 경계에서 검사한다. Go 도구와 Redocly는 개발 도구 BOM에 속한다.
+
+웹 UI의 실제 브라우저 시험(`internal/testkit/browser`, 판정 web-ui-v02 R-6 5~7)은 새 모듈 없이 표준 라이브러리로 DevTools 프로토콜을 파이프에 주고받는다. 브라우저는 시험 의존성으로 받지 않는다. GitHub Ubuntu 러너에 깔린 Chrome(`/opt/google/chrome/chrome`)이나 `CODENAME_TEST_BROWSER`가 가리키는 실행 파일을 쓴다. Playwright와 시험 중 브라우저 다운로드는 쓰지 않는다.
 
 go-tuf와 sigstore가 끌어오는 전이 모듈 `github.com/sigstore/protobuf-specs`, `google.golang.org/genproto/googleapis/api`, `github.com/youmark/pkcs8`, `github.com/secure-systems-lab/go-securesystemslib`, `github.com/cenkalti/backoff/v5`는 표에 올리지 않는다. 버전은 `go.mod`가 기준이고 Dependabot이 주간 갱신 PR을 연다.
 

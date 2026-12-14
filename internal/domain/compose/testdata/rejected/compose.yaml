@@ -1,0 +1,23 @@
+services:
+  app:
+    build: .
+    image: nginx:latest
+    privileged: true
+    network_mode: host
+    ports:
+      - "80:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/data
+    security_opt: [apparmor:unconfined]
+    env_file: ../secrets.env
+    environment:
+      - HOME
+      - TOKEN=prefix-${API_TOKEN}
+    labels:
+      codename.example/placement: forged
+      traefik.http.routers.app.rule: Host(`admin.example.com`)
+    extra_hosts: ["metadata:169.254.169.254"]
+volumes:
+  data:
+    external: true
