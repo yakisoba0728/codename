@@ -168,6 +168,9 @@ func (f *webFixture) routers(t *testing.T, origin string) *Routers {
 	deps := IdentityDependencies(f.service, webBackend{}, model.InstallAction{},
 		func(context.Context) (AccessState, error) { return AccessState{}, nil })
 	deps.Hierarchy, deps.StreamSource, deps.HierarchyInstallation = webHierarchy{}, idleSource{}, work.ID{3}
+	deps.Edge = &EdgeServices{TailnetClaim: func(context.Context, ports.TenantScope, ports.HumanSession, work.ID, model.OperationID, ports.StepUpToken) (secretvalue.Value, time.Time, error) {
+		return secretvalue.Value{}, time.Time{}, errcode.PLATFORM001
+	}}
 	routers, err := New(t.Context(), Config{ManagementOrigin: origin, AccessProfile: "local"}, deps)
 	if err != nil {
 		t.Fatal(err)
@@ -390,11 +393,29 @@ func TestWebSessionRejectsAmbiguousCredentials(t *testing.T) {
 			expectProblem(t, serve(t, api, webOrigin, http.MethodGet, "/api/v1/auth/session", "", header), errcode.AUTH001)
 		})
 	}
-	// reauthenticate returns a new session credential in its body, so the
-	// contract leaves the cookie out of it.
-	w := serve(t, api, webOrigin, http.MethodPost, "/api/v1/auth/reauth",
-		`{"password":"test-only password value","totp":"123456"}`, browserWrite(cookie, "", webOrigin))
-	expectProblem(t, w, errcode.AUTH001)
+}
+
+func TestWebSessionCannotObtainNewCredentials(t *testing.T) {
+	f := newWebFixture(t)
+	api := f.routers(t, webOrigin).management
+	cookie, csrf := webLogin(t, api, webOrigin)
+	// These operations return a new credential in their body, which a
+	// script in the page could carry off past the session's end, so the
+	// contract leaves the cookie out of them.
+	const org = "/api/v1/organizations/00000000-0000-4000-8000-000000000011"
+	for _, target := range []struct{ name, path, body string }{
+		{"reauthenticate", "/api/v1/auth/reauth", `{"password":"test-only password value","totp":"123456"}`},
+		{"createToken", org + "/tokens", `{"kind":"pat","scopes":["organizations:read"]}`},
+		{"issueTailnetJoin", org + "/servers/00000000-0000-4000-8000-000000000015/tailnet-join",
+			`{"operationRef":"00000000-0000-4000-8000-000000000016"}`},
+	} {
+		t.Run(target.name, func(t *testing.T) {
+			header := browserWrite(cookie, csrf, webOrigin)
+			header.Set("Idempotency-Key", "web-session-credential-test")
+			header.Set("Codename-Step-Up", strings.Repeat("A", 43))
+			expectProblem(t, serve(t, api, webOrigin, http.MethodPost, target.path, target.body, header), errcode.AUTH001)
+		})
+	}
 }
 
 func TestWebSessionReadsNeedFetchMetadata(t *testing.T) {

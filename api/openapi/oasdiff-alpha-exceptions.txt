@@ -2,3 +2,6 @@
 POST /api/v1/organizations/{orgId}/clusters/connect/plan added the new required request property `gatewayListener`
 # web-ui-v02 R-1 · R-6 1. 쿠키 전달의 finishLogin은 세션 자격을 본문이 아닌 __Host- 쿠키로만 보낸다. Bearer 전달(기본값)은 그대로 sessionToken을 싣는다.
 POST /api/v1/auth/login/verify the response property `sessionToken` became optional for the status `200`
+# web-ui-v02 2026-12-15 보충 2(R3 4). 새 자격을 본문으로 돌려주는 작업은 reauthenticate처럼 쿠키를 받지 않는다. 웹은 이 작업을 부르지 않는다.
+POST /api/v1/organizations/{orgId}/servers/{serverId}/tailnet-join the endpoint scheme security `HumanCookie` was removed from the API
+POST /api/v1/organizations/{orgId}/tokens the endpoint scheme security `HumanCookie` was removed from the API
