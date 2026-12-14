@@ -189,6 +189,7 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 	state.addContexts(ctx, root)
 	state.addHumanCommands(ctx, root)
 	state.addVersion(root)
+	state.addLocalCommands(root)
 	state.addCompletion(root)
 	addFlagCompletions(root)
 	return root, state
