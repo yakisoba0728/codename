@@ -67,17 +67,6 @@ export function TunnelPage({ params }: PageProps<"tunnel">) {
           const connector = connectorState(tunnel);
           return (
             <>
-              {canRotate(tunnel) ? (
-                <NextSteps label={t("tunnel.nextTitle")}>
-                  <NextStep command={domainCli.tunnelRotate(metadata.uid, org, metadata.generation)}>{t("tunnel.nextRotate")}</NextStep>
-                  <NextStep command={domainCli.tunnelRotate(metadata.uid, org, metadata.generation, true)}>
-                    {t("tunnel.nextCompromised")}
-                  </NextStep>
-                  <NextStep command={cli.planApply()}>{t("tunnel.nextApply")}</NextStep>
-                  <NextStep command={domainCli.tunnelShow(metadata.uid, org)}>{t("tunnel.nextShow")}</NextStep>
-                </NextSteps>
-              ) : null}
-
               <Section icon={Info} title={t("tunnel.overviewTitle")} description={t("tunnel.overviewHint")}>
                 <Facts
                   items={[
@@ -98,6 +87,17 @@ export function TunnelPage({ params }: PageProps<"tunnel">) {
                   ]}
                 />
               </Section>
+
+              {canRotate(tunnel) ? (
+                <NextSteps label={t("tunnel.nextTitle")}>
+                  <NextStep command={domainCli.tunnelRotate(metadata.uid, org, metadata.generation)}>{t("tunnel.nextRotate")}</NextStep>
+                  <NextStep command={domainCli.tunnelRotate(metadata.uid, org, metadata.generation, true)}>
+                    {t("tunnel.nextCompromised")}
+                  </NextStep>
+                  <NextStep command={cli.planApply()}>{t("tunnel.nextApply")}</NextStep>
+                  <NextStep command={domainCli.tunnelShow(metadata.uid, org)}>{t("tunnel.nextShow")}</NextStep>
+                </NextSteps>
+              ) : null}
 
               <Section
                 icon={Plug}
