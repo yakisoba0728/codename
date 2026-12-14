@@ -136,17 +136,28 @@ func (c *EnrollmentClient) Audit(ctx context.Context, attempt EnrollmentAttempt)
 
 const gitHubBegin = "/v1/sources/github/begin"
 const gitHubHead = "/v1/sources/github/head"
+const gitHubPullRequestBegin = "/v1/sources/github/pull-request/begin"
+const gitHubPullRequestRecord = "/v1/sources/github/pull-request/record"
 
 type GitHubLookupHandlers struct {
 	Begin    func(context.Context, ports.GitHubLookupKey) (ports.GitHubLookupFence, error)
 	Complete func(context.Context, ports.GitHubHeadObservation) (ports.GitHubLookupResult, error)
+	// BeginPullRequest and RecordPullRequest carry pull request lookups for
+	// previews. They are served only when both are set.
+	BeginPullRequest  func(context.Context, ports.PullRequestLookupKey) (ports.GitHubLookupFence, error)
+	RecordPullRequest func(context.Context, ports.PullRequestObservation) (ports.GitHubLookupResult, error)
 }
 
 func (intake GitHubLookupHandlers) handlers() (map[string]handler, error) {
 	if intake.Begin == nil || intake.Complete == nil {
 		return nil, ErrConfig
 	}
-	return map[string]handler{gitHubBegin: procedure(intake.Begin), gitHubHead: procedure(intake.Complete)}, nil
+	handlers := map[string]handler{gitHubBegin: procedure(intake.Begin), gitHubHead: procedure(intake.Complete)}
+	if intake.BeginPullRequest != nil && intake.RecordPullRequest != nil {
+		handlers[gitHubPullRequestBegin] = procedure(intake.BeginPullRequest)
+		handlers[gitHubPullRequestRecord] = procedure(intake.RecordPullRequest)
+	}
+	return handlers, nil
 }
 
 func StartGitHubIntake(ctx context.Context, endpoint Endpoint, intake GitHubLookupHandlers) (*Server, error) {
@@ -172,4 +183,12 @@ func (c *GitHubIntakeClient) Begin(ctx context.Context, key ports.GitHubLookupKe
 
 func (c *GitHubIntakeClient) Complete(ctx context.Context, observation ports.GitHubHeadObservation) (ports.GitHubLookupResult, error) {
 	return call[ports.GitHubHeadObservation, ports.GitHubLookupResult](ctx, c.endpoint, gitHubHead, observation)
+}
+
+func (c *GitHubIntakeClient) BeginPullRequest(ctx context.Context, key ports.PullRequestLookupKey) (ports.GitHubLookupFence, error) {
+	return call[ports.PullRequestLookupKey, ports.GitHubLookupFence](ctx, c.endpoint, gitHubPullRequestBegin, key)
+}
+
+func (c *GitHubIntakeClient) RecordPullRequest(ctx context.Context, observation ports.PullRequestObservation) (ports.GitHubLookupResult, error) {
+	return call[ports.PullRequestObservation, ports.GitHubLookupResult](ctx, c.endpoint, gitHubPullRequestRecord, observation)
 }

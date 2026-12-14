@@ -4,7 +4,7 @@
 // approving and denying are CLI actions, so the page shows the command on the
 // request's own screen. An approval is never shown as "executed"; the
 // operation of the applied plan is linked instead (D-044, D-046).
-import { Inbox, KeyRound } from "lucide-react";
+import { ClipboardCheck, Inbox } from "lucide-react";
 import { useId } from "react";
 import type { PageProps } from "@/app/page";
 import { useAppContext } from "@/app/AppContext";
@@ -29,9 +29,9 @@ import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { Link } from "@/router/Link";
-import { approvalCli } from "./commands";
 import {
   countByState,
+  expiryInstants,
   FILTER_ORDER,
   filterQuery,
   isSettled,
@@ -44,6 +44,8 @@ import {
   type StateFilter,
 } from "./approvals";
 import { DiffCounts, RequiredKinds, RiskBadge, Target } from "./parts";
+import { approvalCli } from "@/lib/cli";
+import { useExpiryClock } from "./useExpiryClock";
 
 export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
   const { client } = useAppContext();
@@ -51,13 +53,14 @@ export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
   const org = params.org;
   const filter = parseFilter(query);
   const list = useApi((signal) => loadApprovals(client, org, signal), [client, org]);
+  const now = useExpiryClock(list.status === "ready" ? expiryInstants(list.data.items) : []);
 
   return (
     <>
       <PageHeader
         title={t("screen.approvals")}
         screen="SC-14"
-        icon={KeyRound}
+        icon={ClipboardCheck}
         description={t("approvals.description")}
         actions={<RefreshButton onClick={list.reload} />}
       />
@@ -71,7 +74,6 @@ export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
         }
       >
         {(data) => {
-          const now = Date.now();
           const rows = sortEntries(data.items, now).filter((e) => matchesFilter(stateOf(e.approval, e.plan, now), filter));
           return (
             <>
@@ -122,6 +124,7 @@ const STATE_BY_FILTER = {
   approved: "Approved",
   denied: "Denied",
   superseded: "Superseded",
+  outdated: "Outdated",
   expired: "Expired",
   consumed: "Consumed",
 } as const;
@@ -136,7 +139,7 @@ function ApprovalTable({ org, rows, filter, now }: { org: string; rows: readonly
     );
   }
   return (
-    <Section icon={KeyRound} title={t("approvals.tableTitle")} description={t("approvals.tableHint")} count={rows.length} flush>
+    <Section icon={ClipboardCheck} title={t("approvals.tableTitle")} description={t("approvals.tableHint")} count={rows.length} flush>
       <DataTable
         caption={t("approvals.tableTitle")}
         minWidth="min-w-[64rem]"

@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -10,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"log/slog"
+	"math/big"
 	"os"
 	"path/filepath"
 	"time"
@@ -291,38 +293,107 @@ func (s *configuredSession) installedIdentity() tls.Certificate {
 	return installed
 }
 
-// reconnectPolicy paces the sessions a node opens again after the CP ended
-// one as unavailable (session.Transient): the pause starts at first, doubles
-// up to max, and starts over after a session that lasted settled.
-type reconnectPolicy struct{ first, max, settled time.Duration }
+// reconnectPolicy paces every loop that connects to the CP again: the pause
+// starts at first, doubles up to max and starts over after an attempt that
+// lasted settled. Each pause is spread by jitter (equal jitter when nil) so
+// nodes dropped by the same CP restart do not return together.
+type reconnectPolicy struct {
+	first, max, settled time.Duration
+	jitter              func(time.Duration) time.Duration
+}
 
 var defaultReconnect = reconnectPolicy{first: time.Second, max: 30 * time.Second, settled: time.Minute}
+
+// grow is the pause after delay: first from nothing, then doubled up to max.
+func (p reconnectPolicy) grow(delay time.Duration) time.Duration {
+	return min(max(2*delay, p.first), p.max)
+}
+
+// spread picks the pause a node really waits for a nominal delay.
+func (p reconnectPolicy) spread(delay time.Duration) time.Duration {
+	if p.jitter != nil {
+		return p.jitter(delay)
+	}
+	return equalJitter(delay)
+}
+
+// equalJitter returns delay/2 plus a random share of the other half, so a
+// retry never comes sooner than half the nominal delay. Without randomness
+// the full delay stands.
+func equalJitter(delay time.Duration) time.Duration {
+	half := delay / 2
+	if half <= 0 {
+		return delay
+	}
+	extra, err := rand.Int(rand.Reader, big.NewInt(int64(delay-half)+1))
+	if err != nil {
+		return delay
+	}
+	return half + time.Duration(extra.Int64())
+}
+
+// backoff is the pause schedule of one reconnect loop.
+type backoff struct {
+	policy reconnectPolicy
+	delay  time.Duration
+}
+
+// next returns how long to wait before the attempt that began at started is
+// followed by another one.
+func (b *backoff) next(started time.Time) time.Duration {
+	if time.Since(started) >= b.policy.settled {
+		b.delay = 0
+	}
+	b.delay = b.policy.grow(b.delay)
+	return b.policy.spread(b.delay)
+}
+
+// sleep waits for d and reports ctx's error when it ends first.
+func sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// loop runs attempt until ctx ends or attempt returns an error. A nil error
+// asks for another attempt after the policy's pause, which lasts at least
+// floor.
+func (p reconnectPolicy) loop(ctx context.Context, attempt func() (floor time.Duration, err error)) error {
+	b := backoff{policy: p}
+	for ctx.Err() == nil {
+		started := time.Now()
+		floor, err := attempt()
+		if err != nil {
+			return err
+		}
+		_ = sleep(ctx, max(floor, b.next(started)))
+	}
+	return nil
+}
 
 // run opens sessions until one ends for any reason but the CP ending it as
 // unavailable. A refusal (permission_denied), a diverged journal or a local
 // failure still ends the node's session as before.
 func (p reconnectPolicy) run(ctx context.Context, connect func(context.Context, int) error) error {
-	delay := p.first
+	b := backoff{policy: p}
 	for attempt := 0; ; attempt++ {
 		started := time.Now()
 		err := connect(ctx, attempt)
 		if !session.Transient(err) || ctx.Err() != nil {
 			return err
 		}
-		if time.Since(started) >= p.settled {
-			delay = p.first
-		}
+		wait := b.next(started)
 		// The reason is a fixed label, never the raw error.
 		slog.WarnContext(ctx, "agent session ended as unavailable; connecting again",
-			"reason", session.FailureReason(err), "retry_in", delay)
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
+			"reason", session.FailureReason(err), "retry_in", wait)
+		if err := sleep(ctx, wait); err != nil {
+			return err
 		}
-		delay = min(2*delay, p.max)
 	}
 }
 

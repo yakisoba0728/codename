@@ -3,7 +3,7 @@
 // is enabled and its last delivery. The summary has no destination URL or
 // credential, so none is shown. Setting up a channel and sending a test are
 // CLI commands, shown as next steps.
-import { Bell, BellOff, HeartPulse, TerminalSquare } from "lucide-react";
+import { Bell, BellOff, BellRing, HeartPulse, TerminalSquare } from "lucide-react";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -22,9 +22,8 @@ import { Code, Dash } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli } from "@/lib/cli";
+import { cli, notificationCli, setBody, testBody } from "@/lib/cli";
 import { cn } from "@/lib/utils";
-import { notificationCli, setBody, testBody } from "./commands";
 import {
   DELIVERY_TONES,
   isEnabled,
@@ -32,8 +31,8 @@ import {
   sortChannels,
   splitEvents,
   summarize,
-  type Notification,
 } from "./notifications";
+import type { NotificationSummary } from "@/api/types";
 
 export function NotificationsPage({ params }: PageProps<"notifications">) {
   const { client } = useAppContext();
@@ -45,7 +44,7 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
     <>
       <PageHeader
         title={t("screen.notifications")}
-        icon={Bell}
+        icon={BellRing}
         description={t("notifications.description")}
         actions={<RefreshButton onClick={channels.reload} />}
       />
@@ -73,7 +72,7 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
   );
 }
 
-function Summary({ channels }: { channels: readonly Notification[] }) {
+function Summary({ channels }: { channels: readonly NotificationSummary[] }) {
   const { t, formatNumber } = useI18n();
   const summary = summarize(channels);
   return (
@@ -92,7 +91,7 @@ function Summary({ channels }: { channels: readonly Notification[] }) {
   );
 }
 
-function ChannelsTable({ channels }: { channels: readonly Notification[] }) {
+function ChannelsTable({ channels }: { channels: readonly NotificationSummary[] }) {
   const { t, formatNumber } = useI18n();
   const rows = sortChannels(channels);
   return (
@@ -161,7 +160,7 @@ function Events({ events }: { events: readonly string[] }) {
   );
 }
 
-function Delivery({ channel }: { channel: Notification }) {
+function Delivery({ channel }: { channel: NotificationSummary }) {
   const { t } = useI18n();
   const status = channel.lastDeliveryStatus;
   if (status === undefined) return <span className="text-muted-foreground">{t("notifications.noDelivery")}</span>;
@@ -186,7 +185,7 @@ function JsonBody({ children }: { children: string }) {
 }
 
 /** Setting a channel and sending a test are CLI commands (the web UI is read-only). */
-function ChangeSteps({ org, channels }: { org: string; channels: readonly Notification[] }) {
+function ChangeSteps({ org, channels }: { org: string; channels: readonly NotificationSummary[] }) {
   const { t } = useI18n();
   const failing = sortChannels(channels).find((c) => c.lastDeliveryStatus === "failed");
   return (

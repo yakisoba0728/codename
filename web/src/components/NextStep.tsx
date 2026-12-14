@@ -3,11 +3,14 @@ import type { ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 import { Command } from "./Command";
+import { CommandExample, type CommandExampleFile } from "./CommandExample";
 
 interface Props {
   children: ReactNode;
   /** The CLI command for the next step. */
   command?: string | undefined;
+  /** The file the command reads, shown as a collapsed example under it. */
+  example?: CommandExampleFile | undefined;
   icon?: LucideIcon;
 }
 
@@ -16,7 +19,7 @@ interface Props {
  * web UI is read-only, so the action is always a command to copy. A long
  * command moves under the text and wraps there.
  */
-export function NextStep({ children, command, icon: Icon = SquareTerminal }: Props) {
+export function NextStep({ children, command, example, icon: Icon = SquareTerminal }: Props) {
   return (
     <Alert role="note" className="border-info/30 bg-info/5 [&>svg]:text-info">
       <Icon />
@@ -28,6 +31,7 @@ export function NextStep({ children, command, icon: Icon = SquareTerminal }: Pro
       >
         <p className="min-w-0">{children}</p>
         {command ? <Command>{command}</Command> : null}
+        {example ? <CommandExample {...example} className="basis-full" /> : null}
       </AlertDescription>
     </Alert>
   );

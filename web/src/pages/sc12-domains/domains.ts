@@ -4,8 +4,7 @@
 // components makes it testable without rendering.
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
-import type { Application, Condition, Route } from "../../api/types";
-import type { Tunnel } from "./types";
+import type { Application, Condition, Route, Tunnel } from "../../api/types";
 
 type Challenge = NonNullable<Route["status"]["ownershipChallenge"]>;
 export type DnsRecord = NonNullable<Route["status"]["dnsRecords"]>[number];

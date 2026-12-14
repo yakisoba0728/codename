@@ -1,7 +1,8 @@
+import { act } from "react";
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "@/api/types";
+import type { AuditEntry } from "@/api/types";
 import { json, problem } from "../../../test/fake-fetch";
-import { ORG_ID } from "../../../test/fixtures";
+import { auditEntry, ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { AuditPage } from "./AuditPage";
 
@@ -9,17 +10,8 @@ const AUDIT = `GET /api/v1/organizations/${ORG_ID}/audit`;
 const U = (kind: string, n: number) => `00000000-0000-4000-8000-00000000${kind}${n.toString(16).padStart(3, "0")}`;
 const HOSTILE = `<img src=x onerror="alert(1)">`;
 
-function entry(n: number, rest: Partial<Schemas["AuditEntry"]> = {}): Schemas["AuditEntry"] {
-  return {
-    uid: U("f", n),
-    at: `2026-12-14T0${n % 10}:00:00Z`,
-    action: "createToken",
-    result: "completed",
-    requestId: U("e", n),
-    actorRef: U("a", 1),
-    ...rest,
-  };
-}
+const entry = (n: number, rest: Partial<AuditEntry> = {}): AuditEntry =>
+  auditEntry(U("f", n), `2026-12-14T0${n % 10}:00:00Z`, { requestId: U("e", n), actorRef: U("a", 1), ...rest });
 
 const render = (routes: Parameters<typeof renderPage>[1]["routes"], query: Record<string, string> = {}) =>
   renderPage(<AuditPage params={{ org: ORG_ID }} query={query} />, { routes });
@@ -78,6 +70,37 @@ describe("SC-07 audit log", () => {
     expect(page.text()).toContain("조건 지우기");
     expect(page.text()).toContain("codename audit list");
     expect(page.text()).toContain("--action createToken --from 2026-12-01T00:00:00Z --until 2027-01-01T00:00:00Z");
+  });
+
+  it("ignores a timestamp without an offset instead of sending it to the API", async () => {
+    const page = await render({ [AUDIT]: json({ items: [entry(1)] }) }, { from: "2026-12-01T09:00" });
+    expect(new URL(page.calls[0]!.url, "http://ui.test").searchParams.has("from")).toBe(false);
+    expect(page.container.querySelector("tbody tr")).not.toBeNull();
+  });
+
+  it("shows a full timestamp filter in the form as read-only text", async () => {
+    const page = await render({ [AUDIT]: json({ items: [entry(1)] }) }, { from: "2026-12-01T00:00:00Z" });
+    const input = page.container.querySelector<HTMLInputElement>('input[name="from"]');
+    expect(input?.value).toBe("2026-12-01T00:00:00Z");
+    expect(input?.readOnly).toBe(true);
+    expect(page.container.querySelector('input[name="until"]')?.getAttribute("type")).toBe("date");
+  });
+
+  it("cancels a pending load more when the page goes away", async () => {
+    let signal: AbortSignal | undefined;
+    const page = await render({
+      [AUDIT]: (request) => {
+        if (!new URL(request.url, "http://ui.test").searchParams.has("pageToken")) return json({ items: [entry(1)], nextPageToken: "next-1" });
+        signal = request.init.signal ?? undefined;
+        return new Promise<Response>(() => undefined);
+      },
+    });
+    const more = [...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("더 보기"))!;
+    await click(more);
+    expect(signal?.aborted).toBe(false);
+    await act(async () => page.root.unmount());
+    expect(signal?.aborted).toBe(true);
+    expect(page.text()).not.toContain("다음 항목을 불러오지 못했습니다");
   });
 
   it("loads more entries with the page token and stops at the end", async () => {

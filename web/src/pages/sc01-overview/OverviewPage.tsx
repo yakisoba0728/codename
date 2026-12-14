@@ -42,7 +42,7 @@ import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/comp
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli } from "@/lib/cli";
+import { cli, serverAddBody } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { Link } from "@/router/Link";
 import { filterQuery } from "../sc05-operations/operations";
@@ -115,7 +115,11 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
         </h2>
       </div>
       {empty ? (
-        <EmptyState icon={ServerOff} command={cli.serverAdd({ org: orgId })}>
+        <EmptyState
+          icon={ServerOff}
+          command={cli.serverAdd({ org: orgId })}
+          example={{ file: "server.json", body: serverAddBody() }}
+        >
           {t("overview.emptyInventory")}
         </EmptyState>
       ) : (

@@ -1,9 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, problem } from "../../../test/fake-fetch";
 import { ORG_ID } from "../../../test/fixtures";
+import { act } from "react";
 import { click, renderPage } from "../../../test/render";
 import { ApprovalPage } from "./ApprovalPage";
-import { approval, APPROVAL_ID, APP_ID, DIGEST, OP_ID, PLAN_ID, plan } from "./approvals.fixtures";
+import {
+  approval,
+  APPROVAL_APP_ID as APP_ID,
+  APPROVAL_ID,
+  APPROVAL_PLAN_ID as PLAN_ID,
+  changePlan as plan,
+  OP_ID,
+  PLAN_DIGEST as DIGEST,
+} from "../../../test/fixtures";
 
 const ONE = `GET /api/v1/organizations/${ORG_ID}/approvals/${APPROVAL_ID}`;
 const PLAN = `GET /api/v1/change-plans/${PLAN_ID}`;
@@ -15,6 +24,8 @@ const render = (routes: Parameters<typeof renderPage>[1]["routes"]) =>
 
 const notes = (page: { container: HTMLElement }) => [...page.container.querySelectorAll('[role="note"]')].map((n) => n.textContent ?? "");
 const hrefs = (page: { container: HTMLElement }) => [...page.container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+
+afterEach(() => vi.useRealTimers());
 
 describe("SC-14 approval request", () => {
   it("shows a pending request with its plan, target, risk, expiry, digest and the CLI to decide", async () => {
@@ -49,6 +60,26 @@ describe("SC-14 approval request", () => {
     expect(page.text()).not.toContain("codename approval approve");
   });
 
+  it("offers no approve or apply command when the plan is stale, and says the request is outdated", async () => {
+    const page = await render({ [ONE]: json(approval({ phase: "Approved", expiresAt: FUTURE })), [PLAN]: json(plan({ phase: "Stale", expiresAt: FUTURE })) });
+    expect(page.text()).toContain("Outdated");
+    expect(page.text()).toContain("더 이상 적용될 수 없습니다");
+    expect(page.text()).not.toContain("codename plan apply");
+    expect(page.text()).not.toContain("codename approval approve");
+  });
+
+  it("stops offering the approve command once the request expires while the page is open", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const soon = new Date(Date.now() + 5000).toISOString();
+    const page = await render({ [ONE]: json(approval({ expiresAt: soon })), [PLAN]: json(plan({ expiresAt: FUTURE })) });
+    expect(page.text()).toContain("codename approval approve");
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(page.text()).not.toContain("codename approval approve");
+    expect(page.text()).toContain("Expired");
+  });
+
   it("links the operation of an approval that was used, and says it is not the execution", async () => {
     const page = await render({
       [ONE]: json(approval({ phase: "Consumed", expiresAt: FUTURE, decidedAt: "2026-12-15T01:00:00Z", actorRef: "00000000-0000-4000-8000-0000000000aa" })),
@@ -62,7 +93,7 @@ describe("SC-14 approval request", () => {
   });
 
   it("tells an approved request how to apply it", async () => {
-    const page = await render({ [ONE]: json(approval({ phase: "Approved", expiresAt: FUTURE })), [PLAN]: json(plan({ phase: "Ready" })) });
+    const page = await render({ [ONE]: json(approval({ phase: "Approved", expiresAt: FUTURE })), [PLAN]: json(plan({ phase: "Ready", expiresAt: FUTURE })) });
     expect(page.text()).toContain(`codename plan apply ${PLAN_ID} --if-match '"${DIGEST}"' --approval-ref ${APPROVAL_ID}`);
     expect(page.text()).toContain("실행 여부를 보이지 않습니다");
   });
@@ -73,7 +104,7 @@ describe("SC-14 approval request", () => {
     expect(denied.text()).not.toContain("codename approval approve");
     denied.root.unmount();
 
-    const expired = await render({ [ONE]: json(approval({ expiresAt: PAST })), [PLAN]: json(plan({ phase: "Expired" })) });
+    const expired = await render({ [ONE]: json(approval({ expiresAt: PAST })), [PLAN]: json(plan({ expiresAt: FUTURE })) });
     expect(expired.text()).toContain("Expired");
     expect(expired.text()).toContain("전에 만료");
     expect(expired.text()).not.toContain("codename approval approve");
@@ -82,7 +113,7 @@ describe("SC-14 approval request", () => {
   it("warns when the plan's digest is not the one the request is bound to", async () => {
     const page = await render({
       [ONE]: json(approval({ expiresAt: FUTURE })),
-      [PLAN]: json(plan({ digest: `sha256:${"cd".repeat(32)}` })),
+      [PLAN]: json(plan({ digest: `sha256:${"cd".repeat(32)}`, expiresAt: FUTURE })),
     });
     expect(notes(page).join(" ")).toContain("digest가 이 요청에 결속된 값과 다릅니다");
   });

@@ -4,14 +4,13 @@
 // destination URL or a credential, so the screen shows neither.
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
-import type { Schemas } from "../../api/types";
+import type { NotificationSummary } from "../../api/types";
 import type { Tone } from "../../lib/phase";
 
-export type Notification = Schemas["NotificationSummary"];
-export type DeliveryStatus = NonNullable<Notification["lastDeliveryStatus"]>;
+export type DeliveryStatus = NonNullable<NotificationSummary["lastDeliveryStatus"]>;
 
 /** listNotification for one organization, all pages up to collectPages' cap. */
-export function loadNotifications(client: ApiClient, orgId: string, signal: AbortSignal): Promise<Collected<Notification>> {
+export function loadNotifications(client: ApiClient, orgId: string, signal: AbortSignal): Promise<Collected<NotificationSummary>> {
   return collectPages((pageToken) =>
     client.get("/api/v1/organizations/{orgId}/notifications", {
       path: { orgId },
@@ -28,13 +27,13 @@ export const DELIVERY_TONES: Readonly<Record<DeliveryStatus, Tone>> = {
 };
 
 /** A channel is enabled unless the API says otherwise (a new channel is enabled by default). */
-export function isEnabled(channel: Notification): boolean {
+export function isEnabled(channel: NotificationSummary): boolean {
   return channel.enabled !== false;
 }
 
 /** Failing channels first, then enabled channels that never delivered, then the rest by name; disabled channels last. */
-export function sortChannels(channels: readonly Notification[]): Notification[] {
-  const rank = (c: Notification) =>
+export function sortChannels(channels: readonly NotificationSummary[]): NotificationSummary[] {
+  const rank = (c: NotificationSummary) =>
     !isEnabled(c) ? 3 : c.lastDeliveryStatus === "failed" ? 0 : c.lastDeliveryStatus === undefined ? 1 : 2;
   return [...channels].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
@@ -47,7 +46,7 @@ export interface ChannelSummary {
   untested: number;
 }
 
-export function summarize(channels: readonly Notification[]): ChannelSummary {
+export function summarize(channels: readonly NotificationSummary[]): ChannelSummary {
   return {
     total: channels.length,
     enabled: channels.filter(isEnabled).length,

@@ -4,7 +4,7 @@
 // screen has nowhere to show one. Setting, binding and revoking are CLI
 // commands, shown as next steps.
 import { KeyRound, ShieldCheck, TerminalSquare } from "lucide-react";
-import type { Schemas } from "@/api/types";
+import type { SecretRef, SubjectRef } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -25,9 +25,8 @@ import { Code, Dash } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli } from "@/lib/cli";
+import { bindBody, cli, revokeBody, secretCli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
-import { bindBody, revokeBody, secretCli } from "./commands";
 import {
   loadSecrets,
   scopeOf,
@@ -35,7 +34,6 @@ import {
   summarize,
   usedByOf,
   versionOf,
-  type SecretRef,
   type SecretsData,
 } from "./secrets";
 
@@ -217,7 +215,7 @@ function UsedBy({ org, secret, data }: { org: string; secret: SecretRef; data: S
   );
 }
 
-function Subject({ org, subject, data }: { org: string; subject: Schemas["SubjectRef"]; data: SecretsData }) {
+function Subject({ org, subject, data }: { org: string; subject: SubjectRef; data: SecretsData }) {
   const app = subject.kind === "Application" ? data.apps.get(subject.uid) : undefined;
   if (app !== undefined) {
     return (

@@ -4302,6 +4302,9 @@ CREATE POLICY tenant_scope ON preview_work TO codename_api
 GRANT SELECT, INSERT, UPDATE ON preview_groups, preview_pulls, preview_work TO codename_api;
 GRANT SELECT ON preview_groups, preview_pulls, preview_work TO codename_backup;
 
+-- 0167 · 조직별 감사 이력의 시간순 페이지
+CREATE INDEX audit_events_public_history ON audit_events (org_id, occurred_at DESC, public_id DESC);
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;

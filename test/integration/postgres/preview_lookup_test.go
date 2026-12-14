@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/codename-dev/codename/internal/adapters/postgres"
+	"github.com/codename-dev/codename/internal/cp/worker/supply"
+	domain "github.com/codename-dev/codename/internal/domain/supply"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
@@ -67,6 +70,7 @@ func TestPreviewLookupPostgres(t *testing.T) {
 	t.Run("ForkRetiresActiveOnly", func(t *testing.T) { f.checkFork(t, 7, 8) })
 	t.Run("CapacityRefusesNewPullRequests", func(t *testing.T) { f.checkCapacity(t, group, 7, 9) })
 	t.Run("FailedReadClearsPending", func(t *testing.T) { f.checkFailedRead(t, 7) })
+	t.Run("WorkerLookupQueuesOneDeploy", func(t *testing.T) { f.checkWorkerLookup(t, group, 21) })
 	t.Run("TenantIsolation", func(t *testing.T) { f.checkIsolation(t, dsns["api"]) })
 }
 
@@ -269,6 +273,46 @@ func (f *previewFixture) checkFailedRead(t *testing.T, number int) {
 	if next := f.begin(t, number); next.Number != fence.Number+1 {
 		t.Fatalf("pending was not cleared: next fence %d after %d", next.Number, fence.Number)
 	}
+}
+
+// pullRequestIntake is the API side of the lookup IPC, called in process.
+type pullRequestIntake struct{ f *previewFixture }
+
+func (i pullRequestIntake) BeginPullRequest(ctx context.Context, key ports.PullRequestLookupKey) (ports.GitHubLookupFence, error) {
+	return i.f.store.BeginPullRequestLookup(ctx, i.f.installation, i.f.actor, key)
+}
+
+func (i pullRequestIntake) RecordPullRequest(ctx context.Context, observation ports.PullRequestObservation) (ports.GitHubLookupResult, error) {
+	return i.f.store.RecordPullRequestObservation(ctx, i.f.installation, i.f.actor, observation)
+}
+
+func (f *previewFixture) checkWorkerLookup(t *testing.T, group work.ID, number int) {
+	t.Helper()
+	f.exec(t, "UPDATE codename.preview_groups SET max_active = 10 WHERE id = $1", group.String())
+	before := f.scalar(t, "SELECT count(*) FROM codename.preview_work WHERE effect = 'deploy'")
+	head := strings.Repeat("c", 40)
+	lookup := supply.PullRequestLookup{
+		Intake: pullRequestIntake{f},
+		Read: func(context.Context, supply.GitHubBranch, int) (supply.PullRequest, error) {
+			return supply.PullRequest{Open: true, BaseRepositoryID: 3, HeadRepositoryID: 3, BaseBranch: "main", Head: head}, nil
+		},
+	}
+	hook := domain.GitHubHook{Source: ports.SourceConnectionRef(f.source), RepositoryID: 3, InstallationID: 2, Ref: "refs/heads/main"}
+	require(t, lookup.Observe(f.ctx, f.org, hook, domain.PullRequestSignal{Number: number}))
+	if after := f.scalar(t, "SELECT count(*) FROM codename.preview_work WHERE effect = 'deploy'"); after != fmt.Sprint(mustInt(t, before)+1) {
+		t.Fatalf("deploy rows %s -> %s, want exactly one more", before, after)
+	}
+	f.expectState(t, number, "active:1:c:-")
+	if got := f.scalar(t, "SELECT count(*) FROM codename.preview_work WHERE number = $1 AND head_sha = $2", number, head); got != "1" {
+		t.Fatalf("work rows for pull request %d = %s", number, got)
+	}
+}
+
+func mustInt(t *testing.T, value string) int {
+	t.Helper()
+	n, err := strconv.Atoi(value)
+	require(t, err)
+	return n
 }
 
 func (f *previewFixture) checkIsolation(t *testing.T, dsn string) {

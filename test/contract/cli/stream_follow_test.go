@@ -7,6 +7,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/codename-dev/codename/internal/client/cli"
 )
 
 const (
@@ -114,5 +117,58 @@ func TestFollowErrorsUseStderrBeforeFirstRecord(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func waitProgressOptions(t *testing.T, body string) cli.Options {
+	t.Helper()
+	options := optionsFor(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == operationPath {
+			respond(w, 200, operationJSON("Succeeded"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = io.WriteString(w, body)
+	}, map[string]string{})
+	base := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	var calls atomic.Int32
+	// The clock advances 6 seconds per reading: the wait start, then each printed line.
+	options.Now = func() time.Time { return base.Add(time.Duration(calls.Add(1)-1) * 6 * time.Second) }
+	return options
+}
+
+func TestWaitTablePrintsProgressOnStderr(t *testing.T) {
+	record := func(cursor, phase, step string) string {
+		return `{"kind":"progress",` + streamAt + `,"cursor":"` + cursor + `","phase":"` + phase + `","operationRef":"` + appID + `"` + step + `}` + "\n"
+	}
+	const gap = `{"kind":"gap",` + streamAt + `,"cursor":"g1","reason":"retention"}` + "\n"
+	body := record("p1", "Queued", "") + heartbeatLine + record("p2", "Queued", "") +
+		record("p3", "Build", `,"step":2`) + gap + record("p4", "Build", `,"step":2`) + completeLine
+	for _, tc := range []struct{ lang, want string }{
+		{"en", "Waiting for operation " + appID + ". If interrupted, resume with: codename operation wait " + appID + "\n" +
+			"00:06 Queued\n00:12 Build step 2\n00:18 Some progress records were skipped\n00:24 Build step 2\n"},
+		{"ko", "작업 " + appID + " 완료를 기다리는 중입니다. 중단되면 다음으로 이어서 추적하세요: codename operation wait " + appID + "\n" +
+			"00:06 Queued\n00:12 Build 단계 2\n00:18 일부 진행 기록을 건너뛰었습니다\n00:24 Build 단계 2\n"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			got := invoke(t, waitProgressOptions(t, body), "operation", "wait", appID, "--lang", tc.lang)
+			quiet := invoke(t, waitProgressOptions(t, completeLine), "operation", "wait", appID, "--lang", tc.lang, "-o", "table")
+			requireStatus(t, got, 0)
+			requireStatus(t, quiet, 0)
+			if got.errout != tc.want || got.out != quiet.out || got.out == "" {
+				t.Errorf("stderr = %q, want %q (stdout %q vs %q)", got.errout, tc.want, got.out, quiet.out)
+			}
+		})
+	}
+}
+
+func TestWaitJSONAndYAMLStayQuietOnStderr(t *testing.T) {
+	body := progressLine + completeLine
+	for _, format := range []string{"json", "yaml"} {
+		got := invoke(t, waitProgressOptions(t, body), "operation", "wait", appID, "-o", format)
+		requireStatus(t, got, 0)
+		if got.errout != "" || got.out == "" {
+			t.Errorf("%s output = %+v", format, got)
+		}
 	}
 }

@@ -3,7 +3,7 @@ import { json, problem } from "../../../test/fake-fetch";
 import { ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { ApprovalsPage } from "./ApprovalsPage";
-import { approval, DIGEST, plan } from "./approvals.fixtures";
+import { approval, changePlan as plan, PLAN_DIGEST as DIGEST } from "../../../test/fixtures";
 
 const LIST = `GET /api/v1/organizations/${ORG_ID}/approvals`;
 const planRoute = (id: string) => `GET /api/v1/change-plans/${id}`;
@@ -78,6 +78,20 @@ describe("SC-14 approval inbox", () => {
     const links = [...(nav?.querySelectorAll("a") ?? [])];
     expect(links.find((a) => a.textContent?.startsWith("대체됨"))?.getAttribute("href")).toBe(`#/orgs/${ORG_ID}/approvals?status=superseded`);
     expect(links.find((a) => a.getAttribute("aria-current") === "true")?.textContent).toContain("대기 중");
+  });
+
+  it("keeps a request of a stale plan out of pending and shows it as outdated", async () => {
+    const stale = () => ({
+      ...routes(),
+      [planRoute(PLAN_A)]: json(plan({ phase: "Stale", expiresAt: FUTURE }, "wiki-first-deploy", PLAN_A)),
+    });
+    const pending = await render(stale(), { status: "pending" });
+    expect(rows(pending)).toHaveLength(0);
+    expect(pending.container.querySelector("nav")?.textContent).toContain("계획 만료1");
+    const outdated = await render(stale(), { status: "outdated" });
+    expect(rows(outdated)).toHaveLength(1);
+    expect(rows(outdated)[0]?.textContent).toContain("wiki-first-deploy");
+    expect(rows(outdated)[0]?.textContent).toContain("Outdated");
   });
 
   it("says so when no request has the chosen state", async () => {
