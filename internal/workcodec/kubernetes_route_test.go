@@ -70,15 +70,21 @@ func TestKubernetesRouteDecoderShape(t *testing.T) {
 	edge := proto.Clone(input).(*agentv1.WorkInput)
 	edge.GetApplyRoute().Profile = agentv1.RouteProfile_ROUTE_PROFILE_EDGE
 	edge.GetApplyRoute().Namespace, edge.GetApplyRoute().GatewayName, edge.GetApplyRoute().GatewayNamespace = "", "", ""
+	edge.GetApplyRoute().GatewayListener = ""
 	edge.GetApplyRoute().Backends = []*agentv1.BackendEndpoint{{Uid: work.ID{0x50}.String(), PrivateAddress: "10.0.0.1", Port: 8080}}
+	if _, err := DecodeEdgeRoute(edge, resource); err != nil {
+		t.Fatalf("edge route rejected: %v", err)
+	}
 	for name, change := range map[string]func(*agentv1.ApplyRoute){
-		"listener":  func(r *agentv1.ApplyRoute) { r.GatewayListener = "https" },
-		"port name": func(r *agentv1.ApplyRoute) { r.Backends[0].PortName = "http" },
+		"listener":     func(r *agentv1.ApplyRoute) { r.GatewayListener = "https" },
+		"port name":    func(r *agentv1.ApplyRoute) { r.Backends[0].PortName = "http" },
+		"IP host":      func(r *agentv1.ApplyRoute) { r.Host = "10.0.0.1" },
+		"single label": func(r *agentv1.ApplyRoute) { r.Host = "localhost" },
 	} {
 		changed := proto.Clone(edge).(*agentv1.WorkInput)
 		change(changed.GetApplyRoute())
 		if _, err := DecodeEdgeRoute(changed, resource); err == nil {
-			t.Errorf("edge route with Gateway %s accepted", name)
+			t.Errorf("edge route with %s accepted", name)
 		}
 	}
 }
