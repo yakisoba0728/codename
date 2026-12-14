@@ -1,6 +1,6 @@
 # Code of Conduct
 
-This project follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). Its text applies to all project spaces — GitHub issues, discussions, pull requests, and the community Discord — and to anyone representing the project in public. 이 프로젝트는 위 행동 강령(Contributor Covenant 2.1)을 따릅니다.
+This project follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). Its text applies to all project spaces — GitHub issues, pull requests, and any other space the maintainers run — and to anyone representing the project in public. 이 프로젝트는 위 행동 강령(Contributor Covenant 2.1)을 따릅니다.
 
 ## Reporting
 

@@ -127,7 +127,7 @@ func TestLanguageSelection(t *testing.T) {
 			}
 			got = invoke(t, options, append([]string{"app", "logs", "--does-not-exist"}, tc.flag...)...)
 			requireStatus(t, got, 2)
-			if !strings.Contains(got.errout, cli.Text(tc.want, "arguments")) {
+			if !strings.Contains(got.errout, cli.Text(tc.want, "problem.impact-value")) {
 				t.Fatalf("wrong diagnostic language: %+v", got)
 			}
 		})

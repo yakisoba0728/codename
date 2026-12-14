@@ -8,13 +8,24 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 
 | Page | Content |
 |---|---|
-| [Single-host control plane installation](control-plane-install.md) | Install the four roles and a dedicated PostgreSQL 18 database on one host |
+| [Single-host control plane installation](control-plane-install.md) | Install the four roles on one host and prepare a pre-created, empty dedicated PostgreSQL 18 database |
 | [First administrator registration and resume](first-admin.md) | Set up the first administrator and MFA with the setup token |
 | [Node installation](node-install.md) | Install and register a node agent |
 | [First deployment](first-deployment.md) | Deploy the first application |
 | [CLI](cli.md) | The `codename` command line |
 | [MCP](mcp.md) | The `codename` MCP server for AI clients |
 | [Recovery](recovery.md) | Recovery procedures |
+
+## Korean-only pages
+
+These pages have no English edition yet.
+
+- [Quickstart](../quickstart.md)
+- [Concepts](../concepts.md)
+- [Web console](../web-console.md)
+- [Upgrade](../upgrade.md)
+- [Support](../support.md)
+- [FAQ](../faq.md)
 
 ## Repository layout
 
@@ -28,7 +39,7 @@ The backend, the frontend and the design documents live in one repository. The G
 | `deploy/` | systemd units, role accounts, Helm chart, installation scripts |
 | `test/` | Integration, contract and E2E tests |
 | `scripts/`, `tools/` | Lab and release scripts, pinned development tools |
-| `web/` | Web UI (v0.2, React/Vite skeleton). Still a development tool; once the release condition (ruling web-ui-v02 R-6) is met, the build output is embedded in `codename-server` and served from the management origin. See [`web/README.md`](../../web/README.md) |
+| `web/` | Web console (v0.2, React/Vite). Read-only; changes are made through the CLI and MCP. The build output is embedded in `codename-server` and served from the management origin. The release condition (ruling web-ui-v02 R-6) is verified by browser tests. For development, see [`web/README.md`](../../web/README.md); for usage, see [`docs/web-console.md`](../web-console.md) (Korean) |
 | `docs/` | Installation, operations, CLI and MCP guides |
 | `docs/en/` | English edition of the core user guides |
 | `docs/design/` | Design sources: decision log, PRD, architecture, security, implementation blueprint, design rulings (`rulings/`). Korean only |

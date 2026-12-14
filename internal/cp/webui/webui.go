@@ -2,6 +2,7 @@ package webui
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/rand"
 	"embed"
 	"encoding/base64"
@@ -41,10 +42,18 @@ var contentTypes = map[string]string{
 	".txt":   "text/plain; charset=utf-8",
 }
 
+// compressible lists the extensions worth gzipping; woff2 is already
+// compressed and index.html carries a per-response nonce.
+var compressible = map[string]bool{".js": true, ".css": true, ".txt": true}
+
 type asset struct {
 	contentType string
 	length      string
 	body        []byte
+	// gzipBody is nil when the file is not compressible or gzip would not
+	// make it smaller.
+	gzipBody   []byte
+	gzipLength string
 }
 
 // Handlers serves the bundle. Build it with New and mount Index on GET / and
@@ -88,7 +97,14 @@ func newFrom(fsys fs.FS, root string, notFound http.Handler) (*Handlers, error) 
 		if !strings.HasPrefix(name, strings.TrimPrefix(assetPrefix, "/")) {
 			return fmt.Errorf("bundle file %s is outside assets/", name)
 		}
-		h.assets["/"+name] = asset{contentType: contentType, length: strconv.Itoa(len(body)), body: body}
+		file := asset{contentType: contentType, length: strconv.Itoa(len(body)), body: body}
+		if compressible[path.Ext(name)] {
+			if file.gzipBody, err = gzipSmaller(body); err != nil {
+				return err
+			}
+			file.gzipLength = strconv.Itoa(len(file.gzipBody))
+		}
+		h.assets["/"+name] = file
 		return nil
 	})
 	if err != nil {
@@ -98,6 +114,58 @@ func newFrom(fsys fs.FS, root string, notFound http.Handler) (*Handlers, error) 
 		return nil, errors.New("bundle has no index.html")
 	}
 	return h, nil
+}
+
+// gzipSmaller returns the gzip form of body, or nil when it is not smaller.
+func gzipSmaller(body []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := zw.Write(body); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	if buf.Len() >= len(body) {
+		return nil, nil
+	}
+	return buf.Bytes(), nil
+}
+
+// acceptsGzip reports whether an Accept-Encoding value allows gzip: an
+// explicit gzip entry decides, otherwise `*`; q=0 means not acceptable.
+func acceptsGzip(values []string) bool {
+	explicit, wildcard := -1, -1
+	for _, value := range values {
+		for _, item := range strings.Split(value, ",") {
+			coding, params, _ := strings.Cut(item, ";")
+			switch strings.ToLower(strings.TrimSpace(coding)) {
+			case "gzip":
+				explicit = codingWeight(params)
+			case "*":
+				wildcard = codingWeight(params)
+			}
+		}
+	}
+	if explicit >= 0 {
+		return explicit > 0
+	}
+	return wildcard > 0
+}
+
+// codingWeight is 0 for an explicit q of zero, 1 otherwise.
+func codingWeight(params string) int {
+	key, q, ok := strings.Cut(params, "=")
+	if !ok || !strings.EqualFold(strings.TrimSpace(key), "q") {
+		return 1
+	}
+	if f, err := strconv.ParseFloat(strings.TrimSpace(q), 64); err == nil && f <= 0 {
+		return 0
+	}
+	return 1
 }
 
 // splitIndex cuts index.html at each entry <script> so the per-response nonce
@@ -173,10 +241,19 @@ func (h *Handlers) Asset(w http.ResponseWriter, r *http.Request) {
 	header := w.Header()
 	header.Set("Content-Type", file.contentType)
 	header.Set("Content-Length", file.length)
+	body := file.body
+	if file.gzipBody != nil {
+		header.Set("Vary", "Accept-Encoding")
+		if acceptsGzip(r.Header.Values("Accept-Encoding")) {
+			header.Set("Content-Encoding", "gzip")
+			header.Set("Content-Length", file.gzipLength)
+			body = file.gzipBody
+		}
+	}
 	header.Set("Cache-Control", "public, max-age=31536000, immutable")
 	header.Set("Content-Security-Policy", assetPolicy)
 	setCommon(header)
-	_, _ = w.Write(file.body)
+	_, _ = w.Write(body)
 }
 
 func setCommon(header http.Header) {
