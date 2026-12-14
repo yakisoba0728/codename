@@ -84,6 +84,18 @@ func TestPostgresFleetServerObservability(t *testing.T) {
 	if state.LastSeenAt == nil || state.LastSeenAt.Before(at) {
 		t.Fatalf("missing receive time: %v", state.LastSeenAt)
 	}
+	// Capabilities come only from what the live session confirmed. Nothing
+	// observes architecture, the data path or ports yet.
+	if state.Capabilities != nil || state.Architecture != nil || state.DataReachable != nil || state.Ports != nil {
+		t.Fatalf("unobserved fields were filled: %+v", state)
+	}
+	require(t, update(func(tx *postgres.AgentTx) error {
+		return tx.ConfirmWorkloadCapabilities(ctx, cp.Session, false, true, false, false)
+	}))
+	confirmed := map[string]server.Capability{"rollout.restart": {Supported: true}}
+	if state := check(server.CommonPhaseReady, want); state.Capabilities == nil || !reflect.DeepEqual(*state.Capabilities, confirmed) {
+		t.Fatalf("confirmed capabilities = %v", state.Capabilities)
+	}
 	// A fresher legacy session on the same server must not inherit another
 	// agent's sample. Once its certificate is revoked, prefer the live peer.
 	primary := cp
@@ -131,11 +143,17 @@ func TestPostgresFleetServerObservability(t *testing.T) {
         WHERE org_id=$1 AND agent_id=$2`, org, agent.String())
 	check(server.CommonPhaseLost, nil)
 
+	if state := check(server.CommonPhaseLost, nil); state.Capabilities != nil {
+		t.Fatalf("a lost server showed capabilities %v", *state.Capabilities)
+	}
+
 	cp.Session = newFixtureID(t)
 	open()
 	check(server.CommonPhaseUnknown, nil)
 	require(t, beat(1, ports.FleetServerMetrics{}))
-	check(server.CommonPhaseReady, nil)
+	if state := check(server.CommonPhaseReady, nil); state.Capabilities != nil {
+		t.Fatalf("a new session inherited capabilities %v", *state.Capabilities)
+	}
 	sample.CPUMillicores = nil
 	want.CpuMillicores = nil
 	require(t, beat(2, sample))

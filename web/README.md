@@ -267,7 +267,7 @@ v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubP
 - **UID만 주는 참조의 이름.** 계약은 서버·배치 그룹·대상을 UID로만 가리키지만(`AssignmentSpec.serverRef`, `Placement.groupRef`, 릴리스 끝점의 `targetRef`, 파드의 `nodeRef`) 이름은 같은 범위에서 읽힌다. 화면은 UID마다 요청하지 않고 목록을 한 번씩만 읽어(`src/api/names.ts`의 `loadServerNames`·`loadGroupNames`·`loadTargets`, 쪽 수 상한 3) 이름을 `NamedRef`로 보인다. UID는 이름 아래에 그대로 남아 복사할 수 있고, 목록을 읽지 못하면 UID만 보인다.
 - **배치 이름.** 릴리스·배정의 `placementRef`는 UID다. 이름은 `getApp`의 `ApplicationStatus.placements[]`(`{name, placementRef}`)에서 읽는다. 배정 이름(실제 서버에서는 UUID)으로 추측하지 않는다. 앱이 더는 선언하지 않는 배치는 이름이 없어 `PlacementRef`가 「배치」+줄인 UID로 보인다.
 - **목록 순서와 필터.** `listRelease`·`listRevision`은 최신순(`createdAt` 내림차순, 같으면 `uid` 내림차순)을 계약으로 약속한다. 화면은 다시 정렬하지 않고, 최신 하나만 필요하면 `pageSize=1`로 읽는다(SC-02). 앱 화면의 배정은 `listAssignment?applicationRef=`로 그 앱 것만 읽는다(SC-03).
-- **관측하지 않은 값.** 실제 서버는 `Server.status`의 `capabilities`·`architecture`·`dataReachable`·`ports`를 채우지 않는다. 이 값이 없으면 빈 표나 기본값 대신 「관측 없음」(`NotObserved`)을 보인다. 서버의 런타임은 `runtime.*` 능력이 아니라 상수 docker다(서버는 Docker 호스트, 클러스터가 Kubernetes).
+- **관측하지 않은 값.** 실제 서버는 `Server.status`의 `architecture`·`dataReachable`·`ports`를 채우지 않는다. `capabilities`는 연결된 에이전트 세션이 확인한 키만 `supported: true`로 준다(지금은 `rollout.restart`뿐이다). 이 값이 없으면 빈 표나 기본값 대신 「관측 없음」(`NotObserved`)을 보인다. 서버의 런타임은 `runtime.*` 능력이 아니라 상수 docker다(서버는 Docker 호스트, 클러스터가 Kubernetes).
 - **묶음.**
   - 정보 묶음은 `Section`이다. 이름·값 목록은 `Facts`다. `Card`를 직접 쓰는 곳은 묶음이 아닌 SC-01 `StatCard`, SC-06 조회 조건, SC-11 안내, 로그인뿐이다.
   - 목록은 `Section flush` 안의 `DataTable`이다. 수는 `Section`의 `count`(읽을 글자는 `countLabel`)다.

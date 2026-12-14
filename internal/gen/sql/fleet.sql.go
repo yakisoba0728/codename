@@ -1070,7 +1070,8 @@ SELECT s.id, s.name::text AS name, s.roles::text[] AS roles, s.network_provider,
             WHEN peer.connected THEN 'connected'
             WHEN peer.lost THEN 'lost'
             ELSE 'unknown' END::text AS connection_state,
-       peer.metrics_at, peer.server_cpu_millicores, peer.server_memory_bytes, peer.server_disk_bytes
+       peer.metrics_at, peer.server_cpu_millicores, peer.server_memory_bytes, peer.server_disk_bytes,
+       coalesce(peer.restart_capable, false)::boolean AS restart_capable
 FROM servers s
 LEFT JOIN targets target ON target.org_id = s.org_id AND target.server_id = s.id
 LEFT JOIN LATERAL (
@@ -1085,7 +1086,9 @@ LEFT JOIN LATERAL (
                  AND cp.server_metrics_observed_at > statement_timestamp() - interval '30 seconds'
                  AND cp.server_metrics_observed_at <= statement_timestamp() + interval '5 seconds'
                 THEN cp.server_metrics_observed_at END::timestamptz AS metrics_at,
-           cp.server_cpu_millicores, cp.server_memory_bytes, cp.server_disk_bytes
+           cp.server_cpu_millicores, cp.server_memory_bytes, cp.server_disk_bytes,
+           -- Reset on every new session; set when this session confirmed rollout.restart.
+           cp.restart_capable
     FROM agents a
     JOIN organizations o ON o.id = a.org_id
     JOIN installations i ON i.id = o.installation_id AND i.trust_generation = a.trust_generation
@@ -1147,6 +1150,7 @@ type ReadFleetServersRow struct {
 	ServerCpuMillicores pgtype.Int8
 	ServerMemoryBytes   pgtype.Int8
 	ServerDiskBytes     pgtype.Int8
+	RestartCapable      bool
 }
 
 // A target may have several approved roles. Prefer a live session, then the most
@@ -1187,6 +1191,7 @@ func (q *Queries) ReadFleetServers(ctx context.Context, arg ReadFleetServersPara
 			&i.ServerCpuMillicores,
 			&i.ServerMemoryBytes,
 			&i.ServerDiskBytes,
+			&i.RestartCapable,
 		); err != nil {
 			return nil, err
 		}

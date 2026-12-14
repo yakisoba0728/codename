@@ -52,6 +52,10 @@ type FleetServer struct {
 	OpenTailnetAccepted bool
 	LastSeen            *time.Time
 	Decommissioned      *time.Time
+	// SessionCapabilities lists the A.7 capability keys the server's live
+	// agent session confirmed, in key order. It is empty when no session is
+	// connected.
+	SessionCapabilities []string
 }
 
 type FleetCluster struct {

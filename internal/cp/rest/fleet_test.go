@@ -105,3 +105,37 @@ func TestFleetAssignmentShowsEdgeDeficit(t *testing.T) {
 		t.Fatalf("a retired slot showed %v %v", view.Status.Phase, view.Status.Conditions)
 	}
 }
+
+// Server capabilities come from what the live agent session confirmed. A key
+// the session did not confirm is left out, not reported as unsupported, and
+// fields nothing observes stay empty.
+func TestFleetServerShowsSessionCapabilities(t *testing.T) {
+	principal, err := model.NewSubject(model.SubjectID{1}, model.SubjectHuman)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := model.NewTenantScope(principal, work.ScopeOrganization, model.ScopeRef{InstallationID: work.ID{2}, OrganizationID: work.ID{3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := ports.FleetServer{FleetObject: ports.FleetObject{ID: work.ID{4}, Name: "web-1"}, Roles: []string{"workload"},
+		Network: "byo", Connection: ports.FleetConnectionConnected, SessionCapabilities: []string{work.CapabilityRestart}}
+	status := fleetServerView(scope, row).Status
+	if status.Capabilities == nil || len(*status.Capabilities) != 1 {
+		t.Fatalf("capabilities = %v", status.Capabilities)
+	}
+	if got := (*status.Capabilities)["rollout.restart"]; !got.Supported || got.Grade != nil || got.Reason != nil {
+		t.Fatalf("rollout.restart = %+v", got)
+	}
+	if status.Architecture != nil || status.DataReachable != nil || status.Ports != nil {
+		t.Fatalf("unobserved fields were filled: %+v", status)
+	}
+	row.SessionCapabilities = nil
+	if status := fleetServerView(scope, row).Status; status.Capabilities != nil {
+		t.Fatalf("a session without confirmations showed %v", *status.Capabilities)
+	}
+	row.SessionCapabilities, row.Connection = []string{work.CapabilityRestart}, ports.FleetConnectionLost
+	if status := fleetServerView(scope, row).Status; status.Capabilities != nil {
+		t.Fatalf("a lost server showed %v", *status.Capabilities)
+	}
+}

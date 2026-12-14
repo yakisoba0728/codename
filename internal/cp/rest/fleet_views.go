@@ -48,6 +48,22 @@ func fleetCapabilities(raw json.RawMessage) *map[string]server.Capability {
 	return &values
 }
 
+// fleetSessionCapabilities reports the capabilities the live agent session
+// confirmed. Only a confirmation is an observation: a key the session did not
+// confirm is left out rather than reported as unsupported, which clients read
+// as a reason to exclude the server. Architecture, the data path and ports
+// have no agent observation yet, so those fields stay empty.
+func fleetSessionCapabilities(keys []string) *map[string]server.Capability {
+	if len(keys) == 0 {
+		return nil
+	}
+	values := make(map[string]server.Capability, len(keys))
+	for _, key := range keys {
+		values[key] = server.Capability{Supported: true}
+	}
+	return &values
+}
+
 func fleetMetric(v *int64) *int {
 	if v == nil || *v < 0 || *v > math.MaxInt {
 		return nil
@@ -83,6 +99,7 @@ func fleetServerView(scope ports.TenantScope, row ports.FleetServer) server.Serv
 			status.Metrics = &server.ResourceMetrics{ObservedAt: m.ObservedAt, CpuMillicores: fleetMetric(m.CPUMillicores),
 				MemoryBytes: fleetMetric(m.MemoryBytes), DiskBytes: fleetMetric(m.DiskBytes)}
 		}
+		status.Capabilities = fleetSessionCapabilities(row.SessionCapabilities)
 	}
 	if row.Decommissioned == nil && row.IsolationDegraded {
 		if status.Phase == server.CommonPhaseReady || status.Phase == server.CommonPhaseUnknown {
