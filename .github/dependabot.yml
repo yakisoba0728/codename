@@ -8,6 +8,18 @@ updates:
       go-modules:
         patterns: ['*']
     open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    ignore:
+      # Vite 8 pulls in lightningcss (MPL-2.0), which the web license check does not accept yet.
+      - dependency-name: vite
+        update-types: ['version-update:semver-major']
+    groups:
+      web:
+        patterns: ['*']
+    open-pull-requests-limit: 5
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -4,11 +4,11 @@ CI는 세 단계로 나뉜다. PR마다 도는 검사는 빠르게 끝나는 것
 
 | 단계 | 언제 | 무엇 | 워크플로 |
 | --- | --- | --- | --- |
-| PR 검사 | 모든 PR, main push | gofmt·golangci-lint·vet, 아키텍처 의존 검사, 빌드, 생성물 일치, 단위 시험(`-race`, 2샤드) | `.github/workflows/ci.yml` |
+| PR 검사 | 모든 PR, main push | gofmt·golangci-lint·vet, 아키텍처 의존 검사, 빌드, 생성물 일치, 단위 시험(`-race`, 2샤드). `web/`이 바뀌면 웹 검사(생성 타입·라이선스·소스 규칙·tsc·vitest·출하 번들 검사·재빌드 대조) | `.github/workflows/ci.yml` |
 | 실환경 시험 | 수동 실행, `v*` 태그 | `scripts/lab/suite.py`의 suite를 잡 하나씩 병렬 실행 | `.github/workflows/integration.yml` |
 | 보안 스캔 | 매주 월요일, 수동 | govulncheck. PR을 막지 않는다. 의존성 갱신은 Dependabot이 PR로 연다 | `.github/workflows/security.yml`, `.github/dependabot.yml` |
 
-브랜치 보호에는 `ci.yml`의 `ci-ok` 잡 하나만 필수로 등록한다. 문서(`*.md`, `docs/`)만 바뀐 PR은 Go 검사를 건너뛴다.
+브랜치 보호에는 `ci.yml`의 `ci-ok` 잡 하나만 필수로 등록한다. 문서(`*.md`, `docs/`)나 `web/`만 바뀐 PR은 Go 검사를 건너뛴다. 웹 검사(`web` 잡)는 `web/`, `ci.yml`, `api/openapi/openapi.yaml`이 바뀔 때만 돈다. 로컬에서는 `web/`에서 `npm run check`와 `npm run build`로 같은 검사를 한다(`web/README.md`).
 
 ## 로컬에서
 

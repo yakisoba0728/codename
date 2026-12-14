@@ -1,0 +1,31 @@
+{
+  "name": "codename-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "license": "UNLICENSED",
+  "scripts": {
+    "dev": "vite",
+    "generate": "openapi-typescript ../api/openapi/openapi.yaml -o src/api/schema.d.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "test": "vitest run",
+    "check": "node scripts/check-generated.mjs && node scripts/check-licenses.mjs && node scripts/check-source.mjs && npm run typecheck && vitest run",
+    "build": "vite build && node scripts/check-dist.mjs",
+    "check:dist": "node scripts/check-dist.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "happy-dom": "21.0.4",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "5.1.2"
+  }
+}

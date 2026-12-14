@@ -14,7 +14,7 @@ Docker 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트롤 플�
 | `deploy/` | systemd 유닛, 역할 계정, Helm 차트, 설치 스크립트 |
 | `test/` | 통합·계약·E2E 시험 |
 | `scripts/`, `tools/` | 실험실·출시 스크립트, 개발 도구 잠금 |
-| `web/` | 웹 UI(v0.2, 준비 중). 빌드 결과는 `codename-server`에 내장해 관리 출처에서 제공한다. |
+| `web/` | 웹 UI(v0.2, React·Vite 골격). 아직 개발 도구이며, 출시 조건(판정 web-ui-v02 R-6)을 채우면 빌드 결과를 `codename-server`에 내장해 관리 출처에서 제공한다. 안내는 [`web/README.md`](web/README.md) |
 | `docs/` | 설치·운영·CLI·MCP 안내 |
 | `docs/design/` | 설계 원본. 결정 로그, PRD, 아키텍처, 보안, 구현 청사진, 설계 판정(`rulings/`) |
 
