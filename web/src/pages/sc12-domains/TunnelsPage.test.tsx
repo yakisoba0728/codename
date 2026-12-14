@@ -65,7 +65,7 @@ describe("SC-12 tunnel list", () => {
   it("shows the error code and retries", async () => {
     let fail = true;
     const page = await render({
-      [TUNNELS_PATH]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })),
+      [TUNNELS_PATH]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })),
       [ACCOUNTS_PATH]: json({ items: [] }),
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-SYS-002");

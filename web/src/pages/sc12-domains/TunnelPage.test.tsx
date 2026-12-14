@@ -119,7 +119,7 @@ describe("SC-12 tunnel detail", () => {
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-RES-001");
     fail = false;
-    await click([...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도") as HTMLButtonElement);
+    await click([...page.container.querySelectorAll("button")].find((b) => b.textContent === "다시 불러오기") as HTMLButtonElement);
     expect(page.container.querySelector("h1")?.textContent).toContain("t");
   });
 

@@ -1,0 +1,106 @@
+# Single-host control plane installation
+
+`codename-server install control-plane` is run directly from a verified server binary. It prepares the four roles of a new installation and a dedicated PostgreSQL 18 database, and finishes by checking the local status of the management API. The server embeds the [role deployment files](../../deploy/roles/README.md), so the installation host needs neither a source tree nor the development VM scripts.
+
+## What to prepare first
+
+- Boot a dedicated Ubuntu 24.04 LTS amd64 host with systemd. `systemctl`, `systemd-sysusers`, `systemd-tmpfiles`, `df` and `ss` must be in `/usr/bin`. A new installation must not have an existing `/etc/codename`, `/run/codename`, service accounts with the same names, or custom units.
+- After verifying the release signature and checksum separately, install `codename-server` at `/usr/local/bin/codename-server`, owned by root with mode `0755`. Place goose v3.30.2 from the [pinned tool list](../../tools/versions.lock) at `/usr/local/libexec/codename/goose`. If you use another location, pass `--goose /absolute/path` to every step. The tools and their parent directories must be writable only by root.
+- Create an empty dedicated database on a writable PostgreSQL 18 server beforehand. This automated installation path supports a cluster that has no existing Codename-based roles. The administrator needs database ownership and role-creation privileges. It must be able to grant `BYPASSRLS` to the backup role and to create per-role logins and memberships. Use the initial administrator of a dedicated cluster. For environments where a DBA has created the roles in advance, and for restores, follow the [existing individual commands](../../deploy/roles/README.md).
+- Put one administrator PostgreSQL URL in a root-owned `0400` regular file such as `/root/codename-db-admin.dsn`. The parent path is managed by root and contains no symbolic links. Keep this input and goose outside the installation directories. Do not put the password in arguments or shell history. The URL format is `postgresql://USER:PASSWORD@db.internal:5432/codename?sslmode=verify-full&sslrootcert=/etc/ssl/certs/db-ca.pem`. URL-encode special characters. Specify the user and the database, and use a single host only. `connect_timeout` is the only additional option allowed. If you specify `sslrootcert`, use the absolute path of a public CA file that the four roles and goose can read. `sslmode=disable` is allowed only for loopback IP literals.
+- The management API is fixed at `https://127.0.0.1:7400`. By default the gateway uses operational mTLS on `127.0.0.1:7443/tcp` and registration/return TLS on `7444/tcp`. To connect nodes on other hosts, pass an RFC 1918 IPv4 address assigned to this host in `--gateway-ip` from the start, and prepare the network in advance so that only the nodes that need access can reach those two ports. The management address stays the same.
+- The administrator DSN file may live under `/root`. The `sslrootcert` file that the DSN points to must also be readable by the services. Paths under `/root`, `/home`, `/run/user`, `/tmp` and `/var/tmp`, which are hidden by `ProtectHome` and `PrivateTmp`, are rejected before installation. If you use a symbolic link, its real target must also be readable by the services.
+
+## Installation steps
+
+If you use a local release candidate, set the directory that has finished [candidate verification](../../scripts/release/README.md) as `BUNDLE` and install as follows. A new candidate includes the same goose version as the lock file.
+
+```bash
+sudo install -d -m 0755 /usr/local/libexec/codename
+sudo install -m 0755 "$BUNDLE/linux-amd64/goose" /usr/local/libexec/codename/goose
+sudo install -m 0755 "$BUNDLE/linux-amd64/codename-server" /usr/local/bin/codename-server
+sudo install -m 0755 "$BUNDLE/linux-amd64/codename" /usr/local/bin/codename
+```
+
+Generate and record the installation UUID exactly once. Replace the example address with a real private IP, or omit `--gateway-ip` when you only evaluate on the same host. The following is a Bash example.
+
+```bash
+installation_id=$(cat /proc/sys/kernel/random/uuid)
+printf '%s\n' "$installation_id"
+server=/usr/local/bin/codename-server
+options=(--installation "$installation_id"
+         --database-admin-dsn-file /root/codename-db-admin.dsn
+         --isolation standard --gateway-ip 10.0.0.5)
+
+"$server" install control-plane plan "${options[@]}"
+sudo "$server" install control-plane preflight "${options[@]}"
+sudo "$server" install control-plane apply "${options[@]}"
+```
+
+1. `plan` checks the arguments and prints the installation paths, the database preparation order, the listener addresses and the services that will be started. It can be run as a regular user. It does not open the input files or connect to the database or systemd.
+2. `preflight` runs as root and checks the server executable and tools, the OS, memory, disk and inodes, and conflicts with existing configuration. TCP ports are bound briefly and then closed. If a port is already open during a retry, the main process of the corresponding systemd unit must own it. It queries the database version, whether it is writable, privileges, existing roles, and the clock difference with the installation host. If the difference exceeds one minute, synchronize the time. It creates no new roles or files.
+3. `apply` re-runs the checks and acquires the installation lock. It creates the accounts and wires the role configuration and IPC peers with the real UIDs. It generates the job-signing key, the node CA, a separate management CA with its TLS certificate, the identity key, the registration MAC key and purpose-specific secret keys. Per-role directories are `0700`; each role's keys and configuration are `0400`. A temporary directory is completed on the same filesystem and then placed under `/etc/codename` in one step.
+4. Through the same path as the existing `install database`, it prepares seven logins, per-UID `0600` credential files in `/etc/codename/db/initial`, the River access policy and the embedded migrations. It then runs the `init` procedure: installation row, registration of the first signing key, and issuing the setup token.
+5. It installs the systemd template and per-role drop-ins and creates the IPC paths under `/run/codename`. After verifying the template, drop-ins, user and group that systemd has read, it enables start at boot and starts `signer`, `worker`, `gateway` and `api`, in that order. For up to one minute it checks that the main process of each unit is listening on its TCP port and IPC socket, and queries the local status as the API UID.
+
+The common UIDs are kept in `peers.env`. The API, worker and signer also read their own role's `environment`. The API asks the signer, over `/run/codename/transition/review.sock`, to confirm deployment transitions and the retry conditions of held jobs. The worker requests path signing over `/run/codename/sign/edge.sock`. The signer also reads `signer/server.json`, named by `CODENAME_ROLE_CONFIG`, and serves node registration and ordinary job signing. [Application log collection](../workload-logs.md) is enabled separately on Docker nodes.
+
+On success it prints only the management address and file paths, not the contents of the initial credentials. Exit code `0` means success, `1` means a check or execution failure, and `2` means an argument or run-as-user error.
+
+## Handover after installation
+
+- Use `/etc/codename/setup-token` for the first administrator setup. It is a root-owned `0600` file; finish the MFA setup with the procedure in [First administrator registration and resume](first-admin.md). Check the state with `sudo -u codename-api /usr/local/bin/codename-server status --socket /run/codename/bootstrap/local.sock`.
+- Give management clients `/etc/codename/management-ca.pem` as the CA to trust. The node-facing `/etc/codename/ca.pem` is separate. The job-signing key ID is `work-initial` and the public key is `/etc/codename/work.pub`.
+- `/etc/codename/recovery-master.age` is a root-owned `0400` copy of the recovery master key. Move it to a safe offline location and confirm it is stored. Once the initial database preparation is complete, also keep the administrator DSN separate from the runtime. The setup token and the master key copy are not regenerated when the installation is re-run.
+
+When the initial setup is finished, check the files of the four roles with [local diagnostics](../local-diagnostics.md) (Korean) and continue with [node installation](node-install.md). After a registration is approved, check the connection and the sample time in [server status](../fleet-observability.md) (Korean).
+
+## Re-running after an interruption
+
+Re-run `preflight` and `apply` from the release that started the installation, with the same UUID and the same arguments. Do not re-run the UUID generation line. `/etc/codename/control-plane-install.json` is a root-only progress record; do not edit it by hand. After the `database` step has been recorded, keep passing the original administrator DSN and goose path as arguments, but you do not need to prepare the two files again.
+
+| Last completed step | Behavior on re-run |
+| --- | --- |
+| Before configuration placement | Reuses the identical sysusers file and the accounts already created. Temporary directories that were never published are not used. |
+| `configured` | Compares the existing UIDs, the original configuration and keys, the database target and the remaining login list. Retries the database preparation and the unfinished migrations with the same logins. |
+| `database` | If the installation row and the first job key have already been committed, confirms that it is the same unfinished installation. Preserves the token file that was already published. |
+| `setup` | Retries the startup procedure without issuing a new token. Ignores leftover temporary files from the drop-in installation and places only the missing files. Does not stop roles that are already running. |
+| `running` | Verifies the installed files, the configuration systemd has read and whether start at boot is enabled. `apply` also verifies the running state and does not restart stopped services. |
+
+If a unit configuration mismatch is reported, inspect the actual template and any additional drop-ins of that role, for example with `systemctl cat codename-server@signer.service`. Instance units in other directories and additional drop-ins are not deleted automatically. After restoring the original configuration, retry following `sudo systemctl daemon-reload`.
+
+It stops if there is a different installation UUID, a changed role UID, path, file or permission, or a conflicting service. Restore the original, then check `systemctl status` and `journalctl -u` for that role. On failure, existing data, database roles, completed migrations and started services are not deleted or rolled back automatically. If the token has expired before the first administrator is created, re-issue it explicitly with the following command. The previous token is revoked.
+
+```bash
+sudo "$server" init --resume --installation "$installation_id" \
+  --recovery-dsn-file /etc/codename/db/initial/recovery.dsn \
+  --identity-key-file /etc/codename/identity.key
+```
+
+## Supported scope and limits
+
+- The default `standard` isolation separates workloads from the host and is sized for a 2 GiB environment. `evaluation` is for a single trusted team. On 1 GiB, use image deployments only. Allowing for kernel reservations, the lower bounds on `MemTotal` are 1,800 MiB and 900 MiB respectively. At least 64 MiB and 512 inodes are checked on each of `/etc`, `/run` and the temporary paths. These bounds are headroom for installation work; storage for the database, logs and builds is sized separately.
+- It does not install PostgreSQL itself, download container images, change Docker or clusters, configure firewalls, DNS or private networks, check registry reachability, or create cloud resources. Whether the database accounts and privileges can really be created is finally confirmed at apply time. Automatic takeover of a manual installation, upgrades, restores, public management access and Tailscale enrollment are not supported.
+- It includes the supply intake, edge relay and provider intake IPC and the worker release rollout configuration. Per-organization OCI trust keys, provider credentials, node registration and backup targets are configured separately. The initial server certificate and the job-signing key are valid for 365 days; the node CA for 5 years. The management CA private key is discarded right after issuance. Automatic renewal and merging of manual changes are outside the scope of the installation command.
+
+## Basis for external product behavior
+
+The sources are in Korean.
+
+- It follows the handling of designated files and the `--create --prefix` behavior of [systemd-sysusers](../research/sources-control-plane-install.md#자료-1) and [systemd-tmpfiles](../research/sources-control-plane-install.md#자료-2).
+- Starting and verifying are separated based on the `daemon-reload`, instance-unit `enable --now`, `is-active` and `show` behavior of [systemctl](../research/sources-control-plane-install.md#자료-3).
+- It refers to PostgreSQL 18's [connection URL](../research/sources-control-plane-install.md#자료-4), [TLS certificate verification](../research/sources-control-plane-install.md#자료-5) and [role creation privileges](../research/sources-control-plane-install.md#자료-6). The supported URL options and the loopback exception are the scope of this installation command.
+- The environment file and `up` execution method were confirmed from the [official goose usage](../research/sources-control-plane-install.md#자료-7). The concrete migration order and version verification use the repository's existing migration runner.
+
+## Uninstalling the service registration and restarting
+
+This applies to hosts where this version of the installer started the installation from a state with no service templates and no auto-start links. Manual installations and older installations without an ownership record are refused. Before applying, finish any deployments and backups in progress and reserve downtime for the management API.
+
+```sh
+sudo "$server" uninstall control-plane plan --installation "$installation_id"
+sudo "$server" uninstall control-plane apply --installation "$installation_id"
+```
+
+It checks the installation ID, the original accounts, the configuration files, the units systemd has read and the auto-start links. Applying stops the API, gateway, worker and signer in that order and removes the four auto-start links the installer created. If it fails midway, apply the removal again with the same ID. If a manual alias or another auto-start path remains, the operator must check that configuration.
+
+PostgreSQL, accounts, configuration and keys, the systemd template and role configuration, binaries, apps and data are preserved. To start again, run `install control-plane apply` with the options used at installation. This path does not repeat database initialization or first administrator creation. For removing the local runtime environment of a node, follow the [node installation guide](node-install.md).
