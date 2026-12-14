@@ -57,3 +57,27 @@ go-tuf와 sigstore가 끌어오는 전이 모듈 `github.com/sigstore/protobuf-s
 MinIO 커뮤니티 포크 이미지 `pgsty/minio`(`RELEASE.2026-08-04T00-00-00Z`, AGPL-3.0)는 S3 SigV4 PUT·GET 통합 시험에서 서명을 검증하는 전용 컨테이너다. [릴리스](https://github.com/pgsty/silo/releases/tag/RELEASE.2026-08-04T00-00-00Z)
 
 MPL-2.0 의존을 도입할 때는 고지 및 소스 제공 조건을 함께 확인한다.
+
+웹 UI(`web/`)의 npm 패키지 버전은 `web/package.json`과 `web/package-lock.json`이 기준이다. 버전은 정확히 고정하고, Dependabot이 매주 갱신 PR을 연다. 이 표에도 버전을 적지 않는다. `web/scripts/check-licenses.mjs`가 잠금 파일 전체를 허용 목록(Apache-2.0·BSD-2-Clause·BSD-3-Clause·ISC·MIT)과 대조한다. 런타임 의존성을 더하려면 새 판정이 필요하다([웹 UI 판정 보충](docs/design/rulings/web-ui-v02.md#보충2026-12-14-react-채택)).
+
+| 런타임 의존성 | 유지보수 | 용도와 대안 | 라이선스 |
+|---|---|---|---|
+| `react` | Meta | 화면 구성 요소와 상태 갱신. 직접 만든 DOM 계층을 대체한다. 라우터·상태 관리·데이터 패칭 라이브러리는 두지 않는다. | MIT |
+| `react-dom` | Meta | 브라우저 DOM 렌더링. `dangerouslySetInnerHTML`은 쓰지 않는다. | MIT |
+| `scheduler` | Meta | `react-dom`의 전이 의존성. 직접 가져오지 않는다. | MIT |
+
+| 개발 도구 | 유지보수 | 용도와 선택 근거 | 라이선스 |
+|---|---|---|---|
+| `vite` | Vite | 개발 서버·API 프록시와 출하 번들 빌드. 내장 esbuild JSX 변환을 쓰고 React 플러그인은 두지 않는다. Vite 8은 `lightningcss`(MPL-2.0)를 끌어오므로 7을 쓴다. | MIT |
+| `typescript` | Microsoft | `tsc` 타입 검사. `openapi-typescript`의 피어 의존성 범위(5.x)에 맞춘다. | Apache-2.0 |
+| `vitest` | Vitest | 단위·화면 시험. Vite 설정과 변환을 그대로 쓴다. | MIT |
+| `happy-dom` | happy-dom | vitest의 DOM 환경. jsdom보다 의존성이 적다. | MIT |
+| `openapi-typescript` | openapi-ts | `api/openapi/openapi.yaml`에서 `web/src/api/schema.d.ts`를 생성한다. | MIT |
+| `@types/react`·`@types/react-dom`·`@types/node` | DefinitelyTyped | React와 Vite 설정 파일의 타입 정의. | MIT |
+
+개발 도구의 전이 의존성 중 허용 목록 밖은 다음 두 건뿐이다. 둘 다 `openapi-typescript` 생성기만 끌어오고, `web/dist/`에 들어가지 않는다. `check-licenses.mjs`가 경로와 정확한 버전으로 허용하고, `check-dist.mjs`가 산출물에 없음을 확인한다. 버전이 바뀌면 다시 심사한다([웹 UI 판정 5](docs/design/rulings/web-ui-v02.md#판정-5-생성기-전용-라이선스-예외)).
+
+| 패키지 | 끌어오는 도구 | 라이선스와 판정 |
+|---|---|---|
+| `argparse@2.0.1` | `openapi-typescript` → `@redocly/openapi-core` → `js-yaml` | Python-2.0. 허용형 PSF 조건이고 카피레프트가 아니다. |
+| `type-fest@4.41.0` | `openapi-typescript` → `parse-json` | MIT OR CC0-1.0. MIT를 고른다. |

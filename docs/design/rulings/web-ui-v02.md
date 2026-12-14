@@ -150,7 +150,7 @@
 
 - `check-licenses.mjs`의 `REVIEWED`는 경로와 정확한 버전으로 둔다. 지금 그대로다. 버전이 바뀌면 다시 심사한다.
 - `dist/` 산출물과 소스맵에 `argparse`·`type-fest` 코드나 경로가 없어야 한다. 빌드 뒤 검사로 확인한다.
-- 런타임 `dependencies` 0을 유지한다.
+- 런타임 `dependencies` 0을 유지한다. (2026-12-14 보충으로 개정: 정확히 `react`·`react-dom`·`scheduler`)
 - 빌드 도구 목록(`DEPENDENCIES.md`)에 두 예외와 사유를 적는다.
 
 ## main 승격 조건
@@ -248,7 +248,7 @@
 - (b)는 수백 개 개발 의존성의 코드를 릴리스 서명 환경에서 실행한다.
 
 **SBOM.**
-- 번들은 런타임 의존성 0인 자사 코드다. 그래서 제품 SBOM에는 자사 구성요소 하나로 적는다. 적는 값은 번들 해시와 원본 커밋이다.
+- 번들은 런타임 의존성 0인 자사 코드다. 그래서 제품 SBOM에는 자사 구성요소 하나로 적는다. 적는 값은 번들 해시와 원본 커밋이다. (2026-12-14 보충으로 개정: React 세 패키지의 이름·버전·라이선스를 함께 적는다)
 - 빌드 도구(npm 패키지·Node 버전)는 빌드 도구 목록에서 추적한다. golangci-lint와 같은 처리다.
 - CI 대조가 「커밋된 번들 = 그 커밋의 소스를 고정 도구로 빌드한 결과」를 보장하므로, 출처 기록이 성립한다.
 
@@ -285,3 +285,80 @@
 | `final/README.md` | `b0902cf8e23bc49ee43d034517f36d4c80ee609caf7733090ed0f2ff4f31e0a3` | `c9810c7dee1f50de6ca8f7c50443a4606eff9ded03fdda1b1656530b0e796430` |
 | `final/11-risk-legal.md` | `ebcd0d148b1e0585889a269fa6b05f50409ee4c78fa55760cf47c840d552f7d8` | `5fb9c69267d53dfb18e977c351e75bfed6512ab7cda6494020dff4efb75d77eb` |
 | `review/final/d-plan.md` | `246c4ccf4e5852165f680aa154f91fe53c50fa649ba6ea0715f8928209bdafa1` | `c2fc0e2b7c78652a199bcbe717a96557c5808c9e93f8b7067346bc17bf01c410` |
+
+## 보충(2026-12-14): React 채택
+
+**질의.** 1차 구현(`feat/web-ui` `dca3279a`)은 프레임워크 없는 TypeScript였다. 화면이 늘수록 직접 만든 DOM 계층과 화면 갱신 코드를 계속 유지해야 한다. React를 쓰면 R-5의 「런타임 `dependencies` 0」은 깨진다. 그러면 R-5를 어떻게 고치고, R-2의 CSP·Trusted Types는 어떻게 지키는가?
+
+### 판정: React + Vite를 채택한다
+
+사용자가 2026-12-14에 결정했다. 웹 UI는 React 19와 Vite로 만든다. 1차 구현 브랜치는 이어 쓰지 않는다. 세션 분리, 검사 스크립트, 한국어 IME 처리, 개발 프록시, 문구는 새 골격(`feat/web-skeleton`)으로 옮겼다.
+
+### R-5 개정(런타임 의존성)
+
+- 런타임 `dependencies`는 정확히 `react`·`react-dom`이다. 여기에 `react-dom`이 끌어오는 `scheduler`까지 셋이다. 셋 다 MIT다.
+- 그 밖의 런타임 의존성은 새 판정 없이 더하지 않는다. 라우터, 상태 관리, 데이터 패칭, UI 키트, CSS-in-JS가 모두 해당한다.
+- 셋도 버전을 정확히 고정하고, `package-lock.json`의 레지스트리 무결성 값을 확인한다.
+- 생성기 전용 예외 2건(`argparse@2.0.1`, `type-fest@4.41.0`)의 조건은 그대로다.
+- 개발 도구에도 같은 라이선스 기준을 적용한다. 기준 밖 패키지는 도입 전에 따로 심사한다.
+  - Vite 8은 `lightningcss`(MPL-2.0)를 필수로 끌어온다. 그래서 Vite 7을 쓴다.
+  - React 플러그인의 Babel 경로는 `caniuse-lite`(CC-BY-4.0)를 끌어온다. 그래서 플러그인 없이 Vite 내장 JSX 변환을 쓴다.
+- **SBOM.** 2026-12-08 보충의 「번들은 런타임 의존성 0인 자사 코드」를 고친다.
+  - 제품 SBOM에는 번들 구성요소(해시·원본 커밋)와 함께 `react`·`react-dom`·`scheduler`의 이름·버전·라이선스를 적는다.
+  - 번들에는 React의 MIT 고지(`@license` 주석)를 남긴다.
+
+### CSP·Trusted Types와 React
+
+R-2의 CSP는 그대로다. React로 이 정책을 지키는 조건은 다음과 같다.
+
+- **`dangerouslySetInnerHTML` 금지.**
+  - React가 `innerHTML`에 문자열을 넣는 경로는 이 속성과 JSX `<script>` 렌더링 둘뿐이다.
+  - `require-trusted-types-for 'script'`에서는 이 대입이 실행 중에 막힌다. 그래도 소스에서 미리 막는다.
+- **JSX 요소 금지.** `<script>`·`<style>`·`<link>`·`<iframe>`·`<object>`·`<embed>`·`<base>`를 쓰지 않는다.
+- **함수형 폼 `action` 금지.** React 19는 이때 `javascript:` URL을 속성에 넣는다. 폼은 `onSubmit`으로 처리한다.
+- **`style` 속성(prop)은 허용한다.** React는 CSSOM(`element.style`)으로 값을 넣으므로 `style-src 'self'`에 걸리지 않는다. 그래도 스타일은 되도록 CSS 파일의 클래스로 둔다.
+- **CSS-in-JS 금지.** 실행 중에 `<style>`을 넣으므로 `style-src 'self'`와 맞지 않는다. 스타일은 Vite가 해시 이름 파일로 내보내는 일반 CSS와 CSS 모듈만 쓴다.
+- **`eval`·`new Function` 없음.** React 출하 빌드에는 없다. 산출물 검사로 확인한다.
+- **모듈 미리 읽기 없음.** `<link rel="modulepreload">`를 내보내지 않는다. nonce를 붙일 대상이 진입 스크립트 하나로 남고, 나머지 청크는 `'strict-dynamic'`이 허용한다.
+
+### 검사
+
+- **소스 검사(`web/scripts/check-source.mjs`).**
+  - 위 금지 항목을 찾는다.
+  - `fetch`는 API 클라이언트에서만 부른다. `WebSocket`·`EventSource`는 쓰지 않는다(R-4).
+  - 웹 저장소(`localStorage`·`sessionStorage`·`indexedDB`·`document.cookie`)를 쓰지 않는다.
+  - 부트스트랩 작업을 부르지 않는다(R-3).
+  - 런타임 코드는 `react`·`react-dom` 밖의 패키지를 가져오지 않는다.
+- **번들 가드(`web/vite.config.ts`).** 출하 번들에 다음이 있으면 빌드가 실패한다.
+  - `react`·`react-dom`·`scheduler` 밖의 `node_modules` 모듈
+  - 개발 Bearer 모듈(R-6 3)
+- **산출물 검사(`web/scripts/check-dist.mjs`).**
+  - React는 `vendor-*.js` 청크로 분리한다. React 청크의 `innerHTML` 코드는 위 두 경로 뒤에만 있다.
+  - 앱 청크에는 HTML 싱크·`javascript:` URL·웹 저장소가 0이어야 한다.
+  - 모든 파일에 `eval`·소스맵·예외 패키지·개발 Bearer·부트스트랩 작업·절대 경로가 0이어야 한다.
+  - `index.html`에는 모듈 스크립트 하나와 스타일시트 링크만 있어야 한다.
+
+### 그대로인 것
+
+- R-1~R-4, R-6, R-11은 바뀌지 않는다.
+- R-6 3의 「메모리 Bearer 코드는 개발 빌드에만」은 `import.meta.env.DEV` 분기와 위 두 검사로 지킨다.
+- `web/`은 R-6을 채울 때까지 CP가 서빙하지 않는 개발 도구로만 main에 둔다. `go:embed`도 아직 없다.
+- R-11의 커밋된 `dist/` 대조는 `go:embed`를 더할 때 시작한다. 그전까지 CI `web` 잡은 같은 커밋을 두 번 빌드해 해시가 같은지 본다.
+- 남은 계약 공백이 하나 있다. R-1은 새로 고친 페이지가 CSRF 토큰을 다시 얻는 방법을 정하지 않았다. 쿠키는 새로 고쳐도 남지만 스크립트 메모리의 토큰은 사라진다. 웹은 `getSession` 응답에 `csrfToken`이 있으면 받도록 만들어 두었다. 정식 방법은 R-6 1의 OpenAPI 변경 때 정한다.
+
+### 검증
+
+2026-12-14에 확인했다.
+
+- **실제 브라우저.** R-2의 CSP 헤더(요청마다 새 nonce, `require-trusted-types-for 'script'`)로 출하 번들을 열었다.
+  - 로그인 화면과 로그인 뒤 개요에서 CSP·Trusted Types 위반은 0건이었다.
+  - 같은 조건에서 인라인 스크립트·스타일을 넣은 대조 페이지는 둘 다 차단됐다.
+- **결정적 빌드.** 같은 소스를 두 번 빌드한 결과와 다른 경로에서 `npm ci`부터 다시 빌드한 결과의 해시가 같았다.
+
+### 정본 반영(React 채택)
+
+| 파일 | 위치 | 내용 |
+|---|---|---|
+| `docs/design/00-decisions.md` | B.3 | 변경 기록 한 행 |
+| `docs/design/11-risk-legal.md` | §3.2 | 웹 번들 항목의 런타임 의존성·SBOM·개발 도구 |
+| `DEPENDENCIES.md` | 웹 UI | 런타임 의존성, 개발 도구, 생성기 예외 2건 |
