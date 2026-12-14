@@ -3,9 +3,11 @@ package dataservice
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/codename-dev/codename/internal/domain/plans"
 	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
@@ -99,8 +101,8 @@ func TestRenderPinsSingleWriterWithFileOnlyPassword(t *testing.T) {
 	if string(db.Env[PasswordEnv]) != `{"secretRef":"`+password.String()+`"}` || db.SecretDelivery[PasswordEnv] != "file" {
 		t.Fatalf("비밀번호는 파일 전용 참조: %s, %v", db.Env[PasswordEnv], db.SecretDelivery)
 	}
-	if _, conflict := db.Env[PasswordEnv+"_FILE"]; conflict {
-		t.Fatal("실행기가 정하는 _FILE 변수를 스펙에 두지 않는다")
+	if len(db.Env) != 1 {
+		t.Fatalf("서명 Docker 작업은 일반 환경 변수와 _FILE 변수를 싣지 않는다: %v", db.Env)
 	}
 	if len(db.Volumes) != 1 || db.Volumes[0].ClaimRef != spec.VolumeClaimRef || db.Volumes[0].MountPath != MountPath {
 		t.Fatalf("볼륨 마운트: %+v", db.Volumes)
@@ -134,7 +136,37 @@ func TestRenderRejectsUnpinnedVolumeAndMissingPassword(t *testing.T) {
 
 func TestConnectionCarriesNoPassword(t *testing.T) {
 	connection := NewConnection("main-db", work.ID{9})
-	if connection.URL() != "postgresql://app@main-db:5432/app" || connection.PasswordSecretRef != (work.ID{9}) {
+	if connection.URL() != "postgresql://postgres@main-db:5432/postgres" || connection.PasswordSecretRef != (work.ID{9}) {
 		t.Fatalf("연결 참조: %+v %s", connection, connection.URL())
+	}
+}
+
+func TestReviewKeepsNamesAndVolumesExclusive(t *testing.T) {
+	mounting := plans.SpecificationDocument{Kind: "Application", Name: "web",
+		Spec: json.RawMessage(`{"services":{"web":{"volumes":[{"claimRef":"` + claim + `","mountPath":"/data"}]}}}`)}
+	other := strings.Replace(string(declaration("")), claim, "00000000-0000-4000-8000-000000000003", 1)
+	cases := []struct {
+		name string
+		docs []plans.SpecificationDocument
+		want []Issue
+	}{
+		{"단독", []plans.SpecificationDocument{{Kind: Kind, Name: "db", Spec: declaration("")}}, nil},
+		{"서로 다른 볼륨", []plans.SpecificationDocument{
+			{Kind: Kind, Name: "db", Spec: declaration("")}, {Kind: Kind, Name: "db2", Spec: json.RawMessage(other)}}, nil},
+		{"앱 이름 충돌", []plans.SpecificationDocument{
+			{Kind: "Application", Name: "db", Spec: json.RawMessage(`{}`)}, {Kind: Kind, Name: "db", Spec: declaration("")}},
+			[]Issue{{"DataService/db", "/metadata/name"}}},
+		{"앱이 같은 볼륨에 씀", []plans.SpecificationDocument{mounting, {Kind: Kind, Name: "db", Spec: declaration("")}},
+			[]Issue{{"DataService/db", "/spec/volumeClaimRef"}}},
+		{"두 DB가 같은 볼륨", []plans.SpecificationDocument{
+			{Kind: Kind, Name: "db", Spec: declaration("")}, {Kind: Kind, Name: "db2", Spec: declaration("")}},
+			[]Issue{{"DataService/db2", "/spec/volumeClaimRef"}}},
+		{"선언 오류", []plans.SpecificationDocument{{Kind: Kind, Name: "db", Spec: declaration(`,"backupPolicyRef":"` + claim + `"`)}},
+			[]Issue{{"DataService/db", "/spec/backupPolicyRef"}}},
+	}
+	for _, test := range cases {
+		if got := Review(test.docs); !slices.Equal(got, test.want) {
+			t.Errorf("%s: %v, 기대 %v", test.name, got, test.want)
+		}
 	}
 }

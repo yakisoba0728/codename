@@ -25,8 +25,9 @@ const (
 	// MountPath is the image's declared volume; PostgreSQL 18 keeps PGDATA in a versioned subdirectory.
 	MountPath   = "/var/lib/postgresql"
 	PasswordEnv = "POSTGRES_PASSWORD"
-	// Role is both the login role and the database the image initializes.
-	Role = "app"
+	// Role is the image's default login role and database. Signed Docker work
+	// carries no plain environment entries, so the rendering keeps the defaults.
+	Role = "postgres"
 
 	readWriteOnce = "ReadWriteOnce"
 	// maxName keeps PasswordKey within the 64-character secret key limit.
@@ -118,13 +119,13 @@ type application struct {
 }
 
 type service struct {
-	Type           string            `json:"type"`
-	Availability   string            `json:"availability"`
-	Image          string            `json:"image"`
-	Ports          []servicePort     `json:"ports"`
-	Env            map[string]any    `json:"env"`
-	SecretDelivery map[string]string `json:"secretDelivery"`
-	Volumes        []volumeMount     `json:"volumes"`
+	Type           string               `json:"type"`
+	Availability   string               `json:"availability"`
+	Image          string               `json:"image"`
+	Ports          []servicePort        `json:"ports"`
+	Env            map[string]secretRef `json:"env"`
+	SecretDelivery map[string]string    `json:"secretDelivery"`
+	Volumes        []volumeMount        `json:"volumes"`
 }
 
 type servicePort struct {
@@ -169,10 +170,8 @@ func Render(name string, spec Spec, volume Volume, password work.ID) (plans.Spec
 	raw, err := json.Marshal(application{
 		Services: map[string]service{PostgreSQL: {
 			Type: "worker", Availability: "stateful", Image: release.Image,
-			Ports: []servicePort{{Name: PostgreSQL, Port: Port, Protocol: "tcp"}},
-			Env: map[string]any{
-				"POSTGRES_USER": Role, "POSTGRES_DB": Role, PasswordEnv: secretRef{SecretRef: password},
-			},
+			Ports:          []servicePort{{Name: PostgreSQL, Port: Port, Protocol: "tcp"}},
+			Env:            map[string]secretRef{PasswordEnv: {SecretRef: password}},
 			SecretDelivery: map[string]string{PasswordEnv: "file"},
 			Volumes:        []volumeMount{{ClaimRef: spec.VolumeClaimRef, MountPath: MountPath}},
 		}},
@@ -203,4 +202,54 @@ func (c Connection) URL() string {
 	return (&url.URL{
 		Scheme: PostgreSQL, User: url.User(c.User), Host: net.JoinHostPort(c.Host, strconv.Itoa(c.Port)), Path: "/" + c.Database,
 	}).String()
+}
+
+// Issue is a rejected field of one document in an environment specification.
+type Issue struct {
+	Key   string
+	Field string
+}
+
+// Review checks every data service of an environment specification: the
+// declaration parses, its rendered Application name is free, and no other
+// Application or data service writes to its volume claim (F-PLC-009).
+func Review(docs []plans.SpecificationDocument) []Issue {
+	applications := make(map[string]bool)
+	writers := make(map[work.ID]bool)
+	for _, doc := range docs {
+		if doc.Kind != "Application" {
+			continue
+		}
+		applications[doc.Name] = true
+		var spec struct {
+			Services map[string]struct{ Volumes []volumeMount }
+		}
+		if json.Unmarshal(doc.Spec, &spec) != nil {
+			continue
+		}
+		for _, service := range spec.Services {
+			for _, mount := range service.Volumes {
+				writers[mount.ClaimRef] = true
+			}
+		}
+	}
+	var issues []Issue
+	for _, doc := range docs {
+		if doc.Kind != Kind {
+			continue
+		}
+		spec, field := Parse(doc.Name, doc.Spec)
+		switch {
+		case field != "":
+		case applications[doc.Name]:
+			field = "/metadata/name"
+		case writers[spec.VolumeClaimRef]:
+			field = "/spec/volumeClaimRef"
+		default:
+			writers[spec.VolumeClaimRef] = true
+			continue
+		}
+		issues = append(issues, Issue{Key: doc.Key(), Field: field})
+	}
+	return issues
 }
