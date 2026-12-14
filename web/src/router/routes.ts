@@ -17,6 +17,17 @@ export const ROUTES = {
   operations: "/operations",
   operation: "/operations/:operation",
   changePlan: "/change-plans/:plan",
+  // v0.3 read-only screens (SC-07, SC-12, SC-13, SC-14) and org settings.
+  approvals: "/orgs/:org/approvals",
+  approval: "/orgs/:org/approvals/:approval",
+  domains: "/orgs/:org/projects/:project/envs/:env/domains",
+  tunnels: "/orgs/:org/tunnels",
+  tunnel: "/orgs/:org/tunnels/:tunnel",
+  backups: "/backups",
+  security: "/orgs/:org/security",
+  audit: "/orgs/:org/audit",
+  secrets: "/orgs/:org/secrets",
+  notifications: "/orgs/:org/notifications",
 } as const;
 
 export type RouteName = keyof typeof ROUTES;

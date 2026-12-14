@@ -122,7 +122,7 @@ describe("dev mock: session and errors", () => {
     // An existing project under the wrong organization is hidden the same way.
     const hidden = await problemOf(client.get("/api/v1/organizations/{orgId}/projects/{projectId}", { path: { orgId: ID.org.sandbox, projectId: ID.project.storefront } }));
     expect(hidden.code).toBe("E-RES-001");
-    const notMocked = await problemOf(client.get("/api/v1/organizations/{orgId}/tunnels", { path: { orgId: ID.org.main } }));
+    const notMocked = await problemOf(client.get("/api/v1/organizations/{orgId}/build-pools", { path: { orgId: ID.org.main } }));
     expect([notMocked.status, notMocked.code]).toEqual([404, "E-RES-001"]);
   });
 });
