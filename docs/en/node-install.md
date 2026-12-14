@@ -10,7 +10,7 @@
 
 ## 1. Issue on the management host
 
-Run this with the human session of an organization operator who has finished [CLI connection setup](cli.md#connection-setup). `SERVER_ID` is the server's `metadata.uid`. The commands below request per-action MFA and write the token once to a new file. Set the variables in the example to values from your environment.
+Run this with the human session of an organization operator who has finished [CLI connection setup](cli.md#connection-settings). `SERVER_ID` is the server's `metadata.uid`. The commands below request per-action MFA and write the token once to a new file. Set the variables in the example to values from your environment.
 
 ```sh
 umask 077
