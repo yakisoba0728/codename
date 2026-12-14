@@ -96,14 +96,15 @@ approved_branch,private_key_version_id,webhook_secret_version_id) VALUES ($1,$2,
 
 func (f *previewFixture) seedGroup(t *testing.T) work.ID {
 	t.Helper()
-	project, environment, application, placement, group := newFixtureID(t), newFixtureID(t), newFixtureID(t), newFixtureID(t), newFixtureID(t)
+	project, environment, application, placement, group, variables := newFixtureID(t), newFixtureID(t), newFixtureID(t), newFixtureID(t), newFixtureID(t), newFixtureID(t)
 	f.exec(t, "INSERT INTO codename.projects(org_id,id,name) VALUES($1,$2,'preview-project')", f.org.String(), project.String())
 	f.exec(t, "INSERT INTO codename.environments(org_id,project_id,id,name) VALUES($1,$2,$3,'preview-environment')", f.org.String(), project.String(), environment.String())
 	f.exec(t, "INSERT INTO codename.applications(org_id,project_id,environment_id,id,name,spec_digest,spec) VALUES($1,$2,$3,$4,'preview-app',sha256('{}'::bytea),'{}')",
 		f.org.String(), project.String(), environment.String(), application.String())
 	f.exec(t, "INSERT INTO codename.placement_groups(org_id,id,name,runtime) VALUES($1,$2,'preview-docker','docker')", f.org.String(), placement.String())
-	f.exec(t, "INSERT INTO codename.preview_groups(org_id,id,source_id,application_id,placement_group_id) VALUES($1,$2,$3,$4,$5)",
-		f.org.String(), group.String(), f.source.String(), application.String(), placement.String())
+	f.exec(t, "INSERT INTO codename.environments(org_id,project_id,id,name) VALUES($1,$2,$3,'preview-variables')", f.org.String(), project.String(), variables.String())
+	f.exec(t, "INSERT INTO codename.preview_groups(org_id,id,source_id,application_id,placement_group_id,project_id,variables_environment_id) VALUES($1,$2,$3,$4,$5,$6,$7)",
+		f.org.String(), group.String(), f.source.String(), application.String(), placement.String(), project.String(), variables.String())
 	return group
 }
 
