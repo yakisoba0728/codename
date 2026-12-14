@@ -47,11 +47,19 @@ export async function finishLogin(client: ApiClient, session: Session, input: MF
   session.accept(reply);
 }
 
-/** Ends the session on the server (a state change: the cookie transport sends the CSRF token) and forgets it locally. */
+/**
+ * Ends the session on the server (a state change: the cookie transport sends
+ * the CSRF token) and forgets it locally. A cookie session ends only when the
+ * server says so, with 204 or with 401 (no session left): on any other failure
+ * the HttpOnly cookie and the server session are still alive, so this rejects
+ * and keeps the CSRF token for a retry. A development bearer token is
+ * forgotten either way.
+ */
 export async function signOut(client: ApiClient, session: Session): Promise<void> {
   try {
     await client.post("/api/v1/auth/logout", { body: {} });
-  } finally {
-    session.clear();
+  } catch (error) {
+    if (session.kind === "cookie" && !isUnauthorized(error)) throw error;
   }
+  session.clear();
 }
