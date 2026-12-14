@@ -64,7 +64,7 @@ func AcceptGitHubPush(ctx context.Context, inbox PushInbox, hook GitHubHook, rec
 		if err != nil {
 			return err
 		}
-		if !validCommit(head) {
+		if !ValidCommit(head) {
 			return ErrDelivery
 		}
 		return admit(ctx, ports.SourceRevision{Source: hook.Source, Ref: hook.Ref, Commit: head})
@@ -98,13 +98,14 @@ func verifyGitHubPush(hook GitHubHook, receipt WebhookReceipt, secret secretvalu
 		hook.Source == (ports.SourceConnectionRef{}) || hook.RepositoryID <= 0 || hook.InstallationID <= 0 ||
 		payload.Repository.ID != hook.RepositoryID || payload.Installation.ID != hook.InstallationID ||
 		!strings.HasPrefix(string(hook.Ref), "refs/heads/") || len(hook.Ref) <= len("refs/heads/") || payload.Ref != string(hook.Ref) ||
-		!validCommit(payload.After) {
+		!ValidCommit(payload.After) {
 		return ports.VerifiedDelivery{}, ErrDelivery
 	}
 	return ports.VerifiedDelivery{Source: hook.Source, DeliveryID: strings.ToLower(receipt.ID), BodyDigest: sha256.Sum256(receipt.Body)}, nil
 }
 
-func validCommit(value string) bool {
+// ValidCommit accepts a full lowercase SHA-1 object name other than the null object.
+func ValidCommit(value string) bool {
 	return commitSHA.MatchString(value) && strings.Trim(value, "0") != ""
 }
 
