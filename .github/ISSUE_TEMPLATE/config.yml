@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/yakisoba0728/codename/security/advisories/new
+    about: Never use a public issue for a vulnerability. Report it privately; see SECURITY.md.
+  - name: Ask a question or share an idea
+    url: https://github.com/yakisoba0728/codename/discussions
+    about: Support Q&A, feature ideas, RFCs, and operating stories go to Discussions.
+  - name: Support options
+    url: https://github.com/yakisoba0728/codename/blob/main/SUPPORT.md
+    about: Where to get help, and what to run before you ask.

@@ -1,0 +1,203 @@
+{
+  "project": {
+    "name": "shop",
+    "services": [
+      {
+        "name": "db",
+        "image": {
+          "name": "registry.example.com/library/postgres",
+          "tag": "16",
+          "digest": "0000000000000000000000000000000000000000000000000000000000000001"
+        },
+        "command": null,
+        "entrypoint": null,
+        "environment": [
+          {
+            "name": "PGDATA",
+            "value": "/var/lib/postgresql/data/pgdata",
+            "source": "inline"
+          },
+          {
+            "name": "POSTGRES_PASSWORD",
+            "secretRef": "shop-db-password",
+            "source": "secret"
+          }
+        ],
+        "mounts": [
+          {
+            "volume": "pgdata",
+            "target": "/var/lib/postgresql/data"
+          }
+        ],
+        "networks": [
+          "backend"
+        ],
+        "healthcheck": {
+          "test": [
+            "CMD-SHELL",
+            "pg_isready -U postgres"
+          ],
+          "startPeriod": 30000000000
+        },
+        "limits": {}
+      },
+      {
+        "name": "web",
+        "image": {
+          "name": "registry.example.com/shop/web",
+          "tag": "1.4.2"
+        },
+        "command": [
+          "serve",
+          "--port",
+          "8080"
+        ],
+        "entrypoint": [],
+        "environment": [
+          {
+            "name": "DB_PASSWORD",
+            "secretRef": "shop-db-password",
+            "source": "secret"
+          },
+          {
+            "name": "LOG_LEVEL",
+            "value": "info",
+            "source": "env_file",
+            "file": "config/app.env"
+          },
+          {
+            "name": "MODE",
+            "value": "staging",
+            "source": "inline",
+            "shadowed": [
+              "env_file"
+            ]
+          },
+          {
+            "name": "PUBLIC_URL",
+            "value": "https://shop.codename.test/",
+            "source": "inline"
+          }
+        ],
+        "envFiles": [
+          {
+            "path": "config/app.env",
+            "pointer": "/services/web/env_file/0"
+          }
+        ],
+        "expose": [
+          8080
+        ],
+        "mounts": [
+          {
+            "volume": "uploads",
+            "target": "/srv/uploads"
+          }
+        ],
+        "networks": [
+          "backend"
+        ],
+        "healthcheck": {
+          "test": [
+            "CMD",
+            "wget",
+            "-qO-",
+            "http://127.0.0.1:8080/healthz"
+          ],
+          "interval": 10000000000,
+          "timeout": 2000000000,
+          "retries": 3
+        },
+        "restart": "unless-stopped",
+        "dependsOn": [
+          {
+            "service": "db",
+            "condition": "service_healthy"
+          }
+        ],
+        "labels": {
+          "team": "shop"
+        },
+        "limits": {
+          "nanoCpus": 500000000,
+          "memoryBytes": 268435456
+        }
+      }
+    ],
+    "volumes": [
+      "pgdata",
+      "uploads"
+    ],
+    "networks": [
+      "backend"
+    ],
+    "substitutions": [
+      {
+        "path": "/services/web/image",
+        "original": "registry.example.com/shop/web:${WEB_TAG}",
+        "rendered": "registry.example.com/shop/web:1.4.2",
+        "variables": [
+          {
+            "name": "WEB_TAG",
+            "source": "dotenv"
+          }
+        ]
+      },
+      {
+        "path": "/services/web/environment/MODE",
+        "original": "${MODE:-production}",
+        "rendered": "staging",
+        "variables": [
+          {
+            "name": "MODE",
+            "source": "dotenv"
+          }
+        ]
+      },
+      {
+        "path": "/services/web/environment/DB_PASSWORD",
+        "original": "${DB_PASSWORD}",
+        "redacted": true,
+        "variables": [
+          {
+            "name": "DB_PASSWORD",
+            "source": "secret"
+          }
+        ]
+      },
+      {
+        "path": "/services/web/environment/PUBLIC_URL",
+        "original": "https://${DOMAIN}/",
+        "rendered": "https://shop.codename.test/",
+        "variables": [
+          {
+            "name": "DOMAIN",
+            "source": "provided",
+            "shadowed": [
+              "dotenv"
+            ]
+          }
+        ]
+      },
+      {
+        "path": "/services/db/environment/0",
+        "original": "${DB_PASSWORD}",
+        "redacted": true,
+        "variables": [
+          {
+            "name": "DB_PASSWORD",
+            "source": "secret"
+          }
+        ]
+      }
+    ]
+  },
+  "problems": [
+    {
+      "path": "/services/web/labels/traefik.enable",
+      "rule": "compose.routing-label",
+      "code": "E-REQ-006",
+      "severity": "warning"
+    }
+  ]
+}

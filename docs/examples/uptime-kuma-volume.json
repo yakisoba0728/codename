@@ -1,0 +1,14 @@
+{
+  "documents": [
+    {
+      "apiVersion": "codename.example/v1alpha1",
+      "kind": "VolumeClaim",
+      "metadata": {"name": "uptime-kuma-data"},
+      "spec": {
+        "accessMode": "ReadWriteOnce",
+        "size": "2Gi",
+        "serverRef": "00000000-0000-4000-8000-000000000002"
+      }
+    }
+  ]
+}

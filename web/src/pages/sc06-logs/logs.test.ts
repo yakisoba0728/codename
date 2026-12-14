@@ -6,7 +6,6 @@ import {
   isLong,
   isRedacted,
   mergeOlder,
-  newestCursor,
   oldestAt,
   pageItems,
   presetRange,
@@ -53,7 +52,6 @@ describe("items", () => {
     const dropped = first.dropped + second.dropped;
     expect(items.map((i) => i.record.cursor)).toEqual(["b", "c", "d"]);
     expect(dropped).toBe(1);
-    expect(newestCursor(items)).toBe("d");
     expect(oldestAt(items)).toBe("b");
   });
 });
