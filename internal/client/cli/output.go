@@ -27,7 +27,7 @@ type failure struct {
 	remedy                           string
 	args                             []any
 	firstAvailableCursor             string
-	status                           int
+	status, retryAfter               int
 }
 
 func (f *failure) Error() string { return string(f.code) }
@@ -220,6 +220,9 @@ func problemFields(problem *failure, entry errcode.Entry, link, label, detail st
 	if problem.firstAvailableCursor != "" {
 		fields["firstAvailableCursor"] = problem.firstAvailableCursor
 	}
+	if problem.retryAfter > 0 {
+		fields["retryAfterSeconds"] = problem.retryAfter
+	}
 	return fields
 }
 
@@ -241,6 +244,9 @@ func (s *session) printProblem(problem *failure, label, detail, link string) {
 	}
 	if problem.firstAvailableCursor != "" {
 		_, _ = fmt.Fprintln(s.Stderr, s.t("ui.first-available-cursor"), problem.firstAvailableCursor)
+	}
+	if problem.retryAfter > 0 {
+		_, _ = fmt.Fprintln(s.Stderr, "Retry-After:", problem.retryAfter, s.t("ui.seconds"))
 	}
 }
 

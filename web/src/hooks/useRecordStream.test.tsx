@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/errors";
 import type { StreamRecord } from "../api/types";
 import { settle } from "../../test/render";
+import { track, untrack } from "../../test/roots";
 import { endRecord, logRecord } from "../../test/fixtures";
 import { useRecordStream, type DataRecord, type RecordStream } from "./useRecordStream";
 
@@ -39,7 +40,7 @@ async function mount(open: Open, extra: { onStale?: () => void; retryDelaysMs?: 
   }
   const container = document.createElement("div");
   document.body.append(container);
-  const root = createRoot(container);
+  const root = track(createRoot(container));
   await act(async () => root.render(<Probe />));
   await settle();
   return {
@@ -49,6 +50,7 @@ async function mount(open: Open, extra: { onStale?: () => void; retryDelaysMs?: 
       return state.stale;
     },
     unmount: async () => {
+      untrack(root);
       await act(async () => root.unmount());
     },
   };

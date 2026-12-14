@@ -21,11 +21,25 @@ func approvedDockerRevision(e postgres.ManagedStepEvidence) (agentwire.SignerInp
 	if err != nil {
 		return agentwire.SignerInput{}, nil, trust.ErrDenied
 	}
+	volumes, availability := dockerVolumeInputs(e.Volumes)
 	return agentwire.PrepareDockerRevision(agentwire.DockerRevisionInput{
 		Application: e.Application, Service: e.Service, Revision: e.Revision, Placement: e.Placement,
 		Slot: e.Slot, Repository: e.Repository, ImageDigest: e.ImageDigest, PullVersion: e.PullVersion,
 		Port: checkedEvidencePort(e.Port), RestartOrdinal: e.RestartOrdinal, Secrets: refs,
+		Volumes: volumes, Availability: availability,
 	})
+}
+
+// dockerVolumeInputs signs the availability only with volumes, so a service without them keeps its input digest.
+func dockerVolumeInputs(volumes postgres.DockerVolumes) ([]agentwire.DockerVolumeInput, string) {
+	if len(volumes.Mounts) == 0 {
+		return nil, ""
+	}
+	inputs := make([]agentwire.DockerVolumeInput, len(volumes.Mounts))
+	for i, mount := range volumes.Mounts {
+		inputs[i] = agentwire.DockerVolumeInput{Claim: mount.Claim, PinnedTarget: mount.PinnedTarget, MountPath: mount.MountPath, ReadOnly: mount.ReadOnly}
+	}
+	return inputs, volumes.Availability
 }
 
 func (s workEvidenceStore) approveDockerSecrets(ctx context.Context, tx *postgres.SigningStepTx,

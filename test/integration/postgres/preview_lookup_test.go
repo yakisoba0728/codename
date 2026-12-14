@@ -31,7 +31,8 @@ type previewFixture struct {
 	actor        ports.Principal
 }
 
-func TestPreviewLookupPostgres(t *testing.T) {
+func newPreviewFixture(t *testing.T) (*previewFixture, map[string]string) {
+	t.Helper()
 	ctx, dsn := testkit.Postgres(t)
 	admin := connect(t, ctx, dsn)
 	dsns := provision(t, ctx, admin, dsn)
@@ -41,7 +42,7 @@ func TestPreviewLookupPostgres(t *testing.T) {
 	run(t, ctx, os.Getenv("CN_TEST_GOOSE"), "-env", env, "-dir", migrations, "-table", "codename_migrations.goose_db_version", "up")
 	store, err := postgres.Open(ctx, dsns["api"], postgres.API, 3)
 	require(t, err)
-	defer store.Close()
+	t.Cleanup(store.Close)
 	actor, err := model.NewSubject(model.SubjectID(newFixtureID(t)), model.SubjectSystem)
 	require(t, err)
 	f := &previewFixture{
@@ -49,6 +50,11 @@ func TestPreviewLookupPostgres(t *testing.T) {
 		installation: newFixtureID(t), org: newFixtureID(t), source: newFixtureID(t),
 	}
 	f.seedSource(t)
+	return f, dsns
+}
+
+func TestPreviewLookupPostgres(t *testing.T) {
+	f, dsns := newPreviewFixture(t)
 
 	t.Run("NoGroupIsInert", func(t *testing.T) {
 		if fence := f.begin(t, 1); fence.Number != 0 {
@@ -100,14 +106,15 @@ approved_branch,private_key_version_id,webhook_secret_version_id) VALUES ($1,$2,
 
 func (f *previewFixture) seedGroup(t *testing.T) work.ID {
 	t.Helper()
-	project, environment, application, placement, group := newFixtureID(t), newFixtureID(t), newFixtureID(t), newFixtureID(t), newFixtureID(t)
+	project, environment, application, placement, group, variables := newFixtureID(t), newFixtureID(t), newFixtureID(t), newFixtureID(t), newFixtureID(t), newFixtureID(t)
 	f.exec(t, "INSERT INTO codename.projects(org_id,id,name) VALUES($1,$2,'preview-project')", f.org.String(), project.String())
 	f.exec(t, "INSERT INTO codename.environments(org_id,project_id,id,name) VALUES($1,$2,$3,'preview-environment')", f.org.String(), project.String(), environment.String())
 	f.exec(t, "INSERT INTO codename.applications(org_id,project_id,environment_id,id,name,spec_digest,spec) VALUES($1,$2,$3,$4,'preview-app',sha256('{}'::bytea),'{}')",
 		f.org.String(), project.String(), environment.String(), application.String())
 	f.exec(t, "INSERT INTO codename.placement_groups(org_id,id,name,runtime) VALUES($1,$2,'preview-docker','docker')", f.org.String(), placement.String())
-	f.exec(t, "INSERT INTO codename.preview_groups(org_id,id,source_id,application_id,placement_group_id) VALUES($1,$2,$3,$4,$5)",
-		f.org.String(), group.String(), f.source.String(), application.String(), placement.String())
+	f.exec(t, "INSERT INTO codename.environments(org_id,project_id,id,name) VALUES($1,$2,$3,'preview-variables')", f.org.String(), project.String(), variables.String())
+	f.exec(t, "INSERT INTO codename.preview_groups(org_id,id,source_id,application_id,placement_group_id,project_id,variables_environment_id) VALUES($1,$2,$3,$4,$5,$6,$7)",
+		f.org.String(), group.String(), f.source.String(), application.String(), placement.String(), project.String(), variables.String())
 	return group
 }
 
