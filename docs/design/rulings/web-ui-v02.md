@@ -344,7 +344,7 @@ R-2의 CSP는 그대로다(2026-12-14 2차 보충으로 개정: `style-src`에 n
 - R-1~R-4, R-6, R-11은 바뀌지 않는다.
 - R-6 3의 「메모리 Bearer 코드는 개발 빌드에만」은 `import.meta.env.DEV` 분기와 위 두 검사로 지킨다.
 - `web/`은 R-6을 채울 때까지 CP가 서빙하지 않는 개발 도구로만 main에 둔다. `go:embed`도 아직 없다.
-- R-11의 커밋된 `dist/` 대조는 `go:embed`를 더할 때 시작한다. 그전까지 CI `web` 잡은 같은 커밋을 두 번 빌드해 해시가 같은지 본다.
+- R-11의 커밋된 `dist/` 대조는 `go:embed`를 더할 때 시작한다. 그전까지 CI `web` 잡은 같은 커밋을 두 번 빌드해 해시가 같은지 본다. (2026-12-15 보충으로 구현: 아래 「보충(2026-12-15)」)
 - 남은 계약 공백이 하나 있다. R-1은 새로 고친 페이지가 CSRF 토큰을 다시 얻는 방법을 정하지 않았다. 쿠키는 새로 고쳐도 남지만 스크립트 메모리의 토큰은 사라진다. 웹은 `getSession` 응답에 `csrfToken`이 있으면 받도록 만들어 두었다. 정식 방법은 R-6 1의 OpenAPI 변경 때 정한다.
 
 ### 검증
@@ -510,3 +510,39 @@ React 보충의 조건은 그대로다. 다음을 더한다.
 | `docs/design/11-risk-legal.md` | §3.2 | 웹 번들 항목의 런타임 의존성·예외·고지 |
 | `DEPENDENCIES.md` | 웹 UI | 런타임 의존성, 개발 도구, 예외, 고정 덮어쓰기 |
 | `web/README.md` | 구성·폴더 구조·화면 추가 규칙 | 부품 추가 방법과 디자인 규칙 |
+
+## 보충(2026-12-15): 내장 번들 서빙과 CI 대조 구현
+
+R-2(서빙·헤더, 2026-12-14 개정 `style-src` 포함)와 R-11(커밋된 번들·대조), R-6 2항·4항의 번들 서빙·CI 부분을 구현했다. 판정은 바뀌지 않는다.
+
+### 구현 위치
+
+| 항목 | 위치 |
+|---|---|
+| 내장 번들 | `internal/cp/webui/dist/`(생성물, 손으로 고치지 않는다)와 `internal/cp/webui/dist.sha256` |
+| 서빙 핸들러 | `internal/cp/webui/webui.go`(`go:embed`, nonce, 헤더, 정적 파일) |
+| 관리 라우터 연결 | `internal/cp/rest/webui.go`의 `mountWebUI`. `register`가 관리 리스너(`management`)에만 부른다 |
+| 갱신 | `make web-dist` = `web/`에서 `npm ci --ignore-scripts` → `npm run build` → `web/scripts/embed-dist.mjs`(`dist/`를 옮기고, 남은 파일을 지우고, `dist.sha256`을 쓴다) |
+| 대조 | `node scripts/embed-dist.mjs --check`(`make check-web-dist`). CI `web` 잡이 쓴다 |
+
+### 서빙 규칙
+
+- **리스너.** 새 리스너와 포트를 열지 않는다(SEC-REQ-028). 관리 리스너의 라우터에 `GET /`와 `GET /assets/*`만 더한다. Unix 소켓과 웹훅 라우터에는 없다.
+- **출처.** 두 경로 모두 API와 같은 `origin.Check`를 먼저 거친다. 관리 출처가 아닌 Host(앱 호스트·업로드 출처·프리뷰 호스트·다른 포트)와 맞지 않는 `Origin`은 `E-AUTH-002`로 거부한다.
+- **`GET /`.** 응답마다 `crypto/rand` 144비트(base64, 패딩 없음) nonce를 새로 만든다. 같은 값을 진입 `<script>` 태그의 `nonce` 속성과 CSP의 `script-src`·`style-src`에 넣는다. `Cache-Control: no-store`와 R-2의 CSP·`X-Frame-Options`·`X-Content-Type-Options`·`Referrer-Policy`·COOP·CORP를 보낸다.
+- **`GET /assets/<이름>`.** 번들에 있는 파일을 정확한 경로로만 찾는다(경로 정리·fallback·디렉터리 목록 없음). 그래서 `..`, 인코딩된 `..`, 이중 슬래시, 대소문자 변형은 모두 `E-RES-001`(404)이다. `Cache-Control: public, max-age=31536000, immutable`, 파일 종류별 `Content-Type`(확장자 표, 시스템 MIME 표 미사용), `nosniff`, `frame-ancestors 'none'`을 보낸다.
+- **번들 검증.** 서버를 만들 때 `index.html`의 모든 `<script>`가 `src`로 불러오고 `nonce`가 없는지, 모든 파일의 종류를 아는지 확인한다. 인라인 스크립트가 있는 번들은 서버가 기동하지 않는다.
+- **API.** `/api/…` 동작은 그대로다. 모든 응답에 이미 `frame-ancestors 'none'`(`requestMetadata`)이 있다.
+
+### CI와 재현성
+
+- `web` 잡은 `npm ci` → `check` → `build` 뒤에 새로 빌드한 `web/dist`를 커밋된 `internal/cp/webui/dist`·`dist.sha256`과 바이트 단위로 대조한다. 다르면 실패한다. 이어서 `dist`를 지우고 다시 빌드해 같은 대조를 한 번 더 한다(결정적 빌드).
+- `changes` 필터는 `internal/cp/webui/dist/**`·`dist.sha256`이 바뀌어도 `web` 잡을 돌린다. 이 경로는 `web/` 밖이라 Go 잡도 함께 돈다. Go 잡은 Node 없이 커밋된 번들로 빌드한다.
+- `web/src`나 `web/package-lock.json`을 바꾸는 커밋은 같은 커밋에서 `make web-dist`로 `dist/`를 갱신한다.
+- 위 「그대로인 것」의 「CI `web` 잡은 같은 커밋을 두 번 빌드」(2026-12-14)는 이 보충으로 대체된다.
+
+### 이 보충에서 하지 않은 것
+
+- R-4의 쿠키 세션 요청 검사(Fetch Metadata·`X-Codename-Client`)와 R-1의 쿠키·CSRF는 이 변경에 없다. 쿠키 세션 구현이 맡는다.
+- R-6 5항(SEC-REQ-012 브라우저 시험)은 따로 한다. 이 변경에서는 출하 번들이 요청마다 새 nonce와 R-2의 CSP로 열리는지만 headless Chromium으로 확인했다: CSP·Trusted Types 위반 0건, nonce는 응답마다 다름, 인라인 `<script>` 삽입은 차단.
+- 릴리스 SBOM에 번들 해시·원본 커밋을 적는 일과 빌드 도구 목록의 Node·`package-lock.json` 해시 기록은 릴리스 도구 쪽 작업이다.

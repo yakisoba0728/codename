@@ -4,7 +4,7 @@ v0.2 웹 1차(설치·서버·앱·배포·로그)의 React 앱이다. 조회 �
 
 - 규칙의 근거는 [웹 UI v0.2 판정](../docs/design/rulings/web-ui-v02.md)이다. React 채택은 같은 문서의 「보충(2026-12-14): React 채택」, UI 부품(shadcn/ui·Tailwind CSS·Pretendard)과 CSP `style-src` nonce는 「보충(2026-12-14, 2차): UI 컴포넌트 라이브러리 채택」이다.
 - 화면 목록은 [05 §9](../docs/design/05-ux.md#9-웹-ui-정보-구조와-핵심-화면), 보안 규칙은 [03 §3.3·§3.5](../docs/design/03-security.md#35-관리-origin과-웹훅)다.
-- **지금은 개발 도구다.** 판정 R-6을 채우기 전에는 CP가 이 번들을 제공하지 않는다. Go 코드에 `go:embed`도 없다.
+- **번들은 바이너리에 내장된다.** `npm run build`의 결과를 `make web-dist`가 `internal/cp/webui/dist/`로 옮기고, CP가 관리 출처에서 `go:embed`로 제공한다(아래 「번들이 바이너리에 들어가는 길」). 쿠키 세션 등 R-6의 나머지 조건은 판정 문서를 따른다.
 
 ## 구성
 
@@ -27,7 +27,20 @@ $ npm run build        # dist/ 출하 번들, 라이선스 고지 파일, 산출
 $ npm run generate     # api/openapi/openapi.yaml → src/api/schema.d.ts
 ```
 
-CI의 `web` 잡도 같은 명령을 돈다. 추가로 다시 빌드해 두 결과의 해시가 같은지 본다.
+CI의 `web` 잡도 같은 명령을 돈다. 추가로 다시 빌드한 결과를 커밋된 내장 번들과 바이트 단위로 대조한다.
+
+## 번들이 바이너리에 들어가는 길
+
+판정 R-2·R-11대로, 릴리스 빌드는 Node 없이 **커밋된** 번들을 `go:embed`한다.
+
+```console
+$ make web-dist        # 저장소 루트에서: npm ci, npm run build, internal/cp/webui/dist 갱신, dist.sha256 쓰기
+```
+
+- **언제.** `web/src`나 `web/package-lock.json`(그리고 번들에 영향을 주는 `index.html`·`vite.config.ts`·`scripts/`)을 바꾼 커밋은 **같은 커밋에서** `make web-dist`를 돌려 `internal/cp/webui/dist/`와 `dist.sha256`을 함께 커밋한다. 빠뜨리면 CI `web` 잡이 대조에서 실패한다.
+- **손으로 고치지 않는다.** `internal/cp/webui/dist/`와 `dist.sha256`은 생성물이다. 한 파일만 고치면 대조와 Go 시험(`internal/cp/webui`)이 실패한다.
+- **대조만 하려면.** `npm run build` 뒤에 `node scripts/embed-dist.mjs --check`(루트의 `make check-web-dist`)를 돌린다.
+- **서빙.** `GET /`는 응답마다 새 nonce를 진입 `<script>`와 CSP(`script-src`·`style-src`)에 넣어 `index.html`을 내보내고, `GET /assets/<이름>`은 해시 이름 파일을 `immutable`로 내보낸다. 관리 리스너와 관리 출처에서만 열린다(`internal/cp/rest/webui.go`). `index.html`에 인라인 스크립트를 넣으면 서버가 기동하지 않는다. 진입 스크립트를 `src`로만 불러야 한다.
 
 ## 로컬 API에 붙여 개발하기
 
