@@ -164,6 +164,28 @@ $ codename logs 00000000-0000-4000-8000-000000000042 --limit 2 -o ndjson
 {"kind":"end","at":"2026-12-03T00:00:01Z","cursor":"c2","reason":"complete"}
 ```
 
+## 셸 자동 완성과 버전 확인
+
+`codename completion <shell>`은 자동 완성 스크립트를 표준 출력으로 씁니다. `bash`, `zsh`, `fish`, `powershell`을 지원합니다.
+완성 대상은 명령, 하위 명령, 플래그와 `--output`·`--lang`의 고정 값뿐입니다. 탭을 누를 때 서버에 연결하거나 저장 컨텍스트와 자격을 읽지 않습니다.
+
+```console
+$ source <(codename completion bash)                                          # bash: 현재 셸. ~/.bashrc에 넣으면 계속 적용됩니다
+$ codename completion zsh > "${fpath[1]}/_codename"                           # zsh: 새 셸부터 적용됩니다. compinit이 켜져 있어야 합니다
+$ codename completion fish > ~/.config/fish/completions/codename.fish         # fish
+```
+
+`codename version`은 클라이언트 빌드를 한 줄로 보여 줍니다. 네트워크 연결 없이 바이너리에 담긴 정보만 읽으며, 지원 요청에는 이 출력을 함께 보내 주십시오.
+소스 트리에서 만든 빌드는 버전이 `devel`, 커밋을 알 수 없으면 `unknown`이고, 커밋에 변경이 있으면 `-dirty`가 붙습니다.
+`-o json`·`-o yaml`은 `version`, `revision`, `goVersion`, `platform` 필드를 씁니다.
+
+```console
+$ codename version
+codename v0.1.0 (3f2a9c1d7b4e, go1.27.5, linux/amd64)
+$ codename version -o json
+{"version":"v0.1.0","revision":"3f2a9c1d7b4e","goVersion":"go1.27.5","platform":"linux/amd64"}
+```
+
 ## 종료 코드
 
 | 종료 | 뜻 | 대표 오류 코드 |
