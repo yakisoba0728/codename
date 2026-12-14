@@ -1913,7 +1913,6 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
-      - HumanCookie: []
       description: Operation은 승인된 가입 계획에 결속해야 한다. 발급 응답 유실 시 자격을 자동 재발급하거나 값을 재출력하지 않는다.
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -7463,7 +7462,6 @@ paths:
       x-codename-policy: human-fresh-mfa
       security:
       - HumanBearer: []
-      - HumanCookie: []
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/StepUpRequired'
