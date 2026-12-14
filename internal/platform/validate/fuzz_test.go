@@ -154,12 +154,15 @@ func FuzzHTTPProbePath(f *testing.F) {
 	})
 }
 
+// inetAtonPart matches one part of an IPv4 address as inet_aton reads it: decimal, octal or hexadecimal.
+var inetAtonPart = regexp.MustCompile(`^(0x[0-9a-f]+|[0-9]+)$`)
+
 func FuzzApplicationHostname(f *testing.F) {
 	for _, seed := range []string{
 		"app.example.com", "a.b", "HOST.Example", "host.example.", "xn--bcher-kva.example", "bücher.example", "localhost", "a", "-a.example",
 		"a-.example", "a_b.example", "a..b", ".a.b", "a.b.", "1.2.3.4", "127.1", "::1", "[::1]", "::ffff:127.0.0.1", "a.b:80", "a b.example",
 		"a\x00b.example", strings.Repeat("a", 63) + ".example", strings.Repeat("a", 64) + ".example", strings.Repeat("abcd.", 51) + "ab",
-		strings.Repeat("a", 254), "a/b.example", "user@a.example",
+		strings.Repeat("a", 254), "a/b.example", "user@a.example", "0x7f.0.0.1", "0x7f.0x1", "a.0x1", "1e.example", "app.123",
 	} {
 		f.Add(seed)
 	}
@@ -170,10 +173,18 @@ func FuzzApplicationHostname(f *testing.F) {
 		if _, err := netip.ParseAddr(host); err == nil || len(host) > 253 || host != strings.ToLower(host) || !strings.Contains(host, ".") {
 			t.Fatalf("ApplicationHostname accepted %q", host)
 		}
-		for label := range strings.SplitSeq(host, ".") {
+		labels := strings.Split(host, ".")
+		numeric := true
+		for _, label := range labels {
 			if len(label) > 63 || !hostLabel.MatchString(label) {
 				t.Fatalf("ApplicationHostname accepted %q with label %q", host, label)
 			}
+			if !inetAtonPart.MatchString(label) {
+				numeric = false
+			}
+		}
+		if strings.Trim(labels[len(labels)-1], "0123456789") == "" || numeric {
+			t.Fatalf("ApplicationHostname accepted %q, which a resolver may read as an IPv4 address", host)
 		}
 		// runtime.ValidKubernetesHostname only delegates to ApplicationHostname, so there is no second rule to compare.
 	})

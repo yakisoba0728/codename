@@ -20,10 +20,27 @@ func PrivateBackendIP(ip netip.Addr) bool {
 		(ip.IsPrivate() || tailnet.Contains(ip))
 }
 
+// ApplicationHostname accepts a canonical multi-label DNS name that no resolver reads as an address.
 func ApplicationHostname(host string) bool {
 	name, err := DNSName(host)
 	_, ipErr := netip.ParseAddr(name)
-	return err == nil && name == host && strings.Contains(name, ".") && ipErr != nil
+	return err == nil && name == host && strings.Contains(name, ".") && ipErr != nil && !numericHost(name)
+}
+
+// numericHost reports names that inet_aton-style resolvers parse as an IPv4 address, such as "127.1" or
+// "0x7f.0.0.1": a numeric top-level label, or a name whose labels are all decimal or hexadecimal numbers.
+func numericHost(name string) bool {
+	labels := strings.Split(name, ".")
+	if strings.Trim(labels[len(labels)-1], "0123456789") == "" {
+		return true
+	}
+	for _, label := range labels {
+		digits := strings.TrimPrefix(label, "0x")
+		if digits == "" || strings.Trim(digits, "0123456789abcdef") != "" || (digits == label && strings.Trim(label, "0123456789") != "") {
+			return false
+		}
+	}
+	return true
 }
 
 // OCIRepository requires a registry and a canonical repository name without a tag or digest.
