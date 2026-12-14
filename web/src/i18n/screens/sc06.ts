@@ -6,7 +6,6 @@ export const PREFIXES = ["logs."] as const;
 
 const ko = {
   "logs.description": "앱이 남긴 로그를 서비스와 시간 범위로 좁혀 봅니다. 로그 줄은 앱이 쓴 텍스트이며 링크·명령·마크업으로 해석하지 않습니다.",
-  "logs.backToApp": "앱 상세",
   "logs.appLine": "앱",
   "logs.service": "서비스",
   "logs.serviceAll": "모든 서비스",
@@ -19,7 +18,7 @@ const ko = {
   "logs.rangeFrom": "시작(포함)",
   "logs.rangeUntil": "끝(제외)",
   "logs.rangeApply": "범위 적용",
-  "logs.rangeInvalid": "시작과 끝을 모두 날짜·시각으로 입력하세요.",
+  "logs.rangeInvalid": "시작과 끝을 모두 날짜·시각으로 입력해야 합니다.",
   "logs.rangeOrder": "끝은 시작보다 뒤여야 합니다.",
   "logs.rangeTooLong": "한 번에 볼 수 있는 범위는 24시간까지입니다.",
   "logs.follow": "이어 보기",
@@ -32,9 +31,9 @@ const ko = {
   "logs.loadOlder": "이전 로그 더 보기",
   "logs.loadingOlder": "불러오는 중…",
   "logs.noOlder": "이 범위의 처음까지 불러왔습니다.",
-  "logs.capReached": "화면에는 최대 {max}줄만 둡니다. 서비스나 시간 범위를 좁혀 보세요.",
+  "logs.capReached": "화면에는 최대 {max}줄만 둡니다. 더 보려면 서비스나 시간 범위를 좁힙니다.",
   "logs.dropped": "이어 보는 동안 오래된 {dropped}줄을 화면에서 비웠습니다.",
-  "logs.empty": "이 범위에는 로그가 없습니다. 범위를 넓히거나 이어 보기를 켜 보세요.",
+  "logs.empty": "이 범위에는 로그가 없습니다. 범위를 넓히거나 이어 보기를 켜면 새 줄을 기다립니다.",
   "logs.waiting": "새 로그를 기다리는 중입니다.",
   "logs.flagTruncated": "잘린 줄",
   "logs.flagRedacted": "가려진 값 포함",
@@ -52,16 +51,15 @@ const ko = {
   "logs.reconnect": "다시 연결",
   "logs.endReason": "종료 사유",
   "logs.revokedTitle": "서버가 로그 스트림을 닫았습니다",
-  "logs.revokedBody": "세션이 회수되었거나 대상이 바뀌어 이전 스트림을 끝냈습니다. 새로 고쳐 현재 상태를 확인하세요.",
+  "logs.revokedBody": "세션이 회수되었거나 대상이 바뀌어 이전 스트림을 끝냈습니다. 새로 고쳐 현재 상태를 확인합니다.",
   "logs.endedTitle": "로그 스트림이 끝났습니다",
   "logs.endedBody": "서버가 스트림을 끝냈습니다. 다시 연결하면 마지막으로 받은 줄 다음부터 이어 읽습니다.",
-  "logs.cli": "터미널에서 같은 로그를 계속 따라가려면 CLI를 쓰세요.",
+  "logs.cli": "터미널에서 같은 로그를 계속 따라가려면 CLI를 씁니다.",
 } as const;
 
 const en: Record<keyof typeof ko, string> = {
   "logs.description":
     "Read an app's logs by service and time range. Log lines are text the app wrote; they are never turned into links, commands or markup.",
-  "logs.backToApp": "App details",
   "logs.appLine": "App",
   "logs.service": "Service",
   "logs.serviceAll": "All services",
