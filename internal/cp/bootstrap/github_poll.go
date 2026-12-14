@@ -37,6 +37,9 @@ func configureGitHubSupply(config *queue.RiverConfig, store *postgres.Store, end
 		if hooks.Lookup.Poll == nil {
 			return errcode.REQ006
 		}
+		if polling != nil && hooks.PullRequests == nil {
+			hooks.PullRequests = supply.PullRequestLookup{Intake: intake, Read: polling.readPullRequest}.Observe
+		}
 		config.RetainWebhooks = store.RetainGitHubDeliveries
 		config.ProcessWebhooks = func(ctx context.Context) error {
 			return store.ProcessGitHubBatches(ctx, postgres.VerifyGitHubDelivery(hooks.Verify))
@@ -53,19 +56,42 @@ func configureGitHubSupply(config *queue.RiverConfig, store *postgres.Store, end
 }
 
 func (config GitHubPolling) poll(ctx context.Context, branch supply.GitHubBranch, etag string) (supply.PolledHead, error) {
+	var polled supply.PolledHead
+	err := config.withSource(ctx, branch, func(source github.Source, jwt secretvalue.Value) error {
+		head, err := config.Client.Poll(ctx, source, jwt, etag)
+		polled = supply.PolledHead{Commit: head.Commit, ETag: head.ETag, NotModified: head.NotModified}
+		return err
+	})
+	return polled, err
+}
+
+func (config GitHubPolling) readPullRequest(ctx context.Context, branch supply.GitHubBranch, number int) (supply.PullRequest, error) {
+	var read supply.PullRequest
+	err := config.withSource(ctx, branch, func(source github.Source, jwt secretvalue.Value) error {
+		pull, err := config.Client.PullRequest(ctx, source, jwt, number)
+		read = supply.PullRequest{
+			Open: pull.Open, BaseRepositoryID: pull.BaseRepositoryID, HeadRepositoryID: pull.HeadRepositoryID,
+			BaseBranch: pull.BaseBranch, Head: pull.Head,
+		}
+		return err
+	})
+	return read, err
+}
+
+// withSource lends the approved branch's source and a short-lived app JWT,
+// destroyed once the call returns.
+func (config GitHubPolling) withSource(ctx context.Context, branch supply.GitHubBranch,
+	use func(github.Source, secretvalue.Value) error) error {
 	name, ok := strings.CutPrefix(string(branch.Hook.Ref), "refs/heads/")
 	if !ok {
-		return supply.PolledHead{}, errcode.REQ006
+		return errcode.REQ006
 	}
 	jwt, err := config.AppJWT(ctx, branch)
 	if err != nil {
-		return supply.PolledHead{}, err
+		return err
 	}
 	defer jwt.Destroy()
-	head, err := config.Client.Poll(ctx, github.Source{
+	return use(github.Source{
 		InstallationID: branch.Hook.InstallationID, RepositoryID: branch.Hook.RepositoryID, Branch: name,
-	}, jwt, etag)
-	return supply.PolledHead{
-		Commit: head.Commit, ETag: head.ETag, NotModified: head.NotModified,
-	}, err
+	}, jwt)
 }
