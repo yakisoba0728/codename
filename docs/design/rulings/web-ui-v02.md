@@ -85,6 +85,7 @@
     ```
 
   - (2026-12-14 2차 보충으로 개정: `style-src 'self' 'nonce-<n>'`. `<n>`은 같은 응답의 `script-src` nonce다.)
+  - (2026-12-15 보안 검토 보충으로 개정: 끝에 `trusted-types 'none'`을 더한다.)
   - 함께 보내는 헤더는 다음과 같다.
     - `X-Frame-Options: DENY`
     - `X-Content-Type-Options: nosniff`
@@ -604,7 +605,7 @@ React 보충의 조건은 그대로다. 다음을 더한다.
 
 - **R-6 2항.** R-4의 요청 검사는 이번에 들어갔다. 내장 번들 서빙과 R-2 헤더는 따로 한다.
 - **R-6 5·6항의 실제 브라우저 시험(UI-12).** CP가 번들을 서빙한 뒤에 한다. 같은 규칙은 위 Go 시험으로 먼저 확인했다.
-- **세션 기록의 출처 변경 무효화.** 이번에는 쿠키 태그로 이전 쿠키를 거부한다. 세션 자체의 회수는 관리 출처 변경 절차(03 §8.2)의 몫이다.
+- **세션 기록의 출처 변경 무효화.** 이번에는 쿠키 태그로 이전 쿠키를 거부한다. 세션 자체의 회수는 관리 출처 변경 절차(03 §8.2)의 몫이다. (2026-12-15 보안 검토 보충으로 개정: 세션 조회 키를 전송 방식과 관리 출처에 결속했다. 출처를 바꾸면 세션 자체에 닿지 않는다)
 - **인증 실패 때 쿠키 삭제.** 하지 않는다. 지난 쿠키는 매번 `E-AUTH-001`이고, 웹은 로그인 화면으로 돌아간다. 로그아웃만 쿠키를 지운다.
 - **웹의 쓰기.** 웹은 여전히 조회 전용이다(R-1의 「기존 규칙」). 웹이 보내는 상태 변경 요청은 로그아웃 하나다.
 
@@ -643,3 +644,66 @@ R-2(서빙·헤더, 2026-12-14 개정 `style-src` 포함)와 R-11(커밋된 번�
 - R-4의 쿠키 세션 요청 검사(Fetch Metadata·`X-Codename-Client`)와 R-1의 쿠키·CSRF는 이 변경에 없다. 쿠키 세션 구현이 맡는다.
 - R-6 5항(SEC-REQ-012 브라우저 시험)은 따로 한다. 이 변경에서는 출하 번들이 요청마다 새 nonce와 R-2의 CSP로 열리는지만 headless Chromium으로 확인했다: CSP·Trusted Types 위반 0건, nonce는 응답마다 다름, 인라인 `<script>` 삽입은 차단.
 - 릴리스 SBOM에 번들 해시·원본 커밋을 적는 일과 빌드 도구 목록의 Node·`package-lock.json` 해시 기록은 릴리스 도구 쪽 작업이다.
+
+## 보충(2026-12-15): 웹 세션 보안 검토 반영
+
+웹 UI 스택 보안 검토(쿠키 세션·CSRF·번들 서빙·웹 클라이언트)의 지적 넷과 참고 셋을 반영했다. 인증·CSRF·Fetch Metadata 우회는 없었다. 아래는 쿠키 세션이 의도한 성질을 세션 전체로 넓히는 수정이다.
+
+### 1. 로그아웃 실패는 로그아웃이 아니다(R-1, 웹)
+
+- **문제.** 웹은 로그아웃 응답과 상관없이 로그인 화면으로 바꿨다. 쿠키 세션의 자격은 `HttpOnly` 쿠키와 서버 세션이다. 그래서 네트워크 오류·5xx·429에서 둘 다 살아 있는 채로 화면만 바뀌었다. 공용 단말에서는 다음 사람이 새로 고치면 앞 사용자로 로그인된다.
+- **판정.** 쿠키 세션은 `logout`이 204이거나 401(이미 세션 없음)일 때만 로그아웃 상태로 바꾼다. 그 밖의 실패는 로그인 상태와 CSRF 토큰을 그대로 두고, 상단 막대 아래에 「로그아웃하지 못했습니다」와 오류 카드·다시 시도를 보인다. 개발 Bearer는 탭 메모리의 토큰이 자격이므로 지금처럼 어느 경우든 잊는다.
+- **위치.** `web/src/app/auth.ts`(`signOut`), `web/src/app/App.tsx`, `web/src/app/Shell.tsx`, 메시지 `app.signOutFailed`.
+
+### 2. 웹 세션은 Bearer 자격이 아니다(R-1, SEC-REQ-028)
+
+- **문제.** 쿠키 값은 `<세션 토큰>.<출처 태그>`다. 세션은 Bearer 세션과 같은 조회 키(토큰 MAC)로 저장됐다. 그래서 쿠키를 얻은 쪽은 태그를 떼고 `Authorization: Bearer`로 보내면 Fetch Metadata·`X-Codename-Client`·Origin·CSRF·출처 결속을 모두 건너뛰었다. 관리 출처를 바꿔도 세션은 Bearer로 살아 있었다(검토 실험: 쿠키는 401, 같은 토큰의 Bearer는 200).
+- **판정.** 쿠키 전달로 발급한 세션은 저장 조회 키를 전송 방식(`web`)과 발급 때의 관리 출처에 결속한다. 조회 키는 `MAC(session, "web", 관리 출처, 토큰)`이고, Bearer 세션의 키 `MAC(session, 토큰)`과 겹치지 않는다. 저장 스키마는 바뀌지 않는다.
+  - Bearer 경로는 웹 세션을 찾지 못한다. `getSession`·`logout`·사람 작업 모두 `E-AUTH-001`이다.
+  - 반대로 Bearer 세션은 쿠키로 옮길 수 없다. 설치 MAC 키로 태그를 만들어도 웹 조회 키로는 찾지 못한다.
+  - 관리 출처를 바꾸면 쿠키뿐 아니라 세션 자체에 닿지 않는다. 세션은 만료(최대 12시간)로 사라진다. 출처 변경 절차(03 §8.2)의 일괄 회수는 그대로 유효하다.
+  - 웹 세션은 Bearer 경로의 세션 회전(`reauthenticate`)도 받지 않는다. `reauthenticate`는 원래 쿠키를 받지 않는다.
+- **위치.** `internal/domain/identity/websession.go`(`FinishWebLogin`·`AuthenticateWebSession`·`RevokeWebSession`), `internal/domain/identity/session.go`(조회 키 결속), `internal/cp/rest/websession.go`·`identity.go`·`handlers.go`·`streaming.go`(요청 맥락에 웹 세션의 출처를 싣는다).
+
+### 3. 같은 호스트의 다른 포트(잔여 위험, 배치 의존)
+
+- **기제.** 쿠키는 포트를 가리지 않는다(RFC 6265 §8.5). `__Host-`도 호스트만 고정한다. `local`·`lan`의 관리 출처가 `scheme://<IP 또는 이름>:<포트>`이고 같은 호스트에 다른 서비스가 있으면, 관리자가 그 서비스를 열 때 관리 쿠키가 함께 간다. 같은 사이트이므로 `SameSite=Strict`도 막지 않는다. 그 서비스는 같은 이름의 쿠키를 덮어써 로그아웃시키거나 자기 세션을 심을 수도 있다.
+- **2번 뒤에 남는 것.**
+  - 새어 나간 쿠키 값은 더는 Bearer로 쓰이지 않고, 관리 출처를 바꾸면 무효다.
+  - 하지만 쿠키 자체는 자격이다. 브라우저 밖의 클라이언트는 `Sec-Fetch-Site`·`X-Codename-Client`·`Origin` 헤더를 꾸밀 수 있다. 쿠키를 받은 서비스는 그 쿠키를 관리 출처로 그대로 보내 세션이 끝날 때까지 쓸 수 있다. CSRF 토큰은 `getSession`이 돌려준다.
+  - Codename이 배포한 앱 라우트는 IP를 받지 않고 관리·예약 이름을 HostClaim으로 막는다. 그래서 이 위험은 Codename 밖에서 같은 호스트에 띄운 서비스(NAS·대시보드·개발 서버)에만 해당한다.
+- **판정.** 쿠키 설계 안에서 포트를 격리하는 방법은 없다. 그래서 코드로는 더 막지 않고, 배치로 줄인다.
+  - `lan`은 관리 전용 이름을 `OriginHost`로 두기를 권장한다. 다른 서비스와 관리 호스트를 나누지 않는다.
+  - `local`은 다른 로컬 서비스와 겹치지 않는 루프백 이름(예: `codename.localhost`)을 권장한다. `127.0.0.1`·`localhost`의 다른 포트에서 도는 개발 서버로 쿠키가 가지 않는다. 브라우저별 `Secure`·`__Host-` 처리는 R-6 5·6항의 실제 브라우저 시험에서 함께 확인한다.
+  - 관리 호스트를 다른 서비스와 공유하는지 `doctor`·`getAccess`가 경고하는 일은 남은 것에 둔다. 공유 여부는 CP가 혼자 알 수 없어 따로 설계가 필요하다.
+  - 운영 문서(접속 프로필 안내)에 이 권장을 옮기는 일도 남은 것이다.
+
+### 4. 새 자격을 돌려주는 작업은 쿠키를 받지 않는다(R-1, 계약)
+
+- **문제.** `reauthenticate`는 새 세션 자격을 본문으로 돌려주므로 쿠키에서 뺐다. 같은 이유가 `createToken`(자동화·AI·등록 토큰)과 `issueTailnetJoin`(tailnet 인증 키)에도 해당한다. 페이지 안에서 실행되는 스크립트가 쿠키·CSRF로 이 작업을 부르면 로그아웃·쿠키 만료 뒤에도 남는 자격을 밖으로 가져갈 수 있다.
+- **판정.** 두 작업의 `security`에서 `HumanCookie`를 뺀다. 둘 다 `HumanBearer` 전용이다. 웹은 두 작업을 부르지 않는다. `HumanCookie`를 받는 작업은 128개 사람 세션 작업 가운데 125개다.
+  - 청사진 `openapi.yaml`, `api/openapi/openapi.yaml`, `api/blueprint.sha256`을 함께 고쳤다. 서버 코드를 다시 생성했다. Go 클라이언트와 웹 타입은 `security`를 담지 않아 바뀌지 않는다.
+  - oasdiff의 `api-security-removed` 두 건은 알파 예외(`api/openapi/oasdiff-alpha-exceptions.txt`)에 사유와 함께 적었다.
+- **남은 것.** 승인·AI 켜기 같은 다른 쓰기도 쿠키를 받는다. 웹이 쓰기를 얻을 때 허용 목록을 판정과 함께 정한다(R-1의 「기존 규칙」).
+
+### 참고 반영
+
+- **Trusted Types 정책 제한(R-2 개정).** `require-trusted-types-for 'script'`만으로는 어떤 코드든 정책을 만들 수 있다. 모든 문자열을 통과시키는 `default` 정책도 만들 수 있어, 나중에 들어온 의존성이 TT 집행을 조용히 무력화할 수 있다. React는 정책이 필요 없고 번들에는 `createPolicy`가 없다. 그래서 `index.html`의 CSP 끝에 `trusted-types 'none'`을 더한다(`internal/cp/webui/webui.go`).
+- **검증 실패 요청의 감사 주체.** 요청 검증(본문·파라미터·`Accept`)에서 거부된 요청은 Bearer만 읽어 주체를 적었다. 이제 받아들인 요청과 같은 자격 읽기(`requestCredential`)를 쓴다. 쿠키 세션도 브라우저 검사를 통과할 때만 주체가 적힌다.
+- **소스 검사의 주석 생략(`web/scripts/check-source.mjs`).** 줄 머리가 `//`·`/*`·`*`인 줄을 통째로 건너뛰었다. 그래서 `/* … */ el.innerHTML = x;`처럼 주석 뒤에 이어진 코드와 `*`로 시작하는 연속 줄을 보지 않았다. 이제 TypeScript 파서로 주석만 공백으로 지우고(줄 바꿈은 남긴다) 남은 텍스트에 규칙을 적용한다. 파서가 주석을 문자열·정규식·JSX와 구별한다. CSS는 블록 주석을 같은 방식으로 지운다. 주석이 금지 구문을 이름으로 설명하는 것은 그대로 된다.
+
+### 시험
+
+- **Go(`internal/cp/rest/websession_test.go`).**
+  - 쿠키의 토큰을 Bearer로 보낸 `getSession`·`getAccess`·`getAppLogs`·`logout`, 바뀐 출처의 `getSession`이 모두 `E-AUTH-001`이다. 쿠키는 계속 쓰인다. Bearer 세션을 유효한 태그로 감싼 쿠키도 `E-AUTH-001`이다.
+  - `reauthenticate`·`createToken`·`issueTailnetJoin`은 CSRF가 맞는 쿠키 요청도 `E-AUTH-001`이다.
+  - 검증에서 거부된 쿠키 요청이 세션 주체로 감사되고, 브라우저 검사가 없으면 주체가 없다.
+- **Go(`internal/domain/identity/websession_test.go`).** 웹 세션은 발급 출처의 웹 조회로만 인증·회수되고, Bearer 조회·회전·다른 출처·빈 출처는 `E-AUTH-001`이다. Bearer 세션은 웹 조회로 찾지 못한다.
+- **Go(`internal/cp/webui/webui_test.go`).** CSP 문자열.
+- **웹(`web/src/app/App.test.tsx`).** 쿠키 세션의 로그아웃 503·네트워크 오류에서 로그인 유지·오류 표시·CSRF를 실은 재시도, 401에서 로그아웃, 개발 Bearer는 실패해도 로그아웃.
+- **소스 검사.** 주석 뒤 같은 줄의 싱크, `*`로 시작하는 코드 줄, 문자열 속 `/*`를 잡고, JSX 주석·JSDoc·정규식 속 `//`·뒤따르는 주석은 건너뛰는지 임시 파일로 확인했다(저장소에 남기지 않았다).
+
+### 남은 것
+
+- 3번의 `doctor`·`getAccess` 경고와 운영 문서 반영
+- R-6 5·6항의 실제 브라우저 시험(`trusted-types 'none'`, `local` 루프백 이름의 `__Host-` 쿠키 포함)
