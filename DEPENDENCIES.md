@@ -6,37 +6,38 @@ Go 직접 모듈은 `go.mod`와 함께 갱신한다. 데이터베이스·Docker�
 |---|---|---|---|---|
 | `connectrpc.com/connect` | `v1.21.1` | ConnectRPC | 에이전트 RPC와 표준 HTTP 통합. 별도 gRPC 런타임을 두지 않는다. | Apache-2.0 |
 | `filippo.io/age` | `v1.4.0` | Filippo Valsorda | 비밀값 봉투 암호화와 노드 봉인 키 재봉인. 자체 암호 구성을 만들지 않는다. | BSD-3-Clause |
-| `github.com/aws/aws-sdk-go-v2` | `v1.49.0` | AWS | 명시 자격과 SigV4 서명. 전역 config·자격 탐색 패키지는 쓰지 않는다. | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/s3` | `v1.117.1` | AWS | S3 호환 백업 저장소 요청. 제한 자격·endpoint·egress를 명시 전달한다. | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2` | `v1.49.1` | AWS | 명시 자격과 SigV4 서명. 전역 config·자격 탐색 패키지는 쓰지 않는다. | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/s3` | `v1.118.1` | AWS | S3 호환 백업 저장소 요청. 제한 자격·endpoint·egress를 명시 전달한다. | Apache-2.0 |
 | `github.com/containerd/errdefs` | `v1.0.0` | containerd | Docker Engine이 반환한 리소스 부재를 분류한다. | Apache-2.0 |
-| `github.com/getkin/kin-openapi` | `v0.153.0` | kin-openapi | OpenAPI 계약·예제 검증. 제품 생성 코드와 별도로 스키마를 읽는다. | MIT |
+| `github.com/getkin/kin-openapi` | `v0.154.0` | kin-openapi | OpenAPI 계약·예제 검증. 제품 생성 코드와 별도로 스키마를 읽는다. | MIT |
 | `github.com/go-chi/chi/v5` | `v5.5.0` | go-chi | strict API 생성기의 라우터. 수동 `net/http` 경로 등록을 피한다. | MIT |
-| `github.com/godbus/dbus/v5` | `v5.2.2` | godbus | 빌더 호스트의 firewalld 재적재 신호 구독. D-Bus 인증과 프레이밍을 재사용한다. | BSD-2-Clause |
+| `github.com/godbus/dbus/v5` | `v5.2.4` | godbus | 빌더 호스트의 firewalld 재적재 신호 구독. D-Bus 인증과 프레이밍을 재사용한다. | BSD-2-Clause |
 | `github.com/google/go-containerregistry` | `v0.22.1` | Google | 로컬 출시 후보의 커넥터 OCI 이미지 구성과 루프백 레지스트리 게시. | Apache-2.0 |
-| `github.com/google/jsonschema-go` | `v0.4.3` | Google | MCP 도구 입출력과 OpenAPI 레코드의 JSON Schema 2020-12 검증. 자체 스키마 검증기를 두지 않는다. | MIT |
+| `github.com/google/jsonschema-go` | `v0.4.4` | Google | MCP 도구 입출력과 OpenAPI 레코드의 JSON Schema 2020-12 검증. 자체 스키마 검증기를 두지 않는다. | MIT |
 | `github.com/jackc/pgx/v5` | `v5.13.0` | jackc | PostgreSQL의 트랜잭션·타입 및 실환경 왕복. `database/sql`보다 직접 드라이버 API를 쓴다. | MIT |
-| `github.com/moby/moby/api` | `v1.57.0` | Moby | Docker Engine 타입. 수작업 JSON 계약을 대체한다. | Apache-2.0 |
-| `github.com/moby/moby/client` | `v0.6.3` | Moby | Docker Engine 협상·수명 주기. 제품에서 Docker CLI 파싱을 피한다. | Apache-2.0 |
-| `github.com/modelcontextprotocol/go-sdk` | `v1.9.0` | MCP 프로젝트 | 로컬 MCP stdio 협상·도구 등록. JSON-RPC 프레이밍을 직접 구현하지 않는다. | Apache-2.0 / MIT |
-| `github.com/oapi-codegen/runtime` | `v1.9.1` | oapi-codegen | 생성 서버·클라이언트의 직렬화·바인딩. 바인딩 코드를 직접 유지하지 않는다. | Apache-2.0 |
+| `github.com/moby/moby/api` | `v1.57.1` | Moby | Docker Engine 타입. 수작업 JSON 계약을 대체한다. | Apache-2.0 |
+| `github.com/moby/moby/client` | `v0.6.4` | Moby | Docker Engine 협상·수명 주기. 제품에서 Docker CLI 파싱을 피한다. | Apache-2.0 |
+| `github.com/modelcontextprotocol/go-sdk` | `v1.9.1` | MCP 프로젝트 | 로컬 MCP stdio 협상·도구 등록. JSON-RPC 프레이밍을 직접 구현하지 않는다. | Apache-2.0 / MIT |
+| `github.com/oapi-codegen/runtime` | `v1.10.0` | oapi-codegen | 생성 서버·클라이언트의 직렬화·바인딩. 바인딩 코드를 직접 유지하지 않는다. | Apache-2.0 |
 | `github.com/opencontainers/image-spec` | `v1.1.1` | Open Container Initiative | Docker에 적재할 OCI 이미지 레이아웃·매니페스트·디스크립터 타입. | Apache-2.0 |
 | `github.com/riverqueue/river` | `v0.51.2` | River | PostgreSQL 거래 큐의 전달·재시도·작업자. M0 A 적합성 통과, 최소 SKIP LOCKED 구현은 적합성 기준으로만 유지한다. | MPL-2.0 (원본 파일 무수정, 고지 준수) |
 | `github.com/riverqueue/river/riverdriver/riverpgxv5` | `v0.51.2` | River | River의 pgx v5 드라이버. 제품 거래와 같은 연결 풀을 쓴다. | MPL-2.0 (원본 파일 무수정, 고지 준수) |
 | `github.com/riverqueue/river/rivertype` | `v0.51.2` | River | 작업 행·재시도 정책 타입. | MPL-2.0 (원본 파일 무수정, 고지 준수) |
-| `github.com/sigstore/sigstore` | `v1.11.3` | Sigstore | TUF 시험의 메타데이터 서명 생성. 제품에도 go-tuf 전이 의존으로 포함된다. | Apache-2.0 |
+| `github.com/sigstore/sigstore` | `v1.11.4` | Sigstore | TUF 시험의 메타데이터 서명 생성. 제품에도 go-tuf 전이 의존으로 포함된다. | Apache-2.0 |
 | `github.com/spf13/cobra` | `v1.10.2` | spf13 | CLI 명령 트리·도움말·플래그. 계획·인가 판단은 API가 하고 CLI는 표면만 맡는다. | Apache-2.0 |
+| `github.com/spf13/pflag` | `v1.1.0` | spf13 | cobra 플래그 타입. CLI 도움말이 명령의 플래그 목록을 순회해 출력한다. | BSD-3-Clause |
 | `github.com/testcontainers/testcontainers-go` | `v0.45.0` | Testcontainers | 통합 시험에서 이미지·컨테이너 프로비저닝을 공유한다. 개별 Docker CLI 설정을 대체한다. | MIT |
 | `github.com/theupdateframework/go-tuf/v2` | `v2.6.0` | The Update Framework | 플랫폼 릴리스 메타데이터 검증과 신뢰 루트 교체. | Apache-2.0 |
 | `github.com/zalando/go-keyring` | `v0.2.8` | Zalando | 운영체제 키링에 CLI 자격을 보관한다. 키링을 사용할 수 없으면 보호된 프로세스 입력을 사용한다. | MIT |
 | `go.yaml.in/yaml/v3` | `v3.0.6` | YAML 프로젝트 | YAML 계약·픽스처 파싱. JSON 사전 변환 단계를 줄인다. | MIT / Apache-2.0 |
-| `golang.org/x/crypto` | `v0.59.0` | Go 프로젝트 | Argon2id 암호 해시. 표준 라이브러리에 없는 KDF만 쓰고 나머지 암호는 표준 라이브러리를 우선한다. | BSD-3-Clause |
-| `golang.org/x/sys` | `v0.50.0` | Go 프로젝트 | 빌더의 Linux nf_tables 신호 구독과 파일시스템 여유 공간 조회. | BSD-3-Clause |
-| `golang.org/x/term` | `v0.48.0` | Go Authors | CLI의 TTY 확인과 비밀번호·MFA 입력의 화면 에코 차단 | BSD-3-Clause |
-| `golang.org/x/mod` | `v0.42.0` | Go 프로젝트 | 서명된 릴리스 버전과 최소 안전 버전의 SemVer 비교. | BSD-3-Clause |
+| `golang.org/x/crypto` | `v0.61.0` | Go 프로젝트 | Argon2id 암호 해시. 표준 라이브러리에 없는 KDF만 쓰고 나머지 암호는 표준 라이브러리를 우선한다. | BSD-3-Clause |
+| `golang.org/x/sys` | `v0.51.0` | Go 프로젝트 | 빌더의 Linux nf_tables 신호 구독과 파일시스템 여유 공간 조회. | BSD-3-Clause |
+| `golang.org/x/term` | `v0.49.0` | Go Authors | CLI의 TTY 확인과 비밀번호·MFA 입력의 화면 에코 차단 | BSD-3-Clause |
+| `golang.org/x/mod` | `v0.44.0` | Go 프로젝트 | 서명된 릴리스 버전과 최소 안전 버전의 SemVer 비교. | BSD-3-Clause |
 | `google.golang.org/protobuf` | `v1.36.12` | Go Protobuf | 에이전트 생성 타입·리플렉션·정규 인코딩. 수작업 프로토콜 타입을 피한다. | BSD-3-Clause |
-| `k8s.io/api` | `v0.37.3` | Kubernetes | Kubernetes 리소스 타입. 수동 JSON 선언을 대체한다. | Apache-2.0 |
-| `k8s.io/apimachinery` | `v0.37.3` | Kubernetes | 메타데이터·UID·오류·직렬화. 런타임의 API 공통 규칙을 재사용한다. | Apache-2.0 |
-| `k8s.io/client-go` | `v0.37.3` | Kubernetes | 제한된 자격 및 타입 기반 리소스 왕복. 제품에서 kubectl 호출을 피한다. | Apache-2.0 |
+| `k8s.io/api` | `v0.37.4` | Kubernetes | Kubernetes 리소스 타입. 수동 JSON 선언을 대체한다. | Apache-2.0 |
+| `k8s.io/apimachinery` | `v0.37.4` | Kubernetes | 메타데이터·UID·오류·직렬화. 런타임의 API 공통 규칙을 재사용한다. | Apache-2.0 |
+| `k8s.io/client-go` | `v0.37.4` | Kubernetes | 제한된 자격 및 타입 기반 리소스 왕복. 제품에서 kubectl 호출을 피한다. | Apache-2.0 |
 | `modernc.org/sqlite` | `v1.64.0` | modernc | 노드 로컬 저널·스풀의 cgo 없는 SQLite. 에이전트 정적 빌드를 유지한다. | BSD-3-Clause. SQLite 원본은 public domain이며 전이 고지·시험 픽스처는 파일별로 SBOM에서 분류한다. |
 | `sigs.k8s.io/gateway-api` | `v1.7.0` | Kubernetes SIG Network | HTTPRoute·Gateway 타입과 적용 입력. 수동 비정형 객체를 피한다. | Apache-2.0 |
 
