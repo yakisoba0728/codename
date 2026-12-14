@@ -169,6 +169,7 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
 	root.SetContext(ctx)
+	root.SetFlagErrorFunc(flagIssue)
 	root.SetIn(options.Stdin)
 	root.SetOut(options.Stdout)
 	root.SetErr(options.Stderr)
@@ -260,9 +261,12 @@ func (s *session) bind(ctx context.Context, cmd *cobra.Command, group []operatio
 		return
 	}
 	s.addOperationFlags(cmd, primary)
-	cmd.Args = func(_ *cobra.Command, args []string) error {
-		if len(args) > 1 || len(args) == 1 && len(primary.paths) == 0 && primary.ID != "applyChangePlan" && primary.ID != "planSecretSet" {
-			return issue(errcode.CLI001, "arguments", "")
+	cmd.Args = func(cmd *cobra.Command, args []string) error {
+		if len(args) > 1 {
+			return argumentIssue(cmd, args[1])
+		}
+		if len(args) == 1 && len(primary.paths) == 0 && primary.ID != "applyChangePlan" && primary.ID != "planSecretSet" {
+			return argumentIssue(cmd, args[0])
 		}
 		return nil
 	}
@@ -280,9 +284,32 @@ func specialCommand(id string) bool {
 	}
 }
 
-func noArgs(_ *cobra.Command, args []string) error {
+func noArgs(cmd *cobra.Command, args []string) error {
 	if len(args) != 0 {
-		return issue(errcode.CLI001, "arguments", "")
+		return argumentIssue(cmd, args[0])
 	}
 	return nil
+}
+
+// argumentIssue names the rejected positional token and points at the help of
+// the command that rejected it.
+func argumentIssue(cmd *cobra.Command, token string) *failure {
+	text := "arguments.unexpected"
+	if cmd.HasSubCommands() {
+		text = "arguments.unknown-command"
+	}
+	return issue(errcode.CLI001, text, "").hint("arguments.help", token, cmd.CommandPath())
+}
+
+func usageIssue(cmd *cobra.Command) *failure {
+	return issue(errcode.CLI001, "arguments", "").hint("arguments.help", "", cmd.CommandPath())
+}
+
+// flagIssue turns a flag parsing error into a card that names the flag.
+func flagIssue(cmd *cobra.Command, err error) error {
+	text, detail := "arguments.flag", err.Error()
+	if name, ok := strings.CutPrefix(detail, "unknown flag: "); ok {
+		text, detail = "arguments.unknown-flag", name
+	}
+	return issue(errcode.CLI001, text, "").hint("arguments.help", detail, cmd.CommandPath())
 }

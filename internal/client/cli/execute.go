@@ -431,10 +431,21 @@ func pathInputs(cmd *cobra.Command, args, paths []string, scopes map[string]stri
 	return input, nil
 }
 
+// scopeSources names the global flag and variable that also supply a scope ID.
+var scopeSources = map[string][2]string{
+	"--org-id":         {"--org", "CODENAME_ORG"},
+	"--project-id":     {"--project", "CODENAME_PROJECT"},
+	"--environment-id": {"--environment", "CODENAME_ENVIRONMENT"},
+}
+
 func requiredID(value, label string) (client.UID, error) {
 	var id client.UID
 	if value == "" {
-		return id, issue(errcode.CLI001, "required", label)
+		missing := issue(errcode.CLI001, "required", label)
+		if source, ok := scopeSources[label]; ok {
+			return id, missing.hint("required.scope", label, source[0], source[1])
+		}
+		return id, missing
 	}
 	if validate.UUID(value) != nil || id.UnmarshalText([]byte(value)) != nil {
 		return id, issue(errcode.CLI001, "invalid", label)

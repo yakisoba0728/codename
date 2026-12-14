@@ -170,14 +170,14 @@ $ codename logs 00000000-0000-4000-8000-000000000042 --limit 2 -o ndjson
 | 9 | Server or connection failure | `E-PLATFORM-001`, `E-PLATFORM-002` |
 | 10 | `spec diff --exit-code` found differences | |
 
-The [error registry](../../internal/platform/errcode/registry.go) is the source of truth for the full mapping between error codes and exit codes. With `-o json` or `-o yaml` the error is written to stdout as a Problem object; with `table` or `ndjson`, stderr gets `code  description  documentation URL` and the request ID. For the same errors from MCP tools, see [MCP error handling](mcp.md#error-handling).
+The [error registry](../../internal/platform/errcode/registry.go) is the source of truth for the full mapping between error codes and exit codes. With `-o json` or `-o yaml` the error is written to stdout as a Problem object; with `table`, stderr gets a card with the code, cause, impact, remedy (the next command or step), and documentation URL plus the request ID; with `ndjson`, one line `code  description  documentation URL`. For the same errors from MCP tools, see [MCP error handling](mcp.md#error-handling).
 
 ```console
 $ codename plan show 00000000-0000-4000-8000-000000000049 2>&1; echo $?
 E-RES-001 Resource does not exist or is hidden
 Cause Resource does not exist or is hidden
 Impact The command could not complete
-Remedy Check the recovery steps for this code before retrying
+Remedy Confirm the ID in the selected environment's list; if it is not there, ask the owner to check the target and read access
 Details https://docs.codename.example/problems/E-RES-001
 Request 00000000-0000-4000-8000-000000000005
 4

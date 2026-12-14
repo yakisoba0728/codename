@@ -197,7 +197,7 @@ $ codename logs 00000000-0000-4000-8000-000000000042 --limit 2 -o ndjson
 | 10 | `spec diff --exit-code`에서 차이 있음 | |
 
 오류 코드와 종료 코드의 전체 대응은 [오류 레지스트리](../internal/platform/errcode/registry.go)가 정본이다.
-`-o json`·`-o yaml`이면 오류를 Problem 객체로 stdout에 쓰고, `table`·`ndjson`이면 stderr에 `코드  설명  문서 주소`와 요청 ID를 쓴다.
+`-o json`·`-o yaml`이면 오류를 Problem 객체로 stdout에 쓰고, `table`이면 stderr에 코드·원인·영향·해결(다음에 실행할 명령이나 조치)·문서 주소 카드와 요청 ID를, `ndjson`이면 `코드  설명  문서 주소` 한 줄을 쓴다.
 MCP 도구의 같은 오류는 [MCP 오류 대응](mcp.md#오류-대응)을 본다.
 
 ```console
@@ -205,7 +205,7 @@ $ codename plan show 00000000-0000-4000-8000-000000000049 2>&1; echo $?
 E-RES-001 존재하지 않거나 숨겨진 자원
 원인 존재하지 않거나 숨겨진 자원
 영향 명령이 완료되지 않았습니다
-해결 다시 시도하기 전에 이 코드의 복구 절차를 확인하세요
+해결 선택한 환경의 목록에서 ID를 확인하세요. 없으면 소유자에게 대상과 조회 권한을 확인하세요
 자세히 https://docs.codename.example/problems/E-RES-001
 요청 00000000-0000-4000-8000-000000000005
 4
