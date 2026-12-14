@@ -8,7 +8,7 @@
 ## 결론
 
 1. **자원은 정본에 이미 등록된 선언 kind `DataService`다.** 새 kind를 만들지 않는다.
-2. **`DataService`는 새 실행 경로를 갖지 않는다.** 계획 단계에서 순수 함수가 일반 `Application` 문서 하나로 펼친다. 서명 작업·에이전트·Docker 실행기는 기존 배포 경로를 그대로 쓴다. 에이전트 protobuf는 바꾸지 않는다.
+2. **`DataService`는 새 실행 경로를 갖지 않는다.** 계획 단계에서 순수 함수가 일반 `Application` 문서 하나로 펼친다. 서명 작업·에이전트·Docker 실행기는 기존 배포 경로를 그대로 쓴다. 다만 그 경로에 상태 저장 워크로드가 아직 없다([런타임 확인 결과](#런타임-확인-결과2026-12-15)).
 3. **이미지는 코드에 고정한 카탈로그에서만 고른다.** 사용자는 주 버전만 고른다.
 4. **볼륨은 기존 `VolumeClaim` 하나를 참조하고, 배치는 그 볼륨의 서버에 고정한다.**
 5. **비밀번호는 플랫폼이 생성하는 `SecretRef`이고 파일로만 전달한다.**
@@ -41,13 +41,14 @@ spec:
 | 서비스 | `postgresql` 하나. `type: worker`, `availability: stateful` |
 | 이미지 | 카탈로그 고정 참조(`이름:태그@sha256:…`) |
 | 포트 | `postgresql` 5432/tcp. 공개 `Route`는 만들지 않는다(F-DB-002는 Next) |
-| 환경 | `POSTGRES_USER=app`, `POSTGRES_DB=app`(사용자 확인 필요), `POSTGRES_PASSWORD`는 `secretRef` |
+| 환경 | `POSTGRES_PASSWORD`의 `secretRef` 하나. 역할과 DB는 이미지 기본값 `postgres`다(아래) |
 | 전달 | `secretDelivery: {POSTGRES_PASSWORD: file}` |
 | 볼륨 | `volumeClaimRef`를 `/var/lib/postgresql`에 마운트 |
 | 배치 | `primary` 하나, `replicas: 1`, `scheduling.serverRef`는 볼륨의 `serverRef` |
 
 - PostgreSQL 18 공식 이미지는 데이터 디렉터리를 `/var/lib/postgresql/18/docker`로 옮기고 `VOLUME`을 `/var/lib/postgresql`로 바꿨다. 그래서 `PGDATA`를 따로 두지 않고 상위 경로를 마운트한다. 주 버전 변경(F-DB-007, Later)에서 같은 볼륨 안의 새 디렉터리를 쓸 수 있다.
-- 단일 writer(F-PLC-009): `replicas`는 1로 고정하고 다른 서버로 자동 기동하지 않는다. 같은 `VolumeClaim`을 다른 `Application`이 마운트하면 계획을 거부한다.
+- 단일 writer(F-PLC-009): `replicas`는 1로 고정하고 다른 서버로 자동 기동하지 않는다. 같은 `VolumeClaim`을 다른 `Application`이나 다른 `DataService`가 쓰면 계획을 거부한다.
+- 일반 환경 변수를 두지 않는다. 지금의 서명 Docker 작업은 일반 환경 항목을 거부한다(`internal/agent/executor/docker.go`의 `unsupportedDockerSettings`). 그래서 `POSTGRES_USER`·`POSTGRES_DB`를 두지 않고 이미지 기본값 `postgres`를 쓴다. 앱 전용 역할은 F-DB-003(Later)에서 연다(사용자 확인 필요).
 
 ## 이미지 고정 정책
 
@@ -67,11 +68,29 @@ spec:
 
 ## 연결 참조
 
-- 형태: `{host, port, database, user, passwordSecretRef}`와 비밀번호가 없는 URL `postgresql://app@<host>:5432/app`.
+- 형태: `{host, port, database, user, passwordSecretRef}`와 비밀번호가 없는 URL `postgresql://postgres@<host>:5432/postgres`.
 - `host`는 `DataService` 이름이다. 실행기가 DB 컨테이너에 이 네트워크 별칭을 단다(아래 남은 일).
 - 범위: 같은 환경의 `Application`만 쓴다.
   - 소비 앱은 `env: {DB_PASSWORD: {secretRef: <passwordSecretRef>}}`와 `secretDelivery: {DB_PASSWORD: file}`로 받는다. 플랫폼 생성 비밀이라 `compat`은 거부된다(기존 `ResolveSecretDelivery`).
   - 다른 환경의 앱은 `SecretRef` 범위 검사로 막힌다.
+
+## 런타임 확인 결과(2026-12-15)
+
+로컬 Docker 29.10.1에서 고정 digest 이미지를 워크로드 제한 프로필 그대로 띄워 확인했다. 제한 프로필은 `internal/adapters/docker/revision.go`의 `create`와 같다: UID·GID 10000, 읽기 전용 루트, `CapDrop: ALL`, `no-new-privileges`.
+
+| 조건 | 결과 |
+|---|---|
+| 제한 프로필 + 볼륨 `/var/lib/postgresql` + `POSTGRES_PASSWORD_FILE` | 실패. `/run/postgresql`의 `chmod`와 `/tmp`의 `mktemp`(nss_wrapper)가 읽기 전용 루트에 막힌다 |
+| 위 조건 + tmpfs `/run/postgresql`·`/tmp`(uid 10000, mode 0700, `nosuid,nodev,noexec`) | 성공. PostgreSQL 18.7이 뜨고 TCP 접속이 된다. 데이터는 `/var/lib/postgresql/18/docker`(10000 소유, 0700)에 쌓인다. `docker inspect`의 환경 변수에 비밀번호가 없다 |
+
+- 새 named volume은 이미지의 `/var/lib/postgresql`(1777)을 복사받는다. 그래서 UID 10000도 하위 디렉터리를 만든다.
+- 이미지 진입점은 `_FILE` 값을 읽어 자기 프로세스 환경에 둔다. 컨테이너 안 같은 UID에는 보인다. 컨테이너 메타데이터에는 없으므로 D-027 5항과 충돌하지 않는다.
+
+서명 작업 경로에는 아직 상태 저장 Docker 워크로드가 없다. 아래 세 공백은 이 카드만의 일이 아니라 v0.1 `VolumeClaim` 실행 전체의 공백이다.
+
+1. 에이전트 바인더가 `EnsureRevision.volumes`, 일반 환경 항목, `stateless` 밖의 `availability`를 거부한다(`internal/agent/executor/docker.go`).
+2. CP 작업 생성이 볼륨을 싣지 않는다. 실행기의 볼륨 코드(`ensureVolume`·`ValidDockerVolumes`)는 시험 도구(`internal/testkit/docker_advisory.go`)에서만 채워진다.
+3. 실행기에 쓰기 가능한 임시 경로가 없다. DB 프로필은 tmpfs 두 경로가 필요하다. protobuf는 `VolumeMount`·`availability`가 이미 있다. 그러나 tmpfs를 알릴 필드는 없어서 계약 변경이 필요하다(사용자 확인 필요: 서비스 단위 tmpfs 필드를 열지, `DataService` 펼침에만 실행기 프로필을 둘지).
 
 ## 범위 밖
 
@@ -82,15 +101,17 @@ spec:
 
 ## 남은 일과 순서
 
-1. 순수 도메인: 선언 검증, 카탈로그, 펼침, 연결 참조(`internal/domain/plans/dataservice`). 이 브랜치에서 구현한다.
-2. 계획 단계: `VolumeClaim`·`PlacementGroup` 조회로 서버 고정과 볼륨 단독 사용을 검사하고, 생성 `SecretRef`를 단계 값으로 만든다.
-3. 실행기: 소비 앱 컨테이너를 DB 앱의 내부 네트워크에 붙이고 별칭 `host`를 단다. 지금은 앱마다 내부 네트워크(`cn-net-<env>-<app>`)가 분리되어 앱 사이 연결이 없다.
-4. 계약: `DataServiceDeclaration`을 `Declaration`에 더하고 `listDataService`·`getDataService`(02 A.9)와 CLI·MCP 대응을 연다. 다른 계약 변경과 겹치지 않게 별도 구역에 더한다.
+1. 순수 도메인: 선언 검증, 카탈로그, 펼침, 연결 참조, 환경 명세의 이름·볼륨 배타 검사(`internal/domain/plans/dataservice`). 이 브랜치에서 구현했다.
+2. 계획 단계: `VolumeClaim`·`PlacementGroup`을 조회해 볼륨 서버가 그룹 대상인지 확인한다. 생성 `SecretRef`를 단계 값으로 만든다.
+3. 서명 작업: 위 런타임 공백 1~3을 연다. 상태 저장 Docker 워크로드 전체에 해당한다.
+4. 실행기: 소비 앱 컨테이너를 DB 앱의 내부 네트워크에 붙이고 별칭 `host`를 단다. 지금은 앱마다 내부 네트워크(`cn-net-<env>-<app>`)가 분리되어 앱 사이 연결이 없다.
+5. 계약: `DataServiceDeclaration`을 `Declaration`에 더하고 `listDataService`·`getDataService`(02 A.9)와 CLI·MCP 대응을 연다. 다른 계약 변경과 겹치지 않게 별도 구역에 더한다.
 
 ## 사용자 확인 필요
 
 - `groupRef` 필드 추가.
 - 펼친 `Application`이 `DataService`와 같은 이름을 쓰고, 이름 충돌을 거부하는 것.
-- 고정 `POSTGRES_USER`·`POSTGRES_DB` 값 `app`.
+- 이미지 기본 역할·DB `postgres`를 연결 역할로 쓰는 것(앱 전용 역할은 F-DB-003).
+- DB 실행기 프로필의 tmpfs 두 경로를 어떤 계약으로 알릴지.
 - 카탈로그 이미지의 레지스트리 계정 결속 면제.
 - `backupPolicyRef`를 F-BAK-001 전까지 거부하는 것.
