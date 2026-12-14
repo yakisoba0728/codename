@@ -1364,7 +1364,7 @@ CREATE TABLE webhook_deliveries (
     source_id uuid NOT NULL,
     id uuid NOT NULL DEFAULT gen_random_uuid(),
     delivery_id uuid NOT NULL,
-    event_type text NOT NULL CHECK (event_type IN ('ping','push')),
+    event_type text NOT NULL CHECK (event_type IN ('ping','push','pull_request')),
     raw_body bytea NOT NULL CHECK (octet_length(raw_body) BETWEEN 1 AND 1048576),
     body_digest sha256_digest GENERATED ALWAYS AS (sha256(raw_body)) STORED,
     signature_header text NOT NULL CHECK (signature_header ~ '^sha256=[a-f0-9]{64}$'),
