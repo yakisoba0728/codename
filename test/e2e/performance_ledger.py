@@ -6,8 +6,7 @@ import os
 from pathlib import Path
 import re
 
-from process import check
-from run import write
+from process import check, write
 
 
 def digest(path):

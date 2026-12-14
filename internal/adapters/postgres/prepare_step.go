@@ -190,12 +190,21 @@ const approvedGitArtifact = approvedGitRevision + `
 const dockerRevisionImage = `
   AND ((` + approvedGitArtifact + `) OR (true` + matchesRevisionImage + `))`
 
+// A Shift addresses the edge but keeps the ordinal approved for its workload
+// slot. A held shift retry shares its parent's release.
+func dockerReleaseInstance(assignment string) string {
+	return `
+LEFT JOIN approved_docker_placement_members AS instance
+    ON (instance.org_id,instance.operation_id,instance.placement_id,instance.target_id)
+     = (o.org_id,o.release_id,placement.id,` + assignment + `.target_id)`
+}
+
 var dockerStepInput = `
 SELECT o.project_id, o.environment_id, application.id, service.id, revision.id, placement.id, assignment.id, target.id, agent.id,
        target.server_id, assignment.slot, backend.number, image.repository, artifact.digest::bytea,
        o.policy_generation::bigint, application.generation::bigint, agent.enrollment_generation::bigint,
        CASE WHEN stage.lifecycle THEN service.id ELSE application.id END,
-       CASE WHEN o.action = 'planAppRestart' THEN placement.issued_restart_ordinal ELSE 0 END::bigint,
+       CASE WHEN o.action = 'planAppRestart' THEN placement.issued_restart_ordinal ELSE coalesce(instance.restart_ordinal,0) END::bigint,
        stage.lifecycle, stage.phase, coalesce(rollout.min_ready, -1), coalesce(rollout.drain, -1),
        routed.count, approved_shift.route_id IS NOT NULL, shift.id, shift.selected_group_id, shift.target, shift.agent,
        shift.route_generation, shift.enrollment_generation, shift.host, approved_shift.profile,
@@ -224,6 +233,7 @@ JOIN placements AS placement ON (placement.org_id, placement.application_id) = (
                                   ELSE p.typed_input->'placementRefs'->>stage.target_index END
 JOIN services AS service ON (service.org_id, service.id) = (placement.org_id, placement.service_id)
 JOIN assignments AS assignment ON (assignment.org_id, assignment.placement_id) = (placement.org_id, placement.id)
+` + dockerReleaseInstance("assignment") + `
 JOIN targets AS target ON (target.org_id, target.id) = (assignment.org_id, assignment.target_id)
 JOIN agents AS agent ON (agent.org_id, agent.target_id) = (target.org_id, target.id)
 JOIN revisions AS revision ON (revision.org_id, revision.application_id) = (application.org_id, application.id)
@@ -232,7 +242,7 @@ JOIN revisions AS revision ON (revision.org_id, revision.application_id) = (appl
            OR (p.typed_input ? 'oci' AND (revision.origin_operation_id = o.id AND revision.origin_plan_id = p.id
                OR revision.id = release.revision_id))
            OR (` + approvedGitRevision + `)))
-       OR (o.action IN ('planReleaseRollback','planResolveHeldOperation') AND revision.id = release.revision_id))
+       OR (o.action IN ('planReleaseRollback','planResolveHeldOperation','planAppScale') AND revision.id = release.revision_id))
 LEFT JOIN release_placement_states AS serving ON (serving.org_id, serving.placement_id) = (placement.org_id, placement.id)
 JOIN revision_artifacts AS ra ON (ra.org_id, ra.revision_id) = (revision.org_id, revision.id)
 JOIN artifact_submissions AS artifact ON (artifact.org_id, artifact.id) = (ra.org_id, ra.artifact_id)
@@ -244,7 +254,7 @@ LEFT JOIN agent_sealing_keys seal
 ` + rolloutLimitsJoin + revisionImageJoin + dockerRouteShiftJoin + `
 WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $3
   AND (o.authority = 'managed' OR (o.authority = 'github-trigger' AND p.actor_kind = 'trigger' AND (` + approvedGitArtifact + `)))
-  AND o.action IN ('planAppDeploy', 'planAppRestart', 'planReleaseRollback','planResolveHeldOperation') AND o.scope_kind = 'environment' AND p.phase = 'Applied'
+  AND o.action IN ('planAppDeploy', 'planAppRestart', 'planReleaseRollback','planResolveHeldOperation','planAppScale') AND o.scope_kind = 'environment' AND p.phase = 'Applied'
 ` + dockerRevisionImage + approvedRolloutGeneration + registryPullApprovalPredicate + `
   AND (o.release_id IS NULL OR revision.id = release.revision_id)
   AND (
@@ -259,6 +269,7 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $3
     OR (o.action = 'planReleaseRollback' AND o.release_id IS NOT NULL
       AND p.typed_input->>'placementRef' = placement.id::text
       AND coalesce(p.typed_input->>'revisionRef', revision.id::text) = revision.id::text)
+    OR ` + liveScaleRuntimeApproval + `
     OR ` + heldRollbackRuntimeApproval + `
     OR ` + heldChangedShiftRuntimeApproval + `
   )
@@ -470,7 +481,23 @@ WHERE resource_fences.resource_generation < excluded.resource_generation
                   OR (prior.expires_at < statement_timestamp() AND NOT EXISTS (
                      SELECT FROM signed_envelopes AS sent
                      WHERE (sent.org_id, sent.operation_id, sent.step_no, sent.sequence_no)
-                         = (prior.org_id, prior.operation_id, prior.step_no, prior.sequence_no))))
+                         = (prior.org_id, prior.operation_id, prior.step_no, prior.sequence_no)))
+                  OR (prior.authorized_action = 'DeliverSecret' AND prior.delivery_purpose IN ('runtime', 'registry-pull')
+                      AND ((NOT EXISTS (SELECT FROM work_receipts AS report
+                              WHERE (report.org_id, report.operation_id, report.step_no, report.sequence_no)
+                                  = (prior.org_id, prior.operation_id, prior.step_no, prior.sequence_no))
+                            AND EXISTS (SELECT FROM agent_progress_checkpoints AS checkpoint
+                              WHERE (checkpoint.org_id, checkpoint.agent_id, checkpoint.trust_generation, checkpoint.enrollment_generation)
+                                  = (prior.org_id, prior.agent_id, prior.trust_generation, prior.enrollment_generation)
+                                AND checkpoint.journal_proven_at > prior.expires_at + interval '5 seconds'))
+                           -- A delivery settled as superseded, e.g. accepted only in an ended session.
+                           OR (EXISTS (SELECT FROM operation_steps AS settled
+                                  WHERE (settled.org_id, settled.operation_id, settled.step_no, settled.attempt)
+                                      = (prior.org_id, prior.operation_id, prior.step_no, prior.attempt)
+                                    AND settled.completed_at IS NOT NULL)
+                               AND NOT EXISTS (SELECT FROM work_receipts AS outcome
+                                  WHERE (outcome.org_id, outcome.operation_id, outcome.step_no) = (prior.org_id, prior.operation_id, prior.step_no)
+                                    AND outcome.phase IN ('Completed', 'Rejected'))))))
        ))
 RETURNING fence_token::bigint`, postgresID(key.OrganizationID), postgresID(source.Target), postgresID(source.Resource),
 		signedStepGeneration(source.Generation), fence.WorkDigest[:], postgresID(ports.ID(key.OperationID)),

@@ -56,6 +56,11 @@ func productVersion(s string) (uint64, uint64, bool) {
 	return major, minor, errMajor == nil && errMinor == nil && errPatch == nil
 }
 
+func AllowsKubernetesReplicas(envelope *SignedEnvelope, capabilities []string) bool {
+	return envelope.GetInput().GetEnsureRevision().GetKubernetesReplicas() == 0 ||
+		slices.Contains(capabilities, work.CapabilityKubernetesReplicas)
+}
+
 func AllowsRestartInput(envelope *SignedEnvelope, capabilities []string) bool {
 	input := envelope.GetInput()
 	ensure := input.GetEnsureRevision()

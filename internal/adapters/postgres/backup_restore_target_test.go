@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codename-dev/codename/db/migrations"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/jackc/pgx/v5"
 )
@@ -123,5 +125,27 @@ func TestRestoreDatabaseIdentityIncludesEveryFailoverAddress(t *testing.T) {
 	}
 	if SameRestoreDatabase("%", archive) {
 		t.Fatal("accepted a malformed archive connection")
+	}
+}
+
+func TestBackupRequiresEveryEmbeddedMigrationExactlyOnce(t *testing.T) {
+	versions, err := migrations.Versions()
+	requireOK(t, err)
+	applied := make(map[int64]int)
+	for _, version := range versions {
+		applied[version]++
+	}
+	requireOK(t, CheckBackupMigrations(applied))
+	missing := maps.Clone(applied)
+	delete(missing, versions[0])
+	duplicate := maps.Clone(applied)
+	duplicate[versions[0]]++
+	unknown := maps.Clone(missing)
+	unknown[9999]++
+	for _, history := range []map[int64]int{nil, missing, duplicate, unknown} {
+		err := CheckBackupMigrations(history)
+		if !errors.Is(err, migrations.ErrSchema) || RestorePreflightAdvice(err) == "" {
+			t.Fatalf("incompatible migration history returned %v with no actionable advice", err)
+		}
 	}
 }

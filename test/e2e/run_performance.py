@@ -11,15 +11,68 @@ import signal
 import sys
 import tempfile
 import threading
+import uuid
 
 from candidate import checkout, load_sample
 from cp_evidence import audit_harness_runtime, audit_samples, exceeded_sample
 from performance import run as edge_load
 from performance_ledger import preserve_first_failure, previous_receipt, write_receipt
-from process import MeasurementFailure, check, output
+from process import MeasurementFailure, check, command, output, write
 from revision_image import REPO, build
-from run import Suite, command, interrupt, write
-from vm import cp_outage, first_deploy_samples, install_samples
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "lab"))
+from lab_resources import KUBECONFIG
+
+
+class Suite:
+    """One profile's scratch space, labelled run ID and lab environment."""
+
+    def __init__(self, evidence, scratch):
+        self.evidence = evidence
+        self.scratch = scratch
+        self.binaries = scratch / "bin"
+        self.binaries.mkdir()
+        self.run_id = "cn-r6c-" + uuid.uuid4().hex
+        self.env = dict(os.environ, CODENAME_IR0_GATE_ID=self.run_id, TESTCONTAINERS_RYUK_DISABLED="true",
+                        KUBECONFIG=KUBECONFIG, CODENAME_TEST_POSTGRES="1", CODENAME_TEST_DIND="1",
+                        CODENAME_TEST_K3S="1")
+
+    def go(self, name, tests, *packages, tags="integration", timeout=300):
+        """Run the named tests with JSON output; every one must pass."""
+        log = self.evidence / f"{name}.test.jsonl"
+        argv = ["go", "test", f"-tags={tags}", "-json", "-count=1", f"-timeout={timeout}s",
+                "-run", "^(" + "|".join(tests) + ")$", *packages]
+        code = command(argv, self.env, log, timeout=timeout + 90)
+        passed, skipped, failed, reasons = set(), set(), set(), []
+        for event in test_events(log):
+            if event["Action"] == "pass" and event.get("Test"):
+                passed.add(event["Test"])
+            elif event["Action"] == "fail" and event.get("Test"):
+                failed.add(event["Test"])
+            elif event["Action"] == "output" and "QR-11 " in event.get("Output", ""):
+                reasons.append(event["Output"].strip())
+            elif event["Action"] == "skip":
+                skipped.add(event.get("Test", event.get("Package")))
+        missing = set(tests) - passed - failed - skipped
+        check(not code and not missing and not skipped,
+              f"종료 {code}, 실패 {sorted(failed)}, 누락 {sorted(missing)}, skip {sorted(skipped)}"
+              + (f" · {'; '.join(reasons)}" if reasons else f" · {log.name}"))
+        return {"log": log.name, "tests": sorted(passed)}
+
+    def box(self, name):
+        path = self.scratch / name
+        path.mkdir(mode=0o700)
+        return path
+
+    def docker_residue(self):
+        label = f"label=codename.example/ir0-gate={self.run_id}"
+        return {kind: len(output(["docker", *args, "--filter", label], timeout=30).stdout.splitlines())
+                for kind, args in {"containers": ("ps", "-aq"), "networks": ("network", "ls", "-q"),
+                                   "volumes": ("volume", "ls", "-q")}.items()}
+
+
+def interrupt(signum, _frame):
+    raise SystemExit(128 + signum)
 
 
 def go_report(suite, name, tests, package, result, *, assertion_qr=None, **options):
@@ -103,8 +156,6 @@ PROFILES = {
     "k3s-gateway": {"QR-04": "unmeasured"},
     "k3s-ingress": {"QR-04": "unmeasured"},
     "mixed": {"QR-12": "unmeasured"},
-    "onboarding": {"QR-10": "vm-candidate"},
-    "outage": {"QR-06": "vm-candidate"},
 }
 
 
@@ -120,7 +171,7 @@ def measure(profile, suite, result):
         go_report(suite, "dind", ("TestDinDRollout",), "./test/integration/rollout", result)
     elif profile == "cp":
         result.update(log="rss.test.jsonl", scope="cp-idle-rss")
-        goose = output(["./scripts/ci/install-tool", "goose"], timeout=120).stdout.decode().strip()
+        goose = output(["./scripts/lab/install-tool", "goose"], timeout=120).stdout.decode().strip()
         installed = suite.scratch / "goose"
         shutil.copyfile(goose, installed)
         installed.chmod(0o700)
@@ -165,16 +216,6 @@ def measure(profile, suite, result):
         env = dict(suite.env, CODENAME_TEST_MIXED="1")
         check(command(["test/integration/kubernetes/run.sh", "isolated", "gateway"], env, log, timeout=300) == 0,
               "혼합·합성 진단 실패")
-    elif profile == "onboarding":
-        driver = os.getenv("CODENAME_E2E_VM_INSTALL_DRIVER")
-        check(driver, "새 참조 VM을 제공할 CODENAME_E2E_VM_INSTALL_DRIVER가 필요")
-        result["install"], result["first_deploy"] = {}, {}
-        install_samples(driver, result["install"])
-        first_deploy_samples(driver, result["first_deploy"])
-    elif profile == "outage":
-        driver = os.getenv("CODENAME_E2E_VM_INSTALL_DRIVER")
-        check(driver, "CP 장애 시험용 CODENAME_E2E_VM_INSTALL_DRIVER가 필요")
-        cp_outage(driver, result)
     else:
         raise ValueError(f"지원하지 않는 프로필 {profile}")
 

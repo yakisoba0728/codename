@@ -73,7 +73,7 @@ func readGatewayConfig() (GatewayConfig, error) {
 	if err != nil {
 		return GatewayConfig{}, err
 	}
-	config.LogSocket, err = routeRoleEndpoint("CODENAME_LOG_INTAKE_SOCKET", "CODENAME_LOG_WORKER_UID")
+	config.LogSocket, err = logIntakeEndpoint("CODENAME_LOG_WORKER_UID", "CODENAME_WORKER_UID")
 	return config, err
 }
 
@@ -226,8 +226,7 @@ func (c gatewaySessionClient) AwaitAck(ctx context.Context, peer gateway.Peer, s
 			return nil, err
 		}
 		if !out.Pending {
-			ack := new(agentwire.ReceiptAck)
-			return ack, agentwire.Decode(out.Frame, ack)
+			return decodeReceiptAck(out.Frame, scope, sequence)
 		}
 		select {
 		case <-tick.C:

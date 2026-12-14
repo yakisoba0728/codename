@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,41 @@ func TestR4ProductDockerLifecycle(t *testing.T) {
 	f.assertR4UnknownShift(edge, work.ID(held.Metadata.Uid).String(), placement, firstRev.String())
 }
 
+func TestR4ProductRestartAcrossRevisions(t *testing.T) {
+	f, _, engine, first, second := startR4DockerRollout(t, false)
+	api, intake, key := f.startR4REST(first, second)
+	app := api.declareApplication("r4-docker-ordinals", 2)
+	appID := work.ID(app.Metadata.Uid).String()
+	path := r4RESTEnv + "/applications/" + appID
+	f.seedR4EdgeRoute(appID, r4EdgeRoute, r4EdgeHost)
+	var placement string
+	f.query("SELECT id::text FROM placements WHERE application_id=$1", &placement, appID)
+	for i, image := range []work.Digest{first, second} {
+		api.call(http.MethodGet, path, nil, "", http.StatusOK, &app)
+		deployed, revision := api.deploy(app, intake, key, image)
+		release := work.ID(deployed.Metadata.Uid).String()
+		f.waitR4Rollout(release)
+		f.assertR4Serving(engine, appID, placement, release, revision.String(), image)
+		checkInstance := func(want string) {
+			t.Helper()
+			var ordinal string
+			f.query("SELECT applied_restart_ordinal::text FROM release_target_states WHERE release_id=$1", &ordinal, release)
+			items := r4WorkloadContainers(t, engine)
+			if ordinal != want || len(items) != 1 || items[0].Labels["codename.example/revision"] != revision.String() ||
+				items[0].Labels["codename.example/instance"] != want || items[0].State != container.StateRunning {
+				t.Fatalf("revision %s, want instance %s, DB ordinal %s, running workloads %d", revision, want, ordinal, len(items))
+			}
+		}
+		checkInstance("0")
+		api.call(http.MethodGet, path, nil, "", http.StatusOK, &app)
+		restart := api.apply(api.plan(path+"/restart/plan", r2Config{
+			"baseGeneration": app.Metadata.Generation, "placementRef": placement,
+		}))
+		f.waitR4Rollout(work.ID(restart.Metadata.Uid).String())
+		checkInstance(strconv.Itoa(i + 1))
+	}
+}
+
 func startR4DockerRollout(t *testing.T, configuredEdge bool) (*r2Fixture, r4Edge, *client.Client, work.Digest, work.Digest) {
 	t.Helper()
 	return startR4DockerFixture(t, configuredEdge, false)
@@ -150,11 +186,24 @@ func startR4DockerImages(t *testing.T, configuredEdge, directRoute bool, extra .
 	f.removeSeedR4Slot()
 	f.startRolesWithWorker(r2Config{"ReleaseRollouts": true}, nil)
 	edge := f.startR4Edge(labs[0], configuredEdge)
-	f.startR2Agent(r2Config{
+	workload := r2Config{
 		"role": "workload", "runtime": "docker", "installationId": r2Installation, "targetId": r2Target, "agentId": r2Agent,
 		"dockerSocket": strings.TrimPrefix(nodes[0].engine.DaemonHost(), "unix://"),
 		"dockerUplink": r2Config{"address": edge.workload, "peers": []string{edge.peer}, "image": fixtureRepo + "@sha256:" + first.String()},
-	}, false)
+	}
+	stop := f.startR2Agent(workload, false)
+	f.restartWorkload = func() {
+		var before string
+		f.query("SELECT active_session_id::text FROM agent_progress_checkpoints WHERE agent_id=$1", &before, r2Agent)
+		stop()
+		stop = f.startR2Agent(workload, false)
+		f.wait("workload agent reopened its journal and renewed its Docker session", func() bool {
+			var connected bool
+			f.query(`SELECT EXISTS (SELECT FROM agent_progress_checkpoints WHERE agent_id=$1
+AND active_session_id::text<>$2 AND docker_workload_lease_until>statement_timestamp())`, &connected, r2Agent, before)
+			return connected
+		})
+	}
 	engine := nodes[0].engine
 	f.wait("the rollout target has a Docker workload lease", func() bool {
 		var leased bool

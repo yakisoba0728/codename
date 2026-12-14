@@ -61,9 +61,18 @@ func commitLogPage(ctx context.Context, tx pgx.Tx, page ports.LogPage) error {
 		return errcode.REQ006
 	}
 	if len(page.Entries) == 0 {
-		_, err = tx.Exec(ctx, `INSERT INTO log_gaps
+		// The spool can evict more entries while a gap is in flight. Keep
+		// consecutive losses together so the history reader can associate
+		// the gap with the logs immediately before and after it. The offset
+		// row above serializes commits for this epoch.
+		_, err = tx.Exec(ctx, `WITH extended AS (
+			UPDATE log_gaps SET end_offset=$5, observed_at=now()
+			WHERE org_id=$1 AND agent_id=$2 AND spool_epoch=$3 AND end_offset=$4 AND reason=$6
+			RETURNING 1
+		) INSERT INTO log_gaps
 			(org_id, agent_id, spool_epoch, start_offset, end_offset, reason, observed_at)
-			VALUES ($1, $2, $3, $4, $5, $6, now())`, org, agent, epoch, current, page.End, page.GapReason)
+			SELECT $1, $2, $3, $4, $5, $6, now() WHERE NOT EXISTS (SELECT FROM extended)`,
+			org, agent, epoch, current, page.End, page.GapReason)
 	} else {
 		err = insertLogLines(ctx, tx, page, current)
 	}

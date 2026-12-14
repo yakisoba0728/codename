@@ -146,6 +146,8 @@ message Heartbeat {
   repeated ObservationWatermark observation_watermarks = 8;
   // 갱신 후보의 확인 Heartbeat에만 넣는 준비 응답의 64바이트 서명이다.
   bytes renewal_lease_signature = 9;
+  // server-metrics-v1을 협상한 서버만 보낸다. 서명 범위에 포함된다.
+  ServerMetrics server_metrics = 10;
 }
 
 message Observation {
@@ -496,4 +498,12 @@ enum LogGapReason {
   LOG_GAP_REASON_SPOOL_LIMIT = 1;
   LOG_GAP_REASON_RETENTION = 2;
   LOG_GAP_REASON_STORAGE_FAILURE = 3;
+}
+
+// 측정에 실패한 값은 생략하며 측정된 0과 구별한다.
+message ServerMetrics {
+  google.protobuf.Timestamp observed_at = 1;
+  optional int64 cpu_millicores = 2;
+  optional int64 memory_bytes = 3;
+  optional int64 disk_bytes = 4;
 }

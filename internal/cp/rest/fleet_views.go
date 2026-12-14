@@ -3,6 +3,7 @@ package rest
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
@@ -47,6 +48,13 @@ func fleetCapabilities(raw json.RawMessage) *map[string]server.Capability {
 	return &values
 }
 
+func fleetMetric(v *int64) *int {
+	if v == nil || *v < 0 || *v > math.MaxInt {
+		return nil
+	}
+	return new(int(*v))
+}
+
 func fleetServerView(scope ports.TenantScope, row ports.FleetServer) server.Server {
 	meta := fleetMetadata(scope, row.FleetObject, row.LastSeen)
 	meta.Labels = fleetLabels(row.Labels)
@@ -61,13 +69,29 @@ func fleetServerView(scope ports.TenantScope, row ports.FleetServer) server.Serv
 		spec.Roles = append(spec.Roles, server.AgentRole(role))
 	}
 	status := &server.ServerStatus{Phase: server.CommonPhaseUnknown, Conditions: []server.Condition{}, LastSeenAt: row.LastSeen}
-	if row.Decommissioned != nil {
+	switch {
+	case row.Decommissioned != nil:
 		status.Phase = server.CommonPhaseDecommissioned
 		meta.UpdatedAt = *row.Decommissioned
-	} else if row.IsolationDegraded {
-		status.Phase = server.CommonPhaseDegraded
+	case row.Connection == ports.FleetConnectionPending:
+		status.Phase = server.CommonPhasePending
+	case row.Connection == ports.FleetConnectionLost:
+		status.Phase = server.CommonPhaseLost
+	case row.Connection == ports.FleetConnectionConnected:
+		status.Phase = server.CommonPhaseReady
+		if m := row.Metrics; m != nil {
+			status.Metrics = &server.ResourceMetrics{ObservedAt: m.ObservedAt, CpuMillicores: fleetMetric(m.CPUMillicores),
+				MemoryBytes: fleetMetric(m.MemoryBytes), DiskBytes: fleetMetric(m.DiskBytes)}
+		}
+	}
+	if row.Decommissioned == nil && row.IsolationDegraded {
+		if status.Phase == server.CommonPhaseReady || status.Phase == server.CommonPhaseUnknown {
+			status.Phase = server.CommonPhaseDegraded
+		}
+		// A heartbeat changes lastSeenAt but does not change isolation.
 		status.Conditions = append(status.Conditions, server.Condition{
-			Type: "IsolationDegraded", Status: "True", Reason: "IsolationRulesUnsatisfied", LastTransitionTime: meta.UpdatedAt,
+			Type: "IsolationDegraded", Status: "True", Reason: "IsolationRulesUnsatisfied",
+			LastTransitionTime: fleetMetadata(scope, row.FleetObject, nil).UpdatedAt,
 		})
 	}
 	return server.Server{ApiVersion: server.CodenameExamplev1alpha1, Kind: "Server", Metadata: meta, Spec: spec, Status: status}

@@ -107,13 +107,19 @@ func (e *Executor) replicaReady(ctx context.Context, item container.InspectRespo
 	return replica.Running && e.probeRevision(ctx, item, replica, health)
 }
 
-func (e *Executor) ready(ctx context.Context, replica runtime.DockerReplica) bool {
+func (e *Executor) ready(ctx context.Context, replica runtime.DockerReplica, health runtime.BackendHealth) bool {
 	if e.readiness == nil {
 		return false
 	}
+	if health.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, health.Timeout)
+		defer cancel()
+	}
 	evidence, err := e.readiness(ctx, replica)
-	return err == nil && evidence.Revision == replica.RevisionID &&
-		evidence.Reachable && evidence.TLSValid && evidence.StatusCode >= 200 && evidence.StatusCode < 500
+	minimum, maximum := readinessStatusRange(health)
+	return err == nil && ctx.Err() == nil && evidence.Revision == replica.RevisionID &&
+		evidence.Reachable && evidence.TLSValid && evidence.StatusCode >= int(minimum) && evidence.StatusCode <= int(maximum)
 }
 
 func (e *Executor) applied(ctx context.Context, root *os.Root, resource work.ID) (runtime.AppliedResource, error) {
@@ -175,7 +181,7 @@ func observedReplica(resource work.ID, item container.InspectResponse) (runtime.
 		InstanceID: item.ID, PlacementID: placement, Slot: uint32(slot),
 		Resource:   work.ResourceRef{ID: resource, Generation: work.Generation(generation), Fence: work.ResourceFence(fence)},
 		RevisionID: revision, RestartOrdinal: ordinal, ImageDigest: work.Digest(digest), SpecDigest: work.Digest(spec), Port: uint16(port),
-		Running: item.State.Status == container.StateRunning,
+		Running: runningWorkload(item.State),
 	}
 	if replica.Running && item.NetworkSettings != nil && len(item.NetworkSettings.Networks) == 1 {
 		for _, endpoint := range item.NetworkSettings.Networks {

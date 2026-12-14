@@ -121,13 +121,17 @@ func (m *Migrations) InstallQueueAccess(ctx context.Context, installation work.I
 // Applied counts goose's records of each applied migration version. A
 // database that goose never migrated has none.
 func (m *Migrations) Applied(ctx context.Context) (map[int64]int, error) {
+	return appliedMigrations(ctx, m.conn)
+}
+
+func appliedMigrations(ctx context.Context, db databaseCatalog) (map[int64]int, error) {
 	applied := map[int64]int{}
 	var exists bool
-	err := m.conn.QueryRow(ctx, "SELECT to_regclass('codename_migrations.goose_db_version') IS NOT NULL").Scan(&exists)
+	err := db.QueryRow(ctx, "SELECT to_regclass('codename_migrations.goose_db_version') IS NOT NULL").Scan(&exists)
 	if err != nil || !exists {
 		return applied, databaseError("could not read the migration history", err)
 	}
-	rows, err := m.conn.Query(ctx, `SELECT version_id, count(*)::int FROM codename_migrations.goose_db_version
+	rows, err := db.Query(ctx, `SELECT version_id, count(*)::int FROM codename_migrations.goose_db_version
 WHERE version_id > 0 AND is_applied GROUP BY version_id`)
 	if err != nil {
 		return nil, databaseError("could not read the migration history", err)

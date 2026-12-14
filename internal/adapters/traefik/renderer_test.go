@@ -39,9 +39,19 @@ func verified(t *testing.T, intent runtime.RouteIntent, kind work.ActionKind) ru
 
 func verifiedStep(t *testing.T, intent runtime.RouteIntent, kind work.ActionKind, step work.StepNumber) runtime.VerifiedEnvelope {
 	t.Helper()
+	return verifiedAction(t, action{kind, intent}, step)
+}
+
+func verifiedRemoval(t *testing.T, intent runtime.RouteIntent, step work.StepNumber) runtime.VerifiedEnvelope {
+	t.Helper()
+	return verifiedAction(t, work.EdgeRouteAction{Intent: intent, Profile: "edge", Remove: true}, step)
+}
+
+func verifiedAction(t *testing.T, a work.TypedAction, step work.StepNumber) runtime.VerifiedEnvelope {
+	t.Helper()
 	key := runtime.WorkKey{Step: step, InstallationID: work.ID{1}, OrganizationID: work.ID{2}, OperationID: work.ID{4}, TargetID: work.ID{3}}
 	target := runtime.TargetRef{Kind: work.RuntimeDocker, TargetID: key.TargetID, AgentID: work.ID{5}}
-	envelope, err := runtime.BindVerifiedEnvelope(key, target, action{kind, intent}, work.Digest{1})
+	envelope, err := runtime.BindVerifiedEnvelope(key, target, a, work.Digest{1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,9 +560,7 @@ func TestHealthRefreshPreservesRouteRemoval(t *testing.T) {
 	}
 	removal := fixtureIntent(2, "10.2.0.1")
 	removal.Backends = nil
-	f.renderer.mu.Lock()
-	_, err := f.renderer.removeRoute(t.Context(), removal)
-	f.renderer.mu.Unlock()
+	_, err := f.renderer.Remove(t.Context(), verifiedRemoval(t, removal, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,5 +569,106 @@ func TestHealthRefreshPreservesRouteRemoval(t *testing.T) {
 	}
 	if _, err := f.renderer.root.Lstat(activePath(removal.Resource)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("removed route has an active file: %v", err)
+	}
+}
+
+func TestDiscardExposureCandidateInSameGeneration(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	candidate := fixtureIntent(2, "10.2.0.1")
+	candidate.Resource.Fence = 2*8 + 2
+	prepared := f.prepare(t, runtime.LastKnownRoute{}, candidate)
+	publish := verifiedAction(t, work.EdgeRouteAction{Intent: candidate, Profile: "edge"}, 2)
+	if _, err := f.renderer.Apply(ctx, publish, prepared); err != nil {
+		t.Fatal(err)
+	}
+	discard := candidate
+	discard.Backends = nil
+	discard.Resource.Fence = 2*8 + 4
+	assertTransitionPreserved(t, f.renderer, candidate.Resource, func() {
+		for _, tc := range []struct {
+			generation work.Generation
+			fence      work.ResourceFence
+			step       work.StepNumber
+		}{{2, 19, 3}, {2, 18, 4}, {2, 17, 4}, {1, 20, 4}} {
+			stale := discard
+			stale.Resource.Generation, stale.Resource.Fence = tc.generation, tc.fence
+			if _, err := f.renderer.Remove(ctx, verifiedRemoval(t, stale, tc.step)); !errors.Is(err, ErrRoute) {
+				t.Fatalf("unexpected removal for %+v: %v", tc, err)
+			}
+		}
+	})
+	envelope := verifiedRemoval(t, discard, 4)
+	receipt, err := f.renderer.Remove(ctx, envelope)
+	if err != nil || receipt.Resource != discard.Resource || receipt.AppliedAt.IsZero() {
+		t.Fatalf("discard receipt = %+v, err = %v", receipt, err)
+	}
+	if _, err := f.renderer.root.Lstat(activePath(candidate.Resource)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("discarded candidate still active: %v", err)
+	}
+	if got, err := f.renderer.Remove(ctx, envelope); err != nil || got != receipt {
+		t.Fatalf("replayed discard = %+v, err = %v", got, err)
+	}
+	retry := f.prepare(t, knownHandleForRemoval(t, f.renderer, discard.Resource), candidate)
+	if _, err := f.renderer.Apply(ctx, publish, retry); !errors.Is(err, ErrRoute) {
+		t.Fatalf("discarded candidate was republished: %v", err)
+	}
+}
+
+func TestDiscardAfterEarlierRemovalAdvancesTombstone(t *testing.T) {
+	f := newFixture(t)
+	first := fixtureIntent(2, "10.2.0.1")
+	first.Backends = nil
+	first.Resource.Fence = 2*8 + 3
+	if _, err := f.renderer.Remove(t.Context(), verifiedRemoval(t, first, 3)); err != nil {
+		t.Fatal(err)
+	}
+	next := first
+	next.Resource.Generation, next.Resource.Fence = 3, 3*8+4
+	if _, err := f.renderer.Remove(t.Context(), verifiedRemoval(t, next, 4)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.renderer.Remove(t.Context(), verifiedRemoval(t, first, 3)); !errors.Is(err, ErrRoute) {
+		t.Fatalf("obsolete retirement accepted after discard: %v", err)
+	}
+	knownHandleForRemoval(t, f.renderer, next.Resource)
+}
+
+func knownHandleForRemoval(t *testing.T, renderer *Renderer, ref runtime.ResourceRef) runtime.LastKnownRoute {
+	t.Helper()
+	last, err := renderer.LastKnownRoute(t.Context(), ref.ID)
+	if err != nil || last.Resource != ref {
+		t.Fatalf("last removal = %+v, err = %v", last, err)
+	}
+	return last
+}
+
+func TestRemoveRetriesRecoveryWithoutRestart(t *testing.T) {
+	f := newFixture(t)
+	first := fixtureIntent(1, "10.2.0.1")
+	prepared := f.prepare(t, runtime.LastKnownRoute{}, first)
+	if _, err := f.apply(t, prepared, first); err != nil {
+		t.Fatal(err)
+	}
+	remove := fixtureIntent(2, "10.2.0.1")
+	remove.Backends = nil
+	envelope := verifiedRemoval(t, remove, 1)
+	attempt := func() error {
+		_, err := f.renderer.Remove(t.Context(), envelope)
+		return err
+	}
+	f.renderer.probe = func(context.Context, runtime.ApprovedHostname) (ProbeResponse, error) {
+		return ProbeResponse{}, errors.New("edge unreachable")
+	}
+	for i := range 2 {
+		if err := attempt(); !errors.Is(err, ErrRollback) || !f.renderer.recoveryRequired {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	f.renderer.probe = f.probe
+	for i := range 2 {
+		if err := attempt(); err != nil || f.renderer.recoveryRequired {
+			t.Fatalf("recovered removal %d: %v", i, err)
+		}
 	}
 }

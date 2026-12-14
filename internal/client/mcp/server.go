@@ -52,11 +52,17 @@ func ServeStdioWithBudget(ctx context.Context, spec io.Reader, api *openapi.Clie
 }
 
 func newServer(ctx context.Context, spec io.Reader, api *openapi.ClientWithResponses, toolsets []string, budget int) (*mcpsdk.Server, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	tools, problemSchema, err := loadCatalog(spec, toolsets)
 	if err != nil {
 		return nil, err
 	}
 	grant, err := fetchToolGrant(ctx, api)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +98,7 @@ func newServer(ctx context.Context, spec io.Reader, api *openapi.ClientWithRespo
 				ReadOnlyHint:    t.Risk == "read",
 				DestructiveHint: new(t.Risk != "read"),
 			},
-		}, t.handler(api, problemSchema, scope))
+		}, t.handler(ctx, api, problemSchema, scope))
 	}
 	return server, nil
 }
@@ -116,8 +122,11 @@ func internalError() *jsonrpc.Error {
 	return &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: errTransport.Error()}
 }
 
-func (t tool) handler(api *openapi.ClientWithResponses, problem *jsonschema.Resolved, scope planScope) mcpsdk.ToolHandler {
+func (t tool) handler(session context.Context, api *openapi.ClientWithResponses, problem *jsonschema.Resolved, scope planScope) mcpsdk.ToolHandler {
 	return func(ctx context.Context, req *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+		if ctx.Err() != nil || session.Err() != nil {
+			return nil, internalError()
+		}
 		raw := req.Params.Arguments
 		if len(raw) == 0 {
 			raw = json.RawMessage("{}")
@@ -128,8 +137,15 @@ func (t tool) handler(api *openapi.ClientWithResponses, problem *jsonschema.Reso
 		}
 		ctx, cancel := context.WithTimeout(ctx, restTimeout)
 		defer cancel()
+		// The SDK detaches stdio requests from Run's context and waits for
+		// active handlers on shutdown. Keep peer cancellation and link both.
+		stop := context.AfterFunc(session, cancel)
+		defer stop()
 		if result, err := scope.check(ctx, api, args, t.Risk == "read", problem); result != nil || err != nil {
 			return result, err
+		}
+		if ctx.Err() != nil || session.Err() != nil {
+			return nil, internalError()
 		}
 		response, err := t.call(ctx, api, raw)
 		if errors.Is(err, errInvalidInput) {

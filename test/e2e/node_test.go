@@ -206,6 +206,9 @@ func (s *fullStack) layoutNode(t *testing.T, name string, daemon testkit.DinDNod
 		"CAFingerprint": grant.ca, "Journal": filepath.Join(dir, "journal.db"), "TrustGeneration": 1,
 		"SigningKeyID": stackSigningKey, "SigningPublicKey": hex.EncodeToString(s.workKey),
 		"EnrollmentAddress": grant.address, "ReturnDirectory": filepath.Join(dir, "state")}
+	if s.workloadLogBytes != 0 {
+		session["WorkloadLogBytes"] = s.workloadLogBytes
+	}
 	encoded, err := json.Marshal(session)
 	require(t, err)
 	require(t, os.WriteFile(filepath.Join(dir, "session.json"), encoded, 0o600))

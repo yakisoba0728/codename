@@ -96,7 +96,8 @@ func (s runtimeSessionConfig) bind(ctx context.Context, config RuntimeConfig, co
 	if err != nil {
 		return components, err
 	}
-	components.session = &configuredSession{config: s, runner: runner, pins: pins, returning: returning, pulls: pulls}
+	components.session = &configuredSession{config: s, runner: runner, pins: pins, returning: returning, pulls: pulls,
+		workloads: base.workloadLogs, journal: local, journalPath: config.JournalPath}
 	if returning != nil {
 		components.session.rebind = func(ctx context.Context) (RuntimeComponents, error) {
 			return configured.bind(ctx, config, base)
@@ -128,7 +129,7 @@ func (s runtimeSessionConfig) bindRuntimeExecutor(runner *session.Session, confi
 		runner.Actions[work.ActionApplyRoute] = workcodec.EdgeRouteRequirement()
 	}
 	if config.Role == work.RoleClusterConnector {
-		runner.Compatibility.Capabilities = append(runner.Compatibility.Capabilities, work.CapabilityRestart)
+		runner.Compatibility.Capabilities = append(runner.Compatibility.Capabilities, work.CapabilityRestart, work.CapabilityKubernetesReplicas)
 		if config.Kubernetes != nil && kubernetesGatewayRoutes(config.Kubernetes.Routing).Accepts() {
 			runner.Compatibility.Capabilities = append(runner.Compatibility.Capabilities, workcodec.KubernetesGatewayRouteCapability,
 				workcodec.RouteServingCertificateCapability)
@@ -247,11 +248,14 @@ func configureClusterVerification(runner *session.Session, config RuntimeConfig,
 }
 
 type configuredSession struct {
-	config  runtimeSessionConfig
-	runner  session.Session
-	pins    sessionPins
-	reports runtimeReportSource
-	pulls   *imagePullRuntime
+	config      runtimeSessionConfig
+	runner      session.Session
+	pins        sessionPins
+	reports     runtimeReportSource
+	pulls       *imagePullRuntime
+	workloads   *workloadLogSources
+	journal     *journal.Journal
+	journalPath string
 	// returning proves the node's return once its certificate expired, and rebind binds
 	// the session to what the return issued (D-028 5항). Both are nil without a return.
 	returning *sessionConfig
@@ -264,12 +268,14 @@ func (s *configuredSession) run(ctx context.Context, gateway string) error {
 		return err
 	}
 	defer release()
+	logs, stop := current.workloads.start(ctx, current.journal, current.journalPath)
+	defer stop()
 	return defaultReconnect.run(ctx, func(ctx context.Context, attempt int) error {
 		identity := current.pins.identity
 		if attempt > 0 {
 			identity = current.installedIdentity()
 		}
-		return current.connect(ctx, gateway, identity)
+		return current.connect(ctx, gateway, identity, logs)
 	})
 }
 
@@ -320,7 +326,7 @@ func (p reconnectPolicy) run(ctx context.Context, connect func(context.Context, 
 	}
 }
 
-func (s *configuredSession) connect(ctx context.Context, gateway string, identity tls.Certificate) error {
+func (s *configuredSession) connect(ctx context.Context, gateway string, identity tls.Certificate, logs *workloadLogManager) error {
 	pins := s.pins
 	renewal := sessionConfig{Certificate: s.config.CertificateFile,
 		EnrollmentGeneration: s.config.EnrollmentGeneration, TrustGeneration: s.config.TrustGeneration}
@@ -338,6 +344,9 @@ func (s *configuredSession) connect(ctx context.Context, gateway string, identit
 		runner.RequireWorkLease = replacement
 		if s.reports.executor != nil {
 			runner.Reports = s.reports.start(ctx)
+		}
+		if logs != nil {
+			runner.ReplayLogs = workloadReplay(client, logs, nil)
 		}
 		return runner.Run(ctx)
 	})

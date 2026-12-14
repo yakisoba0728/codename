@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/codename-dev/codename/internal/cp/rest/internal/representation"
 	"github.com/codename-dev/codename/internal/domain/plans"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/model"
@@ -108,7 +109,7 @@ func (s PlanOperations) Apply(ctx context.Context, actor ports.Principal, sessio
 	if err != nil {
 		return nil, errcode.New(errcode.PLATFORM002, err)
 	}
-	body, err := operationView(record)
+	body, err := representation.ReleaseOperation(record, ports.RequestIDFromContext(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -248,9 +249,11 @@ func (s PlanOperations) PlanTransitionAdoption(ctx context.Context, actor ports.
 	return server.PlanAdoptOperationTransition201JSONResponse{PlanCreatedJSONResponse: response}, nil
 }
 
+// planApprovalRequirements lists what the plan still needs before it can be applied. An awaiting plan always needs
+// another person's approval, including a person's own held skip or rollback, which the domain sends for approval.
 func planApprovalRequirements(plan model.ChangePlan, human bool) []server.ApprovalRequirement {
 	approvals := []server.ApprovalRequirement{}
-	if !human && plan.Phase == model.PlanAwaitingApproval {
+	if plan.Phase == model.PlanAwaitingApproval {
 		approvals = append(approvals, server.ApprovalRequirement{Count: 1, Kind: "person"})
 	}
 	if human && plan.Action == model.PlanTransitionAdoption && plan.Phase == model.PlanReady {

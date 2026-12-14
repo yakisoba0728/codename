@@ -41,7 +41,6 @@ func (c productConfig) configuredProductWorker(dsn string) (WorkerConfig, produc
 		{"CODENAME_TAILNET_CLAIM_SOCKET", "CODENAME_TAILNET_CLAIM_API_UID", &cfg.TailnetClaim},
 		{edgeWorkSocketEnv, "CODENAME_EDGE_WORK_GATEWAY_UID", &cfg.EdgeRelay},
 		{routeCompletionSocketEnv, "CODENAME_ROUTE_COMPLETION_API_UID", &cfg.RouteCompletion},
-		{"CODENAME_LOG_INTAKE_SOCKET", "CODENAME_LOG_GATEWAY_UID", &cfg.LogIntake},
 	} {
 		endpoint, err := routeRoleEndpoint(item.path, item.peer)
 		if err != nil {
@@ -49,10 +48,15 @@ func (c productConfig) configuredProductWorker(dsn string) (WorkerConfig, produc
 		}
 		*item.target = endpoint
 	}
+	intake, err := logIntakeEndpoint("CODENAME_LOG_GATEWAY_UID", "CODENAME_GATEWAY_UID")
+	if err != nil {
+		return cfg, services, errors.New("invalid worker endpoint CODENAME_LOG_INTAKE_SOCKET")
+	}
+	cfg.LogIntake = intake
 	if err := services.configureEdge(&cfg, c.EdgeRelay); err != nil {
 		return cfg, services, err
 	}
-	err := c.configureOCISupply(&cfg, &services)
+	err = c.configureOCISupply(&cfg, &services)
 	return cfg, services, err
 }
 

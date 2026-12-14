@@ -114,6 +114,10 @@ func RunWorker(ctx context.Context, config WorkerConfig, deps WorkerDependencies
 
 func runWorkerSession(ctx context.Context, config WorkerConfig, deps WorkerDependencies, store *postgres.Store,
 	keys *workerSecretKeys, principal ports.Principal, signer cpipc.StepSigner) error {
+	signer = dispatchSigner{next: signer, check: store.CheckRunningOperation}
+	if deps.edgeSigner != nil {
+		deps.edgeSigner = dispatchSigner{next: deps.edgeSigner, check: store.CheckRunningOperation}
+	}
 	var connector *signedConnectors
 	var err error
 	if deps.productWorker != nil {
@@ -143,6 +147,8 @@ func runWorkerSession(ctx context.Context, config WorkerConfig, deps WorkerDepen
 			return err
 		}
 	}
+	notifications := OperationNotifications{Store: store, Installation: config.Installation, Egress: egress.New(), Keys: keys.current.Load}
+	riverConfig.NotificationHandler = notifications.Deliver
 	dispatcher, err := queue.NewRiver(store.QueuePool(), store.DispatchBinder, riverConfig)
 	if err != nil {
 		return err
@@ -155,7 +161,8 @@ func runWorkerSession(ctx context.Context, config WorkerConfig, deps WorkerDepen
 		return err
 	}
 	handle = (NotificationTests{Store: store, Holder: ports.ID(config.Principal),
-		Egress: egress.New(), Credential: deps.NotificationCredential, Next: handle}).Handle
+		Egress: notifications.Egress, Credential: deps.NotificationCredential, Next: handle,
+		Installation: config.Installation, Keys: keys.current.Load}).Handle
 	processor := operations.ReceiptProcessor{Inbox: store, Verifier: deps.Verifier, Inventory: ProcessRuntimeReportFrame}
 	if deps.Verifier == nil {
 		processor.VerifyInTx = verifyNodeReceipt
@@ -307,17 +314,18 @@ func runWithLogIntake(ctx context.Context, config WorkerConfig, deps WorkerDepen
 	}
 	var commit cpipc.LogHandler
 	var pull cpipc.LogGrantPull
-	if len(config.LogSources) > 0 {
+	if deps.LogGrants != nil {
+		if len(config.LogSources) > 0 {
+			return cpipc.ErrConfig
+		}
+		commit = workerLogHandler(config.Installation, deps.LogGrants, store)
+	} else {
+		// The intake grants the Docker workload sources placed on each agent; fixed sources are optional.
 		transfer, err := configureLogTransfer(config, deps, store)
 		if err != nil {
 			return err
 		}
-		commit, pull, err = WorkerLogHandlers(store, config.Installation, config.LogSources, transfer.sessions, transfer.sign)
-		if err != nil {
-			return err
-		}
-	} else if deps.LogGrants != nil {
-		commit = workerLogHandler(config.Installation, deps.LogGrants, store)
+		commit, pull = workerLogHandler(config.Installation, transfer.grant, store), transfer.pull
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

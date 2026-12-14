@@ -4,6 +4,10 @@
 
 알파 `codename`은 관리 API를 그대로 호출하는 사람·자동화용 CLI다. AI 클라이언트가 쓰는 로컬 서버는 [MCP 사용법](mcp.md#실행)을 본다.
 
+새 환경에서는 [컨트롤 플레인 설치](control-plane-install.md), [첫 관리자 등록](first-admin.md)과 [노드 설치](node-install.md)를 먼저 진행한다. [첫 OCI 앱 배포](first-deployment.md)에서 선언부터 롤백까지 따라 할 수 있다.
+운영 중에는 [복구 리허설과 전환](recovery.md), [서버 상태와 자원 관측](fleet-observability.md), [앱 로그](workload-logs.md), [운영 알림](operation-notifications.md), [로컬 진단](local-diagnostics.md), [오류 코드별 조치](problems.md), [작업 목록과 디스패처 실측](research/backend-scaling.md)을 참고한다.
+설치·업그레이드 순서와 제약은 [백엔드 통합판 운영 준비](research/backend-integration.md), 조사 시점의 현황과 후속 제안은 [백엔드 기능 비교와 확장 순서](research/backend-capability-research.md)에 정리했다.
+
 ## 연결 설정
 
 설정 우선순위는 플래그 > `CODENAME_*` 환경 변수 > 저장 컨텍스트 > 기본값이다.
@@ -36,6 +40,8 @@ $ export LANG=ko_KR.UTF-8
 파일은 소유자 전용(0600)이어야 하고 디렉터리는 그룹·다른 사용자가 쓸 수 없어야 한다.
 `codename context list`, `codename context show`, `codename context use <이름>`으로 확인하고 전환한다.
 `codename context credential set`은 `credentialRef`가 있는 선택 컨텍스트에 대해, 그 `server`·`organization`과 같은 `CODENAME_SERVER`·`CODENAME_ORG`에서 `CODENAME_TOKEN`을 OS 키링에 저장한다. 그 뒤 이 컨텍스트는 환경 변수 없이 키링 자격을 쓴다.
+
+관리 API에 연결하기 전에 설정을 확인하려면 [로컬 진단과 지원 번들](local-diagnostics.md)의 `codename doctor`와 `codename support-bundle`을 사용한다.
 
 ## 관리 접속 확인
 
@@ -110,7 +116,21 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 - `--wait`(기본)는 작업이 끝날 때까지 기다리고 최종 `Operation`을 출력한다. `--no-wait`는 접수된 `Operation`을 바로 출력한다.
 - `--timeout`(기본 10분)을 넘기면 `E-CLI-002`(종료 6)와 작업 ID를 남긴다. `codename operation wait <작업 ID>`로 이어서 추적한다.
-- 작업이 `Failed`·`PartiallyApplied`·`Held`로 끝나면 `E-WORK-002`, `Cancelled`면 `E-WORK-003`이다(둘 다 종료 8).
+- `operation wait -o ndjson`은 진행 기록을 한 줄씩 출력한다. `-o json`과 `-o yaml`은 성공 시 최종 작업 한 건을 출력한다. 보류 이벤트가 오면 작업을 다시 조회해 현재 상태를 확인한다.
+- `Failed`에 등록된 오류 코드가 있으면 그 코드의 종료 값을 사용한다. 예를 들어 `E-BUILD-001`·`E-RUN-002`는 종료 1이다. 코드가 없거나 알 수 없으면 종료 8이며 JSON·YAML은 받은 작업을 그대로 출력한다.
+- `PartiallyApplied`·`Held`는 `E-WORK-002`, `Cancelled`는 `E-WORK-003`으로 종료한다(종료 8).
+- 다른 사람의 승인이 필요한 계획은 `status.phase`가 `AwaitingApproval`이고 `requiredApprovals`에 `person`이 있다. 사람이 만든 보류 해소의 `skip`·`rollback`도 여기에 해당한다. 이 계획에는 MFA를 묻지 않고 적용 요청도 보내지 않는다. 계획을 만드는 명령은 계획을 출력하고 `plan apply`는 `E-APPROVAL-001`을 출력한다. 두 경우 모두 종료 7이며, stderr에 계획 ID·필요한 승인 인원·재개 명령을 남긴다. 승인 뒤에는 같은 계획을 `codename plan apply <계획 ID> --if-match '"<digest>"'`로 적용한다.
+
+### 실행 중인 앱의 복제 수 변경
+
+`codename app scale`은 대상 배치의 `placementRef`, 현재 앱의 `baseGeneration`, 원하는 총 복제 수 `replicas`로 변경을 계획한다. 서버 고정이나 볼륨 연결이 없는 `replicated` 서비스에 적용한다. 실행 중인 배치에는 현재와 다른 양수를 지정한다.
+
+| 런타임 | 지원 범위 | 적용 조건 |
+|---|---|---|
+| Docker | 최대 32개까지 증설 | 기존 호스트를 유지하고 새 복제본마다 사용 가능한 별도 호스트가 필요하다. 축소는 지원하지 않는다. |
+| Kubernetes | 1~100개로 증설 또는 축소 | 복제 수 변경을 지원하는 커넥터 하나가 연결돼 있어야 한다. 현재 리비전이 비밀을 참조하면 요청을 거절한다. |
+
+지원하지 않는 변경은 희망 상태를 저장하기 전에 거절한다. 요청이 접수된 뒤에는 반환된 작업 ID로 `codename operation wait`를 실행해 배포 결과를 확인한다.
 
 ## 비대화식 사용
 
@@ -132,6 +152,8 @@ $ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:a
 
 - `-o json`·`yaml`·`table`은 `items`·`cursor`·`truncated`가 있는 한 페이지다. 다음 페이지는 `cursor` 값을 `--cursor`에 넣는다.
 - `-o ndjson`이나 `--follow`는 한 줄에 레코드 하나인 NDJSON 스트림이다. `kind`는 `log`, `gap`, `progress`, `heartbeat`, `end` 중 하나다.
+- `--follow`는 서버의 건수 상한이나 연결 기한에 도달하면 마지막으로 출력한 레코드의 커서와 같은 조회 조건으로 이어서 읽는다. 연결 사이의 `limit`·`deadline` 종료 레코드는 출력하지 않는다.
+- 재개 위치는 한 줄 전체를 출력한 `log`, `gap`, `progress`에서만 갱신한다. `heartbeat`와 `end`는 위치를 바꾸지 않는다. 사용자가 추적을 취소하면 종료 코드는 6이다. 자동화에서는 표준 출력의 NDJSON과 표준 오류의 진단을 분리해 받는다.
 - `end`의 `reason`이 `revoked`면 `E-STREAM-002`(종료 3), `unavailable`이거나 레코드가 줄 중간에서 끊기면 `E-PLATFORM-002`(종료 9)다.
 - 로그 본문은 앱이 쓴 비신뢰 텍스트이며 `untrusted: true`인 `entry` 블록에 담긴다.
 

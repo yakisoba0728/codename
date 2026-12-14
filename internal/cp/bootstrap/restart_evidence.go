@@ -3,10 +3,11 @@ package bootstrap
 import (
 	"bytes"
 	"crypto/ed25519"
+	"iter"
 	"slices"
-	"time"
 
 	"github.com/codename-dev/codename/internal/adapters/postgres"
+	"github.com/codename-dev/codename/internal/domain/trust"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/transport/agentwire"
 )
@@ -145,52 +146,78 @@ func matchesDockerPreparedStep(evidence postgres.ManagedStepEvidence, step work.
 	return slices.ContainsFunc(prepareSteps, func(approved int32) bool { return int64(approved) == int64(step) })
 }
 
-// drainEvidence decides which previous instance a drain may retire. Every fact comes from a
-// receipt or readiness report the workload node signed: the candidate was prepared by this
-// operation and is ready for the approved window, and the proposed instance was started by an
-// earlier operation and has not been retired since.
+// drainEvidence verifies this operation's preparation, then the newest
+// signed effect for the proposed old instance. It retains no unrelated
+// receipts. The caller must still confirm sustained readiness before draining.
 func drainEvidence(installation work.ID, step postgres.ManagedStepEvidence, publicKey [32]byte,
-	receipts []postgres.RestartReceipt, reports []postgres.ReadinessReport, now time.Time) (retiredInstance, bool) {
+	receipts iter.Seq2[postgres.RestartReceipt, error]) (retiredInstance, readyCandidate, error) {
 	target, err := proposedRetirement(step.Input)
-	if err != nil || len(receipts) == 0 ||
+	if err != nil ||
 		(step.Action == "planAppRestart" && target != (retiredInstance{Revision: step.Revision, Ordinal: step.PreviousOrdinal})) ||
 		target == (retiredInstance{Revision: step.Revision, Ordinal: step.RestartOrdinal}) {
-		return retiredInstance{}, false
+		return retiredInstance{}, readyCandidate{}, trust.ErrDenied
 	}
-	prepared, ok := verifyPriorWork(installation, step, publicKey, receipts[0])
-	if !ok || prepared.Operation != work.ID(step.Lease.Key.OperationID) || !matchesDockerPreparedStep(step, prepared.Step) ||
-		!ensuresRevision(prepared, step, step.RestartOrdinal) ||
-		!bytes.Equal(prepared.Input.GetEnsureRevision().GetImage().GetDigest(), step.ImageDigest[:]) {
-		return retiredInstance{}, false
-	}
-	candidate := readyCandidate{
-		Operation: prepared.Operation, Agent: step.Agent, Resource: step.Resource, Revision: step.Revision, Prepared: prepared.Step,
-		WorkDigest: prepared.WorkDigest, ImageDigest: step.ImageDigest, Generation: work.Generation(step.Generation),
-		RestartOrdinal: step.RestartOrdinal,
-	}
-	if _, ready := sustainedReadiness(reports, publicKey, candidate, step.Limits.MinReady, now); !ready {
-		return retiredInstance{}, false
-	}
-	retired := map[retiredInstance]bool{}
-	for _, stored := range receipts[1:] {
-		done, ok := verifyPriorWork(installation, step, publicKey, stored)
-		if !ok || done.Operation == prepared.Operation {
-			return retiredInstance{}, false
+	var candidate readyCandidate
+	for stored, err := range receipts {
+		if err != nil {
+			return retiredInstance{}, readyCandidate{}, err
 		}
-		if gone := done.Input.GetRetireRevision(); gone != nil {
-			if id, err := work.ParseID(gone.GetRevisionId()); err == nil {
-				retired[retiredInstance{Revision: id, Ordinal: gone.GetRestartOrdinal()}] = true
+		done, ok := verifyPriorWork(installation, step, publicKey, stored)
+		if !ok {
+			return retiredInstance{}, readyCandidate{}, trust.ErrDenied
+		}
+		if candidate.Operation == (work.ID{}) {
+			candidate, err = preparedDrainCandidate(done, step)
+			if err != nil {
+				return retiredInstance{}, readyCandidate{}, err
 			}
 			continue
 		}
-		started := done.Input.GetEnsureRevision()
-		if started.GetRevisionId() != target.Revision.String() || started.GetRestartOrdinal() != target.Ordinal {
-			continue
+		if done.Operation == candidate.Operation {
+			return retiredInstance{}, readyCandidate{}, trust.ErrDenied
 		}
-		return target, !retired[target] && started.GetApplicationId() == step.Application.String() &&
-			started.GetServiceId() == step.Service.String()
+		found, err := matchesRetiredInstance(done, target, step)
+		if err != nil {
+			return retiredInstance{}, readyCandidate{}, err
+		}
+		if found {
+			return target, candidate, nil
+		}
 	}
-	return retiredInstance{}, false
+	return retiredInstance{}, readyCandidate{}, trust.ErrDenied
+}
+
+// Receipts are newest first. A retirement of the requested instance
+// invalidates any earlier creation of that instance.
+func matchesRetiredInstance(done priorWork, target retiredInstance, step postgres.ManagedStepEvidence) (bool, error) {
+	if gone := done.Input.GetRetireRevision(); gone != nil {
+		id, err := work.ParseID(gone.GetRevisionId())
+		if err != nil || id == target.Revision && gone.GetRestartOrdinal() == target.Ordinal {
+			return false, trust.ErrDenied
+		}
+		return false, nil
+	}
+	started := done.Input.GetEnsureRevision()
+	if started.GetRevisionId() != target.Revision.String() || started.GetRestartOrdinal() != target.Ordinal {
+		return false, nil
+	}
+	if started.GetApplicationId() != step.Application.String() || started.GetServiceId() != step.Service.String() {
+		return false, trust.ErrDenied
+	}
+	return true, nil
+}
+
+func preparedDrainCandidate(done priorWork, step postgres.ManagedStepEvidence) (readyCandidate, error) {
+	if done.Operation != work.ID(step.Lease.Key.OperationID) || !matchesDockerPreparedStep(step, done.Step) ||
+		!ensuresRevision(done, step, step.RestartOrdinal) ||
+		!bytes.Equal(done.Input.GetEnsureRevision().GetImage().GetDigest(), step.ImageDigest[:]) {
+		return readyCandidate{}, trust.ErrDenied
+	}
+	return readyCandidate{
+		Operation: done.Operation, Agent: step.Agent, Resource: step.Resource, Revision: step.Revision, Prepared: done.Step,
+		WorkDigest: done.WorkDigest, ImageDigest: step.ImageDigest, Generation: work.Generation(step.Generation),
+		RestartOrdinal: step.RestartOrdinal,
+	}, nil
 }
 
 // proposedRetirement reads the instance a stored retirement input names.

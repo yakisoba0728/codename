@@ -26,6 +26,27 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
+def write(path, value):
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def command(argv, env, log, timeout=390):
+    """Run argv in its own session with output in log; stop the whole group on timeout."""
+    with log.open("wb") as stream, subprocess.Popen(
+        argv, env=env, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True,
+    ) as child:
+        try:
+            return child.wait(timeout=timeout)
+        finally:
+            if child.poll() is None:
+                os.killpg(child.pid, signal.SIGTERM)
+                try:
+                    child.wait(timeout=95)
+                except subprocess.TimeoutExpired:
+                    os.killpg(child.pid, signal.SIGKILL)
+                    child.wait(timeout=5)
+
+
 def output(argv, *, env=None, timeout=10, expected=0, canaries=()):
     result = subprocess.run(argv, env=env, capture_output=True, timeout=timeout, check=False)
     check(all(secret.encode() not in result.stdout + result.stderr for secret in canaries),

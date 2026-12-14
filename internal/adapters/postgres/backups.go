@@ -88,6 +88,8 @@ func (s BackupStore) BackupPolicies(ctx context.Context, query ports.BackupResou
 				BackupResourceMeta: ports.BackupResourceMeta{ID: row.ID.Bytes, Name: row.Name,
 					Generation: row.Generation, Created: row.CreatedAt.Time, Updated: row.UpdatedAt.Time},
 				Destination: row.DestinationID.Bytes, Schedule: row.Schedule, RetentionDays: int(row.RetentionDays), Evaluation: row.Evaluation,
+				LastSuccess: backupTimestamp(row.LastSuccess), Scheduled: ports.ScheduledBackupAttempt{Phase: row.AttemptPhase,
+					Reason: row.AttemptReason, Code: row.AttemptCode, Observed: backupTimestamp(row.AttemptAt)},
 			}
 		})
 }

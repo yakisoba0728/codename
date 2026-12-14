@@ -244,3 +244,44 @@ func checkAppliedRoutes(t *testing.T, ctx context.Context, tx *postgres.SigningS
 		}
 	}
 }
+
+func TestSignerStreamsDrainReceiptsPastThirtyTwo(t *testing.T) {
+	const digestHex = "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c"
+	ctx, admin, dsns := releasedOCIFixture(t, digestHex)
+	installation := work.ID{6: 0x40, 8: 0x80, 15: 1}
+	signer, err := postgres.Open(ctx, dsns["signer"], postgres.Signer, 1)
+	require(t, err)
+	defer signer.Close()
+	key := ports.StepKey{OrganizationID: mustID(t, historyOrg), OperationID: ports.OperationID(mustID(t, historyOwn)),
+		TrustGeneration: 1, HolderID: newFixtureID(t)}
+	for i := 1; i <= 34; i++ {
+		insertSignedRecord(t, ctx, admin, signedRecord{operation: historyEarlier, resource: historyResource, action: "EnsureRevision",
+			role: "workload", input: fmt.Sprintf("start %d", i), step: 100 + i, generation: 1, fence: i, trust: 1, enrollment: 1,
+			signedAgo: time.Hour, receipt: "Completed"})
+	}
+	slot := postgres.ManagedStepEvidence{Target: mustID(t, historyTarget), Agent: mustID(t, historyAgent),
+		Resource: mustID(t, historyResource), Enrollment: 1}
+	err = signer.InSigningStep(ctx, installation, key, func(tx *postgres.SigningStepTx) error {
+		for _, n := range []int{32, 33, 34} {
+			slot.Fence = uint64(n + 1)
+			count := 0
+			for receipt, err := range tx.DrainReceipts(ctx, slot) {
+				if err != nil {
+					return err
+				}
+				if string(receipt.Input) != fmt.Sprintf("start %d", n-count) {
+					t.Fatalf("receipt %d out of order: %s", count, receipt.Input)
+				}
+				count++
+				if count == n {
+					break
+				}
+			}
+			if count != n {
+				t.Fatalf("got %d receipts, want %d", count, n)
+			}
+		}
+		return nil
+	})
+	require(t, err)
+}

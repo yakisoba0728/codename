@@ -7,7 +7,7 @@ case "$mode" in
     generate|--check) ;;
     *) echo '사용법: api/generate.sh [--check]' >&2; exit 2 ;;
 esac
-install=./scripts/ci/install-tool
+install=./scripts/lab/install-tool
 buf=$("$install" buf)
 oapi=$("$install" oapi-codegen)
 protoc_go=$("$install" protoc-gen-go)

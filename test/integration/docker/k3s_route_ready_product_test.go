@@ -116,7 +116,16 @@ WHERE operation_id=$1 AND phase<>'Accepted'`, &receipts, operation)
 	}
 	lab.assertS3GatewayRevision(revision)
 	leaf := lab.assertCertManagerRoute()
-	lab.t.Logf("E2E-04 K: 제품 라우트 Gateway가 cert-manager 발급 인증서(일련번호 %x, 만료 %s)로 HTTPS·WSS 응답, 승인·Ready CertificateRequest와 Secret이 같은 인증서",
+	// The receipt can reconcile the route before the connector's next signed probe reports the leaf.
+	lab.wait("the reconciled route reports the Gateway leaf expiry "+leaf.NotAfter.Format(time.RFC3339), 150*time.Second, func() bool {
+		var current server.Route
+		api.call(http.MethodGet, r4RESTEnv+"/routes/"+route, nil, "", http.StatusOK, &current)
+		status := current.Status
+		return status != nil && status.Phase == server.CommonPhaseReconciled && status.RouteGeneration != nil &&
+			*status.RouteGeneration == view.Status.ObservedGeneration && status.ObservedGeneration == view.Status.ObservedGeneration &&
+			status.CertificateExpiresAt != nil && status.CertificateExpiresAt.Equal(leaf.NotAfter)
+	})
+	lab.t.Logf("제품 라우트 Gateway가 cert-manager 발급 인증서(일련번호 %x, 만료 %s)로 HTTPS·WSS 응답, 승인·Ready CertificateRequest와 Secret이 같은 인증서이고 라우트 상태의 만료도 일치",
 		leaf.SerialNumber, leaf.NotAfter.Format(time.RFC3339))
 	lab.t.Logf("T-KR1 제품 경로 종단: 계획 201 -> 적용 202 -> 서명 ApplyRoute -> 커넥터 HTTPRoute %s, Gateway Accepted·ResolvedRefs -> Host/SNI 탐침 확인 -> 작업 Succeeded, 라우트 Ready(API %s, 관측 세대 %d)",
 		routes[0].Name, view.Status.Phase, view.Status.ObservedGeneration)

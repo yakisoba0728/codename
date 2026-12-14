@@ -1,7 +1,9 @@
 version: 3
 workdir: .
-# The external cross-layer test needs the TUF package's test-only signing fixture.
 excludeFiles:
+  # Local agent worktrees hold a second copy of the module; the go tool skips dot directories.
+  - '/\.claude/'
+  # The external cross-layer test needs the TUF package's test-only signing fixture.
   - '/internal/platform/update/signed_transition_test\.go$'
   # The integration fixture provisions Docker and seals synthetic connector material.
   - '/internal/agent/bootstrap/connector_dind_test\.go$'
@@ -37,6 +39,8 @@ components:
     in:
     - internal/cp/local
     - internal/cp/local/**
+  role-files:
+    in: deploy/roles
   agent-wiring:
     in: internal/agent/bootstrap
   agent-session:
@@ -397,6 +401,8 @@ deps:
     mayDependOn:
     - cli-wiring
   cp-wiring:
+    canUse:
+    - terminal
     mayDependOn:
     - release-update
     - migrations
@@ -519,6 +525,7 @@ deps:
     - sigstore-signature
   cp-local:
     mayDependOn:
+    - role-files
     - release-update
     - model
     - ports

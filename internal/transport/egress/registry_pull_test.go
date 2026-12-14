@@ -15,8 +15,13 @@ import (
 	"net/url"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/iotest"
+	"testing/synctest"
+	"time"
 
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 )
 
@@ -218,5 +223,203 @@ func TestRegistryDownloadUsesApprovedDNS(t *testing.T) {
 	err := client.WriteRegistryArchive(t.Context(), &archive, "registry.example/team/image@sha256:"+strings.Repeat("0", 64), material)
 	if err == nil || lookups != 1 || connections != 0 || archive.Len() != 0 {
 		t.Fatalf("download did not apply the approved DNS policy: lookups=%d connections=%d", lookups, connections)
+	}
+}
+
+func TestRegistryRetriesTemporaryResponseBeforeReadingBody(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		status, calls int
+		retryAfter    string
+		want          error
+	}{
+		{"recovers", 503, 2, "", nil},
+		{"unavailable", 502, 2, "", errcode.PROVIDER002},
+		{"rate limited", 429, 1, "60", errcode.PROVIDER002},
+		{"denied", 403, 1, "", errRegistryImage},
+		{"not found", 404, 1, "", errRegistryImage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if calls.Add(1) == 2 && tc.want == nil {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				w.Header().Set("Retry-After", tc.retryAfter)
+				w.WriteHeader(tc.status)
+			}))
+			defer server.Close()
+			origin, err := url.Parse(server.URL + "/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			archive := registryArchive{client: server.Client(), origin: *origin}
+			reply, err := archive.get(t.Context(), "blobs", "digest")
+			if reply != nil {
+				_ = reply.Body.Close()
+			}
+			if !errors.Is(err, tc.want) || int(calls.Load()) != tc.calls {
+				t.Fatalf("calls=%d err=%v", calls.Load(), err)
+			}
+		})
+	}
+}
+
+func TestRegistryStalledBlobStopsAtWorkDeadline(t *testing.T) {
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "4")
+		_, _ = w.Write([]byte("a"))
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+			return
+		}
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	origin, err := url.Parse(server.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := registryArchive{client: server.Client(), origin: *origin, archive: tar.NewWriter(io.Discard),
+		written: make(map[string]int64), remaining: 4}
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	err = archive.blob(ctx, registryDescriptor{Digest: registryDigest(sha256.Sum256([]byte("abcd"))), Size: 4})
+	select {
+	case <-started:
+	default:
+		t.Fatal("blob transfer never started")
+	}
+	if !errors.Is(err, errcode.PROVIDER002) || !errors.Is(ctx.Err(), context.DeadlineExceeded) || len(archive.written) != 0 {
+		t.Fatalf("partial transfer err=%v ctx=%v recorded=%v", err, ctx.Err(), archive.written)
+	}
+}
+
+type registryRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f registryRoundTrip) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+type registryTestBody struct {
+	io.Reader
+	closes int
+}
+
+func (b *registryTestBody) Close() error {
+	b.closes++
+	return nil
+}
+
+func testRegistryPull(transport registryRoundTrip, dst io.Writer) *registryArchive {
+	return &registryArchive{
+		client:  &http.Client{Transport: transport},
+		origin:  url.URL{Scheme: "https", Host: "registry.example", Path: "/v2/team/image/"},
+		archive: tar.NewWriter(dst), written: make(map[string]int64), remaining: 4,
+	}
+}
+
+func TestRegistryRetriesOnlyTransientFailuresBeforeResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		first, next error
+		calls       int
+		want        error
+	}{
+		{"reset", &net.OpError{Op: "read", Err: errors.New("connection reset")}, nil, 2, nil},
+		{"timeout", &net.DNSError{IsTimeout: true}, nil, 2, nil},
+		{"retry exhausted", io.ErrUnexpectedEOF, io.EOF, 2, errcode.PROVIDER002},
+		{"canceled", context.Canceled, nil, 1, errcode.PROVIDER002},
+		{"unclassified", errors.New("transport error"), nil, 1, errcode.PROVIDER002},
+		{"denied", ErrDestination, nil, 1, errRegistryImage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls := 0
+				failures := []error{tc.first, tc.next}
+				archive := testRegistryPull(func(*http.Request) (*http.Response, error) {
+					calls++
+					if err := failures[calls-1]; err != nil {
+						return nil, err
+					}
+					return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+				}, io.Discard)
+				reply, err := archive.get(t.Context(), "manifests", "digest")
+				if reply != nil {
+					_ = reply.Body.Close()
+				}
+				if calls != tc.calls || !errors.Is(err, tc.want) || (reply == nil) != (tc.want != nil) {
+					t.Fatalf("calls=%d err=%v", calls, err)
+				}
+			})
+		})
+	}
+}
+
+func TestRegistryDeadlineStopsRetryAfterClosingResponse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		body := &registryTestBody{Reader: http.NoBody}
+		calls := 0
+		archive := testRegistryPull(func(*http.Request) (*http.Response, error) {
+			calls++
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: body}, nil
+		}, io.Discard)
+		reply, err := archive.get(ctx, "blobs", "digest")
+		if reply != nil {
+			_ = reply.Body.Close()
+		}
+		if !errors.Is(err, errcode.PROVIDER002) || !errors.Is(ctx.Err(), context.DeadlineExceeded) || calls != 1 || body.closes != 1 {
+			t.Fatalf("calls=%d closes=%d err=%v ctx=%v", calls, body.closes, err, ctx.Err())
+		}
+	})
+}
+
+func TestRegistryCanceledResponseClosesBeforeBlobWrite(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	body := &registryTestBody{Reader: strings.NewReader("abcd")}
+	var output bytes.Buffer
+	archive := testRegistryPull(func(*http.Request) (*http.Response, error) {
+		cancel()
+		return &http.Response{StatusCode: http.StatusOK, ContentLength: 4, Body: body}, nil
+	}, &output)
+	err := archive.blob(ctx, registryDescriptor{Digest: registryDigest(sha256.Sum256([]byte("abcd"))), Size: 4})
+	if !errors.Is(err, errcode.PROVIDER002) || body.closes != 1 || output.Len() != 0 {
+		t.Fatalf("canceled response err=%v closes=%d written=%d", err, body.closes, output.Len())
+	}
+}
+
+func TestRegistryInterruptedBlobIsNeverRecordedOrReplayed(t *testing.T) {
+	reader, writer := io.Pipe()
+	_ = reader.Close()
+	defer func() { _ = writer.Close() }()
+	for _, tc := range []struct {
+		name string
+		src  io.Reader
+		dst  io.Writer
+		want error
+	}{
+		{"header write failure", strings.NewReader("abcd"), writer, io.ErrClosedPipe},
+		{"short body", strings.NewReader("ab"), io.Discard, errcode.PROVIDER002},
+		{"last bytes with error", iotest.DataErrReader(iotest.TimeoutReader(strings.NewReader("abcd"))), io.Discard, errcode.PROVIDER002},
+		{"bad digest", strings.NewReader("abce"), io.Discard, errRegistryImage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := &registryTestBody{Reader: tc.src}
+			calls := 0
+			archive := testRegistryPull(func(*http.Request) (*http.Response, error) {
+				calls++
+				return &http.Response{StatusCode: http.StatusOK, ContentLength: 4, Body: body}, nil
+			}, tc.dst)
+			err := archive.blob(t.Context(), registryDescriptor{Digest: registryDigest(sha256.Sum256([]byte("abcd"))), Size: 4})
+			if !errors.Is(err, tc.want) || len(archive.written) != 0 || archive.remaining != 4 || calls != 1 || body.closes != 1 {
+				t.Fatalf("err=%v written=%v remaining=%d calls=%d closes=%d", err, archive.written, archive.remaining, calls, body.closes)
+			}
+		})
 	}
 }

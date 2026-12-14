@@ -36,6 +36,15 @@ func New(rootDER []byte, key ed25519.PrivateKey) (*Authority, error) {
 }
 
 func CreateRoot(now time.Time, lifetime time.Duration) ([]byte, ed25519.PrivateKey, error) {
+	return createRoot("Codename node CA", now, lifetime)
+}
+
+// CreateManagementRoot creates a trust anchor separate from the node identity CA.
+func CreateManagementRoot(now time.Time, lifetime time.Duration) ([]byte, ed25519.PrivateKey, error) {
+	return createRoot("Codename management CA", now, lifetime)
+}
+
+func createRoot(name string, now time.Time, lifetime time.Duration) ([]byte, ed25519.PrivateKey, error) {
 	if lifetime <= 0 {
 		return nil, nil, errInvalid
 	}
@@ -48,7 +57,7 @@ func CreateRoot(now time.Time, lifetime time.Duration) ([]byte, ed25519.PrivateK
 		return nil, nil, err
 	}
 	template := &x509.Certificate{
-		SerialNumber: serial, Subject: pkix.Name{CommonName: "Codename node CA"},
+		SerialNumber: serial, Subject: pkix.Name{CommonName: name},
 		NotBefore: now, NotAfter: now.Add(lifetime),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		BasicConstraintsValid: true, IsCA: true, MaxPathLenZero: true,

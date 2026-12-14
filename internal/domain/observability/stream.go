@@ -199,11 +199,12 @@ func (r *streamRun) next(ctx context.Context, limit int) (record, string) {
 	if err := s.request.authorize(ctx, s.service.policy); err != nil {
 		return record{}, endReason(err)
 	}
-	if r.data == limit || r.written == MaxRecords-1 {
-		return record{}, "limit"
-	}
+	// An exact-size page at the snapshot head has nothing left to resume.
 	if r.cursor.position >= r.through {
 		return record{}, "complete"
+	}
+	if r.data == limit || r.written == MaxRecords-1 {
+		return record{}, "limit"
 	}
 	item, err := s.service.source.Next(ctx, s.filter, r.cursor.position, r.through)
 	switch {

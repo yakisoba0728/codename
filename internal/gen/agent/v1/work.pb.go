@@ -971,8 +971,10 @@ type EnsureRevision struct {
 	ExpectedActiveRevisionId string `protobuf:"bytes,12,opt,name=expected_active_revision_id,json=expectedActiveRevisionId,proto3" json:"expected_active_revision_id,omitempty"`
 	// 같은 리비전에서 다른 순번은 새 인스턴스 교체를 뜻한다. 기본 순번은 0이다.
 	RestartOrdinal uint64 `protobuf:"varint,13,opt,name=restart_ordinal,json=restartOrdinal,proto3" json:"restart_ordinal,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Kubernetes 복제 수 2~100은 협상한 커넥터에만 전달한다. 생략하면 기존 1개다.
+	KubernetesReplicas uint32 `protobuf:"varint,14,opt,name=kubernetes_replicas,json=kubernetesReplicas,proto3" json:"kubernetes_replicas,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *EnsureRevision) Reset() {
@@ -1092,6 +1094,13 @@ func (x *EnsureRevision) GetExpectedActiveRevisionId() string {
 func (x *EnsureRevision) GetRestartOrdinal() uint64 {
 	if x != nil {
 		return x.RestartOrdinal
+	}
+	return 0
+}
+
+func (x *EnsureRevision) GetKubernetesReplicas() uint32 {
+	if x != nil {
+		return x.KubernetesReplicas
 	}
 	return 0
 }
@@ -2880,7 +2889,7 @@ const file_codename_agent_v1_work_proto_rawDesc = "" +
 	"\x17ensure_tunnel_connector\x18\t \x01(\v2(.codename.agent.v1.EnsureTunnelConnectorH\x00R\x15ensureTunnelConnector\x12b\n" +
 	"\x17retire_tunnel_connector\x18\n" +
 	" \x01(\v2(.codename.agent.v1.RetireTunnelConnectorH\x00R\x15retireTunnelConnectorB\b\n" +
-	"\x06action\"\x96\x05\n" +
+	"\x06action\"\xc7\x05\n" +
 	"\x0eEnsureRevision\x12%\n" +
 	"\x0eapplication_id\x18\x01 \x01(\tR\rapplicationId\x12\x1d\n" +
 	"\n" +
@@ -2897,7 +2906,8 @@ const file_codename_agent_v1_work_proto_rawDesc = "" +
 	" \x03(\v2\x1e.codename.agent.v1.ServicePortR\x05ports\x12U\n" +
 	"\x10kubernetes_stage\x18\v \x01(\x0e2*.codename.agent.v1.KubernetesRevisionStageR\x0fkubernetesStage\x12=\n" +
 	"\x1bexpected_active_revision_id\x18\f \x01(\tR\x18expectedActiveRevisionId\x12'\n" +
-	"\x0frestart_ordinal\x18\r \x01(\x04R\x0erestartOrdinal\"|\n" +
+	"\x0frestart_ordinal\x18\r \x01(\x04R\x0erestartOrdinal\x12/\n" +
+	"\x13kubernetes_replicas\x18\x0e \x01(\rR\x12kubernetesReplicas\"|\n" +
 	"\x0eImageReference\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +

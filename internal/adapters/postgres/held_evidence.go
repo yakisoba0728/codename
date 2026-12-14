@@ -114,6 +114,11 @@ func (db *tenantTx) reviewUnknownEffect(ctx context.Context, op model.OperationI
 	if err := fenceQuarantinedHeldIntents(ctx, ref, evidence, checker); err != nil {
 		return deploymentHold{}, err
 	}
+	if resolution == deploy.Skip || resolution == deploy.Rollback {
+		if hold, restored, err := db.reviewRestoredCancellation(ctx, op, evidence, resolution); err != nil || restored {
+			return hold, err
+		}
+	}
 	return reviewHeldIntents(op, evidence, resolution)
 }
 

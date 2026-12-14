@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -26,12 +27,12 @@ type Client struct {
 	send       scopedCall
 	reader     *githubread.Reader
 	mu         sync.Mutex
-	pollTokens map[pollIdentity]pollToken
+	pollTokens map[pollIdentity]*pollToken
 }
 
 // New receives the scoped egress call from composition.
 func New(send scopedCall) *Client {
-	return &Client{send: send, reader: githubread.New(send), pollTokens: make(map[pollIdentity]pollToken)}
+	return &Client{send: send, reader: githubread.New(send), pollTokens: make(map[pollIdentity]*pollToken)}
 }
 
 type Source struct {
@@ -54,22 +55,26 @@ func (c *Client) Repository(ctx context.Context, source Source, appJWT secretval
 }
 
 func (c *Client) Poll(ctx context.Context, source Source, appJWT secretvalue.Value, etag string) (PollResult, error) {
-	if !source.valid() || !githubread.ValidETag(etag) {
+	if c == nil || c.send == nil || !source.valid() || !githubread.ValidETag(etag) {
 		return PollResult{}, ErrInput
 	}
+	if err := ctx.Err(); err != nil {
+		return PollResult{}, err
+	}
+	reader := githubread.New(c.sendPoll)
 	key := pollIdentity{source.InstallationID, source.RepositoryID}
-	if cached, ok := c.pollToken(key); ok {
-		defer cached.token.Destroy()
-		result, err := c.reader.Poll(ctx, source.Branch, cached.endpoint, cached.token, etag)
-		if err != nil {
-			c.evictPollToken(key, cached.expires)
+	if cached, token := c.pollToken(key); cached != nil {
+		defer token.Destroy()
+		result, err := reader.Poll(ctx, source.Branch, cached.endpoint, token, etag)
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			c.evictPollToken(key, cached)
 		}
 		return result, err
 	}
 	var result PollResult
 	err := c.withReadToken(ctx, source, appJWT, func(repo Repository, token secretvalue.Value, expires time.Time) error {
 		var err error
-		result, err = c.reader.Poll(ctx, source.Branch, repo.Endpoint(), token, etag)
+		result, err = reader.Poll(ctx, source.Branch, repo.Endpoint(), token, etag)
 		if err == nil {
 			c.cachePollToken(key, repo.Endpoint(), token, expires)
 		}

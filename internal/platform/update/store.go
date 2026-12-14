@@ -20,12 +20,29 @@ import (
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
 
-// Lock serializes all state changes in a private, persistent host directory.
 const (
 	readStateFileFlags   = os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
 	createStateFileFlags = os.O_WRONLY | os.O_CREATE | os.O_EXCL | syscall.O_NOFOLLOW
 )
 
+// OpenStateDirectory pins an existing state directory without following a
+// replacement symlink or creating a new lock file.
+func OpenStateDirectory(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+}
+
+// TrySharedLock lets active agents coexist while preventing removal.
+// Closing the handle releases the lock.
+func TrySharedLock(lock *os.File) error {
+	return syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+}
+
+// TryExclusiveLock takes the same nonblocking lock for install and removal.
+func TryExclusiveLock(lock *os.File) error {
+	return syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+}
+
+// Lock serializes all state changes in a private, persistent host directory.
 func Lock(directory string) (func(), error) {
 	if !filepath.IsAbs(directory) || filepath.Clean(directory) != directory {
 		return nil, ErrPolicy
@@ -46,7 +63,7 @@ func Lock(directory string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := TryExclusiveLock(lock); err != nil {
 		_ = lock.Close()
 		return nil, err
 	}

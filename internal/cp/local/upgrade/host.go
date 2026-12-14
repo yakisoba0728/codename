@@ -157,9 +157,8 @@ func (h SystemHost) Stage(binary []byte) error {
 // gives up and a manual run waits until the lock is free or it is cancelled.
 func (h SystemHost) Expand(ctx context.Context, target Target) error {
 	defer func() { _ = update.RemoveFile(h.candidate) }()
-	args := []string{"upgrade", "expand", "--version", target.Version}
 	for notified := false; ; notified = true {
-		err := h.runCandidate(ctx, target.Digest, args)
+		err := h.runCandidate(ctx, target)
 		var exit interface{ ExitCode() int }
 		if !errors.As(err, &exit) || exit.ExitCode() != ExitMigrationBusy {
 			return err
@@ -180,7 +179,8 @@ func (h SystemHost) Expand(ctx context.Context, target Target) error {
 
 // runCandidate approves the staged file before it hashes it, so a file
 // replaced after the check fails the approval at run time instead of running.
-func (h SystemHost) runCandidate(ctx context.Context, digest [sha256.Size]byte, args []string) error {
+func (h SystemHost) runCandidate(ctx context.Context, target Target) error {
+	args := []string{"upgrade", "expand", "--version", target.Version}
 	program, err := execargv.Approve(execargv.Policy{
 		Path: h.candidate, Directory: "/", Timeout: ExpandTimeout, MaxOutput: 1 << 20,
 		AllowArgs: func(v []string) bool { return slices.Equal(v, args) },
@@ -189,11 +189,13 @@ func (h SystemHost) runCandidate(ctx context.Context, digest [sha256.Size]byte, 
 		return errors.Join(ErrCandidate, err)
 	}
 	staged, err := update.ReadFile(h.candidate, maxBinary)
-	if err != nil || sha256.Sum256(staged) != digest {
+	if err != nil || sha256.Sum256(staged) != target.Digest {
 		return errors.Join(ErrCandidate, err)
 	}
-	_, err = program.Run(ctx, nil, args...)
-	return err
+	result, err := program.RunWithOutput(ctx, nil, args...)
+	defer clear(result.Stdout)
+	defer clear(result.Stderr)
+	return candidateFailure(err, target.Version, result.Stderr)
 }
 
 func (h SystemHost) ActiveDigest() ([sha256.Size]byte, error) {

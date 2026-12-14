@@ -146,8 +146,10 @@ func (r *r6Lab) startBuilder(ctx context.Context, release bool) {
 		_, err := inner.Ping(ctx, client.PingOptions{})
 		return err == nil
 	})
-	for _, image := range []string{buildkit.Image, buildkit.NetworkImage} {
-		require(r.t, testkit.LoadLocalPinnedImage(ctx, r.docker, inner, image))
+	for _, image := range r6BuilderImages {
+		if err := testkit.LoadLocalPinnedImage(ctx, r.docker, inner, image); err != nil {
+			r.t.Fatalf("호스트에서 전용 빌더로 고정 이미지 %s 적재 실패: %s", image, redacted(err.Error()))
+		}
 	}
 }
 

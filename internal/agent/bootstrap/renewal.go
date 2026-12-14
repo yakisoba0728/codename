@@ -238,6 +238,10 @@ func validateCertificateReplacement(current tls.Certificate, public ed25519.Publ
 
 // validateIssuedCertificate accepts a chain only for the node's own key and URI under the already trusted root.
 func validateIssuedCertificate(rootDER []byte, public ed25519.PublicKey, uri string, chain [][]byte, expires time.Time) ([]byte, error) {
+	return validateIssuedCertificateAt(rootDER, public, uri, chain, expires, time.Time{})
+}
+
+func validateIssuedCertificateAt(rootDER []byte, public ed25519.PublicKey, uri string, chain [][]byte, expires, at time.Time) ([]byte, error) {
 	if len(chain) < 2 {
 		return nil, session.ErrAuthority
 	}
@@ -266,7 +270,7 @@ func validateIssuedCertificate(rootDER []byte, public ed25519.PublicKey, uri str
 		}
 		output = append(output, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
 	}
-	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+	if _, err := cert.Verify(x509.VerifyOptions{CurrentTime: at, Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
 		return nil, session.ErrAuthority
 	}
 	return output, nil

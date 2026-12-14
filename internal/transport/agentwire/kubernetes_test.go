@@ -151,3 +151,37 @@ func TestKubernetesRetirementInputBindsApprovedDrain(t *testing.T) {
 		}
 	}
 }
+
+func TestKubernetesReplicasRequireNegotiationAndChangeSignedInput(t *testing.T) {
+	spec := runtime.KubernetesRevisionSpec{
+		Stage: runtime.KubernetesPrepare, Ref: work.ResourceRef{ID: work.ID{1}}, RevisionID: work.ID{2},
+		Repository: "registry.example.test/app", Digest: work.Digest{3}, Replicas: 1,
+	}
+	_, one, err := PrepareKubernetesRevision(spec, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := DecodeEnvelopeInput(one)
+	if err != nil || legacy.GetEnsureRevision().GetKubernetesReplicas() != 0 || !AllowsKubernetesReplicas(&SignedEnvelope{Input: legacy}, nil) {
+		t.Fatalf("single replica no longer uses the legacy input: %v", err)
+	}
+	spec.Replicas = 2
+	_, two, err := PrepareKubernetesRevision(spec, "fixture")
+	if err != nil || bytes.Equal(one, two) {
+		t.Fatalf("replica count is not bound to the signed input: %v", err)
+	}
+	scaled, err := DecodeEnvelopeInput(two)
+	if err != nil || scaled.GetEnsureRevision().GetKubernetesReplicas() != 2 {
+		t.Fatalf("missing replica count: %v", err)
+	}
+	envelope := &SignedEnvelope{Input: scaled}
+	if AllowsKubernetesReplicas(envelope, []string{work.CapabilityRestart}) || !AllowsKubernetesReplicas(envelope, KubernetesCompatibility(Compatibility{}).Capabilities) {
+		t.Fatal("the replica field must be understood by both peers")
+	}
+	for _, replicas := range []int32{0, work.MaxKubernetesReplicas + 1} {
+		spec.Replicas = replicas
+		if _, _, err := PrepareKubernetesRevision(spec, "fixture"); !errors.Is(err, errcode.REQ006) {
+			t.Fatalf("accepted %d replicas: %v", spec.Replicas, err)
+		}
+	}
+}

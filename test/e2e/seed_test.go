@@ -3,7 +3,6 @@
 package e2e
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/codename-dev/codename/internal/platform/id"
@@ -17,70 +16,6 @@ type seedStatement struct {
 type appLayout struct {
 	name, project, environment string
 	rollback                   bool
-}
-
-// seed creates the read model that unexposed REST operations and the worker would otherwise produce, and a second
-// organization of the installation that the owner is not a member of.
-// chaos adds that many open-environment applications the fault harness can plan and apply against independently.
-func (p *controlPlane) seed(subject string, chaos int) (any, error) {
-	err := p.admin.QueryRow(p.ctx, "SELECT org_id::text FROM codename.installation_owners WHERE installation_id=$1",
-		p.installation.String()).Scan(&p.org)
-	if err != nil {
-		return nil, err
-	}
-	var session string
-	err = p.admin.QueryRow(p.ctx, `SELECT id::text FROM codename.human_sessions WHERE user_id=$1 AND revoked_at IS NULL
-ORDER BY authenticated_at DESC LIMIT 1`, subject).Scan(&session)
-	if err != nil {
-		return nil, err
-	}
-	ids, err := freshIDs("project", "protected", "open", "outsideProject", "outsideEnvironment", "other")
-	if err != nil {
-		return nil, err
-	}
-	ids["org"] = p.org
-	statements := []seedStatement{
-		{"INSERT INTO codename.organizations (id,installation_id,name) VALUES ($1,$2,'other')",
-			[]any{ids["other"], p.installation.String()}},
-		{"INSERT INTO codename.projects (org_id,id,name) VALUES ($1,$2,'parity'),($1,$3,'outside')",
-			[]any{p.org, ids["project"], ids["outsideProject"]}},
-		{`INSERT INTO codename.environments (org_id,project_id,id,name,protected)
-VALUES ($1,$2,$3,'protected',true),($1,$2,$4,'open',false),($1,$5,$6,'outside',true)`,
-			[]any{p.org, ids["project"], ids["protected"], ids["open"], ids["outsideProject"], ids["outsideEnvironment"]}},
-	}
-	apps := map[string]seededApp{}
-	layouts := []appLayout{
-		{"deploy-rest", ids["project"], ids["protected"], false}, {"deploy-cli", ids["project"], ids["protected"], false},
-		{"deploy-mcp", ids["project"], ids["protected"], false}, {"deploy-write", ids["project"], ids["protected"], false},
-		{"rollback-rest", ids["project"], ids["open"], true},
-		{"rollback-cli", ids["project"], ids["open"], true}, {"rollback-mcp", ids["project"], ids["open"], true},
-		{"rollback-spare", ids["project"], ids["open"], true}, {"outside", ids["outsideProject"], ids["outsideEnvironment"], false},
-	}
-	for index := range chaos {
-		layouts = append(layouts, appLayout{fmt.Sprintf("chaos-%d", index), ids["project"], ids["open"], true})
-	}
-	for _, entry := range layouts {
-		app, rows, err := p.appStatements(p.org, entry, subject, session)
-		if err != nil {
-			return nil, err
-		}
-		apps[entry.name] = app
-		statements = append(statements, rows...)
-		// This journey seeds revisions as previous deployments, then reviews new operations on each app.
-		statements = append(statements, seedStatement{`UPDATE codename.operations SET phase='Succeeded',finished_at=clock_timestamp()
-WHERE (org_id,id)=($1,$2)`, []any{p.org, app.Operation}})
-	}
-	tx, err := p.admin.Begin(p.ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback(p.ctx) }()
-	for index, statement := range statements {
-		if _, err := tx.Exec(p.ctx, statement.query, statement.args...); err != nil {
-			return nil, fmt.Errorf("seed statement %d: %w", index, err)
-		}
-	}
-	return map[string]any{"ids": ids, "apps": apps}, tx.Commit(p.ctx)
 }
 
 func freshIDs(names ...string) (map[string]string, error) {

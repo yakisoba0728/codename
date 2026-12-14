@@ -10,6 +10,7 @@ import (
 	"github.com/codename-dev/codename/internal/adapters/postgres"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
+	"github.com/codename-dev/codename/internal/ports"
 )
 
 func TestSignerObservationWatermarkLedger(t *testing.T) {
@@ -42,7 +43,7 @@ func TestSignerObservationWatermarkLedger(t *testing.T) {
 	}
 	heartbeat := func(sequence uint64, marks ...postgres.ObservationWatermark) error {
 		return authority(func(tx *postgres.AgentTx) error {
-			return tx.RecordObservationWatermarks(lab.ctx, checkpoint.Session, sequence, marks, time.Now().Add(time.Minute))
+			return tx.RecordObservationWatermarks(lab.ctx, checkpoint.Session, sequence, marks, time.Now().Add(time.Minute), ports.FleetServerMetrics{})
 		})
 	}
 	first, second := postgres.ObservationWatermark{Resource: service, Sequence: 8}, postgres.ObservationWatermark{Resource: other, Sequence: 9}

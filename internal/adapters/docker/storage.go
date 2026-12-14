@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/codename-dev/codename/internal/ports/runtime"
+	"github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
@@ -119,7 +120,7 @@ func (e *Executor) ensureVolume(ctx context.Context, input runtime.ResolvedPlace
 }
 
 func removal(ctx context.Context, err error) error {
-	if err != nil {
+	if err != nil && !errdefs.IsNotFound(err) {
 		return unknown(ctx)
 	}
 	return nil

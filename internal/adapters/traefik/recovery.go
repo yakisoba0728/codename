@@ -82,6 +82,7 @@ func (r *Renderer) upgradeRoute(config routeConfig) (routeConfig, bool, error) {
 	}
 	next, err := r.render(config.intent())
 	next.Installation, next.Organization, next.Target = config.Installation, config.Organization, config.Target
+	next.ExpectedTransition = config.ExpectedTransition
 	return next, err == nil, err
 }
 

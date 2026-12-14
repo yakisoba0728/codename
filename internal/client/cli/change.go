@@ -130,6 +130,10 @@ func (s *session) apply(ctx context.Context, cmd *cobra.Command, api client.Clie
 		return issue(errcode.PLAN001, "", "")
 	}
 	s.printReview(plan, link)
+	if awaitingApproval(plan) {
+		s.noteApproval(plan)
+		return issue(errcode.APPROVAL001, "approval-pending", "")
+	}
 	if err := s.confirmPlan(ctx, cmd, plan, guard); err != nil {
 		return err
 	}
@@ -150,6 +154,9 @@ func (s *session) completePlan(ctx context.Context, cmd *cobra.Command, api clie
 		return err
 	}
 	s.printReview(plan, link)
+	if awaitingApproval(plan) {
+		return s.holdForApproval(plan, data, guard)
+	}
 	if err := s.confirmPlan(ctx, cmd, plan, guard); err != nil {
 		return err
 	}
@@ -172,6 +179,34 @@ func (s *session) completePlan(ctx context.Context, cmd *cobra.Command, api clie
 		}
 	}
 	return s.submitApply(ctx, cmd, api, link, plan, hex.EncodeToString(key[:]), body, guard, follow)
+}
+
+// awaitingApproval reports whether another person must still approve the plan. The apply cannot succeed before
+// that, so the CLI asks for no MFA and sends no apply that would only spend the person's proof.
+func awaitingApproval(plan client.ChangePlan) bool {
+	return plan.Status.Phase == client.ChangePlanStatusPhaseAwaitingApproval
+}
+
+// holdForApproval keeps a new plan that awaits approval: it prints the plan, so its ID and required approvals stay
+// available, notes how to resume it, and ends with the approval exit status.
+func (s *session) holdForApproval(plan client.ChangePlan, data []byte, guard protector) error {
+	if err := s.show(data, guard); err != nil {
+		return err
+	}
+	s.noteApproval(plan)
+	entry, _ := errcode.Lookup(errcode.APPROVAL001)
+	return exitStatus(entry.CLIExit)
+}
+
+func (s *session) noteApproval(plan client.ChangePlan) {
+	people := 0
+	for _, required := range plan.Status.RequiredApprovals {
+		if required.Kind == client.Person {
+			people += required.Count
+		}
+	}
+	_, _ = fmt.Fprintf(s.Stderr, s.t("approval.pending")+"\n", plan.Metadata.Uid, max(people, 1))
+	_, _ = fmt.Fprintf(s.Stderr, s.t("approval.resume")+"\n", plan.Metadata.Uid, planMatch(plan))
 }
 
 func (s *session) printReview(plan client.ChangePlan, link Connection) {

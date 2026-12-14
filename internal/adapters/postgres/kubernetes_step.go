@@ -24,7 +24,7 @@ import (
 type KubernetesStep struct {
 	Project, Environment, Application, Service, Revision, Placement, Target, Agent ports.ID
 	Namespace, Repository                                                          string
-	Port                                                                           uint32
+	Port, Replicas                                                                 uint32
 	ImageDigest                                                                    work.Digest
 	Policy, Generation, Enrollment                                                 uint64
 	RestartOrdinal, PreviousOrdinal                                                uint64
@@ -73,7 +73,23 @@ JOIN revisions AS revision ON (revision.org_id,revision.application_id)=(applica
     OR (o.action='planAppDeploy' AND (revision.id::text=p.typed_input->>'revisionRef'
          OR (p.typed_input ? 'oci' AND (revision.origin_operation_id=o.id AND revision.origin_plan_id=p.id
              OR revision.id=release.revision_id))))
-    OR (o.action IN ('planReleaseRollback','planResolveHeldOperation') AND revision.id=release.revision_id))`
+    OR (o.action IN ('planReleaseRollback','planResolveHeldOperation','planAppScale') AND revision.id=release.revision_id))`
+
+// The connector is one rollout target even when it manages several Pods.
+// Higher counts must agree with the current application generation and be
+// supported by the connector session that will receive the signed work.
+const connectorReplicaApproval = `
+  AND (placement.desired_replicas = 1 OR (placement.desired_replicas BETWEEN 2 AND 100
+    AND EXISTS (
+        SELECT FROM jsonb_array_elements(application.spec->'placements') entry
+        WHERE entry->>'name'=placement.name::text AND entry->>'replicas'=placement.desired_replicas::text
+    )
+    AND EXISTS (
+        SELECT FROM agent_progress_checkpoints c
+        WHERE (c.org_id,c.agent_id,c.trust_generation,c.enrollment_generation)
+           = (o.org_id,agent.id,o.trust_generation,agent.enrollment_generation)
+          AND c.kubernetes_replicas_capable AND c.docker_workload_lease_until > statement_timestamp()
+    )))`
 
 const connectorReleaseApproval = `
   AND ((o.action='planAppDeploy' AND (
@@ -94,6 +110,7 @@ const connectorReleaseApproval = `
             SELECT FROM release_placements approved
             WHERE (approved.org_id,approved.release_id,approved.placement_id)=(o.org_id,release.id,placement.id)
         ))
+    OR ` + liveScaleRuntimeApproval + `
     OR ` + heldRollbackRuntimeApproval + `
     OR (o.action='planAppRestart' AND o.release_id IS NULL AND NOT restart.interrupts
         AND restart.issued_ordinal=placement.issued_restart_ordinal AND EXISTS (
@@ -109,7 +126,7 @@ SELECT o.project_id, o.environment_id, application.id, service.id, revision.id, 
        binding.namespace::text, image.repository, artifact.digest::bytea, backend.number,
        o.policy_generation::bigint, application.generation::bigint, agent.enrollment_generation::bigint,
        coalesce(restart.issued_ordinal,0)::bigint, coalesce(restart.previous_ordinal,0)::bigint,
-       coalesce(rollout.min_ready,-1), coalesce(rollout.drain,-1), revision_placement.require
+       coalesce(rollout.min_ready,-1), coalesce(rollout.drain,-1), revision_placement.require, placement.desired_replicas
 FROM operations AS o
 JOIN change_plans AS p ON (p.org_id, p.id, p.plan_digest) = (o.org_id, o.plan_id, o.plan_digest)` + approvedRolloutReleaseJoin + `
 JOIN applications AS application ON (application.org_id, application.id) = (o.org_id, ` + approvedRolloutApplication + `)
@@ -126,7 +143,8 @@ JOIN artifact_submissions AS artifact ON (artifact.org_id, artifact.id) = (ra.or
 JOIN registry_accounts AS registry ON (registry.org_id, registry.id) = (artifact.org_id, artifact.registry_id)` + revisionImageJoin + rolloutLimitsJoin + connectorPlacementLabelsJoin + `
 WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $3 AND placement.id = $4
   AND o.authority = 'managed' AND o.scope_kind = 'environment' AND p.phase = 'Applied'` + matchesRevisionImage + approvedRolloutGeneration + `
-  AND placement.desired_replicas = 1 AND member.runtime = 'kubernetes' AND target.runtime = 'kubernetes'
+` + connectorReplicaApproval + `
+  AND member.runtime = 'kubernetes' AND target.runtime = 'kubernetes'
   AND agent.approved_at IS NOT NULL AND agent.revoked_at IS NULL AND agent.trust_generation = o.trust_generation
   AND agent.approved_roles = ARRAY['cluster-connector']::agent_role[]` + connectorReleaseApproval + ` LIMIT 2`
 
@@ -293,7 +311,7 @@ func loadKubernetesStep(ctx context.Context, tx pgx.Tx, key ports.StepKey, place
 		return step, errcode.WORK001
 	}
 	if err := rows.Scan(&project, &env, &app, &service, &revision, &placement, &target, &agent, &step.Namespace, &step.Repository,
-		&digest, &port, &policy, &generation, &enrollment, &issued, &previous, &minReady, &drain, &require); err != nil {
+		&digest, &port, &policy, &generation, &enrollment, &issued, &previous, &minReady, &drain, &require, &step.Replicas); err != nil {
 		return step, databaseError("could not read planned connector step", err)
 	}
 	if rows.Next() || len(digest) != len(step.ImageDigest) || port <= 0 || port > 65535 {

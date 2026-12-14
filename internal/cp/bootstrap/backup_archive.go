@@ -42,6 +42,14 @@ func (r archiveCreation) execute(ctx context.Context, input ports.BackupArchiveR
 	}
 	manifest, err := r.create(ctx, input)
 	if err != nil {
+		var path *os.PathError
+		if errors.Is(err, backup.ErrArchiveSize) || backup.IsStorageFull(err) || errors.As(err, &path) {
+			return ports.BackupArchiveResult{}, verificationFailure(err)
+		}
+		var diagnostic *backup.PostgresCommandError
+		if errors.As(err, &diagnostic) {
+			return ports.BackupArchiveResult{}, errcode.New(errcode.BACKUP001, err)
+		}
 		return ports.BackupArchiveResult{}, errcode.BACKUP001
 	}
 	return ports.BackupArchiveResult{Artifact: manifest.Digest, Manifest: manifest.EncryptedDigest}, nil
@@ -102,6 +110,10 @@ func (r archiveVerification) execute(ctx context.Context, input ports.BackupArch
 	if !validBackupScope(manifest, input.Organization) || manifest.EncryptedDigest != input.Manifest {
 		return ports.BackupArchiveResult{}, errcode.BACKUP001
 	}
+	// A missing key target can be corrected without consuming the empty DB.
+	if manifest.KeyFiles != nil && r.keys == nil {
+		return ports.BackupArchiveResult{}, errcode.REQ006
+	}
 	var staged backup.KeyFiles
 	defer func() {
 		clear(staged.Wrapped)
@@ -120,8 +132,8 @@ func (r archiveVerification) execute(ctx context.Context, input ports.BackupArch
 		if manifest.KeyFiles == nil {
 			return nil
 		}
-		if r.keys == nil {
-			return errcode.REQ006
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		return r.keys(ctx, staged)
 	})
@@ -133,6 +145,21 @@ func (r archiveVerification) execute(ctx context.Context, input ports.BackupArch
 
 func validBackupScope(manifest backup.Manifest, organization work.ID) bool {
 	return manifest.Database != nil && manifest.Organization != nil && *manifest.Organization == organization
+}
+
+type archiveRestoreTarget struct{ *backup.Postgres }
+
+func (p archiveRestoreTarget) PreflightRestore(ctx context.Context, stream io.Reader) error {
+	applied, err := p.ArchivedMigrations(ctx, stream)
+	if err != nil {
+		return err
+	}
+	// Leave verification pending so the operator can retry with the
+	// release that created this archive.
+	if err := postgres.CheckBackupMigrations(applied); err != nil {
+		return errcode.New(errcode.REQ006, err)
+	}
+	return nil
 }
 
 func applyBackupArchive(ctx context.Context, archive *backup.Archive, manifest backup.Manifest, installation work.ID,
@@ -164,6 +191,12 @@ func verificationFailure(err error) error {
 	if errors.Is(err, backup.ErrPostgresConfiguration) {
 		return backupLocalInputFailure(err)
 	}
+	if errors.Is(err, backup.ErrArchiveSize) {
+		return errcode.New(errcode.REQ006, err)
+	}
+	if backup.IsStorageFull(err) {
+		return errcode.New(errcode.PLATFORM001, err)
+	}
 	if errors.Is(err, backup.ErrManifest) || errors.Is(err, backup.ErrIntegrity) ||
 		errors.Is(err, recovery.ErrCheckpoint) {
 		return errcode.New(errcode.BACKUP001, err)
@@ -192,6 +225,10 @@ type archiveCommand struct {
 	maxBytes                                                                      int64
 	keyAPI                                                                        int
 	keyTarget, masterKit, checkpointKey, checkpointDSN                            string
+}
+
+func archiveSizeFlag(flags *flag.FlagSet, limit *int64) {
+	flags.Int64Var(limit, "max-bytes", 32<<30, "maximum encrypted archive size")
 }
 
 func parseArchiveCommand(args []string) (archiveCommand, error) {
@@ -227,7 +264,7 @@ func parseArchiveArguments(args []string, useSocket bool) (archiveCommand, error
 		flags.StringVar(&c.key, "signing-key-file", "", "Ed25519 signing key in hexadecimal")
 		flags.StringVar(&c.recipient, "recipient", "", "backup age recipient for backup run")
 	}
-	flags.Int64Var(&c.maxBytes, "max-bytes", 32<<30, "maximum encrypted archive size")
+	archiveSizeFlag(flags, &c.maxBytes)
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || (useSocket && c.socket == "") || uid == 0 ||
 		uid > math.MaxUint32 || c.credential == "" || c.dir == "" || c.dsn == "" ||
 		c.program == "" || c.key == "" || c.recipient == "" || c.maxBytes < 1 || c.mode == "verify" && c.reader == "" {
@@ -243,7 +280,7 @@ func runArchiveCommand(ctx context.Context, args []string, output io.Writer) int
 	}
 	command, err := parseArchiveCommand(args)
 	if err != nil {
-		_, _ = io.WriteString(output, "usage: codename-server backup run|verify [local executor options]\n")
+		_, _ = io.WriteString(output, "usage: codename-server backup run|verify [--max-bytes <bytes>] [local executor options]\n")
 		return reportCheckpointError(output, errcode.CLI001)
 	}
 	if err := command.serve(ctx); err != nil {
@@ -276,8 +313,6 @@ func (c archiveCommand) serve(ctx context.Context) error {
 		return err
 	}
 	defer closeKeys()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	defer cancel()
 	return cpipc.ServeBackupArchive(ctx, cpipc.BackupArchiveSocket(c.socket, c.mode == "verify"), c.uid, func(ctx context.Context, input ports.BackupArchiveRequest) (ports.BackupArchiveResult, error) {
 		proof, err := credential.proof(input)
 		if err != nil {
@@ -379,7 +414,7 @@ func (c archiveCommand) verifyExecutor(archive *backup.Archive, tool *backup.Pos
 		return nil, nil, errcode.REQ006
 	}
 	runner := archiveVerification{
-		archive: archive, public: key, restore: tool, recovery: recovery,
+		archive: archive, public: key, restore: archiveRestoreTarget{tool}, recovery: recovery,
 		rehearse: func(ctx context.Context, restore, verify func(context.Context) error) error {
 			return postgres.OnEmptyBackupTarget(ctx, dsn, c.passfile, reader, restore, verify)
 		},

@@ -57,6 +57,11 @@ JOIN LATERAL (
     JOIN releases r ON (r.org_id, r.id) = (s.org_id, s.release_id)
     WHERE (s.org_id, s.placement_id) = (p.org_id, p.id)
         AND s.serving_revision_id = active.active_revision_id AND s.phase = 'Ready'
+        AND (g.runtime <> 'docker' OR p.desired_replicas = 1 OR EXISTS (
+            SELECT FROM assignments a
+            WHERE (a.org_id,a.placement_id,a.active_group_id,a.target_id)=(p.org_id,p.id,p.group_id,s.target_id)
+              AND a.slot BETWEEN 1 AND p.desired_replicas
+        ))
     ORDER BY s.target_id, r.generation DESC, s.observed_at DESC NULLS LAST, s.release_id
 ) st ON true
 JOIN placement_group_targets gt ON (gt.org_id, gt.group_id, gt.target_id) = (g.org_id, g.id, st.target_id)

@@ -14,12 +14,17 @@ SELECT b.policy_id, b.phase, b.encrypted_manifest_digest::bytea AS manifest_dige
 FROM backups b WHERE b.org_id = $1 AND b.installation_id = $2 AND b.id = $3;
 
 -- name: FindBackupJob :one
-SELECT o.action, o.plan_digest::bytea, o.subject_id, p.sanitized_diff
+-- A scheduled create is resolved only through the slot that admitted it.
+SELECT o.action, o.plan_digest::bytea, o.subject_id, p.sanitized_diff, o.authority
 FROM operations o JOIN change_plans p ON (p.org_id,p.id) = (o.org_id,o.plan_id)
 JOIN installation_owners owner ON owner.org_id = o.org_id AND owner.installation_id = sqlc.arg(installation_id)
 WHERE o.org_id = sqlc.arg(org_id) AND o.id = sqlc.arg(operation_id) AND o.action IN ('planBackupCreate','planBackupVerify')
   AND o.trust_generation = sqlc.arg(trust_generation)::bigint AND o.scope_kind = 'organization'
-  AND o.authority = 'managed' AND p.action = o.action AND p.plan_digest = o.plan_digest AND p.phase = 'Applied';
+  AND (o.authority = 'managed' OR (o.authority = 'backup-scheduler' AND o.action = 'planBackupCreate'
+      AND p.actor_kind = 'system' AND EXISTS (
+          SELECT FROM scheduled_actions s WHERE (s.org_id, s.id) = (o.org_id, o.schedule_ref)
+            AND s.operation_id = o.id AND s.policy_id = o.subject_id)))
+  AND p.action = o.action AND p.plan_digest = o.plan_digest AND p.phase = 'Applied';
 
 -- name: CheckBackupJobAuthority :one
 SELECT CASE

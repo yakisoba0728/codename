@@ -91,8 +91,12 @@ WHERE (a.org_id,a.action,t.observed_sha)=($1,$2,$3) AND a.safe_fields->>'applica
 	lookup("e", true)
 	finish(blocker)
 	finish(operations(idle, "e", 1))
-	// An accepted human deployment supersedes a deferred trigger even if it has finished by the next lookup.
+	// Simulate a manual approval transaction that started before the push and
+	// acquired the application lock second. created_at cannot order these writes.
+	f.exec(t, `UPDATE codename.deferred_github_triggers SET deferred_at=clock_timestamp()+interval '1 hour'
+WHERE (org_id,application_id)=($1,$2)`, org, f.app)
 	manual := f.apply(t, deploy.Request{OCI: &deploy.OCIInput{Digest: "sha256:" + (work.Digest{101}).String(), RegistryRef: &f.registry}})
+	audit("trigger.superseded", "e", blocker) // Retired at admission, before polling.
 	finish(work.ID(manual.Operation))
 	lookup("e", false)
 	operations(f.app, "e", 0)

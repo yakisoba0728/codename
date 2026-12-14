@@ -2,11 +2,12 @@
 SELECT id, generation::bigint FROM notification_channels WHERE org_id = $1 AND name = $2;
 
 -- name: SetNotificationChannel :execrows
-INSERT INTO notification_channels (org_id,id,name,endpoint,event_types,credential_version_id)
-VALUES (sqlc.arg(org_id),sqlc.arg(id),sqlc.arg(name),sqlc.arg(endpoint),sqlc.arg(event_types),sqlc.narg(credential_version_id))
+INSERT INTO notification_channels (org_id,id,name,endpoint,event_types,credential_version_id,enabled)
+VALUES (sqlc.arg(org_id),sqlc.arg(id),sqlc.arg(name),sqlc.arg(endpoint),sqlc.arg(event_types),sqlc.narg(credential_version_id),
+       coalesce(sqlc.narg(enabled)::boolean,true))
 ON CONFLICT (org_id,name) DO UPDATE SET
     endpoint=excluded.endpoint, event_types=excluded.event_types, credential_version_id=excluded.credential_version_id,
-    generation=notification_channels.generation+1
+    enabled=coalesce(sqlc.narg(enabled)::boolean,notification_channels.enabled), generation=notification_channels.generation+1
 WHERE notification_channels.generation=sqlc.arg(base_generation)::bigint;
 
 -- name: ProviderAccountPlanSubject :one
@@ -33,4 +34,4 @@ WHERE v.org_id = $1 AND v.id = $2 AND v.purpose = $3 AND v.revoked_at IS NULL
     AND r.project_id IS NULL AND r.environment_id IS NULL;
 
 -- name: ReadNotificationPlanTarget :one
-SELECT name::text, generation::bigint FROM notification_channels WHERE org_id=$1 AND id=$2;
+SELECT name::text, generation::bigint FROM notification_channels WHERE org_id=$1 AND id=$2 AND enabled;

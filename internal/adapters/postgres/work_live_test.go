@@ -36,11 +36,17 @@ func operationFixture(t *testing.T, id byte, rollback bool) ports.DispatchNotice
 
 func createOperationFixture(t *testing.T, ctx context.Context, api *Store, id byte, rollback, publish bool) ports.DispatchNotice {
 	t.Helper()
+	return createOperationFixtureAt(t, ctx, api, id, 1, rollback, publish)
+}
+
+// createOperationFixtureAt accepts the fixture operation under the given trust generation.
+func createOperationFixtureAt(t *testing.T, ctx context.Context, api *Store, id byte, generation work.Generation, rollback, publish bool) ports.DispatchNotice {
+	t.Helper()
 	org := scopeA.Ref().OrganizationID
 	idOf := func(prefix byte) ports.ID { return ports.ID{0: prefix, 6: 0x40, 8: 0x80, 15: id} }
 	n := ports.DispatchNotice{
 		DispatchRef: ports.DispatchRef{OrganizationID: org, OutboxID: idOf(0x51)},
-		OperationID: ports.OperationID(idOf(0x52)), TrustGeneration: 1,
+		OperationID: ports.OperationID(idOf(0x52)), TrustGeneration: generation,
 	}
 	abort := errors.New("fixture aborts the operation and outbox transaction")
 	err := api.inTx(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
@@ -54,16 +60,16 @@ func createOperationFixture(t *testing.T, ctx context.Context, api *Store, id by
 			INSERT INTO change_plans (org_id,id,actor_id,actor_kind,action,subject_kind,subject_id,input_digest,
 				diff_digest,plan_digest,typed_input,sanitized_diff,base_generation,base_policy_generation,trust_generation,
 				risk_level,impact,change_count,phase,expires_at)
-			SELECT $1,$2,$3,'human','work-fixture','organization',$1,d,d,d,'{}','[]',1,1,1,
+			SELECT $1,$2,$3,'human','work-fixture','organization',$1,d,d,d,'{}','[]',1,1,$4,
 				'change','instant',1,'Applied',clock_timestamp()+interval '2 minutes'
-			FROM (SELECT sha256('fixture'::bytea) AS d) digest`, orgID, planID, actor); err != nil {
+			FROM (SELECT sha256('fixture'::bytea) AS d) digest`, orgID, planID, actor, int64(generation)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO operations (org_id,id,plan_id,plan_digest,actor_id,subject_kind,subject_id,action,scope_kind,
 				authority,authority_ref,trust_generation,policy_generation)
 			VALUES ($1,$2,$3,sha256('fixture'::bytea),$4,'organization',$1,'work-fixture',
-				'organization','managed',$4,1,1)`, orgID, postgresID(ports.ID(n.OperationID)), planID, actor); err != nil {
+				'organization','managed',$4,$5,1)`, orgID, postgresID(ports.ID(n.OperationID)), planID, actor, int64(generation)); err != nil {
 			return err
 		}
 		if publish {
@@ -114,6 +120,30 @@ func wantError(t *testing.T, err, want error) {
 	if !errors.Is(err, want) {
 		t.Fatalf("error = %v, want %v", err, want)
 	}
+}
+
+// Even a cancellation with no new outbox entries makes the organization due.
+// Restore the prior cursor so subsequent tests can observe an idle dispatcher.
+func preserveDispatchSchedule(t *testing.T, ctx context.Context, admin *pgx.Conn, org work.ID) {
+	t.Helper()
+	var previous time.Time
+	err := admin.QueryRow(ctx, `SELECT next_check_at FROM codename.dispatch_organizations WHERE org_id=$1`, postgresID(org)).Scan(&previous)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		requireOK(t, err)
+	}
+	hadSchedule := err == nil
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if hadSchedule {
+			_, err := admin.Exec(ctx, `UPDATE codename.dispatch_organizations SET next_check_at=$2 WHERE org_id=$1`,
+				postgresID(org), previous)
+			requireOK(t, err)
+			return
+		}
+		_, err := admin.Exec(ctx, `DELETE FROM codename.dispatch_organizations WHERE org_id=$1`, postgresID(org))
+		requireOK(t, err)
+	})
 }
 
 func TestWorkStorePublishesAndFences(t *testing.T) {
@@ -225,7 +255,7 @@ func signFixtureStepAction(t *testing.T, ctx context.Context, worker *Store, fen
 	signFixtureStepWithTTL(t, ctx, worker, fence, signedAt, 30*time.Second, role, action)
 }
 
-func signFixtureStepWithTTL(t *testing.T, ctx context.Context, worker *Store, fence ports.LeaseFence,
+func insertFixtureSigningIntent(t *testing.T, ctx context.Context, worker *Store, fence ports.LeaseFence,
 	signedAt time.Time, ttl time.Duration, role, action string) {
 	t.Helper()
 	agent, target, resource := mustID("00000000-0000-4000-8000-0000000000a6"), mustID("00000000-0000-4000-8000-0000000000a5"), mustID("00000000-0000-4000-8000-0000000000a8")
@@ -235,10 +265,18 @@ func signFixtureStepWithTTL(t *testing.T, ctx context.Context, worker *Store, fe
 			agent_id,role,resource_id,resource_generation,resource_fence,work_digest,nonce,authorized_action,
 			canonical_input,issued_at,expires_at,policy_generation,enrollment_generation,trust_generation,lease_fence)
 			VALUES ($1,$2,$3,$4::integer,$4,$5,$6,$7,$8,1,1,$9,sha256(uuid_send($2)||int4send($4)),
-			$10,'{}',$12::timestamptz,$13::timestamptz,1,1,1,$11)`,
-			org, op, int32(fence.Key.Step), int32(fence.Attempt), target, agent, role, resource, fence.WorkDigest[:], action, int64(fence.Token), signedAt, signedAt.Add(ttl))
+			$10,'{}',$12::timestamptz,$13::timestamptz,1,1,$14,$11)`,
+			org, op, int32(fence.Key.Step), int32(fence.Attempt), target, agent, role, resource, fence.WorkDigest[:], action, int64(fence.Token), signedAt, signedAt.Add(ttl),
+			int64(fence.Key.TrustGeneration))
 		return err
 	}))
+}
+
+func signFixtureStepWithTTL(t *testing.T, ctx context.Context, worker *Store, fence ports.LeaseFence,
+	signedAt time.Time, ttl time.Duration, role, action string) {
+	t.Helper()
+	insertFixtureSigningIntent(t, ctx, worker, fence, signedAt, ttl, role, action)
+	org, op := postgresID(fence.Key.OrganizationID), postgresID(ports.ID(fence.Key.OperationID))
 	_, signer := openFixture(t, Signer)
 	requireOK(t, signer.inTx(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		if err := sqlgen.New(tx).SetTenantScope(ctx, sqlgen.SetTenantScopeParams{OrgID: org}); err != nil {
@@ -667,8 +705,13 @@ WHERE (s.org_id,s.operation_id,s.step_no)=($1,$2,$3)`,
 }
 
 func fixtureNodeReceipt(ctx context.Context, tx ports.TenantTx, fence ports.LeaseFence, phase string, frame []byte) error {
+	return fixtureSessionReceipt(ctx, tx, fence, workID("00000000-0000-4000-8000-0000000000c2"), phase, frame)
+}
+
+// fixtureSessionReceipt delivers the fixture agent's report over the given session.
+func fixtureSessionReceipt(ctx context.Context, tx ports.TenantTx, fence ports.LeaseFence, session work.ID, phase string, frame []byte) error {
 	report := ports.VerifiedReport{Session: ports.AgentSessionRef{
-		AgentID: workID("00000000-0000-4000-8000-0000000000a6"), SessionID: workID("00000000-0000-4000-8000-0000000000c2"),
+		AgentID: workID("00000000-0000-4000-8000-0000000000a6"), SessionID: session,
 		TrustGeneration: 1, EnrollmentGeneration: 1,
 	}, Sequence: 1, Digest: sha256.Sum256(frame)}
 	receipt := ports.StepReceipt{WorkDigest: fence.WorkDigest, Result: runtime.Receipt{Outcome: runtime.OutcomeObserved}}
@@ -756,6 +799,7 @@ func TestWorkStoreUnknownEffect(t *testing.T) {
 
 func TestCancelledNodeStepWaitsOnlyForUnconfirmedEffect(t *testing.T) {
 	ctx, worker := openWorkFixture(t)
+	preserveDispatchSchedule(t, ctx, connectFixtureAdmin(t, ctx), scopeA.Ref().OrganizationID)
 	_, api := openFixture(t, API)
 	for i, tc := range []struct {
 		name             string

@@ -16,7 +16,7 @@ func supplyDispatch(store *postgres.Store, principal ports.Principal, effects su
 	if build := effects.Build; build != nil {
 		effects.Build = func(ctx context.Context, job ports.SupplyJob) (work.ID, error) {
 			var evidence work.ID
-			err := store.WithBuildPoolSlot(ctx, job, func() error {
+			err := store.WithBuildPoolSlot(ctx, job, func(ctx context.Context) error {
 				var err error
 				evidence, err = build(ctx, job)
 				return err
@@ -41,7 +41,11 @@ func supplyDispatch(store *postgres.Store, principal ports.Principal, effects su
 }
 
 func workerSupplyConfig(config WorkerConfig, deps WorkerDependencies, store *postgres.Store) (queue.RiverConfig, error) {
-	river := queue.RiverConfig{RecordExecutorWait: deps.ReleaseRouteWait.afterExecutorWait(store.RecordExecutorWait), IncludeProviders: deps.ProviderAccounts != nil || deps.Tunnels != nil || deps.Tailnet != nil}
+	river := queue.RiverConfig{
+		ClassifyFailure:    dispatchFailure,
+		RecordExecutorWait: deps.ReleaseRouteWait.afterExecutorWait(store.RecordExecutorWait),
+		IncludeProviders:   deps.ProviderAccounts != nil || deps.Tunnels != nil || deps.Tailnet != nil,
+	}
 	if err := configureGitHubSupply(&river, store, config.GitHubIntake, deps.GitHub, deps.GitHubPolling); err != nil {
 		return river, err
 	}

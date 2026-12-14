@@ -1,6 +1,6 @@
 # D-035 로컬 출시 후보
 
-Ubuntu Linux amd64 호스트에서 실행한다. `SHA`는 이 저장소에 있는 40자리 커밋이다. `scripts/ci/install-tool`이 해당 커밋의 잠금 파일에 맞춰 Go 보조 도구를 준비한다. 로컬 cosign 개인 키와 공개 키는 작업트리 밖에 둔다. cosign에 키 암호를 입력하거나 호출 환경에서 `COSIGN_PASSWORD`를 전달한다.
+Ubuntu Linux amd64 호스트에서 실행한다. `SHA`는 이 저장소에 있는 40자리 커밋이다. `scripts/lab/install-tool`이 해당 커밋의 잠금 파일에 맞춰 Go 보조 도구를 준비한다. 로컬 cosign 개인 키와 공개 키는 작업트리 밖에 둔다. cosign에 키 암호를 입력하거나 호출 환경에서 `COSIGN_PASSWORD`를 전달한다.
 
 ```sh
 CANDIDATE_SHA="$SHA" CANDIDATE_KEY="$KEY" CANDIDATE_PUBLIC_KEY="$PUB" make release-local-candidate
@@ -13,6 +13,8 @@ CANDIDATE_SHA="$SHA" CANDIDATE_KEY="$KEY" CANDIDATE_PUBLIC_KEY="$PUB" make relea
 ```sh
 scripts/release/verify-local-candidate.sh "$BUNDLE" "$SHA" "$COSIGN" "$TRUSTED_PUB"
 ```
+
+검증기는 신뢰하는 소스에서 미리 준비한다. 컨트롤 플레인 설치기를 포함하는 새 후보에는 세 제품 바이너리와 고정 버전의 `linux-amd64/goose`가 들어 있다. 검증기는 네 파일의 실행 권한과 SPDX 문서 유무, `BOM.tsv`의 각 다이제스트를 검사한다. 게스트는 검증한 번들의 [설치 절차](../../docs/control-plane-install.md)에 따라 진행한다. 이전 후보에만 goose를 별도로 준비한다. PostgreSQL 서버는 설치 패키지에 들어 있지 않다.
 
 `VERIFY.txt`는 호스트에서 재검증할 명령이다. VM에서는 SSH 포트 전달로 같은 루프백 주소를 사용한다. `VERIFY.txt`의 패키지 OCI 서명을 확인한 뒤 레지스트리의 manifest를 확인한다. 고정된 digest로 tar blob을 가져오고 검증한 공개 키로 패키지의 체크섬 매니페스트를 검사한다. 같은 방법으로 커넥터 OCI 서명을 검사하고 digest로 pull할 수 있다. 로컬 키 서명은 키의 신뢰를 근거로 검증한다. 공개 출시에는 별도의 승인 서명과 채널 검증이 필요하다.
 

@@ -26,12 +26,28 @@ type FleetObject struct {
 
 func (o FleetObject) FleetID() work.ID { return o.ID }
 
+type FleetConnection string
+
+const (
+	FleetConnectionPending   FleetConnection = "pending"
+	FleetConnectionConnected FleetConnection = "connected"
+	FleetConnectionLost      FleetConnection = "lost"
+	FleetConnectionUnknown   FleetConnection = "unknown"
+)
+
+type FleetServerMetrics struct {
+	ObservedAt                            time.Time
+	CPUMillicores, MemoryBytes, DiskBytes *int64
+}
+
 type FleetServer struct {
 	FleetObject
 	Roles               []string
 	Network             string
 	PrivateAddress      *netip.Addr
 	Labels              json.RawMessage
+	Connection          FleetConnection
+	Metrics             *FleetServerMetrics
 	IsolationDegraded   bool
 	OpenTailnetAccepted bool
 	LastSeen            *time.Time

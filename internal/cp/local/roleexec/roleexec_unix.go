@@ -21,6 +21,11 @@ var errRole = errors.New("role user is not an unprivileged account")
 // Run executes this binary with exactly args as uid and the role's groups, and
 // returns its standard output.
 func Run(ctx context.Context, uid int, args []string) ([]byte, error) {
+	return RunWithInput(ctx, uid, args, nil)
+}
+
+// RunWithInput keeps sensitive request data out of the argument list.
+func RunWithInput(ctx context.Context, uid int, args []string, stdin []byte) ([]byte, error) {
 	role, err := credential(uid)
 	if err != nil {
 		return nil, err
@@ -34,7 +39,7 @@ func Run(ctx context.Context, uid int, args []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := program.RunAs(ctx, role, args...)
+	result, err := program.RunAsWithInput(ctx, role, stdin, args...)
 	if err != nil {
 		return nil, err
 	}

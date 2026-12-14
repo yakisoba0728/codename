@@ -68,6 +68,7 @@ type EdgeProviderAccount struct {
 type EdgeNotification struct {
 	EdgeMetadata
 	EventTypes   []string
+	Enabled      bool
 	LastDelivery *time.Time
 	Outcome      string
 }

@@ -560,7 +560,7 @@ func (q *Queries) ReadSupplyServices(ctx context.Context, arg ReadSupplyServices
 const takeBuildPoolSlot = `-- name: TakeBuildPoolSlot :one
 SELECT true::boolean AS acquired
 FROM generate_series(1, $1::integer) slot
-WHERE pg_try_advisory_xact_lock(hashtextextended(
+WHERE pg_try_advisory_lock(hashtextextended(
     'codename/build-pool/' || $2::text || '/' || slot::text, 0))
 LIMIT 1
 `

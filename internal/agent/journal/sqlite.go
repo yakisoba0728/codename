@@ -55,10 +55,17 @@ CREATE TABLE IF NOT EXISTS applied_resource (
  operation TEXT NOT NULL, step INTEGER NOT NULL, digest BLOB NOT NULL
 );`
 
-const envelopeEvidenceSchema = `
+const supplementalSchema = `
 CREATE TABLE IF NOT EXISTS envelope_evidence (
  trust INTEGER NOT NULL, enrollment INTEGER NOT NULL, resource TEXT NOT NULL,
  generation INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY (trust, enrollment, resource)
+);
+CREATE TABLE IF NOT EXISTS docker_log_scope (
+ id TEXT NOT NULL, revision TEXT NOT NULL, ordinal TEXT NOT NULL,
+ application TEXT NOT NULL, service TEXT NOT NULL, PRIMARY KEY (id, revision, ordinal)
+);
+CREATE TABLE IF NOT EXISTS docker_predecessor (
+ id TEXT PRIMARY KEY, operation TEXT NOT NULL, revision TEXT NOT NULL, ordinal TEXT NOT NULL
 );`
 
 type Journal struct {
@@ -105,7 +112,7 @@ func (j *Journal) initialize(ctx context.Context, agentID string) error {
 		if err := migrate(ctx, tx, version, instance.String(), agentID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, envelopeEvidenceSchema); err != nil {
+		if _, err := tx.ExecContext(ctx, supplementalSchema); err != nil {
 			return err
 		}
 		var bound string
@@ -605,24 +612,23 @@ func storeApplied(ctx context.Context, tx *sql.Tx, envelope *workcodec.SignedEnv
 		if _, err := work.ParseID(revision); err != nil {
 			return workcodec.ErrJournalDiverged
 		}
+		ordinal := strconv.FormatUint(input.GetEnsureRevision().GetRestartOrdinal(), 10)
+		if input.GetEnsureRevision().GetKubernetesStage() == workcodec.KubernetesStageUnspecified {
+			if err := rememberDockerPredecessor(ctx, tx, envelope, revision, ordinal); err != nil {
+				return err
+			}
+			if err := storeLogScope(ctx, tx, envelope, revision, ordinal); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO applied_resource (id, revision, generation, operation, step, digest, ordinal) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, generation=excluded.generation,
  operation=excluded.operation, step=excluded.step, digest=excluded.digest, ordinal=excluded.ordinal`,
-			envelope.ResourceId, revision, envelope.ResourceGeneration, envelope.OperationId, envelope.Step, envelope.WorkDigest,
-			strconv.FormatUint(input.GetEnsureRevision().GetRestartOrdinal(), 10))
+			envelope.ResourceId, revision, envelope.ResourceGeneration, envelope.OperationId, envelope.Step, envelope.WorkDigest, ordinal)
 		return err
 	case input.GetRetireRevision() != nil:
-		revision := input.GetRetireRevision().GetRevisionId()
-		ordinal := strconv.FormatUint(input.GetRetireRevision().GetRestartOrdinal(), 10)
-		_, err := tx.ExecContext(ctx, `
-INSERT INTO applied_resource (id, revision, generation, operation, step, digest) VALUES (?, '', ?, ?, ?, ?)
-ON CONFLICT(id) DO UPDATE SET revision=CASE WHEN revision = ? AND ordinal = ? THEN '' ELSE revision END,
- ordinal=CASE WHEN revision = ? AND ordinal = ? THEN '0' ELSE ordinal END,
- generation=excluded.generation, operation=excluded.operation, step=excluded.step, digest=excluded.digest`,
-			envelope.ResourceId, envelope.ResourceGeneration, envelope.OperationId, envelope.Step, envelope.WorkDigest,
-			revision, ordinal, revision, ordinal)
-		return err
+		return retireApplied(ctx, tx, envelope)
 	case input.GetApplyRoute() != nil:
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO applied_resource (id, revision, generation, operation, step, digest) VALUES (?, '', ?, ?, ?, ?)
@@ -632,6 +638,76 @@ ON CONFLICT(id) DO UPDATE SET generation=excluded.generation, operation=excluded
 	default:
 		return nil
 	}
+}
+
+// Record the scope in the receipt transaction. A discard can restore a
+// predecessor, so a candidate must never overwrite its log identity.
+func storeLogScope(ctx context.Context, tx *sql.Tx, envelope *workcodec.SignedEnvelope, revision, ordinal string) error {
+	if err := pruneLogScopes(ctx, tx, envelope.ResourceId); err != nil {
+		return err
+	}
+	ensure := envelope.Input.GetEnsureRevision()
+	app, service := ensure.GetApplicationId(), ensure.GetServiceId()
+	if _, err := work.ParseID(app); err != nil {
+		return nil
+	}
+	if _, err := work.ParseID(service); err != nil {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO docker_log_scope VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(id, revision, ordinal) DO UPDATE SET application=excluded.application, service=excluded.service`,
+		envelope.ResourceId, revision, ordinal, app, service)
+	return err
+}
+
+func pruneLogScopes(ctx context.Context, tx *sql.Tx, resource string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM docker_log_scope WHERE id=? AND (id,revision,ordinal) NOT IN (
+		SELECT id,revision,ordinal FROM applied_resource WHERE id=?
+		UNION SELECT id,revision,ordinal FROM docker_predecessor WHERE id=?)`, resource, resource, resource)
+	return err
+}
+
+// Docker publishes an ensured instance before verification. Keep the previous
+// instance in the same transaction so discarding a candidate survives a crash.
+func rememberDockerPredecessor(ctx context.Context, tx *sql.Tx, envelope *workcodec.SignedEnvelope, revision, ordinal string) error {
+	_, err := tx.ExecContext(ctx, `
+INSERT INTO docker_predecessor (id, operation, revision, ordinal)
+SELECT id, ?, revision, ordinal FROM applied_resource
+WHERE id = ? AND revision <> '' AND (revision, ordinal) <> (?, ?)
+ON CONFLICT(id) DO UPDATE SET operation=excluded.operation, revision=excluded.revision, ordinal=excluded.ordinal`,
+		envelope.OperationId, envelope.ResourceId, revision, ordinal)
+	return err
+}
+
+func retireApplied(ctx context.Context, tx *sql.Tx, envelope *workcodec.SignedEnvelope) error {
+	input := envelope.Input.GetRetireRevision()
+	revision, ordinal := input.GetRevisionId(), strconv.FormatUint(input.GetRestartOrdinal(), 10)
+	// Only the operation that installed the candidate may restore its predecessor.
+	// The receipt and generation always advance, including when the old slot drains.
+	var previous, instance string
+	err := tx.QueryRowContext(ctx, `
+SELECT p.revision, p.ordinal FROM docker_predecessor p
+JOIN applied_resource a ON a.id=p.id AND a.operation=p.operation
+WHERE p.id=? AND p.operation=?`, envelope.ResourceId, envelope.OperationId).Scan(&previous, &instance)
+	if errors.Is(err, sql.ErrNoRows) {
+		previous, instance = "", "0"
+	} else if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO applied_resource (id, revision, generation, operation, step, digest) VALUES (?, '', ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET revision=CASE WHEN revision = ? AND ordinal = ? THEN ? ELSE revision END,
+ ordinal=CASE WHEN revision = ? AND ordinal = ? THEN ? ELSE ordinal END,
+ generation=excluded.generation, operation=excluded.operation, step=excluded.step, digest=excluded.digest`,
+		envelope.ResourceId, envelope.ResourceGeneration, envelope.OperationId, envelope.Step, envelope.WorkDigest,
+		revision, ordinal, previous, revision, ordinal, instance)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM docker_predecessor WHERE id=?", envelope.ResourceId); err != nil {
+		return err
+	}
+	return pruneLogScopes(ctx, tx, envelope.ResourceId)
 }
 
 // LastApplied reports only effects committed as successful with their journal receipt.

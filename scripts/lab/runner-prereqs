@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# 러너에서 게이트에 필요한 시스템 도구를 확인한다.
+set -euo pipefail
+
+umask 022
+profile=${1:-}
+
+runner_home=$(realpath -e -- "${HOME:?}")
+workspace=$(realpath -e -- "${GITHUB_WORKSPACE:?}")
+runner_uid=$(id -u)
+if [[ $runner_home == / || $workspace != "$runner_home/"* ]]; then
+    printf '러너 홈 아래에 체크아웃이 필요합니다. %s\n' "$workspace" >&2
+    exit 2
+fi
+dir=$workspace
+while [[ $dir == "$runner_home" || $dir == "$runner_home/"* ]]; do
+    if [[ $(stat -c %u -- "$dir") == "$runner_uid" ]]; then
+        chmod go-w -- "$dir"
+    fi
+    dir=$(dirname -- "$dir")
+done
+
+declare -A packages=(
+    [make]=make [gcc]=gcc [python3]=python3 [git]=git [flock]=util-linux
+    [ip]=iproute2 [pgrep]=procps [/usr/bin/time]=time [curl]=curl [openssl]=openssl [jq]=jq
+)
+missing=()
+for command in "${!packages[@]}"; do
+    command -v "$command" >/dev/null || missing+=("${packages[$command]}")
+done
+if ! python3 -I -c 'import yaml' 2>/dev/null; then
+    missing+=(python3-yaml)
+fi
+run=()
+if (( runner_uid != 0 )); then
+    run=(sudo -n)
+fi
+apt_get() {
+    printf '러너 패키지 준비 %s\n' "$1"
+    "${run[@]}" timeout --kill-after=10s 180s env DEBIAN_FRONTEND=noninteractive apt-get \
+        -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+        -o DPkg::Lock::Timeout=30 "$@"
+}
+if ((${#missing[@]} != 0)); then
+    printf '러너에 설치할 패키지 %s\n' "${missing[*]}"
+    apt_get update -qq
+    apt_get install -y -qq --no-install-recommends libc6-dev "${missing[@]}"
+fi
+python3 -I -c 'import yaml'
+
+if [[ $profile == postgres-client ]]; then
+    bin=/usr/lib/postgresql/18/bin
+    if [[ ! -x $bin/pg_dump || ! -x $bin/pg_restore ]]; then
+        . /etc/os-release
+        temp=$(mktemp -d /tmp/cn-pgdg.XXXXXXXX)
+        trap 'rm -rf -- "$temp"' EXIT
+        curl --fail --silent --show-error --retry 3 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$temp/pgdg.asc"
+        printf '%s  %s\n' 0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 "$temp/pgdg.asc" | sha256sum --check
+        key=/usr/share/keyrings/codename-pgdg.asc
+        "${run[@]}" install -m 0644 "$temp/pgdg.asc" "$key"
+        printf 'deb [signed-by=%s] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' \
+            "$key" "${VERSION_CODENAME:?}" | "${run[@]}" tee /etc/apt/sources.list.d/codename-pgdg.list >/dev/null
+        apt_get update -qq
+        apt_get install -y -qq --no-install-recommends postgresql-client-18
+    fi
+    "$bin/pg_dump" --version
+    "$bin/pg_restore" --version
+fi

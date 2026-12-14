@@ -87,7 +87,7 @@ func TestConnectorLedger(t *testing.T) {
 	want := postgres.KubernetesStep{
 		Project: mustID(t, "00000000-0000-4000-8000-0000000000a2"), Environment: mustID(t, "00000000-0000-4000-8000-0000000000a3"),
 		Application: mustID(t, connectorApp), Service: service, Revision: revision, Placement: mustID(t, connectorPlacement),
-		Target: target, Agent: agent, Namespace: "ledger-workload", Repository: "docker.io/traefik/whoami", Port: 80,
+		Target: target, Agent: agent, Namespace: "ledger-workload", Repository: "docker.io/traefik/whoami", Port: 80, Replicas: 1,
 		ImageDigest: lab.image, Policy: 1, Generation: 1, Enrollment: 2,
 		Limits: releases.Limits{MinReady: 12 * time.Second, DrainTimeout: 21 * time.Second},
 	}

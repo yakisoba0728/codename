@@ -38,30 +38,33 @@ func (r *Renderer) Remove(ctx context.Context, envelope runtime.VerifiedEnvelope
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.removeRoute(ctx, intent)
+	return r.removeRoute(ctx, intent, envelope.Key().Step)
 }
 
-func (r *Renderer) removeRoute(ctx context.Context, intent runtime.RouteIntent) (runtime.RouteReceipt, error) {
+func (r *Renderer) removeRoute(ctx context.Context, intent runtime.RouteIntent, step work.StepNumber) (runtime.RouteReceipt, error) {
+	if err := r.recoverPublication(ctx); err != nil {
+		return runtime.RouteReceipt{}, err
+	}
 	ref := intent.Resource
 	previous, err := r.known(ref)
 	if err != nil {
 		return runtime.RouteReceipt{}, err
 	}
-	if previous.Removed && ref == previous.Handle.Resource && previous.Hostname == intent.Hostname {
+	prior := previous.Handle.Resource
+	if previous.Removed && ref == prior && previous.Hostname == intent.Hostname {
 		return previous.Receipt, nil
 	}
-	if ctx.Err() != nil || r.recoveryRequired {
+	if previous.Document != nil && (previous.Hostname != intent.Hostname || !removalFollows(prior, ref, step)) {
 		return runtime.RouteReceipt{}, ErrRoute
 	}
-	if previous.Document == nil {
+	// An earlier cleanup can leave only a tombstone if the next candidate never went live.
+	if previous.Document == nil || previous.Removed {
 		if _, err := r.root.Lstat(activePath(ref)); !errors.Is(err, fs.ErrNotExist) {
 			return runtime.RouteReceipt{}, ErrRoute
 		}
 		return r.rememberRemoval(intent, time.Now().UTC())
 	}
-	if previous.Hostname != intent.Hostname ||
-		ref.Generation <= previous.Handle.Resource.Generation || ref.Fence <= previous.Handle.Resource.Fence ||
-		r.owners[intent.Hostname] != ref.ID {
+	if r.owners[intent.Hostname] != ref.ID {
 		return runtime.RouteReceipt{}, ErrRoute
 	}
 
@@ -79,6 +82,12 @@ func (r *Renderer) removeRoute(ctx context.Context, intent runtime.RouteIntent) 
 		return runtime.RouteReceipt{}, errors.Join(err, ErrRollback, restoreErr)
 	}
 	return runtime.RouteReceipt{}, errors.Join(runtime.ErrRouteRestored, err)
+}
+
+func removalFollows(prior, ref runtime.ResourceRef, step work.StepNumber) bool {
+	// Exposure step 4 discards the candidate published by step 2 in the same generation.
+	discard := step == 4 && ref.Generation == prior.Generation
+	return ref.Fence > prior.Fence && (ref.Generation > prior.Generation || discard)
 }
 
 func (r *Renderer) rememberRemoval(intent runtime.RouteIntent, when time.Time) (runtime.RouteReceipt, error) {

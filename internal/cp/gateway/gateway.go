@@ -167,12 +167,9 @@ func (g *Gateway) authenticate(ctx context.Context, cert *x509.Certificate) (Pee
 	deadline, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	var peer Peer
-	err := retryCheck(deadline, reasonAuthorityUnavailable, func(ctx context.Context) error {
+	err := retryAuthority(deadline, reasonAuthorityUnavailable, func(ctx context.Context) error {
 		var err error
 		peer, err = g.Authority.Authenticate(ctx, cert)
-		if err != nil && deniedByAuthority(err) {
-			return ended(reasonAuthorityDenied, agentwire.Denied())
-		}
 		return err
 	})
 	if err != nil {
@@ -224,7 +221,11 @@ func (g *Gateway) finishConnection(ctx context.Context, conn *connection, sessio
 	g.release(conn)
 	bounded, cancel := context.WithDeadline(context.WithoutCancel(ctx), conn.closeDeadline())
 	defer cancel()
-	_ = g.Authority.CloseSession(bounded, conn.peer, session)
+	// Closing by session ID is idempotent. A lost close can otherwise leave
+	// the next connection looking like a second live copy of this agent.
+	_ = retryAuthority(bounded, reasonAuthorityUnavailable, func(ctx context.Context) error {
+		return g.Authority.CloseSession(ctx, conn.peer, session)
+	})
 }
 
 func (g *Gateway) release(conn *connection) {

@@ -99,7 +99,7 @@ SELECT revision_id FROM releases WHERE org_id = $1 AND id = $2;
 -- name: TakeBuildPoolSlot :one
 SELECT true::boolean AS acquired
 FROM generate_series(1, sqlc.arg(capacity)::integer) slot
-WHERE pg_try_advisory_xact_lock(hashtextextended(
+WHERE pg_try_advisory_lock(hashtextextended(
     'codename/build-pool/' || sqlc.arg(pool)::text || '/' || slot::text, 0))
 LIMIT 1;
 

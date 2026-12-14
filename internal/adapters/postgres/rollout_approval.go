@@ -293,7 +293,7 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID,
 	}
 	if kind == work.RuntimeKubernetes {
 		// A cluster placement has no host assignment. Its one connector is the target.
-		if p.DesiredReplicas != 1 || len(agents) != 1 {
+		if p.DesiredReplicas < 1 || p.DesiredReplicas > work.MaxKubernetesReplicas || len(agents) != 1 {
 			return nil, errcode.PLAN003
 		}
 		return []releases.Target{{ResourceID: p.ID.Bytes, Exclusive: p.Availability != "replicated",

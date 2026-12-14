@@ -30,13 +30,15 @@ const rolloutPlacementRanges = `
     SELECT p.id, row_number() OVER (ORDER BY p.id) - 1 AS target_index,
            coalesce(sum(` + rolloutPlacementWidth + `) OVER (
                ORDER BY p.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS first_step,
-           ` + rolloutPlacementWidth + ` AS width, g.runtime='docker' AS docker, true AS per_slot
+           ` + rolloutPlacementWidth + ` AS width, g.runtime='docker' AS docker, NULL::integer AS restart_slot
     FROM placements p
     JOIN placement_groups g ON (g.org_id,g.id)=(p.org_id,p.group_id)
 `
 
 // Restart commands follow the approved change order. A successful Kubernetes
-// restart takes one command, and its restoration ends the restart.
+// restart takes one command, and its restoration ends the restart. A Docker
+// target's rank in the review need not equal its slot. Keep a missing slot in
+// the step numbering, but give it an invalid position so no work can use it.
 const restartTargetWidth = "CASE WHEN g.runtime='kubernetes' THEN 1 ELSE 4 END"
 
 func restartTargetRanges(targets string) string {
@@ -44,22 +46,27 @@ func restartTargetRanges(targets string) string {
     SELECT placement.id, review.target_index,
            coalesce(sum(` + restartTargetWidth + `) OVER (
                ORDER BY review.target_index ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS first_step,
-           ` + restartTargetWidth + ` AS width, g.runtime='docker' AS docker, false AS per_slot
+           ` + restartTargetWidth + ` AS width, g.runtime='docker' AS docker,
+           CASE WHEN count(*) OVER (PARTITION BY placement.id) = placement.desired_replicas
+                THEN coalesce(assigned.slot,0) ELSE 0 END AS restart_slot
     FROM LATERAL (` + targets + `) AS review
     JOIN placements placement ON (placement.org_id,placement.application_id,placement.id::text)
         =(o.org_id,o.subject_id,review.placement_id)
     JOIN placement_groups g ON (g.org_id,g.id)=(placement.org_id,placement.group_id)
+    LEFT JOIN assignments assigned
+        ON (assigned.org_id,assigned.placement_id,assigned.active_group_id,assigned.target_id::text)
+         = (placement.org_id,placement.id,placement.group_id,review.target_id)
 `
 }
 
 const plannedRestartTargets = `
-    SELECT review.change->>'Placement' AS placement_id, review.position - 1 AS target_index
+    SELECT review.change->>'Placement' AS placement_id, review.change->>'Target' AS target_id, review.position - 1 AS target_index
     FROM jsonb_array_elements(CASE WHEN o.action='planAppRestart' THEN p.sanitized_diff->0->'Changes' END)
         WITH ORDINALITY AS review(change, position)
 `
 
 const approvedRestartTargets = `
-    SELECT review.placement_id::text, review.step_no AS target_index
+    SELECT review.placement_id::text, review.target_id::text, review.step_no AS target_index
     FROM approved_restart_steps review
     WHERE (review.org_id,review.plan_id,review.plan_digest)=(o.org_id,o.plan_id,o.plan_digest)
       AND o.action='planAppRestart'
@@ -91,7 +98,7 @@ LEFT JOIN LATERAL (
     SELECT selected.target_index,
            CASE WHEN extra_shift.placement_id IS NULL THEN kind.logical_step ELSE (selected.first_step + 2)::integer END AS logical_step,
            CASE WHEN extra_shift.placement_id IS NULL THEN ((kind.logical_step - selected.first_step) % 4)::integer ELSE 2 END AS phase,
-           CASE WHEN NOT selected.per_slot THEN NULL
+           CASE WHEN selected.restart_slot IS NOT NULL THEN selected.restart_slot
                 WHEN extra_shift.placement_id IS NULL THEN ((kind.logical_step - selected.first_step) / 4 + 1)::integer
                 ELSE 1 END AS slot
     FROM (` + rolloutPlacementRanges + `
@@ -262,7 +269,7 @@ func DockerPreparedSteps(step work.StepNumber, pullVersion work.ID) []int32 {
 
 // approvedDockerSlot binds a Docker step to the active assignment its approved
 // rollout position names. A release step owns exactly one slot of its
-// placement. Other steps keep the single-slot contract. A replicated
+// placement. A restart owns the slot of its approved target. A replicated
 // placement has no extra route work, because that work names no slot.
 func approvedDockerSlot(assignment string) string {
 	return `(CASE WHEN stage.slot IS NOT NULL THEN ` + assignment + `.slot = stage.slot

@@ -61,6 +61,9 @@ type state struct {
 	otherGeneration    work.Generation
 	policyGeneration   work.Generation
 	heldEvidence       work.Digest
+	restartTarget      deploy.RestartTarget
+	restarts           int
+	trust              work.Generation
 	revoked            model.SubjectID
 	denyAccept         bool
 }
@@ -174,7 +177,7 @@ func (r planRows) Boundary(_ context.Context, subject ports.Principal, action mo
 	}
 	return plans.Boundary{
 		Resource: resource, Policy: ports.PolicySnapshot{Generation: r.policyGeneration, Risk: rule.Risk},
-		TrustGeneration: 1,
+		TrustGeneration: r.trust,
 		Access: policy.Access{
 			Subject: subject, Scope: scopeRef, Credential: credential, MFA: true, Revoked: subject.ID() == r.revoked,
 			Generation: r.policyGeneration, Permissions: []string{"releases:write", "human-mfa", "human-fresh-mfa"},
@@ -327,6 +330,18 @@ func (deploymentRows) AcceptResolution(_ context.Context, tx ports.TenantTx, _ m
 	return nil
 }
 
+func (deploymentRows) ResolveRestart(_ context.Context, tx ports.TenantTx, _ ports.ScopedResource, _ deploy.RestartRequest) ([]deploy.RestartTarget, error) {
+	return []deploy.RestartTarget{tx.(transaction).restartTarget}, nil
+}
+
+// AcceptRestart reserves the reviewed ordinal, as the store does when it binds the restart to its operation.
+func (deploymentRows) AcceptRestart(_ context.Context, tx ports.TenantTx, _ model.ChangePlan, _ ports.ScopedResource, review deploy.RestartReview) error {
+	t := tx.(transaction)
+	t.restartTarget.IssuedOrdinal = review.Changes[0].After
+	t.restarts++
+	return nil
+}
+
 type stepUp struct {
 	ports.StepUpAuthenticator
 	clock *testkit.Clock
@@ -368,7 +383,9 @@ func newFixture(t *testing.T) fixture {
 		reviews:     make(map[model.PlanID]deploy.Review), approvals: make(map[model.PlanID]plans.Approval),
 		pending: make(map[model.PlanID]int), operations: make(map[model.OperationID]model.Operation),
 		proofs:           make(map[ports.ActionIntent]bool),
-		policyGeneration: 1, otherGeneration: 1, heldEvidence: work.Digest{57},
+		policyGeneration: 1, otherGeneration: 1, heldEvidence: work.Digest{57}, trust: 1,
+		restartTarget: deploy.RestartTarget{Placement: work.ID{21}, Target: work.ID{22}, Revision: work.ID{23},
+			Service: "web", Replicas: 1, SupportsRestart: true, Runtime: work.RuntimeDocker},
 		confirmationExpiry: f.clock.Now().Add(time.Minute),
 		snapshot: deploy.Snapshot{
 			Generation: 1,
@@ -376,7 +393,7 @@ func newFixture(t *testing.T) fixture {
 			Steps:      []deploy.Step{{Stage: deploy.Shift, EffectDigest: work.Digest{10}}},
 		},
 	}}
-	store := deploy.Store{Plans: planStore{}, Deployments: deploymentRows{}, Held: deploymentRows{}}
+	store := deploy.Store{Plans: planStore{}, Deployments: deploymentRows{}, Held: deploymentRows{}, Restarts: deploymentRows{}}
 	keyBytes := work.Digest{1}
 	key := secretvalue.New(keyBytes[:])
 	defer key.Destroy()

@@ -88,3 +88,43 @@ func TestGatewayRoleHandshakeTellsRefusalsApart(t *testing.T) {
 		t.Fatalf("a checkpoint for another protocol ended %v", err)
 	}
 }
+
+func TestGatewayRoleAckKeepsInvalidSignerRepliesUndecided(t *testing.T) {
+	scope := gateway.Scope{Agent: "00000000-0000-4000-8000-000000000003", Session: roleSession, TrustGeneration: 2, EnrollmentGeneration: 1}
+	encode := func(sequence uint64, session string) []byte {
+		t.Helper()
+		frame, err := agentwire.Encode(&agentwire.ReceiptAck{
+			AgentId: scope.Agent, SessionId: session, TrustGeneration: scope.TrustGeneration,
+			EnrollmentGeneration: scope.EnrollmentGeneration, CommittedReportSequence: sequence,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return frame
+	}
+	for _, tc := range []struct {
+		name      string
+		frame     []byte
+		err, want error
+	}{
+		{"empty", nil, nil, cpipc.ErrUnavailable},
+		{"unreadable", []byte{0xff}, nil, cpipc.ErrUnavailable},
+		{"wrong sequence", encode(2, roleSession), nil, cpipc.ErrUnavailable},
+		{"wrong session", encode(1, scope.Agent), nil, cpipc.ErrUnavailable},
+		{"refused", nil, cpipc.ErrDenied, cpipc.ErrDenied},
+		{"committed", encode(1, roleSession), nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := gatewaySessionClient{func(_ context.Context, req cpipc.GatewaySessionRequest) (cpipc.GatewaySessionResult, error) {
+				if req.Action != "ack" || req.Session.String() != roleSession || req.Sequence != 1 {
+					t.Fatal("unexpected signer request")
+				}
+				return cpipc.GatewaySessionResult{Frame: tc.frame}, tc.err
+			}}
+			ack, err := client.AwaitAck(t.Context(), gateway.Peer{}, scope, 1)
+			if !errors.Is(err, tc.want) || (ack != nil) != (tc.want == nil) {
+				t.Fatalf("ack=%v err=%v, want error %v", ack, err, tc.want)
+			}
+		})
+	}
+}

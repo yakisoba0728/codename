@@ -56,6 +56,14 @@ func open(ctx context.Context, dsn string, role Role, maxConns int32, installati
 	config.MinConns = 0
 	config.MinIdleConns = 0
 	config.MaxConns = maxConns
+	if role == API || role == Signer || role == Gateway {
+		// Each idle connection retains a PostgreSQL backend, even on an
+		// otherwise idle installation. Keep short request bursts pooled
+		// without retaining the startup peak for pgx's default 30 minutes.
+		// River's listener and polling pool keep their own settings.
+		config.MaxConnIdleTime = min(config.MaxConnIdleTime, time.Second)
+		config.HealthCheckPeriod = min(config.HealthCheckPeriod, 500*time.Millisecond)
+	}
 	// Drop caller-controlled startup options, including inherited role and app.* settings.
 	settings := map[string]string{"search_path": "pg_catalog,codename,pg_temp"}
 	if role == API {

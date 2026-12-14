@@ -64,12 +64,16 @@ func (q *Queries) CheckBackupJobAuthority(ctx context.Context, arg CheckBackupJo
 }
 
 const findBackupJob = `-- name: FindBackupJob :one
-SELECT o.action, o.plan_digest::bytea, o.subject_id, p.sanitized_diff
+SELECT o.action, o.plan_digest::bytea, o.subject_id, p.sanitized_diff, o.authority
 FROM operations o JOIN change_plans p ON (p.org_id,p.id) = (o.org_id,o.plan_id)
 JOIN installation_owners owner ON owner.org_id = o.org_id AND owner.installation_id = $1
 WHERE o.org_id = $2 AND o.id = $3 AND o.action IN ('planBackupCreate','planBackupVerify')
   AND o.trust_generation = $4::bigint AND o.scope_kind = 'organization'
-  AND o.authority = 'managed' AND p.action = o.action AND p.plan_digest = o.plan_digest AND p.phase = 'Applied'
+  AND (o.authority = 'managed' OR (o.authority = 'backup-scheduler' AND o.action = 'planBackupCreate'
+      AND p.actor_kind = 'system' AND EXISTS (
+          SELECT FROM scheduled_actions s WHERE (s.org_id, s.id) = (o.org_id, o.schedule_ref)
+            AND s.operation_id = o.id AND s.policy_id = o.subject_id)))
+  AND p.action = o.action AND p.plan_digest = o.plan_digest AND p.phase = 'Applied'
 `
 
 type FindBackupJobParams struct {
@@ -84,8 +88,10 @@ type FindBackupJobRow struct {
 	OPlanDigest   []byte
 	SubjectID     pgtype.UUID
 	SanitizedDiff []byte
+	Authority     string
 }
 
+// A scheduled create is resolved only through the slot that admitted it.
 func (q *Queries) FindBackupJob(ctx context.Context, arg FindBackupJobParams) (FindBackupJobRow, error) {
 	row := q.db.QueryRow(ctx, findBackupJob,
 		arg.InstallationID,
@@ -99,6 +105,7 @@ func (q *Queries) FindBackupJob(ctx context.Context, arg FindBackupJobParams) (F
 		&i.OPlanDigest,
 		&i.SubjectID,
 		&i.SanitizedDiff,
+		&i.Authority,
 	)
 	return i, err
 }

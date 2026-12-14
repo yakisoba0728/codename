@@ -1,10 +1,12 @@
 -- name: FindDueCancellations :many
-SELECT o.id, o.trust_generation::bigint AS trust_generation
+SELECT o.id, o.trust_generation::bigint AS trust_generation,
+       (o.trust_generation < i.trust_generation)::boolean AS restored
 FROM operations o
 JOIN organizations org ON org.id = o.org_id
 JOIN installations i ON i.id = org.installation_id
-WHERE o.org_id = sqlc.arg(org_id) AND o.phase = 'Cancelling' AND o.finished_at IS NULL
-  AND i.id = sqlc.arg(installation_id) AND i.trust_generation = o.trust_generation
+WHERE o.org_id = sqlc.arg(org_id) AND o.phase = 'Cancelling' AND o.finished_at IS NULL AND o.cancel_requested_at IS NOT NULL
+  AND i.id = sqlc.arg(installation_id) AND i.trust_generation >= o.trust_generation
+  AND NOT EXISTS (SELECT FROM recovery_states rs WHERE rs.installation_id=i.id AND rs.stage <> 'unlocked')
   AND NOT i.restore_locked AND NOT i.upgrade_failed_locked AND i.issuance_lock_reason IS DISTINCT FROM 'cp-history-regressed'
   AND (sqlc.narg(id)::uuid IS NULL OR o.id = sqlc.narg(id))
   AND NOT EXISTS (
@@ -21,7 +23,7 @@ WHERE o.org_id = sqlc.arg(org_id) AND o.phase = 'Cancelling' AND o.finished_at I
             AND r.step_no = e.step_no AND r.sequence_no = e.sequence_no AND r.phase IN ('Completed', 'Rejected')
       )
   )
-ORDER BY o.cancel_requested_at, o.id LIMIT 16;
+ORDER BY (o.trust_generation = i.trust_generation) DESC, o.cancel_requested_at, o.id LIMIT 16;
 
 -- name: CancellationEvidence :one
 SELECT (EXISTS (
@@ -99,7 +101,8 @@ SELECT o.id
 FROM operations o JOIN organizations org ON org.id = o.org_id
 JOIN installations i ON i.id = org.installation_id
 WHERE o.org_id = sqlc.arg(org_id) AND o.id = sqlc.arg(id) AND o.trust_generation = sqlc.arg(trust_generation)::bigint
-    AND i.id = sqlc.arg(installation_id) AND i.trust_generation = o.trust_generation
+    AND i.id = sqlc.arg(installation_id) AND i.trust_generation >= o.trust_generation
+    AND NOT EXISTS (SELECT FROM recovery_states rs WHERE rs.installation_id=i.id AND rs.stage <> 'unlocked')
     AND NOT i.restore_locked AND NOT i.upgrade_failed_locked AND i.issuance_lock_reason IS DISTINCT FROM 'cp-history-regressed'
-    AND o.phase = 'Cancelling' AND o.finished_at IS NULL
+    AND o.phase = 'Cancelling' AND o.finished_at IS NULL AND o.cancel_requested_at IS NOT NULL
 FOR UPDATE OF o SKIP LOCKED;

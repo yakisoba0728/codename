@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -37,7 +38,9 @@ func TestPostgresMigrations(t *testing.T) {
 		testWorkerWithoutSecretFiles(t, ctx, admin, root, dsns)
 	})
 
-	ctx, adminDSN := testkit.Postgres(t)
+	// This fixture runs the full adapter test binary between the schema
+	// round trip and the lifecycle and restore assertions.
+	ctx, adminDSN := testkit.PostgresWithTimeout(t, 8*time.Minute)
 	admin := connect(t, ctx, adminDSN)
 	dsns := provision(t, ctx, admin, adminDSN)
 	checkRoundTrip(t, ctx, admin, root, dsns)
@@ -282,7 +285,13 @@ func runAdapter(t *testing.T, ctx context.Context, dsns map[string]string, admin
 	t.Helper()
 	config := adapterRoleFile(t, dsns, adminDSN)
 	args := append([]string{"-test.v", "-postgres-fixture=" + config}, options...)
-	run(t, ctx, os.Getenv("CN_TEST_PG_ADAPTER_BINARY"), args...)
+	// The adapter runs over a hundred live tests in one process. Retain the
+	// single-command deadline for focused runs and migration commands.
+	timeout := 5 * time.Minute
+	if slices.ContainsFunc(options, func(arg string) bool { return strings.HasPrefix(arg, "-test.run=") }) {
+		timeout = time.Minute
+	}
+	require(t, runCommandWithin(t, ctx, timeout, os.Getenv("CN_TEST_PG_ADAPTER_BINARY"), args...))
 }
 
 func adapterRoleFile(t *testing.T, dsns map[string]string, adminDSN string) string {
@@ -348,14 +357,47 @@ func run(t *testing.T, ctx context.Context, program string, args ...string) {
 
 func runCommand(t *testing.T, ctx context.Context, program string, args ...string) error {
 	t.Helper()
+	return runCommandWithin(t, ctx, time.Minute, program, args...)
+}
+
+func runCommandWithin(t *testing.T, ctx context.Context, timeout time.Duration, program string, args ...string) error {
+	t.Helper()
 	binary, err := execargv.Approve(execargv.Policy{
-		Path: program, Directory: filepath.Dir(program), Timeout: time.Minute, MaxOutput: 1 << 20,
+		Path: program, Directory: filepath.Dir(program), Timeout: timeout, MaxOutput: 1 << 20,
 		AllowArgs: func(candidate []string) bool { return slices.Equal(candidate, args) },
 	})
 	require(t, err)
-	output, err := binary.Run(ctx, nil, args...)
+	output, err := binary.RunWithOutput(ctx, nil, args...)
+	if err != nil {
+		// A failing child can print connection details or fixture values.
+		// Report only the top-level Go test names, never its raw output.
+		if program == os.Getenv("CN_TEST_PG_ADAPTER_BINARY") {
+			for _, name := range failedAdapterTests(output.Stdout) {
+				t.Logf("PostgreSQL adapter test failed: %s", name)
+			}
+		}
+		return err
+	}
 	t.Log(strings.TrimSpace(string(output.Stdout) + string(output.Stderr)))
-	return err
+	return nil
+}
+
+func failedAdapterTests(output []byte) []string {
+	verdict := regexp.MustCompile(`(?m)^--- FAIL: (Test[A-Za-z0-9_]{1,128}) \([0-9]+(\.[0-9]+)?s\)\r?$`)
+	var names []string
+	for _, match := range verdict.FindAllSubmatch(output, 16) {
+		names = append(names, string(match[1]))
+	}
+	return names
+}
+
+func TestFailedAdapterTests(t *testing.T) {
+	output := []byte("    --- FAIL: TestFirst/private-subcase (0.00s)\n" +
+		"--- FAIL: TestFirst (0.01s)\n--- PASS: TestOther (0.01s)\n" +
+		"--- FAIL: TestExtra (3s) unexpected output\n--- FAIL: TestLast_2 (3s)\r\n")
+	if got := failedAdapterTests(output); !slices.Equal(got, []string{"TestFirst", "TestLast_2"}) {
+		t.Fatalf("failed adapter tests = %q", got)
+	}
 }
 
 func require(t *testing.T, err error) {

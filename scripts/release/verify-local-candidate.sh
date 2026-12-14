@@ -28,3 +28,22 @@ if ! find . -type f ! -path ./SHA256SUMS ! -path ./SHA256SUMS.sigstore.json -pri
     exit 1
 fi
 [[ $(<SOURCE_COMMIT) == "$expected" && $(uname -s)/$(uname -m) == Linux/x86_64 ]]
+
+# Legacy bundles without the installer still serve as upgrade baselines.
+if [[ -e docs/control-plane-install.md || -e linux-amd64/goose ]]; then
+    for guide in control-plane-install first-admin node-install; do
+        [[ -s docs/$guide.md ]] || { printf '필수 설치 안내가 없습니다. %s\n' "$guide" >&2; exit 1; }
+    done
+    cmp -s -- versions.lock tools/versions.lock || { printf '%s\n' '설치 도구 잠금 파일이 일치하지 않습니다.' >&2; exit 1; }
+    for binary in codename codename-server codename-agent goose; do
+        if [[ ! -s linux-amd64/$binary || ! -x linux-amd64/$binary || ! -s sbom/$binary.spdx.json ]]; then
+            printf '실행 파일 또는 SBOM이 올바르지 않습니다. %s\n' "$binary" >&2
+            exit 1
+        fi
+        read -r digest _ < <(sha256sum -- "linux-amd64/$binary")
+        awk -F '\t' -v name="$binary" -v hash="sha256:$digest" '
+            $1 == "linux/amd64" && $2 == name { rows++; if ($3 == hash && NF == 3) matched++ }
+            END { exit !(rows == 1 && matched == 1) }
+        ' BOM.tsv || { printf '실행 파일과 BOM이 일치하지 않습니다. %s\n' "$binary" >&2; exit 1; }
+    done
+fi

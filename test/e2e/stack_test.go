@@ -70,6 +70,7 @@ const (
 	// call at the executor base path.
 	inspectionSocket = "/run/codename/registry-inspection/worker.sock"
 	probeSocket      = "/run/codename/backup-probe/worker.sock"
+	logIntakeSocket  = "/run/codename/log-intake/worker.sock"
 	executorSocket   = "/run/codename/backup/executor"
 
 	readyTimeout = 90 * time.Second
@@ -90,10 +91,12 @@ type fullStack struct {
 	// installation's database preparation created (db/, root's).
 	dir          string
 	installation work.ID
+	// workloadLogBytes, when set, is the runtime log spool bound the nodes registered afterwards configure.
+	workloadLogBytes   int
+	checkStartupLogins bool
 	// address carries every listener of this installation.
-	address   net.IP
-	vmGateway net.IP
-	admin     *pgx.Conn
+	address net.IP
+	admin   *pgx.Conn
 	// server is the database server's address with its connection options, without a login: the role DSNs and the
 	// databases the local root prepares name it.
 	server url.URL
@@ -173,12 +176,6 @@ func startStackProfile(t *testing.T, isolation string, prepare ...func(*fullStac
 	t.Cleanup(s.leftovers)
 	s.dir = s.directory()
 	s.address = s.reserveAddress()
-	if vmGateway := os.Getenv("CN_TEST_VM_GATEWAY"); vmGateway != "" {
-		s.vmGateway = net.ParseIP(vmGateway)
-		if s.vmGateway.To4() == nil || !s.vmGateway.IsPrivate() || s.vmGateway.IsLoopback() {
-			t.Fatal("CN_TEST_VM_GATEWAY must be the CP VM's private IPv4 address")
-		}
-	}
 	s.lab = s.startLab()
 	s.build()
 	s.database(adminDSN)
@@ -207,16 +204,9 @@ func (s *fullStack) origin() string {
 }
 
 // Gateway is the address nodes hold their session with and Enrollment the one they enroll at.
-func (s *fullStack) gateway() string { return net.JoinHostPort(s.gatewayIP().String(), gatewayPort) }
+func (s *fullStack) gateway() string { return net.JoinHostPort(s.address.String(), gatewayPort) }
 func (s *fullStack) enrollment() string {
-	return net.JoinHostPort(s.gatewayIP().String(), enrollmentPort)
-}
-
-func (s *fullStack) gatewayIP() net.IP {
-	if s.vmGateway != nil {
-		return s.vmGateway
-	}
-	return s.address
+	return net.JoinHostPort(s.address.String(), enrollmentPort)
 }
 
 // Binary is the path of a shipped binary: codename-server, codename-agent or codename.
@@ -252,7 +242,7 @@ func (s *fullStack) directory() string {
 	// As the shipped tmpfiles do, each socket directory hands its group to the sockets created in it. The roles share
 	// the test's group as the shipped units share theirs.
 	for _, sub := range []string{"run/sign", "run/session", "run/enrollment-lookup", "run/registry-inspection", "run/backup-probe",
-		"run/backup"} {
+		"run/backup", "run/log-intake"} {
 		path := filepath.Join(dir, sub)
 		require(s.t, os.Mkdir(path, 0o750))
 		require(s.t, os.Chmod(path, os.ModeSetgid|0o750))
@@ -312,12 +302,13 @@ func (s *fullStack) build() {
 				}
 			}
 			require(s.t, os.WriteFile(s.binary(name), data, 0o755))
-			continue
+		} else {
+			out, err := execargv.RunProductFixtureGo(s.ctx, "build", "-o", s.binary(name), module+"cmd/"+name)
+			if err != nil {
+				s.t.Fatalf("build %s: %v: %s", name, err, redacted(out))
+			}
 		}
-		out, err := execargv.RunProductFixtureGo(s.ctx, "build", "-o", s.binary(name), module+"cmd/"+name)
-		if err != nil {
-			s.t.Fatalf("build %s: %v: %s", name, err, redacted(out))
-		}
+		// Bind-mounted binaries must be executable by the role UID even under umask 077.
 		require(s.t, os.Chmod(s.binary(name), 0o755))
 	}
 }
@@ -340,7 +331,7 @@ func (s *fullStack) database(adminDSN string) {
 	s.server = *server
 	goose := os.Getenv("CN_TEST_GOOSE")
 	if info, err := os.Stat(goose); goose == "" || err != nil || !info.Mode().IsRegular() {
-		s.t.Fatal("CN_TEST_GOOSE must name the pinned goose (scripts/ci/install-tool goose): the installation's " +
+		s.t.Fatal("CN_TEST_GOOSE must name the pinned goose (scripts/lab/install-tool goose): the installation's " +
 			"database preparation runs it")
 	}
 	roles := map[string]map[string]int{}
@@ -486,7 +477,7 @@ func (s *fullStack) trust() {
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
 	require(s.t, err)
 	template := &x509.Certificate{SerialNumber: serial, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour),
-		IPAddresses: []net.IP{s.gatewayIP()}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses: []net.IP{s.address}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		KeyUsage: x509.KeyUsageDigitalSignature}
 	certificate, err := x509.CreateCertificate(rand.Reader, template, root, serverPublic, rootKey)
 	require(s.t, err)
@@ -552,10 +543,11 @@ func (s *fullStack) startWorker() {
 // its container options: a scenario that enabled a worker feature after the stack started restarts the worker with it.
 func (s *fullStack) startWorkerWith(config map[string]any, mounts []string) {
 	s.t.Helper()
-	s.own(workerUID, "run/registry-inspection", "run/backup-probe")
+	s.own(workerUID, "run/registry-inspection", "run/backup-probe", "run/log-intake")
 	api := strconv.Itoa(os.Geteuid())
 	options := []string{"-v", s.dir + "/run/sign:/run/codename/sign:ro",
 		"-v", s.dir + "/run/registry-inspection:/run/codename/registry-inspection",
+		"-v", s.dir + "/run/log-intake:/run/codename/log-intake",
 		"-v", s.dir + "/run/backup-probe:/run/codename/backup-probe", "-v", s.dir + "/run/backup:/run/codename/backup:ro",
 		"-v", s.dir + "/etc/checkpoint-credential.d:" + keysDirectory + "/checkpoint-credential.d:ro"}
 	options = append(append(append(options, s.keyFile("secret-master.age")...), s.keyFile("secret-keys.json")...), s.lab.trust()...)
@@ -563,6 +555,8 @@ func (s *fullStack) startWorkerWith(config map[string]any, mounts []string) {
 		"CODENAME_SECRET_MASTER_KEY_FILE": keysDirectory + "/secret-master.age", "CODENAME_SECRET_KEYS_FILE": keysDirectory + "/secret-keys.json",
 		"CODENAME_REGISTRY_INSPECTION_SOCKET": inspectionSocket, "CODENAME_REGISTRY_INSPECTION_API_UID": api,
 		"CODENAME_BACKUP_PROBE_SOCKET": probeSocket, "CODENAME_BACKUP_API_UID": api, "CODENAME_BACKUP_EXECUTOR_SOCKET": executorSocket,
+		// As in the shipped drop-in, the socket path turns the log intake on and the installer's role UID names the peer.
+		"CODENAME_LOG_INTAKE_SOCKET": logIntakeSocket, "CODENAME_GATEWAY_UID": strconv.Itoa(gatewayUID),
 	} {
 		options = append(options, "-e", name+"="+value)
 	}
@@ -576,7 +570,8 @@ func (s *fullStack) startWorkerWith(config map[string]any, mounts []string) {
 	s.wait("the worker's database sessions and the sockets it serves", "worker", func() bool {
 		_, inspection := os.Stat(filepath.Join(s.dir, "run/registry-inspection/worker.sock"))
 		_, probe := os.Stat(filepath.Join(s.dir, "run/backup-probe/worker.sock"))
-		return inspection == nil && probe == nil && s.sessions("worker") > 0
+		_, logs := os.Stat(filepath.Join(s.dir, "run/log-intake/worker.sock"))
+		return inspection == nil && probe == nil && logs == nil && s.sessions("worker") > 0
 	})
 }
 
@@ -591,7 +586,9 @@ func (s *fullStack) startGateway() {
 	if s.gatewayEdge != nil {
 		config["EdgeRelay"] = s.gatewayEdge
 	}
-	s.startConfigured("gateway", gatewayUID, config, "-v", s.dir+"/run/session:/run/codename/session:ro")
+	s.startConfigured("gateway", gatewayUID, config, "-v", s.dir+"/run/session:/run/codename/session:ro",
+		"-v", s.dir+"/run/log-intake:/run/codename/log-intake:ro", "-e", "CODENAME_LOG_INTAKE_SOCKET="+logIntakeSocket,
+		"-e", "CODENAME_WORKER_UID="+strconv.Itoa(workerUID))
 	s.wait("the gateway's session and enrollment listeners", "gateway", func() bool {
 		return s.reaches("gateway") && s.reaches("enrollment")
 	})
@@ -738,6 +735,13 @@ func (s *fullStack) runRole(role string, uid int, options ...string) {
 	s.commands[role] = append(args, "--entrypoint", "/codename-server", testkit.OCIImage, "--role", role)
 	s.removeOnCleanup(role)
 	s.docker(s.commands[role]...)
+	if s.checkStartupLogins {
+		// Observe each pool's actual login while the role is starting.
+		// Idle connections can close before owner setup finishes.
+		s.wait("the database login prepared for "+role, role, func() bool {
+			return s.sessions(role) > 0
+		})
+	}
 }
 
 // removeOnCleanup stops and removes a container of the stack when the test ends, after showing its log when the test
@@ -940,14 +944,11 @@ func (s *fullStack) apply(t *testing.T, plan apiReply) apiReply {
 // Every container and network of the stack carries the stack's label and the runner's, by which the stack's cleanup
 // and the runner's residue check find what is left.
 func TestStackServesTheOwner(t *testing.T) {
-	s := startFullStack(t)
+	s := startFullStack(t, func(s *fullStack) { s.checkStartupLogins = true })
 	roles := []string{"signer", "worker", "gateway", "api"}
 	for _, role := range roles {
 		if !s.running(role) {
 			t.Errorf("the %s role is not running", role)
-		}
-		if s.sessions(role) == 0 {
-			t.Errorf("the %s role holds no session of the database login prepared for it", role)
 		}
 	}
 	containers, networks, err := s.resources(s.ctx)

@@ -90,13 +90,18 @@ func testPlacement() runtime.ResolvedPlacement {
 
 func envelope(t *testing.T, input runtime.ResolvedPlacement) runtime.VerifiedEnvelope {
 	t.Helper()
+	return operationEnvelope(t, input, work.ID{9})
+}
+
+func operationEnvelope(t *testing.T, input runtime.ResolvedPlacement, operation work.ID) runtime.VerifiedEnvelope {
+	t.Helper()
 	action, err := runtime.NewDockerAction(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	env, err := runtime.BindVerifiedEnvelope(work.WorkKey{
 		InstallationID: input.Docker.InstallationID, OrganizationID: input.Docker.OrganizationID,
-		OperationID: work.ID{9}, TargetID: input.Target.TargetID, Step: 1,
+		OperationID: operation, TargetID: input.Target.TargetID, Step: 1,
 	}, input.Target, action, work.Digest{1})
 	if err != nil {
 		t.Fatal(err)

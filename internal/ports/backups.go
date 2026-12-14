@@ -43,6 +43,18 @@ type BackupPolicyRecord struct {
 	Schedule      string
 	RetentionDays int
 	Evaluation    bool
+	// LastSuccess is the completion of the newest archive that has not failed verification.
+	LastSuccess *time.Time
+	// Scheduled is the newest backup the daily schedule admitted for the policy.
+	Scheduled ScheduledBackupAttempt
+}
+
+// ScheduledBackupAttempt is the outcome of a scheduled backup. Phase is empty before the first.
+type ScheduledBackupAttempt struct {
+	Phase    string
+	Reason   string
+	Code     string
+	Observed *time.Time
 }
 
 type VolumeClaimRecord struct {

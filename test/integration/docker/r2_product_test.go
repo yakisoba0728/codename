@@ -64,6 +64,7 @@ const (
 type r2Config map[string]any
 
 type r2Fixture struct {
+	restartWorkload            func()
 	directRoutes               bool
 	routeCompletion            bool
 	t                          *testing.T

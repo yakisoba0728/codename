@@ -140,7 +140,7 @@ SELECT o.project_id, o.environment_id, p.id, o.actor_id, coalesce(h.id, token.id
        step.lease_holder, step.lease_fence::bigint, step.attempt, step.lease_expires_at, step.work_digest::bytea,
        intent.target_id, intent.agent_id, intent.canonical_input, intent.resource_fence::bigint,
        intent.enrollment_generation::bigint, intent.nonce, intent.issued_at, intent.expires_at, signed.signature, signed.key_id, o.phase::text, o.action,
-       COALESCE(restart.issued_ordinal, 0)::bigint, COALESCE(restart.previous_ordinal, 0)::bigint,
+       COALESCE(restart.issued_ordinal, instance.restart_ordinal, 0)::bigint, COALESCE(restart.previous_ordinal, 0)::bigint,
        stage.phase, coalesce(rollout.min_ready, -1), coalesce(rollout.drain, -1),
        routed.count, approved_shift.route_id IS NOT NULL, shift.id, shift.selected_group_id, shift.target,
        shift.agent, shift.route_generation, shift.enrollment_generation, shift.host, approved_shift.profile,
@@ -180,7 +180,7 @@ JOIN revisions AS revision ON (revision.org_id, revision.application_id) = (appl
            OR (p.typed_input ? 'oci' AND (revision.origin_operation_id = o.id AND revision.origin_plan_id = p.id
                OR revision.id = release.revision_id))
            OR (` + approvedGitRevision + `)))
-       OR (o.action IN ('planReleaseRollback','planResolveHeldOperation') AND revision.id = release.revision_id))
+       OR (o.action IN ('planReleaseRollback','planResolveHeldOperation','planAppScale') AND revision.id = release.revision_id))
 JOIN revision_artifacts AS ra ON (ra.org_id, ra.revision_id) = (revision.org_id, revision.id)
 JOIN artifact_submissions AS artifact ON (artifact.org_id, artifact.id) = (ra.org_id, ra.artifact_id)
 JOIN registry_accounts AS registry ON (registry.org_id, registry.id) = (artifact.org_id, artifact.registry_id)
@@ -214,7 +214,7 @@ JOIN services AS service ON (service.org_id, service.id) = (placement.org_id, pl
 LEFT JOIN assignments AS slot_assignment
   ON (slot_assignment.org_id, slot_assignment.placement_id, slot_assignment.slot, slot_assignment.active_group_id)
    = (placement.org_id, placement.id, stage.slot, placement.group_id)
-` + rolloutLimitsJoin + revisionImageJoin + dockerRouteShiftJoin + `
+` + dockerReleaseInstance("slot_assignment") + rolloutLimitsJoin + revisionImageJoin + dockerRouteShiftJoin + `
 JOIN placement_group_grants AS grant_row ON (grant_row.org_id, grant_row.project_id, grant_row.environment_id, grant_row.group_id)
   = (o.org_id, o.project_id, o.environment_id, placement.group_id)
 JOIN placement_group_targets AS member ON (member.org_id, member.group_id, member.target_id)
@@ -228,7 +228,7 @@ LEFT JOIN signed_envelopes AS signed ON (signed.org_id, signed.operation_id, sig
 WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_generation = o.trust_generation
   AND NOT (i.issuance_locked OR i.restore_locked OR i.upgrade_failed_locked) AND ((stage.phase = 0 AND o.phase IN ('Queued', 'Prepare', 'Drain')) OR (stage.phase = 2 AND o.phase IN ('Verify', 'Shift')) OR (stage.phase = 3 AND o.phase IN ('Prepare', 'Verify', 'Shift', 'Drain')))
   AND o.cancel_requested_at IS NULL AND step.lease_expires_at > statement_timestamp() AND step.completed_at IS NULL
-  AND o.action IN ('planAppDeploy', 'planAppRestart', 'planReleaseRollback','planResolveHeldOperation') AND o.scope_kind = 'environment'
+  AND o.action IN ('planAppDeploy', 'planAppRestart', 'planReleaseRollback','planResolveHeldOperation','planAppScale') AND o.scope_kind = 'environment'
   AND p.phase = 'Applied' AND p.action = o.action AND p.subject_id = o.subject_id AND p.actor_id = o.actor_id
   AND (p.project_id,p.environment_id) = (o.project_id,o.environment_id)
   AND p.trust_generation = o.trust_generation AND p.base_policy_generation = o.policy_generation
@@ -249,6 +249,7 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_genera
     (o.action = 'planReleaseRollback' AND o.release_id IS NOT NULL
       AND p.typed_input->>'placementRef' = placement.id::text
       AND coalesce(p.typed_input->>'revisionRef', revision.id::text) = revision.id::text)
+    OR ` + liveScaleRuntimeApproval + `
     OR ` + heldRollbackRuntimeApproval + `
     OR ` + heldChangedShiftRuntimeApproval + `
     OR (o.action = 'planAppRestart' AND o.release_id IS NULL AND placement.issued_restart_ordinal > 0

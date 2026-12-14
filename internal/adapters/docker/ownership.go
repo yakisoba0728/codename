@@ -104,9 +104,13 @@ func networkName(input runtime.ResolvedPlacement) string {
 func volumeName(claim work.ID) string { return "cn-vol-" + claim.String() }
 
 func containerName(input runtime.ResolvedPlacement) string {
-	name := "cn-app-" + input.Resource.ID.String() + "-" + input.RevisionID.String()
-	if input.RestartOrdinal != 0 {
-		name += "-" + strconv.FormatUint(input.RestartOrdinal, 10)
+	return workloadContainerName(input.Resource.ID, input.RevisionID, input.RestartOrdinal)
+}
+
+func workloadContainerName(resource, revision work.ID, ordinal uint64) string {
+	name := "cn-app-" + resource.String() + "-" + revision.String()
+	if ordinal != 0 {
+		name += "-" + strconv.FormatUint(ordinal, 10)
 	}
 	return name
 }

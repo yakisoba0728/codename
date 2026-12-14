@@ -165,7 +165,11 @@ func (s *Service) apply(ctx context.Context, tx ports.TenantTx, rows Rows, reque
 		return ApplyResult{}, err
 	}
 	if err := s.loadApplication(ctx, tx, rows, &input); err != nil {
-		return ApplyResult{}, err
+		if record.ExpiresAt.After(input.now) {
+			return ApplyResult{}, err
+		}
+		// A reviewed plan whose live target no longer matches can never be applied, so settle it like checkCurrent.
+		return settleUnavailable(ctx, rows, input.plan, err)
 	}
 	input.now = s.clock.Now()
 	if record.ExpiresAt.After(input.now) {
@@ -255,15 +259,15 @@ func (s *Service) loadApplication(ctx context.Context, tx ports.TenantTx, rows R
 	if plan.Digest != input.match {
 		return errcode.PLAN001
 	}
+	// The caller owns this reviewed plan from here on, so an unapplied plan that turns out stale may be settled.
+	input.plan, input.meta = plan, metadata
 	if plan.Phase == model.PlanApplied && EdgeConfiguration(plan.Action) {
 		boundary, err := s.authorizeReviewedEdge(ctx, rows, input.request.Scope.Subject(), plan, metadata)
-		input.plan, input.meta, input.boundary = plan, metadata, boundary
+		input.boundary = boundary
 		return err
 	}
 	typedInput := metadata.Input
-	if plan.Phase == model.PlanApplied && (ports.IsSupplyPlan(plan.Action) ||
-		plan.Action == model.PlanAgentRevoke || model.CheckpointRevocationPlan(plan.Action) || plan.Action == model.PlanTransitionAdoption ||
-		plan.Action == "planResolveHeldOperation" || model.FleetRemovalPlan(plan.Action)) {
+	if plan.Phase == model.PlanApplied && appliedWithoutInput(plan.Action) {
 		typedInput = nil
 	}
 	ctx = context.WithValue(ctx, applyReviewPlan{}, plan.ID)
@@ -277,8 +281,17 @@ func (s *Service) loadApplication(ctx context.Context, tx ports.TenantTx, rows R
 	if !handlerOK || metadata.Credential != boundary.Access.Credential {
 		return errcode.AUTH002
 	}
-	input.plan, input.meta, input.boundary, input.requirement = plan, metadata, boundary, requirement
+	input.boundary, input.requirement = boundary, requirement
 	return nil
+}
+
+// appliedWithoutInput lists actions whose applied plans are replayed without reinterpreting their input: the
+// accepted effect has already moved the live state the input was reviewed against (a held operation leaves Held,
+// a restart or later change advances the target generation), so only the caller's live authority is rechecked.
+func appliedWithoutInput(action model.Action) bool {
+	return ports.IsSupplyPlan(action) || action == model.PlanAgentRevoke || model.CheckpointRevocationPlan(action) ||
+		action == model.PlanTransitionAdoption || action == "planResolveHeldOperation" || action == "planAppRestart" ||
+		model.FleetRemovalPlan(action)
 }
 
 func readPlan(ctx context.Context, tx ports.TenantTx, rows Rows, id model.PlanID, scope model.ScopeRef) (model.ChangePlan, Metadata, error) {

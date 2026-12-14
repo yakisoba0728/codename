@@ -8,14 +8,19 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	clientbootstrap "github.com/codename-dev/codename/internal/client/bootstrap"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/platform/requestproof"
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -250,25 +255,36 @@ SELECT count(*) FROM (
 
 func TestE2E15(t *testing.T) {
 	s := startFullStack(t, prepareDeployStack)
+	// The node's runtime log spool is the smallest the agent accepts, so the disconnect outlasts it.
+	s.workloadLogBytes = 64 << 10
+	logsFrom := time.Now().Add(-time.Minute)
 	victim := s.deployVictim(t)
 	own := prepareDeployTenant(t, s, "e2e/role-concurrent")
 	other := prepareDeployTenant(t, victim, "e2e/role-independent")
 	key := newRoleDeploy(t, s, own, other)
-	layout, original := s.deployImage(t)
+	// 1. Both organizations deploy the marker fixture, which numbers its stdout and stderr lines.
+	layout, original := s.deployImageVariant(t, "marker")
 	nodes := s.daemons()
 	own.deploy(t, nodes[0], layout, original, key)
 	other.deploy(t, nodes[1], layout, original, key)
-	layout, next := s.deployImageVariant(t, "concurrent")
+	layout, next := s.deployImageVariant(t, "marker-next")
 	for _, tenant := range []*deployTenant{own, other} {
 		tenant.publishImage(t, layout, next, "concurrent", key)
 		tenant.submitArtifact(t, next)
 	}
+	before := own.waitMarkers(t, logsFrom, "the first container's lines before the disconnect", func(view markerView) bool {
+		return len(view.hosts("marker")) == 1 && len(view.lines) >= 8
+	})
+	before.assertOrdered(t, s)
+	own.followMarkers(t, before)
+	first := before.hosts("marker")[0]
 
 	// 2. The node stops; the next release is accepted and holds the application.
 	firstSession := own.node.sessionID(t)
 	if firstSession == "" {
 		t.Fatal("the workload gateway session did not register its checkpoint")
 	}
+	stoppedAt := time.Now()
 	own.node.session.stop()
 	oldEngine := own.node.engineState(t)
 	queued := own.releaseImage(t, next)
@@ -299,6 +315,10 @@ func TestE2E15(t *testing.T) {
 	victim.waitProductOperation(t, independent.Metadata.Uid, server.OperationPhaseSucceeded)
 
 	// 5. The node returns with a new session and records its journal head; the hold remains.
+	// The fixture writes ten numbered records per second. Even a fast
+	// independent release must leave more than one 32 KiB snapshot behind.
+	time.Sleep(time.Until(stoppedAt.Add(35 * time.Second)))
+	reconnectAt := time.Now()
 	own.node.startWorkload(t)
 	own.node.session.until(t, "fresh gateway session after reconnect", func() bool {
 		current := own.node.sessionID(t)
@@ -337,11 +357,273 @@ func TestE2E15(t *testing.T) {
 			t.Fatalf("operation stream did not contain the %s phase", phase)
 		}
 	}
-	decode(t, own.owner.get(t, "read own workload logs", own.appPath()+"/logs"), http.StatusOK, "own logs", nil)
+
+	// 8 and 9. The workload's own lines from before, during and after the disconnect are in order without
+	// duplicates. The disconnect outlasted the node's spool, so a spool-limit gap precedes lines that continue.
+	view := own.waitMarkers(t, logsFrom, "the lines after the disconnect and the spool-limit gap", func(view markerView) bool {
+		return len(view.hosts("marker-next")) == 1 && view.spoolLimitGaps() > 0 && view.between(first, reconnectAt, time.Now()) > 0
+	})
+	view.assertOrdered(t, s)
+	if view.between(first, logsFrom, stoppedAt) == 0 || view.between(first, stoppedAt, reconnectAt) == 0 {
+		t.Fatal("the logs lack the first container's lines from before or during the disconnect")
+	}
+	if !view.continuesAfterDrop(first) {
+		t.Fatal("the first container's lines did not continue after the range the spool limit dropped")
+	}
 	hidden(t, own.owner.get(t, "reject cross-organization workload logs", other.appPath()+"/logs"))
 	assertRoleCanaries(t, s)
-	// Steps 8 and 9 of the ruling read the workload's own output through the runtime spool and its limit gap.
-	t.Skip("여정 전제: Docker 워크로드 로그 수집(판정 e2e15-cancel-logs R-1·R-2) 미구현으로 로그 순서·스풀 상한 단언 미연결")
+}
+
+// followMarkers runs the shipped CLI entry point against a closed window
+// of actual Engine output, forcing it to resume through several pages of
+// two records each. The REST and CLI views must agree line for line.
+func (r *deployTenant) followMarkers(t *testing.T, before markerView) {
+	t.Helper()
+	project, environment, ok := strings.Cut(strings.TrimPrefix(r.environment, r.orgPath()+"/projects/"), "/environments/")
+	if !ok {
+		t.Fatal("missing environment path")
+	}
+	var stdout, diagnostics bytes.Buffer
+	env := r.stack.clientEnvironment(r.owner.token)
+	options := clientbootstrap.Options{ConfigDir: filepath.Join(t.TempDir(), "config"), Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &diagnostics,
+		Getenv: func(name string) string { return env[name] }}
+	start := before.lines[0].at.Add(-time.Millisecond)
+	until := before.lines[6].at
+	args := []string{"app", "logs", r.application, "--org-id", r.stack.org, "--project-id", project, "--environment-id", environment,
+		"--service", "web", "--follow", "--limit", "2", "--from", start.UTC().Format(time.RFC3339Nano), "--until", until.UTC().Format(time.RFC3339Nano)}
+	if exit := clientbootstrap.Run(t.Context(), args, options); exit != 0 {
+		t.Fatalf("app logs --follow exited %d: %s", exit, redacted(diagnostics.Bytes()))
+	}
+	records := bytes.Split(bytes.TrimSpace(stdout.Bytes()), []byte("\n"))
+	var end server.StreamEnd
+	require(t, json.Unmarshal(records[len(records)-1], &end))
+	if end.Reason != "complete" || len(records) < 5 {
+		t.Fatalf("follow returned %d records, end %s", len(records), end.Reason)
+	}
+	before.assertFollowRecords(t, records[:len(records)-1], start, until)
+}
+
+// REST separates gaps from log lines. The CLI interleaves them, including
+// gaps caused by filling the spool before the first grant.
+func (before markerView) assertFollowRecords(t *testing.T, records [][]byte, start, until time.Time) {
+	t.Helper()
+	var lines []server.LogRecord
+	var gaps []server.GapRecord
+	for i, raw := range records {
+		var item server.LogRecord
+		require(t, json.Unmarshal(raw, &item))
+		if item.Cursor == "" || item.At.Before(start) || !item.At.Before(until) {
+			t.Fatalf("CLI record %d has no cursor or lies outside the requested window", i)
+		}
+		switch item.Kind {
+		case "log":
+			lines = append(lines, item)
+		case "gap":
+			var gap server.GapRecord
+			require(t, json.Unmarshal(raw, &gap))
+			gaps = append(gaps, gap)
+		default:
+			t.Fatalf("unexpected CLI record kind %q", item.Kind)
+		}
+	}
+	var expected []server.GapRecord
+	for _, gap := range before.gaps {
+		if !gap.At.Before(start) && gap.At.Before(until) {
+			expected = append(expected, gap)
+		}
+	}
+	if !slices.EqualFunc(gaps, expected, func(a, b server.GapRecord) bool {
+		return a.At.Equal(b.At) && a.Reason == b.Reason
+	}) {
+		t.Fatalf("CLI gaps differ from the REST history (CLI %d, REST %d)", len(gaps), len(expected))
+	}
+	before.assertFollowLines(t, lines, start, until)
+}
+
+func (before markerView) assertFollowLines(t *testing.T, lines []server.LogRecord, start, until time.Time) {
+	t.Helper()
+	index := 0
+	for _, m := range before.lines {
+		if m.at.Before(start) || !m.at.Before(until) {
+			continue
+		}
+		if index >= len(lines) {
+			t.Fatal("CLI omitted a log line")
+		}
+		item := lines[index]
+		want := fmt.Sprintf("[%s] codename-marker %s %s %d %s", m.stream, m.variant, m.host, m.seq, m.stream)
+		if item.Entry.Text != want || !item.At.Equal(m.at) {
+			t.Fatalf("CLI record %d does not match the REST history", index)
+		}
+		index++
+	}
+	if index != len(lines) {
+		t.Fatalf("CLI returned %d lines for %d markers", len(lines), index)
+	}
+}
+
+func TestFollowMarkersIncludesWindowGaps(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	until := start.Add(2 * time.Second)
+	view := markerView{
+		lines: []marker{
+			{variant: "marker", host: "a", stream: "stdout", seq: 1, at: start},
+			{variant: "marker", host: "a", stream: "stdout", seq: 3, at: start.Add(time.Second)},
+		},
+		gaps: []server.GapRecord{
+			{At: start.Add(-time.Second), Reason: "retention"},
+			{At: start, Reason: "spool-limit"},
+			{At: until, Reason: "spool-limit"},
+		},
+	}
+	view.assertFollowRecords(t, [][]byte{
+		[]byte(`{"kind":"log","at":"2026-01-01T00:00:00Z","cursor":"a","entry":{"text":"[stdout] codename-marker marker a 1 stdout"}}`),
+		[]byte(`{"kind":"gap","at":"2026-01-01T00:00:00Z","cursor":"b","reason":"spool-limit"}`),
+		[]byte(`{"kind":"log","at":"2026-01-01T00:00:01Z","cursor":"c","entry":{"text":"[stdout] codename-marker marker a 3 stdout"}}`),
+	}, start, until)
+}
+
+// marker is one numbered line of the marker fixture, as the logs API returned it.
+type marker struct {
+	variant, host, stream string
+	seq                   int
+	at                    time.Time
+}
+
+type markerView struct {
+	lines []marker
+	gaps  []server.GapRecord
+}
+
+// appMarkers reads the application's log history since from, page by page, in stream order.
+func (r *deployTenant) appMarkers(t *testing.T, from time.Time) markerView {
+	t.Helper()
+	var view markerView
+	query := url.Values{"limit": {"1000"}, "from": {from.UTC().Format(time.RFC3339Nano)}}
+	for range 64 {
+		var page server.LogPage
+		decode(t, r.owner.get(t, "read own workload logs", r.appPath()+"/logs?"+query.Encode()), http.StatusOK, "own logs", &page)
+		for _, item := range page.Items {
+			fields := strings.Fields(item.Entry.Text)
+			if len(fields) != 6 || fields[1] != "codename-marker" {
+				continue
+			}
+			if fields[0] != "["+fields[5]+"]" || item.At.IsZero() || !bool(item.Entry.Untrusted) ||
+				item.Stream == nil || *item.Stream != "runtime" || item.Service == nil || *item.Service != "web" {
+				t.Fatalf("incorrect Docker channel, time or trust marker: %v", item)
+			}
+			seq, err := strconv.Atoi(fields[4])
+			require(t, err)
+			view.lines = append(view.lines, marker{variant: fields[2], host: fields[3], seq: seq, stream: fields[5], at: item.At})
+		}
+		if page.Gaps != nil {
+			view.gaps = append(view.gaps, *page.Gaps...)
+		}
+		if !page.Truncated || page.Cursor == nil {
+			return view
+		}
+		query.Set("cursor", *page.Cursor)
+	}
+	t.Fatal("the log history did not end within 64 pages")
+	return view
+}
+
+func (r *deployTenant) waitMarkers(t *testing.T, from time.Time, what string, done func(markerView) bool) markerView {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Minute)
+	for {
+		view := r.appMarkers(t, from)
+		if done(view) {
+			return view
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the workload logs did not show %s: %d lines, %d gaps, hosts %v", what, len(view.lines), len(view.gaps),
+				view.hosts(""))
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+// hosts lists the containers whose lines the view holds, for one fixture variant or for all.
+func (v markerView) hosts(variant string) []string {
+	var hosts []string
+	for _, line := range v.lines {
+		if (variant == "" || line.variant == variant) && !slices.Contains(hosts, line.host) {
+			hosts = append(hosts, line.host)
+		}
+	}
+	return hosts
+}
+
+func (v markerView) spoolLimitGaps() int {
+	count := 0
+	for _, gap := range v.gaps {
+		if gap.Reason == "spool-limit" {
+			count++
+		}
+	}
+	return count
+}
+
+// between counts the container's lines written in [from, until).
+func (v markerView) between(host string, from, until time.Time) int {
+	count := 0
+	for _, line := range v.lines {
+		if line.host == host && !line.at.Before(from) && line.at.Before(until) {
+			count++
+		}
+	}
+	return count
+}
+
+// Every missing sequence number on either stream must be covered by the
+// worker's dropped offsets. Replays may not duplicate or reorder any line.
+func (v markerView) assertOrdered(t *testing.T, s *fullStack) {
+	t.Helper()
+	// Startup can also fill the spool before the first grant. A gap at
+	// offset zero has no preceding log to establish its application scope.
+	var lost, visible int
+	require(t, s.admin.QueryRow(t.Context(), `SELECT coalesce(sum(end_offset - start_offset),0),
+		count(*) FILTER (WHERE start_offset > 0)
+		FROM codename.log_gaps WHERE org_id=$1 AND reason='spool-limit'`, s.org).Scan(&lost, &visible))
+	t.Logf("received %d markers, worker dropped %d lines in %d attributable gaps plus any initial loss", len(v.lines), lost, visible)
+	if got := v.spoolLimitGaps(); got != visible {
+		t.Fatalf("REST showed %d spool gaps, worker committed %d attributable gaps", got, visible)
+	}
+	last := map[string]int{}
+	streams := map[string]bool{}
+	missing := 0
+	for _, line := range v.lines {
+		key := line.host + "/" + line.stream
+		if line.seq <= last[key] {
+			t.Fatalf("%s line %d arrived after line %d: out of order or duplicated", key, line.seq, last[key])
+		}
+		missing += line.seq - last[key] - 1
+		last[key], streams[line.stream] = line.seq, true
+	}
+	if missing != lost {
+		t.Fatalf("marker sequences skipped %d lines, worker recorded %d dropped offsets", missing, lost)
+	}
+	if !streams["stdout"] || !streams["stderr"] {
+		t.Fatalf("the logs lack a stream of the workload: %v", streams)
+	}
+}
+
+// continuesAfterDrop holds when the container's stdout skipped a range and consecutive lines followed it.
+func (v markerView) continuesAfterDrop(host string) bool {
+	dropped, previous := false, 0
+	for _, line := range v.lines {
+		if line.host != host || line.stream != "stdout" {
+			continue
+		}
+		if previous != 0 && line.seq > previous+1 {
+			dropped = true
+		} else if dropped && line.seq == previous+1 {
+			return true
+		}
+		previous = line.seq
+	}
+	return false
 }
 
 // resolveHeldSkip plans the skip of a held operation as the owner, has another admin approve it with MFA, and applies

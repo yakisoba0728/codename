@@ -35,7 +35,7 @@ func (w backupJobWorker) handle(ctx context.Context, notice ports.DispatchNotice
 	if err != nil || !found {
 		return err
 	}
-	if w.execute == nil || !backupArchiveArmed(w.socket, job.IsVerification()) {
+	if w.execute == nil || !cpipc.BackupArchiveReady(ctx, w.socket, job.IsVerification()) {
 		return postgres.ErrLeaseBusy
 	}
 	fence, grant, err := w.store.StartBackupJob(ctx, job)
@@ -74,11 +74,6 @@ func (w backupJobWorker) handle(ctx context.Context, notice ports.DispatchNotice
 			return ctx.Err()
 		}
 	}
-}
-
-func backupArchiveArmed(path string, verify bool) bool {
-	info, err := os.Lstat(cpipc.BackupArchiveSocket(path, verify))
-	return err == nil && info.Mode()&os.ModeSocket != 0
 }
 
 type backupJobOutcome struct {

@@ -111,7 +111,10 @@ func RotateRestoredLogins(ctx context.Context, dsn string, installation work.ID,
 		return err
 	}
 	return rotateDatabaseLogins(ctx, dsn, installation, logins, authorize, func(ctx context.Context, tx pgx.Tx) error {
-		return initializeRecovery(ctx, tx, state, true)
+		if err := initializeRecovery(ctx, tx, state, true); err != nil {
+			return err
+		}
+		return settleImportedBackups(ctx, tx, state)
 	})
 }
 
@@ -189,8 +192,10 @@ func withoutPreviousLoginBlockers(ctx context.Context, dsn string, conn *pgx.Con
 }
 
 // endPreviousLoginBlockers returns a blocking session that is not a previous login's to end.
+// A previous login's session is never named: pg_terminate_backend reports false only for one that
+// already ended after the listing, and one that survives its signal is listed again next time.
 func endPreviousLoginBlockers(ctx context.Context, guard *pgx.Conn, rotation uint32, previous []string) (string, error) {
-	rows, err := guard.Query(ctx, `SELECT a.pid, coalesce(a.usename::text, a.backend_type),
+	rows, err := guard.Query(ctx, `SELECT a.pid, coalesce(a.usename::text, a.backend_type), coalesce(a.usename=ANY($2::name[]), false),
 			CASE WHEN a.usename=ANY($2::name[]) THEN pg_terminate_backend(a.pid) ELSE false END
 		FROM pg_stat_activity a WHERE a.pid=ANY(pg_blocking_pids($1))`, int64(rotation), previous)
 	if err != nil {
@@ -198,9 +203,9 @@ func endPreviousLoginBlockers(ctx context.Context, guard *pgx.Conn, rotation uin
 	}
 	var other, login string
 	var pid int64
-	var ended bool
-	_, err = pgx.ForEachRow(rows, []any{&pid, &login, &ended}, func() error {
-		if !ended {
+	var retiring, signaled bool
+	_, err = pgx.ForEachRow(rows, []any{&pid, &login, &retiring, &signaled}, func() error {
+		if !retiring {
 			other = fmt.Sprintf("session %d of login %q", pid, login)
 		}
 		return nil
@@ -360,17 +365,51 @@ func endRetiredDatabaseSessions(ctx context.Context, conn *pgx.Conn, logins []Lo
 		if login.Previous == "" {
 			continue
 		}
-		var terminated bool
-		err := conn.QueryRow(ctx, `SELECT coalesce(bool_and(pg_terminate_backend(pid, 3000)), true)
-			FROM pg_stat_activity WHERE usename=$1 AND backend_type='client backend'`, login.Previous).Scan(&terminated)
-		if err != nil {
-			return fmt.Errorf("could not end sessions for retired database login %q: %w", login.Previous, err)
-		}
-		if !terminated {
-			return fmt.Errorf("DBA must end remaining sessions for retired database login %q", login.Previous)
+		if err := endLoginSessions(ctx, conn, login.Previous); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// endLoginSessions signals every client backend of login until none is listed. A listing is a snapshot,
+// so a session in it may end before it is signaled; pg_terminate_backend then reports false for a PID
+// that no longer exists. Only the next listing shows whether a session remains, so the rotation's
+// deadline, not a single pass, decides that one will not end.
+func endLoginSessions(ctx context.Context, conn *pgx.Conn, login string) error {
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	remaining := 0
+	unended := func() error {
+		return fmt.Errorf("DBA must end remaining sessions for retired database login %q: %d session(s) did not end: %w",
+			login, remaining, ctx.Err())
+	}
+	for {
+		listed, err := signalLoginSessions(ctx, conn, login)
+		if err != nil {
+			if remaining > 0 && ctx.Err() != nil {
+				return unended()
+			}
+			return fmt.Errorf("could not end sessions for retired database login %q: %w", login, err)
+		}
+		if listed == 0 {
+			return nil
+		}
+		remaining = listed
+		select {
+		case <-ctx.Done():
+			return unended()
+		case <-ticker.C:
+		}
+	}
+}
+
+func signalLoginSessions(ctx context.Context, conn *pgx.Conn, login string) (int, error) {
+	// Each statement runs in its own transaction, so each listing is a new snapshot.
+	var listed int
+	err := conn.QueryRow(ctx, `SELECT count(pg_terminate_backend(pid))
+		FROM pg_stat_activity WHERE usename=$1 AND backend_type='client backend'`, login).Scan(&listed)
+	return listed, err
 }
 
 func replaceDatabaseRole(ctx context.Context, tx pgx.Tx, db string, login LoginReplacement) error {

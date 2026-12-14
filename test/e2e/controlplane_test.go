@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io/fs"
@@ -27,7 +26,6 @@ import (
 
 	"github.com/codename-dev/codename/internal/adapters/postgres"
 	"github.com/codename-dev/codename/internal/domain/identity"
-	"github.com/codename-dev/codename/internal/domain/plans"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/clock"
 	"github.com/codename-dev/codename/internal/platform/id"
@@ -61,30 +59,6 @@ type controlPlane struct {
 	lock                      pgx.Tx
 }
 
-type planeCommand struct {
-	Op          string `json:"op"`
-	Subject     string `json:"subject"`
-	Project     string `json:"project"`
-	Environment string `json:"environment"`
-	Approval    string `json:"approval"`
-	Plan        string `json:"plan"`
-	Digest      string `json:"digest"`
-	Deny        bool   `json:"deny"`
-	Token       string `json:"token"`
-	After       int64  `json:"after"`
-	AfterSetup  int64  `json:"afterInstallation"`
-	AfterOther  int64  `json:"afterElsewhere"`
-	Chaos       int    `json:"chaos"`
-	Address     string `json:"address"`
-	Limit       int    `json:"limit"`
-	Hold        bool   `json:"hold"`
-	Table       string `json:"table"`
-	ID          string `json:"id"`
-	Transition  int64  `json:"transition"`
-	Seconds     int64  `json:"seconds"`
-	Directory   string `json:"directory"`
-}
-
 type seededApp struct {
 	ID          string `json:"id"`
 	Project     string `json:"project"`
@@ -99,27 +73,6 @@ type seededApp struct {
 	Plan        string `json:"plan"`
 	Operation   string `json:"operation"`
 	Registry    string `json:"registry"`
-}
-
-type auditRow struct {
-	Org       string `json:"org,omitempty"`
-	ID        int64  `json:"id"`
-	Action    string `json:"action"`
-	Result    string `json:"result"`
-	RequestID string `json:"requestId"`
-	Actor     string `json:"actor"`
-	Operation string `json:"operation"`
-	Plan      string `json:"plan"`
-	Fields    string `json:"fields"`
-}
-
-// TestServeControlPlane keeps PostgreSQL and the API inputs alive while run.py drives the shipped processes.
-func TestServeControlPlane(t *testing.T) {
-	dir := fixtureDir(t)
-	ctx := fixtureContext(t)
-	plane, ready := startControlPlane(t, ctx, dir)
-	require(t, json.NewEncoder(os.Stdout).Encode(ready))
-	readCommands(t, plane.handle)
 }
 
 // startControlPlane provisions PostgreSQL with the shipped roles and migrations, one installation, its setup token
@@ -162,6 +115,15 @@ VALUES ($1,'local','standard',$2)`, ready.Installation, ready.Origin)
 	require(t, err)
 	ready.Postgres = parsed.Host
 	return plane, ready
+}
+
+// owner loads the installation owner's organization once.
+func (p *controlPlane) owner() error {
+	if p.org != "" {
+		return nil
+	}
+	return p.admin.QueryRow(p.ctx, "SELECT org_id::text FROM codename.installation_owners WHERE installation_id=$1",
+		p.installation.String()).Scan(&p.org)
 }
 
 func repositoryRoot(t *testing.T) *os.Root {
@@ -367,121 +329,4 @@ func writeAPIFiles(t *testing.T, dir string, key []byte, dsn string, address net
 	}
 	clear(private)
 	return env
-}
-
-func (p *controlPlane) handle(raw []byte) any {
-	var command planeCommand
-	if err := json.Unmarshal(raw, &command); err != nil {
-		return map[string]string{"error": "invalid command"}
-	}
-	result, err := p.dispatch(command)
-	if err != nil {
-		return map[string]string{"error": command.Op + ": " + err.Error()}
-	}
-	return result
-}
-
-func (p *controlPlane) dispatch(command planeCommand) (any, error) {
-	switch command.Op {
-	case "seed":
-		return p.seed(command.Subject, command.Chaos)
-	case "approvalIntent":
-		return p.approvalIntent(command)
-	case "revokeIntent":
-		token, err := work.ParseID(command.Token)
-		if err != nil {
-			return nil, err
-		}
-		return digestReply(identity.RevokeTokenIntent(p.scope("", ""), token))
-	case "operations":
-		return p.operations()
-	case "audit":
-		return p.audit(command.After, command.AfterSetup, command.AfterOther)
-	default:
-		return p.fault(command)
-	}
-}
-
-func (p *controlPlane) scope(project, environment string) model.ScopeRef {
-	ref := model.ScopeRef{InstallationID: p.installation}
-	ref.OrganizationID, _ = work.ParseID(p.org)
-	ref.ProjectID, _ = work.ParseID(project)
-	ref.EnvironmentID, _ = work.ParseID(environment)
-	return ref
-}
-
-func digestReply(intent ports.ActionIntent, err error) (any, error) {
-	if err != nil {
-		return nil, err
-	}
-	return map[string]string{"digest": "sha256:" + intent.Digest.String()}, nil
-}
-
-func (p *controlPlane) approvalIntent(command planeCommand) (any, error) {
-	approval, err := work.ParseID(command.Approval)
-	if err != nil {
-		return nil, err
-	}
-	plan, err := work.ParseID(command.Plan)
-	if err != nil {
-		return nil, err
-	}
-	digest, err := plans.ParseIfMatch(`"` + command.Digest + `"`)
-	if err != nil {
-		return nil, err
-	}
-	items := []plans.ApprovalItem{{ID: approval, PlanID: model.PlanID(plan), Digest: digest}}
-	return digestReply(plans.ApprovalIntent(p.scope(command.Project, command.Environment), items, command.Deny))
-}
-
-func (p *controlPlane) operations() (any, error) {
-	rows, err := p.admin.Query(p.ctx, "SELECT actor_id::text, count(*) FROM codename.operations WHERE org_id=$1 GROUP BY actor_id", p.org)
-	if err != nil {
-		return nil, err
-	}
-	counts := map[string]int64{}
-	for rows.Next() {
-		var actor string
-		var count int64
-		if err := rows.Scan(&actor, &count); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		counts[actor] = count
-	}
-	return counts, rows.Err()
-}
-
-// audit returns the audit rows added after the given ids: the seeded organization's, the installation's, and those of
-// every other organization (elsewhere), which a request about another organization must not add.
-func (p *controlPlane) audit(after, afterInstallation, afterElsewhere int64) (any, error) {
-	tenant, err := p.auditRows(`SELECT org_id::text, id, action, result, request_id::text, COALESCE(subject_actor::text,''),
-COALESCE(operation_id::text,''), COALESCE(plan_id::text,''), safe_fields::text
-FROM codename.audit_events WHERE org_id=$1 AND id>$2 ORDER BY id`, p.org, after)
-	if err != nil {
-		return nil, err
-	}
-	elsewhere, err := p.auditRows(`SELECT org_id::text, id, action, result, request_id::text, COALESCE(subject_actor::text,''),
-COALESCE(operation_id::text,''), COALESCE(plan_id::text,''), safe_fields::text
-FROM codename.audit_events WHERE org_id<>$1 AND id>$2 ORDER BY id`, p.org, afterElsewhere)
-	if err != nil {
-		return nil, err
-	}
-	installation, err := p.auditRows(`SELECT '', id, action, decision, request_id::text, COALESCE(safe_fields->>'subjectRef',''), '', '',
-safe_fields::text FROM codename.installation_audit WHERE installation_id=$1 AND id>$2 ORDER BY id`, p.installation.String(),
-		afterInstallation)
-	return map[string]any{"events": tenant, "installation": installation, "elsewhere": elsewhere}, err
-}
-
-func (p *controlPlane) auditRows(query string, args ...any) ([]auditRow, error) {
-	rows, err := p.admin.Query(p.ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (auditRow, error) {
-		var item auditRow
-		err := row.Scan(&item.Org, &item.ID, &item.Action, &item.Result, &item.RequestID, &item.Actor, &item.Operation, &item.Plan,
-			&item.Fields)
-		return item, err
-	})
 }

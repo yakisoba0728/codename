@@ -24,7 +24,7 @@ import (
 
 const restoreTrustUsage = "usage: codename-server restore continue --previous-cp-stopped --recovery-key <file> --node-ca <file> --work-key <file>"
 
-const restoreUsage = "usage: codename-server restore status|continue [--recovery-kit <file> --checkpoint-head <sequence:generation:digest>]|exclude <target> --reason <reason>|handover <provider target> --reason <reason>|unlock --recovery-key <file> | restore --from <archive digest> --recovery-kit <file>"
+const restoreUsage = "usage: codename-server restore status|continue [--recovery-kit <file> --checkpoint-head <sequence:generation:digest>]|exclude <target> --reason <reason>|handover <provider target> --reason <reason>|unlock --recovery-key <file> | restore --from <archive digest> --recovery-kit <file> [--max-bytes <bytes>]"
 
 type restoreCommand struct {
 	verb, reason string
@@ -97,6 +97,13 @@ func runRestoreCommand(ctx context.Context, args []string, output io.Writer) int
 
 type restoreLocalAction func(context.Context, *postgres.Store, *postgres.RecoveryStore, work.ID) error
 
+func checkedRecoveryStore(ctx context.Context, store *postgres.Store) (*postgres.RecoveryStore, error) {
+	if err := store.CheckRecoverySchema(ctx); err != nil {
+		return nil, err
+	}
+	return postgres.NewLocalRecoveryStore(store)
+}
+
 func withLocalRestore(ctx context.Context, output io.Writer, run restoreLocalAction) int {
 	installation, err := work.ParseID(os.Getenv("CODENAME_INSTALLATION_ID"))
 	if err != nil || installation == (work.ID{}) {
@@ -107,7 +114,7 @@ func withLocalRestore(ctx context.Context, output io.Writer, run restoreLocalAct
 		return reportCheckpointError(output, err)
 	}
 	defer store.Close()
-	service, err := postgres.NewLocalRecoveryStore(store)
+	service, err := checkedRecoveryStore(ctx, store)
 	if err == nil {
 		err = run(ctx, store, service, installation)
 	}
@@ -230,12 +237,14 @@ type restoreStart struct {
 	databaseLogins                                           string
 	apiUID, workerUID                                        int
 	drill, dbaPrepared                                       bool
+	maxBytes                                                 int64
 }
 
 func parseRestoreStart(args []string) (restoreStart, error) {
 	var start restoreStart
 	flags := flag.NewFlagSet("restore", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	archiveSizeFlag(flags, &start.maxBytes)
 	flags.StringVar(&start.from, "from", "", "signed backup artifact digest")
 	flags.StringVar(&start.kit, "recovery-kit", "", "offline recovery kit")
 	flags.StringVar(&start.storage, "storage-file", "", "root-owned read-only backup storage configuration")
@@ -250,7 +259,7 @@ func parseRestoreStart(args []string) (restoreStart, error) {
 	flags.BoolVar(&start.dbaPrepared, "dba-prepared", false, "verify privileges already prepared by the DBA")
 	flags.BoolVar(&start.drill, "drill", false, "restore into the isolated database for rehearsal")
 	if flags.Parse(args) != nil || flags.NArg() != 0 || start.from == "" || start.kit == "" || start.storage == "" ||
-		start.dsn == "" || start.tool == "" || start.scratch == "" || start.databaseLogins == "" {
+		start.dsn == "" || start.tool == "" || start.scratch == "" || start.databaseLogins == "" || start.maxBytes < 1 {
 		return restoreStart{}, errUsage
 	}
 	return start, nil

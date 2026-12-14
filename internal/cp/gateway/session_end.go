@@ -23,6 +23,7 @@ const (
 	reasonSuperseded           = "superseded"
 	reasonInboxDenied          = "inbox-denied"
 	reasonInboxUnavailable     = "inbox-unavailable"
+	reasonInboxFrameTooLarge   = "inbox-frame-too-large"
 )
 
 // sessionEnd is the error the gateway ends a session with, labelled by the
@@ -64,29 +65,19 @@ func (f *sessionFailure) cause() error {
 	return nil
 }
 
-// undecidedFailure reports a signer call that failed without a decision:
-// the IPC call to the signer was dropped or could not be answered (the
-// signer answers a database failure as unavailable), or the call's context
-// ended. Only these are asked again and end the session as unavailable.
+// Retry dropped or timed-out signer calls only when the signer made no decision.
 func undecidedFailure(err error) bool {
 	return errors.Is(err, cpipc.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, context.Canceled) || agentwire.IsUnavailable(err)
 }
 
-// deniedByAuthority reports a failure the gateway reads as the authority's
-// refusal: cpipc.ErrDenied, a permission_denied end, and any other failure
-// that is not known to be undecided. The gateway fails closed, so an error
-// it cannot place (an authority that answers a revoked identity with its own
-// error) ends the session and refuses its reconnect instead of keeping a
-// revoked node connecting again (TestIdleRevocationClosesStream).
+// Treat unknown errors as refusals. An authority may use its own error for
+// revoked nodes, which must not enter a reconnect loop.
 func deniedByAuthority(err error) bool {
-	return err != nil && !undecidedFailure(err)
+	return err != nil && (errors.Is(err, cpipc.ErrDenied) || agentwire.IsDenied(err) || !undecidedFailure(err))
 }
 
-// authorityEnd is how a signer call's failure ends the session: a failure
-// without a decision (a dropped IPC call, the call's deadline) as
-// unavailable, so the node connects again, and any other failure as the
-// authority's refusal. Neither lets the frame through.
+// Only an undecided failure lets the node reconnect and resend the frame.
 func authorityEnd(err error) error {
 	if deniedByAuthority(err) {
 		return ended(reasonAuthorityDenied, agentwire.Denied())
@@ -94,12 +85,23 @@ func authorityEnd(err error) error {
 	return ended(reasonAuthorityUnavailable, agentwire.Unavailable())
 }
 
-// checkRetry is the first pause before the gateway repeats a session check
-// that failed without a decision; the pause doubles up to checkRetryMax.
+// Backoff doubles from checkRetry up to checkRetryMax.
 const (
 	checkRetry    = 50 * time.Millisecond
 	checkRetryMax = time.Second
 )
+
+// retryAuthority is for repeatable signer calls only. A refusal is final,
+// even when a transport error accompanied it.
+func retryAuthority(ctx context.Context, reason string, call func(context.Context) error) error {
+	return retryCheck(ctx, reason, func(ctx context.Context) error {
+		err := call(ctx)
+		if deniedByAuthority(err) {
+			return ended(reasonAuthorityDenied, agentwire.Denied())
+		}
+		return err
+	})
+}
 
 // retryCheck runs one session check until it passes, the authority refuses
 // it (a sessionEnd), or ctx ends. A failure without a decision, such as a
@@ -109,7 +111,7 @@ const (
 // The check never passes without the authority's answer.
 func retryCheck(ctx context.Context, reason string, check func(context.Context) error) error {
 	delay := checkRetry
-	for {
+	for ctx.Err() == nil {
 		err := check(ctx)
 		var end sessionEnd
 		if err == nil || errors.As(err, &end) {
@@ -124,4 +126,5 @@ func retryCheck(ctx context.Context, reason string, check func(context.Context) 
 		}
 		delay = min(2*delay, checkRetryMax)
 	}
+	return ended(reason, agentwire.Unavailable())
 }

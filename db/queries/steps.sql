@@ -86,7 +86,7 @@ WITH failed AS (
     WHERE op.org_id=sqlc.arg(target_org_id) AND op.id=sqlc.arg(operation_id) AND op.phase IN ('Queued','Resolve','Build','Publish','RetryWait')
     RETURNING op.org_id,op.id,op.project_id,op.environment_id,op.finished_at
 ), event AS (
-    SELECT *,gen_random_uuid() AS event_id,'/api/v1/operations/' || id::text AS source,
+    SELECT *,md5(org_id::text || '/' || id::text || '/failed')::uuid AS event_id,'/api/v1/operations/' || id::text AS source,
            'example.codename.operation.failed'::text AS event_type
     FROM failed WHERE sqlc.arg(code)::text <> ''
 )
@@ -145,8 +145,15 @@ WHERE org_id = sqlc.arg(org_id) AND operation_id = sqlc.arg(operation_id) AND st
     AND sequence_no = sqlc.arg(envelope_sequence)::bigint AND phase = sqlc.arg(phase);
 
 -- name: ExpiredAcknowledgements :many
+-- Only operations of the current trust generation are due. The caller skips
+-- the rest after locking, so they must not take the batch from current work.
+-- A final report settles its step and clears the lease in the same
+-- transaction. One stored while the lease had already expired did not settle
+-- the step, so it does not keep the step from its hold.
 SELECT o.id, o.trust_generation::bigint AS trust_generation, s.step_no, s.attempt, s.work_digest::bytea AS work_digest
 FROM operations AS o
+JOIN organizations AS org ON org.id = o.org_id
+JOIN installations AS inst ON inst.id = org.installation_id AND inst.trust_generation = o.trust_generation
 JOIN operation_steps AS s ON (s.org_id, s.operation_id) = (o.org_id, o.id)
 JOIN step_signing_intents AS i ON (i.org_id, i.operation_id, i.step_no, i.attempt, i.lease_fence)
     = (s.org_id, s.operation_id, s.step_no, s.attempt, s.lease_fence)
@@ -156,8 +163,10 @@ WHERE o.org_id = sqlc.arg(org_id) AND (sqlc.narg(operation_id)::uuid IS NULL OR 
     AND s.completed_at IS NULL AND e.signed_at <= clock_timestamp() - interval '60 seconds'
     AND NOT EXISTS (SELECT FROM work_receipts AS r
         WHERE (r.org_id, r.operation_id, r.step_no, r.sequence_no) = (e.org_id, e.operation_id, e.step_no, e.sequence_no)
-          AND (r.phase <> 'Accepted' OR clock_timestamp() < i.expires_at + CASE WHEN i.authorized_action = 'RunBuild'
-            THEN interval '20 minutes 5 seconds' ELSE interval '35 seconds' END))
+          AND CASE WHEN r.phase = 'Accepted'
+              THEN clock_timestamp() < i.expires_at + CASE WHEN i.authorized_action = 'RunBuild'
+                  THEN interval '20 minutes 5 seconds' ELSE interval '35 seconds' END
+              ELSE coalesce(s.lease_expires_at > clock_timestamp(), true) END)
 ORDER BY o.id, s.step_no LIMIT 16;
 
 -- name: InsertWorkStep :exec

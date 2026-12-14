@@ -158,24 +158,15 @@ func (s workEvidenceStore) retiring(ctx context.Context, tx *postgres.SigningSte
 			return retiredInstance{}, err
 		}
 	}
-	receipts, err := tx.PriorReceipts(ctx, evidence)
+	retired, candidate, err := drainEvidence(s.installation, evidence, publicKey, tx.DrainReceipts(ctx, evidence))
 	if err != nil {
 		return retiredInstance{}, err
 	}
-	if len(receipts) == 0 {
-		return retiredInstance{}, trust.ErrDenied
-	}
-	candidate, err := agentwire.DecodeCommittedReceipt(receipts[0].SigningBytes, receipts[0].Signature)
-	if err != nil || !matchesDockerPreparedStep(evidence, work.StepNumber(candidate.Step)) {
-		return retiredInstance{}, trust.ErrDenied
-	}
-	prepared := work.StepNumber(candidate.Step)
-	reports, err := tx.ReadinessReports(ctx, prepared, evidence.Target)
+	reports, err := tx.ReadinessReports(ctx, candidate.Prepared, evidence.Target)
 	if err != nil {
 		return retiredInstance{}, err
 	}
-	retired, ok := drainEvidence(s.installation, evidence, publicKey, receipts, reports, time.Now())
-	if !ok {
+	if _, ready := sustainedReadiness(reports, publicKey, candidate, evidence.Limits.MinReady, time.Now()); !ready {
 		return retiredInstance{}, trust.ErrDenied
 	}
 	return retired, nil

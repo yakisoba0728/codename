@@ -38,9 +38,7 @@ func TestR6LabPreparation(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(fixtureContext(t), 4*time.Minute)
 	defer cancel()
-	docker, err := client.New(client.WithHost("unix:///var/run/docker.sock"))
-	require(t, err)
-	t.Cleanup(func() { require(t, docker.Close()) })
+	docker := requireR6BuilderHost(t, ctx)
 	name := "cn-e2e-r6-" + strings.ToLower(rand.Text()[:10])
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

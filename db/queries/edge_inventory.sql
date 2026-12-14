@@ -57,7 +57,7 @@ WHERE a.org_id = $1 AND (sqlc.narg(id)::uuid IS NULL OR a.id = sqlc.narg(id))
 ORDER BY a.created_at, a.id LIMIT sqlc.arg(page_limit);
 
 -- name: ReadNotificationChannels :many
-SELECT c.id, c.name::text, c.created_at, c.generation::bigint, c.event_types,
+SELECT c.id, c.name::text, c.created_at, c.generation::bigint, c.event_types, c.enabled,
     d.created_at AS delivery_at, coalesce(d.outcome,'')::text AS outcome
 FROM notification_channels c
 LEFT JOIN LATERAL (

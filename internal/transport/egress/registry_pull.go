@@ -11,12 +11,15 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
 	"runtime"
 	"strings"
+	"time"
 
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/validate"
 )
@@ -30,7 +33,7 @@ const (
 	registryArchiveLimit  = 2 << 30
 )
 
-var errRegistryImage = errors.New("registry image failed to verify")
+var errRegistryImage = errcode.New(errcode.REQ006, errors.New("registry image failed to verify"))
 
 type registryDescriptor struct {
 	MediaType   string            `json:"mediaType"`
@@ -125,16 +128,58 @@ func (r *registryArchive) get(ctx context.Context, resource, digest string) (*ht
 	if resource == "manifests" {
 		request.Header.Set("Accept", strings.Join([]string{ociManifestType, dockerManifestType, ociIndexType, dockerIndexType}, ", "))
 	}
+	// Retry one read before consuming any bytes. Previously verified layers
+	// remain in the archive and the work deadline still bounds both attempts.
+	for attempt := 0; ; attempt++ {
+		if ctx.Err() != nil {
+			return nil, errcode.PROVIDER002
+		}
+		response, retry, err := r.getOnce(request.Clone(ctx), digest)
+		if !retry || attempt != 0 {
+			return response, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errcode.PROVIDER002
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+func (r *registryArchive) getOnce(request *http.Request, digest string) (*http.Response, bool, error) {
 	response, err := r.client.Do(request)
 	if err != nil {
-		return nil, errRegistryImage
+		if errors.Is(err, ErrDestination) || errors.Is(err, errRegistryImage) {
+			return nil, false, errRegistryImage
+		}
+		return nil, retryRegistryRead(err), errcode.PROVIDER002
+	}
+	if request.Context().Err() != nil {
+		_ = response.Body.Close()
+		return nil, false, errcode.PROVIDER002
+	}
+	status := response.StatusCode
+	if status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= 500 && status < 600 {
+		_ = response.Body.Close()
+		return nil, response.Header.Get("Retry-After") == "", errcode.PROVIDER002
 	}
 	headerDigest := response.Header.Get("Docker-Content-Digest")
-	if response.StatusCode != http.StatusOK || (headerDigest != "" && headerDigest != digest) {
+	if status != http.StatusOK || (headerDigest != "" && headerDigest != digest) {
 		_ = response.Body.Close()
-		return nil, errRegistryImage
+		return nil, false, errRegistryImage
 	}
-	return response, nil
+	return response, false, nil
+}
+
+func retryRegistryRead(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	var network net.Error
+	var op *net.OpError
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.As(err, &network) && network.Timeout() ||
+		errors.As(err, &op) && (op.Op == "read" || op.Op == "write")
 }
 
 func (r *registryArchive) write(ctx context.Context, repository, digest string) error {
@@ -173,7 +218,13 @@ func (r *registryArchive) write(ctx context.Context, repository, digest string) 
 	if err := r.writeFile("oci-layout", []byte(`{"imageLayoutVersion":"1.0.0"}`)); err != nil {
 		return err
 	}
-	return r.archive.Close()
+	if err := r.archive.Close(); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return errcode.PROVIDER002
+	}
+	return nil
 }
 
 func (r *registryArchive) platformManifest(ctx context.Context, images []registryDescriptor) (registryManifest, error) {
@@ -185,7 +236,10 @@ func (r *registryArchive) platformManifest(ctx context.Context, images []registr
 			continue
 		}
 		descriptor, manifest, err := r.readManifest(ctx, image.Digest)
-		if err != nil || descriptor.MediaType != image.MediaType || descriptor.Size != image.Size {
+		if err != nil {
+			return registryManifest{}, err
+		}
+		if descriptor.MediaType != image.MediaType || descriptor.Size != image.Size {
 			return registryManifest{}, errRegistryImage
 		}
 		return manifest, nil
@@ -204,8 +258,11 @@ func (r *registryArchive) readManifest(ctx context.Context, digest string) (regi
 	}
 	defer func() { _ = reply.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(reply.Body, registryManifestLimit+1))
+	if err != nil || ctx.Err() != nil {
+		return registryDescriptor{}, manifest, errcode.PROVIDER002
+	}
 	kind, _, _ := mime.ParseMediaType(reply.Header.Get("Content-Type"))
-	if err != nil || len(data) > registryManifestLimit || registryDigest(sha256.Sum256(data)) != digest ||
+	if len(data) > registryManifestLimit || registryDigest(sha256.Sum256(data)) != digest ||
 		json.Unmarshal(data, &manifest) != nil || manifest.SchemaVersion != 2 ||
 		(manifest.MediaType != "" && manifest.MediaType != kind) {
 		return registryDescriptor{}, registryManifest{}, errRegistryImage
@@ -239,16 +296,27 @@ func (r *registryArchive) blob(ctx context.Context, blob registryDescriptor) err
 		return err
 	}
 	defer func() { _ = reply.Body.Close() }()
-	if (reply.ContentLength >= 0 && reply.ContentLength != blob.Size) ||
-		r.archive.WriteHeader(&tar.Header{Name: "blobs/sha256/" + blob.Digest[len("sha256:"):], Size: blob.Size, Mode: 0o600}) != nil {
+	if reply.ContentLength >= 0 && reply.ContentLength != blob.Size {
 		return errRegistryImage
+	}
+	header := &tar.Header{Name: "blobs/sha256/" + blob.Digest[len("sha256:"):], Size: blob.Size, Mode: 0o600}
+	if err := r.archive.WriteHeader(header); err != nil {
+		return err
 	}
 	hash := sha256.New()
-	if _, err := io.CopyN(io.MultiWriter(r.archive, hash), reply.Body, blob.Size); err != nil ||
-		registryDigest([32]byte(hash.Sum(nil))) != blob.Digest {
+	// CopyN discards a read error returned alongside the last expected bytes.
+	n, err := io.Copy(io.MultiWriter(r.archive, hash), io.LimitReader(reply.Body, blob.Size))
+	if err != nil || n != blob.Size || ctx.Err() != nil {
+		return errcode.PROVIDER002
+	}
+	if registryDigest([32]byte(hash.Sum(nil))) != blob.Digest {
 		return errRegistryImage
 	}
-	if extra, err := io.Copy(io.Discard, io.LimitReader(reply.Body, 1)); extra != 0 || err != nil {
+	extra, err := io.Copy(io.Discard, io.LimitReader(reply.Body, 1))
+	if err != nil || ctx.Err() != nil {
+		return errcode.PROVIDER002
+	}
+	if extra != 0 {
 		return errRegistryImage
 	}
 	r.remaining -= blob.Size

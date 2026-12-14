@@ -56,10 +56,10 @@ mkdir -p -- "$source/bin" "$bundle/linux-amd64" "$bundle/sbom" "$repo/bin/tools"
 git archive "$sha" | tar -x -C "$source"
 ln -s -- "$repo/bin/tools" "$source/bin/tools"
 cd -- "$source"
-compiler=$(scripts/ci/go-toolchain)
+compiler=$(scripts/lab/go-toolchain)
 [[ $(go env GOVERSION) == "$compiler" ]] || fail "고정 Go 버전이 필요합니다. $compiler"
-cosign=$(scripts/ci/install-tool cosign)
-syft=$(scripts/ci/install-tool syft)
+cosign=$(scripts/lab/install-tool cosign)
+syft=$(scripts/lab/install-tool syft)
 sign() {
     if [[ -v COSIGN_PASSWORD ]]; then
         COSIGN_PASSWORD=$COSIGN_PASSWORD "$cosign" "$@"
@@ -79,6 +79,20 @@ GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -mod=readonly -trimpath -buildvcs=fa
 printf '%s\n' "$sha" > "$bundle/SOURCE_COMMIT"
 cp -- RELEASE tools/versions.lock "$bundle/"
 cp -R -- deploy "$bundle/"
+# Older candidate revisions predate the control-plane installer.
+if [[ -f docs/control-plane-install.md ]]; then
+    goose=$(scripts/lab/install-tool goose)
+    goose_version=$(awk -F '|' '$1 == "tool" && $2 == "goose" {print $4}' tools/versions.lock)
+    [[ -n $goose_version && $("$goose" -version 2>&1) == "goose version: $goose_version" ]] ||
+        fail '잠금 파일에 맞는 goose 실행 파일이 필요합니다.'
+    install -m 0755 -- "$goose" "$bundle/linux-amd64/goose"
+    "$syft" scan "file:$bundle/linux-amd64/goose" --quiet --source-name goose \
+        --source-version "$goose_version" -o "spdx-json=$bundle/sbom/goose.spdx.json"
+    mkdir -p -- "$bundle/tools" "$bundle/scripts/release"
+    cp -R -- docs "$bundle/"
+    cp -- tools/versions.lock "$bundle/tools/"
+    cp -- scripts/release/{README.md,verify-local-candidate.sh} "$bundle/scripts/release/"
+fi
 cp -- "$public_key" "$bundle/cosign.pub"
 
 image_pin() {

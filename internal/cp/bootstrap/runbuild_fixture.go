@@ -55,7 +55,7 @@ func (f RunBuildFixture) Build(ctx context.Context, job ports.SupplyJob) (work.I
 		keys: func() *secrets.StorageKeyring { return f.Keys }, github: f.GitHub,
 		appJWT: func(context.Context, ports.SupplyJob) (secretvalue.Value, error) { return f.JWT(), nil }}
 	var result work.ID
-	err = f.WorkerStore.WithBuildPoolSlot(ctx, job, func() error {
+	err = f.WorkerStore.WithBuildPoolSlot(ctx, job, func(ctx context.Context) error {
 		var err error
 		result, err = i.build(ctx, job)
 		return err

@@ -41,7 +41,7 @@ def build(directory, check_pin=True):
     subprocess.run(
         ["go", "build", "-trimpath", "-buildvcs=false", "-p=4", "-ldflags=-s -w -buildid=", "-o", binary,
          "./test/e2e/revisionfixture"],
-        env=dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="amd64", GOAMD64="v1", GOFLAGS="", GOEXPERIMENT="", GOTOOLCHAIN="go1.27.4"), check=True,
+        env=dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="amd64", GOAMD64="v1", GOFLAGS="", GOEXPERIMENT="", GOTOOLCHAIN="go1.27.5"), check=True,
     )
     layer = BytesIO()
     tar([("responder", binary.read_bytes(), 0o755)], layer)

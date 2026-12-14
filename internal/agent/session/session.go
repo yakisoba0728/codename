@@ -99,6 +99,9 @@ func (s Session) Run(parent context.Context) (err error) {
 		err = ends.explain(parent, err)
 	}()
 	if l.writable {
+		if l.hello.TargetKind == agentwire.ServerTarget && slices.Contains(l.cp.Capabilities, agentwire.ServerMetricsCapability) {
+			go l.collectServerMetrics(ctx)
+		}
 		if err := l.replay(ctx); err != nil {
 			return err
 		}
@@ -148,6 +151,7 @@ type live struct {
 	time           timeAnchor
 	leaseUntil     time.Time
 	sequence       atomic.Uint64
+	metrics        atomic.Pointer[agentwire.ServerMetrics]
 	logReplay      <-chan struct{}
 	frames         <-chan workcodec.Message
 	pending        []workcodec.Message
@@ -283,6 +287,7 @@ func (l *live) execute(ctx context.Context, w *workcodec.SignedEnvelope) error {
 	received := time.Now()
 	action, err := workcodec.InputAction(w.Input)
 	if !l.writable || err != nil || !l.Actions[action].Allows(l.hello.AgentVersion, l.cp.Capabilities) ||
+		!workcodec.AllowsKubernetesReplicas(w, l.cp.Capabilities) ||
 		!workcodec.AllowsRestartInput(w, l.cp.Capabilities) || !workcodec.AllowsRouteTransitionInput(w, l.cp.Capabilities) {
 		return nil
 	}
@@ -335,6 +340,9 @@ func (l *live) handshake(ctx context.Context) error {
 	l.head = head
 	h := workcodec.Clone(l.Identity)
 	l.Compatibility.Apply(h)
+	if serverMetricsAvailable && h.TargetKind == agentwire.ServerTarget && !slices.Contains(h.Capabilities, agentwire.ServerMetricsCapability) {
+		h.Capabilities = append(h.Capabilities, agentwire.ServerMetricsCapability)
+	}
 	if _, ok := l.Executor.(runtime.KubernetesInventoryReader); ok && agentwire.KubernetesInventoryPeer(h) &&
 		!slices.Contains(h.Capabilities, agentwire.KubernetesInventoryCapability) {
 		h.Capabilities = append(h.Capabilities, agentwire.KubernetesInventoryCapability)

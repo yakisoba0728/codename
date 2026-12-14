@@ -100,7 +100,7 @@ INSERT INTO release_placement_states (
 ON CONFLICT (org_id, placement_id) DO UPDATE
 SET active_revision_id = excluded.active_revision_id, last_healthy_revision_id = excluded.last_healthy_revision_id;
 
--- name: SaveReleaseTarget :exec
+-- name: SaveReleaseTarget :execrows
 INSERT INTO release_target_states (
     org_id, project_id, environment_id, application_id, release_id, placement_id, target_id,
     serving_revision_id, phase, observed_generation, observed_at, applied_restart_ordinal
@@ -112,14 +112,27 @@ SET serving_revision_id = excluded.serving_revision_id, phase = excluded.phase,
     applied_restart_ordinal = excluded.applied_restart_ordinal
 WHERE release_target_states.observed_generation <= excluded.observed_generation
     AND release_target_states.observed_at <= excluded.observed_at
-    AND release_target_states.applied_restart_ordinal <= excluded.applied_restart_ordinal;
+    -- Prepare and Verify still describe the old serving instance until Shift.
+    AND (release_target_states.serving_revision_id IS DISTINCT FROM excluded.serving_revision_id
+         OR release_target_states.applied_restart_ordinal <= excluded.applied_restart_ordinal);
 
 -- name: ReleaseOperationOrganization :one
 SELECT org_id FROM operation_index WHERE id = $1;
 
 -- name: ReadReleaseOperation :one
 SELECT o.project_id, o.environment_id, o.plan_id, o.subject_id, o.subject_kind, o.action,
-    o.release_id, o.phase::text, o.reason, o.created_at, o.finished_at, o.failure_class
+    o.release_id, o.phase::text, o.reason, o.created_at, o.finished_at, o.failure_class,
+       coalesce(CASE WHEN o.reason = 'risk-escalated' THEN (
+           SELECT a.safe_fields->>'detail' FROM audit_events a
+           WHERE a.org_id = o.org_id AND a.operation_id = o.id AND a.action = 'operation.risk-escalated'
+           ORDER BY a.id DESC LIMIT 1
+       ) END, '')::text AS reason_detail,
+       coalesce((
+           SELECT e.payload #>> '{data,reason}' FROM domain_events e
+           WHERE e.org_id=o.org_id AND e.source='/api/v1/operations/' || o.id::text
+             AND e.event_type='example.codename.operation.failed' AND o.phase='Failed'
+           ORDER BY e.occurred_at DESC,e.id DESC LIMIT 1
+       ), '')::text AS failure_code
 FROM operations o JOIN organizations tenant ON tenant.id = o.org_id
 WHERE o.org_id = $1 AND o.id = $2 AND tenant.installation_id = $3
     AND (o.release_id IS NOT NULL OR o.action IN ('planResolveHeldOperation', 'planAdoptOperationTransition', 'planAppRestart', 'planAppDeploy', 'planProjectCreate',
@@ -145,5 +158,5 @@ FROM operations op JOIN organizations org ON org.id = op.org_id
 LEFT JOIN releases r ON (r.org_id,r.id)=(op.org_id,op.release_id) AND op.action='planResolveHeldOperation'
 WHERE op.org_id = $1 AND op.id = $2 AND org.installation_id = $3 AND op.trust_generation = sqlc.arg(trust_generation)::bigint
   AND op.scope_kind = 'environment'
-  AND ((op.action IN ('planAppDeploy', 'planReleaseRollback') AND op.release_id IS NOT NULL)
+  AND ((op.action IN ('planAppDeploy', 'planReleaseRollback', 'planAppScale') AND op.release_id IS NOT NULL)
        OR (op.action = 'planAppRestart' AND op.release_id IS NULL) OR r.id IS NOT NULL);

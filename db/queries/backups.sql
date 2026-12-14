@@ -18,8 +18,26 @@ ORDER BY id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: ReadBackupPolicies :many
 SELECT p.id, p.name::text AS name, p.destination_id, p.schedule, p.retention_days, p.generation::bigint AS generation,
-       p.created_at, p.updated_at, i.isolation_profile = 'evaluation' AS evaluation
+       p.created_at, p.updated_at, i.isolation_profile = 'evaluation' AS evaluation,
+       last.completed_at::timestamptz AS last_success, coalesce(attempt.phase, '')::text AS attempt_phase,
+       coalesce(attempt.reason, '')::text AS attempt_reason, attempt.observed_at::timestamptz AS attempt_at,
+       coalesce(attempt.code, '')::text AS attempt_code
 FROM backup_policies p JOIN installations i ON i.id = p.installation_id
+LEFT JOIN LATERAL (
+    SELECT max(b.completed_at) AS completed_at FROM backups b
+    WHERE (b.org_id, b.installation_id, b.policy_id) = (p.org_id, p.installation_id, p.id)
+      AND b.phase IN ('Succeeded', 'Verified')
+) last ON true
+LEFT JOIN LATERAL (
+    SELECT o.phase::text AS phase, coalesce(o.reason, '')::text AS reason,
+           coalesce(o.finished_at, o.created_at)::timestamptz AS observed_at,
+           coalesce((SELECT a.safe_fields->>'code' FROM audit_events a
+               WHERE (a.org_id, a.operation_id) = (o.org_id, o.id) AND a.result = 'failed'
+               ORDER BY a.id DESC LIMIT 1), '')::text AS code
+    FROM operations o
+    WHERE o.org_id = p.org_id AND o.subject_id = p.id AND o.action = 'planBackupCreate' AND o.authority = 'backup-scheduler'
+    ORDER BY o.created_at DESC, o.id DESC LIMIT 1
+) attempt ON true
 WHERE p.org_id = sqlc.arg(org_id) AND p.installation_id = sqlc.arg(installation_id)
   AND (sqlc.narg(id)::uuid IS NULL OR p.id = sqlc.narg(id))
   AND p.created_at <= sqlc.arg(as_of)

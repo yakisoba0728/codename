@@ -57,14 +57,14 @@ func runRestoreStart(ctx context.Context, args []string, output io.Writer) int {
 	if err != nil {
 		return reportRestoreError(output, err)
 	}
-	if !postgres.SameRestoreDatabase(input.dsn, files.admin) {
-		_ = os.RemoveAll(files.directory)
-		return reportCheckpointError(output, errcode.REQ006)
-	}
 	startedRotation := false
-	err = start.restore(ctx, installation, input, files, &startedRotation)
+	if !postgres.SameRestoreDatabase(input.dsn, files.admin) {
+		err = errcode.REQ006
+	} else {
+		err = start.restore(ctx, installation, input, files, &startedRotation)
+	}
 	if !startedRotation {
-		_ = os.RemoveAll(files.directory)
+		err = discardStagedCredentials(files.directory, err)
 	}
 	if err != nil {
 		if startedRotation {
@@ -134,6 +134,10 @@ func validRestoreIdentity(value string) bool {
 }
 
 func reportRestoreError(output io.Writer, err error) int {
+	var cleanup *credentialCleanupError
+	if errors.As(err, &cleanup) {
+		_, _ = fmt.Fprintf(output, "임시 DB 자격 디렉터리를 정리하지 못했습니다. 경로를 확인하세요. %q\n", cleanup.directory)
+	}
 	if !errors.Is(err, errcode.Of(err)) {
 		err = errcode.New(errcode.PLATFORM001, err)
 	}
@@ -177,15 +181,21 @@ func (s restoreStart) importArchive(ctx context.Context, installation work.ID, i
 		return errcode.New(errcode.REQ006, err)
 	}
 	return postgres.OnImportedBackupTarget(ctx, input.dsn, s.passfile, func(ctx context.Context) error {
-		return applyBackupArchive(ctx, archive, manifest, installation, input.public, recoveryKey, tool, &staged)
+		return applyBackupArchive(ctx, archive, manifest, installation, input.public, recoveryKey, archiveRestoreTarget{tool}, &staged)
 	}, func(ctx context.Context) error {
 		if err := validateRestoredCheckpointKey(ctx, files.admin, installation, input.kit, staged.CheckpointSigning); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if manifest.KeyFiles != nil {
 			if err := keyFiles.restoreKeys(ctx, input.kit.MasterKeyFile, staged); err != nil {
 				return err
 			}
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		*startedRotation = true
 		if err := postgres.RotateRestoredLogins(ctx, files.admin, installation, input.kit.TrustFloor, files.logins); err != nil {
@@ -219,7 +229,7 @@ func (s restoreStart) openArchive(installation work.ID) (*backup.Archive, work.I
 	if err != nil {
 		return nil, work.ID{}, nil, errcode.New(errcode.REQ006, err)
 	}
-	archive, err := backup.NewArchive(objects, s.scratch, 32<<30)
+	archive, err := backup.NewArchive(objects, s.scratch, s.maxBytes)
 	if err != nil {
 		release()
 		return nil, work.ID{}, nil, backupLocalInputFailure(err)

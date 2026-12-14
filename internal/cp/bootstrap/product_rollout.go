@@ -208,9 +208,21 @@ func (d productReleaseDispatch) issueWith(ctx context.Context, app rollout.Appli
 	if err := d.store.BindRolloutReceipt(ctx, app.Scope, app.ID, cmd, binding); err != nil {
 		return err
 	}
-	return d.issuer.IssueDeploymentStep(ctx, ApprovedDeploymentStep{
+	err = d.issuer.IssueDeploymentStep(ctx, ApprovedDeploymentStep{
 		Reference: ports.ApprovedStepRef{Key: key, Fence: fence}, Scope: scope, Retired: retired,
 	})
+	return drainIssueResult(cmd, fence, err)
+}
+
+func drainIssueResult(cmd releases.Command, fence ports.LeaseFence, err error) error {
+	// After a late Shift the signer can still be waiting for a fresh readiness
+	// report. River's second backoff can consume most of the 25s intent. Poll
+	// at the Verify cadence only on the first lease. Every poll goes through
+	// the signer again and later attempts retain the usual retry limit.
+	if cmd.Token.Phase == releases.Drain && !cmd.Discard && fence.Attempt == 1 && errors.Is(err, cpipc.ErrDenied) {
+		return stagePending(2 * time.Second)
+	}
+	return err
 }
 
 // verify settles the stage once signed reports show the candidate ready for the whole approved window.

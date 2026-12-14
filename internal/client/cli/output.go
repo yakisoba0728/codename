@@ -113,7 +113,49 @@ func (s *session) helpFlag(out io.Writer, flag *pflag.Flag) {
 	_, _ = fmt.Fprintf(out, "  %-30s %s\n", name, details)
 }
 
+// remoteFailure is an operation that ended Failed without a registered
+// problem code: either no problem body (a failure confirmed without a stable
+// code, 12 §5.2) or a code this CLI does not know. It has no code of its own.
+type remoteFailure struct {
+	operation, code string
+	document        []byte
+	step            *int
+	failureClass    *string
+}
+
+func (f *remoteFailure) Error() string { return "remote operation failed" }
+
+// reportRemote prints the received Operation for -o json/yaml and a card with
+// "no code" (or the server's unknown code) otherwise. The exit is 8.
+func (s *session) reportRemote(remote *remoteFailure) int {
+	const exit = 8
+	format := first(s.output, s.Getenv("CODENAME_OUTPUT"))
+	s.output = format
+	if !s.streamStarted && (format == "json" || format == "yaml") {
+		_ = s.writeValue(json.RawMessage(remote.document), nil)
+		return exit
+	}
+	code := remote.code
+	if code == "" {
+		code = s.t("problem.no-code")
+	}
+	_, _ = fmt.Fprintln(s.Stderr, code, s.t("problem.remote-failed"))
+	_, _ = fmt.Fprintln(s.Stderr, s.t("ui.operation"), remote.operation)
+	if remote.step != nil {
+		_, _ = fmt.Fprintln(s.Stderr, s.t("problem.last-step"), *remote.step)
+	}
+	if remote.failureClass != nil {
+		_, _ = fmt.Fprintln(s.Stderr, s.t("problem.failure-class"), *remote.failureClass)
+	}
+	_, _ = fmt.Fprintln(s.Stderr, s.t("problem.remedy"), s.t("problem.remote-remedy"), "codename operation get "+remote.operation)
+	return exit
+}
+
 func (s *session) report(err error) int {
+	var remote *remoteFailure
+	if errors.As(err, &remote) {
+		return s.reportRemote(remote)
+	}
 	var problem *failure
 	if !errors.As(err, &problem) {
 		code := errcode.Of(err)
@@ -223,6 +265,12 @@ type wireProblem struct {
 }
 
 func readProblem(response reply, guard protector) error {
+	return readProblemWithGone(response, guard, errcode.PLAN002)
+}
+
+// Plans and stream cursors share HTTP 410. Use the endpoint default only
+// when the response does not carry a valid registered problem.
+func readProblemWithGone(response reply, guard protector, gone errcode.Code) error {
 	const maxProblem = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(response.body, maxProblem+1))
 	var problem wireProblem
@@ -234,7 +282,7 @@ func readProblem(response reply, guard protector) error {
 	}
 	code := map[int]errcode.Code{
 		400: errcode.REQ001, 401: errcode.AUTH001, 403: errcode.AUTH002, 404: errcode.RES001,
-		406: errcode.REQ005, 409: errcode.RES002, 410: errcode.PLAN002, 412: errcode.PLAN001,
+		406: errcode.REQ005, 409: errcode.RES002, 410: gone, 412: errcode.PLAN001,
 		413: errcode.REQ003, 415: errcode.REQ004, 422: errcode.REQ006, 428: errcode.PLAN006,
 		429: errcode.AUTH004, 503: errcode.PLATFORM002,
 	}[response.status]

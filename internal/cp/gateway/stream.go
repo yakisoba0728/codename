@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"slices"
 	"sync"
 	"time"
@@ -99,12 +100,31 @@ func readHello(s stream, peer Peer) (*agentwire.Hello, error) {
 		return nil, err
 	}
 	frame, err := s.Receive()
+	if err != nil {
+		return nil, handshakeReadEnd(err)
+	}
 	hello, ok := frame.(*agentwire.Hello)
-	if err != nil || !ok || !SameIdentity(peer.Identity, hello) || len(hello.ClientNonce) != 32 ||
+	if !ok || !SameIdentity(peer.Identity, hello) || len(hello.ClientNonce) != 32 ||
 		hello.JournalInstance == "" || len(hello.JournalDigest) != 32 {
 		return nil, agentwire.Denied()
 	}
 	return hello, nil
+}
+
+// A transport interruption while waiting for the hello or journal proof
+// leaves the handshake undecided. A malformed frame still ends it as denied.
+func handshakeReadEnd(err error) error {
+	var timeout net.Error
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, context.Canceled) || errors.As(err, &timeout) && timeout.Timeout() {
+		return agentwire.Unavailable()
+	}
+	switch agentwire.StreamEndCode(err) {
+	case "unavailable", "deadline_exceeded", "canceled":
+		return agentwire.Unavailable()
+	default:
+		return agentwire.Denied()
+	}
 }
 
 type sessionHandshake struct {
@@ -139,8 +159,11 @@ func (g *Gateway) handshake(ctx context.Context, s stream, peer Peer, hello *age
 		return sessionHandshake{}, err
 	}
 	frame, err := s.Receive()
+	if err != nil {
+		return sessionHandshake{}, handshakeReadEnd(err)
+	}
 	proof, ok := frame.(*agentwire.JournalProof)
-	if err != nil || !ok {
+	if !ok {
 		return sessionHandshake{}, agentwire.Denied()
 	}
 	if err := s.transport.response.SetReadDeadline(time.Time{}); err != nil {
@@ -195,12 +218,8 @@ func (g *Gateway) check(ctx context.Context, peer Peer, session string) error {
 	}
 	bounded, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	err := retryCheck(bounded, reasonAuthorityUnavailable, func(ctx context.Context) error {
-		err := g.Authority.Check(ctx, peer, session)
-		if err != nil && deniedByAuthority(err) {
-			return ended(reasonAuthorityDenied, agentwire.Denied())
-		}
-		return err
+	err := retryAuthority(bounded, reasonAuthorityUnavailable, func(ctx context.Context) error {
+		return g.Authority.Check(ctx, peer, session)
 	})
 	if err != nil {
 		return err
@@ -419,6 +438,11 @@ func settle(ctx context.Context, conn *connection, err error) error {
 // finished stream is a normal stop, and so is a failed read once the agent's
 // request has ended. Any other failed read is relayed as an input.
 func readEnd(ctx context.Context, eof <-chan struct{}, conn *connection, input incoming, open bool) (bool, error) {
+	if !open && ctx.Err() != nil {
+		// The reader may have exited on cancellation before delivering its
+		// pending frame. Preserve the same end as the relay's ctx.Done case.
+		return true, relayEnd(eof, conn)
+	}
 	if !open || errors.Is(input.err, io.EOF) {
 		return true, nil
 	}
@@ -646,6 +670,7 @@ func (g *Gateway) dispatch(ctx context.Context, s stream, l live, envelope *agen
 	}
 	if err != nil || !actions[action].Allows(l.hello.AgentVersion, l.checkpoint.Capabilities) ||
 		!agentwire.AllowsRestartInput(envelope, l.checkpoint.Capabilities) ||
+		!agentwire.AllowsKubernetesReplicas(envelope, l.checkpoint.Capabilities) ||
 		!agentwire.AllowsRouteTransitionInput(envelope, l.checkpoint.Capabilities) {
 		return nil
 	}
@@ -729,6 +754,8 @@ func (g *Gateway) handleFrame(ctx context.Context, s stream, l live, frame agent
 
 func validHeartbeat(l live, h *agentwire.Heartbeat, last uint64) bool {
 	return l.mode == agentwire.Normal && h.Sequence > last &&
+		(h.ServerMetrics == nil || (l.hello.GetTargetKind() == agentwire.ServerTarget &&
+			slices.Contains(l.checkpoint.Capabilities, agentwire.ServerMetricsCapability))) &&
 		h.SessionId == l.checkpoint.SessionId && h.TrustGeneration == l.checkpoint.TrustGeneration &&
 		h.EnrollmentGeneration == l.checkpoint.EnrollmentGeneration
 }
@@ -791,10 +818,20 @@ func (g *Gateway) receipt(ctx context.Context, s stream, l live, receipt *agentw
 	waiting, stop := context.WithTimeout(ctx, agentwire.ReceiptAckWait)
 	defer stop()
 	started := time.Now()
-	ack, err := g.Authority.AwaitAck(waiting, l.peer, scope, proof.ReportSequence)
+	// A dropped signer reply can be queried again for the same sequence.
+	// Keep the original wait and never repeat the insert.
+	var ack *agentwire.ReceiptAck
+	err = retryAuthority(waiting, reasonAckUnavailable, func(ctx context.Context) error {
+		var err error
+		ack, err = g.Authority.AwaitAck(ctx, l.peer, scope, proof.ReportSequence)
+		if !deniedByAuthority(err) && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+			return ended(reasonAckUnavailable, agentwire.Unavailable())
+		}
+		return err
+	})
 	waited := time.Since(started)
-	if err != nil && deniedByAuthority(err) {
-		return ended(reasonAuthorityDenied, agentwire.Denied())
+	if agentwire.IsDenied(err) {
+		return err
 	}
 	if err != nil || ack == nil {
 		// A check beside this frame may have canceled the wait; the relay

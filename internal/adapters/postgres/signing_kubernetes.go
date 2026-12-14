@@ -50,7 +50,7 @@ SELECT o.project_id, o.environment_id, p.id, o.actor_id, coalesce(h.id, token.id
        intent.enrollment_generation::bigint, intent.nonce, intent.issued_at, intent.expires_at, signed.signature, signed.key_id, o.phase::text, o.action,
        binding.namespace::text, intent.authorized_action = 'RetireRevision',
        coalesce(restart.issued_ordinal,0)::bigint, coalesce(restart.previous_ordinal,0)::bigint,
-       coalesce(rollout.min_ready,-1), coalesce(rollout.drain,-1), revision_placement.require,
+       coalesce(rollout.min_ready,-1), coalesce(rollout.drain,-1), revision_placement.require, placement.desired_replicas,
        NOT EXISTS (
            SELECT FROM signed_envelopes AS previous
            JOIN step_signing_intents AS prior USING (org_id, operation_id, step_no, sequence_no)
@@ -97,7 +97,8 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_genera
   AND p.trust_generation = o.trust_generation AND p.base_policy_generation = o.policy_generation
   AND a.policy_generation = o.policy_generation AND o.policy_generation = greatest(org.policy_generation, env.policy_generation)
   AND ` + managedSigningPrincipal + `
-  AND placement.desired_replicas = 1 AND placement.server_pin IS NULL
+` + connectorReplicaApproval + `
+  AND placement.server_pin IS NULL
   AND member.runtime = 'kubernetes' AND target.runtime = 'kubernetes' AND service.availability = 'replicated'
   AND application.archived_at IS NULL AND registry.pull_version_id IS NULL
 ` + matchesRevisionImage + approvedRolloutGeneration + connectorReleaseApproval + `
@@ -158,7 +159,7 @@ func (tx *SigningStepTx) kubernetesEvidence(ctx context.Context) (KubernetesStep
 		&planDigest, &imageDigest, &resource, &e.Repository, &e.Port, &policy, &generation, &e.ActorKind,
 		&holder, &lease, &attempt, &expires, &digest, &target, &agent, &e.Input, &fence, &enrollment, &nonce,
 		&e.Issued, &e.Expires, &e.Signature, &signedKey, &e.Phase, &e.Action, &e.Namespace, &e.Retire,
-		&issued, &previous, &minReady, &drain, &require, &e.UnsignedPredecessors)
+		&issued, &previous, &minReady, &drain, &require, &e.Replicas, &e.UnsignedPredecessors)
 	if err != nil {
 		return e, err
 	}

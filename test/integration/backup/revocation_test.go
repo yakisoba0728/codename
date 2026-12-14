@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -122,13 +123,18 @@ func applyRecoveryMigration(t *testing.T, ctx context.Context, conn *pgx.Conn, f
 }
 
 // applyLaterMigrations brings a fixture built from the initial migration to the current schema.
-func applyLaterMigrations(t *testing.T, ctx context.Context, conn *pgx.Conn) {
+func applyLaterMigrations(t *testing.T, ctx context.Context, conn *pgx.Conn) []int64 {
 	t.Helper()
+	versions := []int64{1}
 	files, err := filepath.Glob("../../../db/migrations/[0-9]*.sql")
 	must(t, err)
 	_, err = conn.Exec(ctx, "SET ROLE codename_migrator")
 	must(t, err)
 	for _, file := range files[1:] {
+		prefix, _, _ := strings.Cut(filepath.Base(file), "_")
+		version, err := strconv.ParseInt(prefix, 10, 64)
+		must(t, err)
+		versions = append(versions, version)
 		raw, err := os.ReadFile(file)
 		must(t, err)
 		up, _, found := strings.Cut(string(raw), "-- +goose Down")
@@ -143,6 +149,7 @@ func applyLaterMigrations(t *testing.T, ctx context.Context, conn *pgx.Conn) {
 	}
 	_, err = conn.Exec(ctx, "RESET ROLE")
 	must(t, err)
+	return versions
 }
 
 func checkAdditiveCheckpointPrivileges(t *testing.T, ctx context.Context, conn *pgx.Conn) {

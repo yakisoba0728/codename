@@ -71,7 +71,7 @@ FROM codename.applications WHERE org_id=$1 AND name='scoped-ci'`, ref.Organizati
 	fixture.service, err = plans.New(planRows, planStore, planStore.Registry(nil), auditor, clock.Real{}, id.Random{},
 		auth, auth.ConsumeConfirmationInTx, key)
 	require(t, err)
-	t.Run("SignedOCI", fixture.checkOCI)
+	t.Run("SignedOCI", func(t *testing.T) { fixture.checkOCI(t, f.workerDSN) })
 	t.Run("GitPoolAndReceipt", func(t *testing.T) { fixture.checkGit(t, store, f.workerDSN) })
 	t.Run("DefersBusyGitHubAppAndRetriesLatestHead", func(t *testing.T) { fixture.checkDeferredGitHubHead(t, store) })
 	t.Run("DeploymentConflictDuringSourceIntake", fixture.checkDeploymentConflictDuringSourceIntake)
@@ -262,10 +262,33 @@ func (f deploymentSupplyFixture) apply(t *testing.T, input deploy.Request) ports
 	return ports.SupplyWorkRef{Organization: f.scope.Ref().OrganizationID, Operation: applied.Operation.ID, TrustGeneration: 1}
 }
 
-func (f deploymentSupplyFixture) checkOCI(t *testing.T) {
+func (f deploymentSupplyFixture) checkBuildRouting(t *testing.T, workerDSN string, ref ports.SupplyWorkRef, step int, wantBuild bool) {
+	t.Helper()
+	worker, err := postgres.OpenWorker(f.ctx, workerDSN, f.scope.Ref().InstallationID, 2, time.Minute)
+	require(t, err)
+	defer worker.Close()
+	outbox := ports.DispatchRef{OrganizationID: ref.Organization}
+	require(t, f.admin.QueryRow(f.ctx, `SELECT id::text FROM codename.outbox
+WHERE org_id=$1 AND operation_id=$2 AND event_kind='operation.step' AND (payload->>'step_no')::int=$3`,
+		ref.Organization.String(), work.ID(ref.Operation).String(), step).Scan((*stringID)(&outbox.OutboxID)))
+	binder := worker.DispatchBinder(func(context.Context, pgx.Tx, ports.DispatchNotice) error {
+		t.Fatal("routing inspection attempted publication")
+		return nil
+	})
+	require(t, binder.WithDispatchTx(f.ctx, outbox, func(ctx context.Context, tx ports.DispatchTx) error {
+		notice, err := tx.LockPending(ctx)
+		if err == nil && (notice.DispatchRef != outbox || notice.BuildJob != wantBuild || int(notice.Step) != step) {
+			t.Fatalf("source step %d, expected build route %v, got %+v", step, wantBuild, notice)
+		}
+		return err
+	}))
+}
+
+func (f deploymentSupplyFixture) checkOCI(t *testing.T, workerDSN string) {
 	image := work.Digest{77}
 	input := deploy.Request{OCI: &deploy.OCIInput{Digest: "sha256:" + image.String(), RegistryRef: &f.registry}}
 	ref := f.apply(t, input)
+	f.checkBuildRouting(t, workerDSN, ref, 1, false)
 	job, err := f.intake.Load(f.ctx, ref)
 	require(t, err)
 	if job == nil || job.Ready || job.Source.Image != image || job.Source.Registry != f.registry || job.Source.Git != nil {
@@ -330,6 +353,7 @@ func (f deploymentSupplyFixture) checkGit(t *testing.T, store *postgres.Store, w
 		org, push.String(), secret.String())
 	f.exec(t, "UPDATE codename.registry_accounts SET push_version_id=$1 WHERE org_id=$2 AND id=$3", push.String(), org, f.registry.String())
 	ref := f.apply(t, input)
+	f.checkBuildRouting(t, workerDSN, ref, 1, true)
 	f.requireDeploymentConflict(t, ref, deploy.Request{
 		OCI: &deploy.OCIInput{Digest: "sha256:" + (work.Digest{90}).String(), RegistryRef: &f.registry},
 	})
@@ -363,6 +387,7 @@ func (f deploymentSupplyFixture) checkGit(t *testing.T, store *postgres.Store, w
 	require(t, f.admin.QueryRow(f.ctx, "SELECT id::text FROM codename.operations WHERE org_id=$1 AND subject_id=$2 AND authority='github-trigger'",
 		org, f.app.String()).Scan((*stringID)(&operation)))
 	ref.Operation = ports.OperationID(operation)
+	f.checkBuildRouting(t, workerDSN, ref, 1, true)
 	job, err = f.intake.Load(f.ctx, ref)
 	require(t, err)
 	if job == nil || job.Source.Git == nil || job.Source.Git.Revision != head.Revision || job.Source.Git.Pool != pool {
@@ -377,6 +402,7 @@ func (f deploymentSupplyFixture) checkGit(t *testing.T, store *postgres.Store, w
 	f.exec(t, update, head.Revision.Commit, org, evidence.String())
 	rev, err := f.intake.Finalize(f.ctx, result)
 	require(t, err)
+	f.checkBuildRouting(t, workerDSN, ref, 2, false)
 	var sha, proof string
 	require(t, f.admin.QueryRow(f.ctx, "SELECT source_sha, verified_build_ref::text FROM codename.revisions WHERE org_id=$1 AND id=$2",
 		org, rev.String()).Scan(&sha, &proof))
@@ -425,11 +451,15 @@ WHERE (org_id,id)=($1,$2)`, ref.Organization, ref.Operation)
 
 func (f deploymentSupplyFixture) checkPoolLock(t *testing.T, workerDSN string, job ports.SupplyJob) {
 	t.Helper()
-	store, err := postgres.OpenWorker(f.ctx, workerDSN, job.Scope.InstallationID, 3, time.Minute)
+	store, err := postgres.OpenWorker(f.ctx, workerDSN, job.Scope.InstallationID, 1, time.Minute)
 	require(t, err)
 	defer store.Close()
-	require(t, store.WithBuildPoolSlot(f.ctx, job, func() error {
-		err := store.WithBuildPoolSlot(f.ctx, job, func() error {
+	require(t, store.WithBuildPoolSlot(f.ctx, job, func(context.Context) error {
+		// The dedicated lock holder must not occupy the only pooled connection.
+		wait, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+		defer cancel()
+		require(t, store.QueuePool().Ping(wait))
+		err := store.WithBuildPoolSlot(wait, job, func(context.Context) error {
 			t.Error("second worker entered a one-slot pool")
 			return nil
 		})
@@ -438,7 +468,12 @@ func (f deploymentSupplyFixture) checkPoolLock(t *testing.T, workerDSN string, j
 		}
 		return nil
 	}))
-	require(t, store.WithBuildPoolSlot(f.ctx, job, func() error { return nil }))
+	ctx, stop := context.WithCancel(f.ctx)
+	defer stop()
+	if err := store.WithBuildPoolSlot(ctx, job, func(context.Context) error { stop(); return nil }); err != context.Canceled {
+		t.Fatalf("cancellation did not release build pool: %v", err)
+	}
+	require(t, store.WithBuildPoolSlot(f.ctx, job, func(context.Context) error { return nil }))
 }
 
 func (f deploymentSupplyFixture) seedSupplyReceipt(t *testing.T, job ports.SupplyJob, host work.ID) work.ID {

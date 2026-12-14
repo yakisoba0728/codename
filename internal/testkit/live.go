@@ -5,7 +5,6 @@ package testkit
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"os"
 	"os/signal"
 	"strings"
@@ -29,8 +28,6 @@ const (
 	PauseSignal  = syscall.SIGSTOP
 	ResumeSignal = syscall.SIGCONT
 )
-
-func AddressInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 
 type liveRun struct {
 	name string

@@ -163,8 +163,12 @@ func TestInvalidInputsAndFailedCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := Input{At: testTime, Text: "retry"}
-	if _, err := queue.Append([]Input{input}); !errors.Is(err, ErrStorage) {
+	pos := Position{Source: [32]byte{1}, UnixNano: testTime.UnixNano(), Seen: 1}
+	if _, err := queue.AppendWithPositions([]Input{input}, pos); !errors.Is(err, ErrStorage) {
 		t.Fatalf("failed stage = %v", err)
+	}
+	if got, err := queue.Position(pos.Source); err != nil || got.Seen != 0 {
+		t.Fatalf("failed stage advanced the resume position = %+v, err = %v", got, err)
 	}
 	if err := os.Remove(blocker); err != nil {
 		t.Fatal(err)
@@ -203,5 +207,115 @@ func TestIncompleteStageAndCorruptSnapshot(t *testing.T) {
 	}
 	if changed, err := Open(path, testScope, MinBytes, redact.Redactor{}); !errors.Is(err, ErrStorage) {
 		t.Fatalf("corrupted open = %v, %v", changed, err)
+	}
+}
+
+func TestPositionedSpoolSharesBudgetAndPersistsAfterAck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spool")
+	queue := openTest(t, path)
+	// Begin with the original snapshot format, as used by manual sources.
+	first := appendLogs(t, queue, Input{At: testTime, Text: "first"})
+	if err := queue.Ack(first); err != nil {
+		t.Fatal(err)
+	}
+	p := Position{Source: [32]byte{1}, UnixNano: testTime.UnixNano(), Seen: 3}
+	large := Input{At: testTime, Text: strings.Repeat("<", maxTextBytes)}
+	end, err := queue.AppendWithPositions([]Input{large, large, large}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.AppendWithPositions([]Input{large}, Position{}); !errors.Is(err, ErrEntry) {
+		t.Fatalf("invalid position: %v", err)
+	}
+	info, err := os.Stat(filepath.Join(path, snapshotFile))
+	if err != nil || info.Size() > MinBytes/2 {
+		t.Fatalf("snapshot exceeded shared budget or unavailable: %v", err)
+	}
+	checkClose(t, queue)
+	queue = openTest(t, path)
+	gap, err := queue.Read(first, MaxBatch)
+	if err != nil || gap.Gap == nil || *gap.Gap != (Gap{Start: 1, End: 3, Reason: Capacity}) {
+		t.Fatalf("gap after rotation = %+v, err = %v", gap, err)
+	}
+	if err := queue.Ack(end); err != nil {
+		t.Fatal(err)
+	}
+	checkClose(t, queue)
+	queue = openTest(t, path)
+	if got, err := queue.Position(p.Source); err != nil || got != p {
+		t.Fatalf("resume boundary after ACK = %+v, err = %v", got, err)
+	}
+	if page, err := queue.Read(end, MaxBatch); err != nil || len(page.Entries) != 0 || page.Next != end {
+		t.Fatalf("invalid batch changed the snapshot: %+v, err = %v", page, err)
+	}
+}
+
+func TestInitialWorkloadOverflowRetainsScopeAcrossRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spool")
+	q := openTest(t, path)
+	start, err := q.Checkpoint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Position{Source: [32]byte{9}, UnixNano: testTime.UnixNano(), Seen: 1}
+	first := Input{At: testTime, Text: "first line"}
+	large := Input{At: testTime, Text: strings.Repeat("<", maxTextBytes)}
+	if _, err = q.AppendWithPositions([]Input{first, large, large}, p); err != nil {
+		t.Fatal(err)
+	}
+	p.Seen = 4
+	end, err := q.AppendWithPositions([]Input{large}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkClose(t, q)
+	q = openTest(t, path)
+	info, err := os.Stat(filepath.Join(path, snapshotFile))
+	if err != nil || info.Size() > MinBytes/2 {
+		t.Fatalf("out of budget: %v", err)
+	}
+	page, err := q.Read(start, MaxBatch)
+	if err != nil || page.Gap != nil || len(page.Entries) != 1 || page.Entries[0].Text != first.Text || page.Next.NextOffset != 1 {
+		t.Fatalf("first retained entry: %+v, %v", page, err)
+	}
+	if err := q.Ack(page.Next); err != nil {
+		t.Fatal(err)
+	}
+	checkClose(t, q)
+	q = openTest(t, path)
+	if len(q.current.anchor) != 0 || string(q.current.header.Format[:]) != positionedFormat {
+		t.Fatal("acknowledged entry still pinned")
+	}
+	gap, err := q.Read(page.Next, MaxBatch)
+	if err != nil || gap.Gap == nil || *gap.Gap != (Gap{Start: 1, End: 3, Reason: Capacity}) {
+		t.Fatalf("initial gap: %+v, %v", gap, err)
+	}
+	last, err := q.Read(gap.Next, MaxBatch)
+	if err != nil || last.Next != end || len(last.Entries) != 1 || last.Entries[0].Offset != 3 {
+		t.Fatalf("newest entry: %+v, %v", last, err)
+	}
+	if pos, err := q.Position(p.Source); err != nil || pos != p {
+		t.Fatalf("position %+v, %v", pos, err)
+	}
+}
+
+func TestInitialOverflowPrefersNewestWhenTwoEntriesDoNotFit(t *testing.T) {
+	q := openTest(t, filepath.Join(t.TempDir(), "spool"))
+	start, err := q.Checkpoint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Position{Source: [32]byte{1}, UnixNano: testTime.UnixNano(), Seen: 2}
+	large := Input{At: testTime, Text: strings.Repeat("<", maxTextBytes)}
+	if _, err := q.AppendWithPositions([]Input{large, large}, p); err != nil {
+		t.Fatal(err)
+	}
+	gap, err := q.Read(start, 1)
+	if err != nil || gap.Gap == nil || gap.Gap.End != 1 {
+		t.Fatalf("gap: %+v, %v", gap, err)
+	}
+	last, err := q.Read(gap.Next, 1)
+	if err != nil || len(last.Entries) != 1 || last.Entries[0].Offset != 1 {
+		t.Fatalf("lost newest entry: %+v, %v", last, err)
 	}
 }

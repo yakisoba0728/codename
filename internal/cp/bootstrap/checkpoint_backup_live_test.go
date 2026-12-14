@@ -28,10 +28,12 @@ import (
 )
 
 func TestBackupRehearsalVerifiesCheckpointArchiveLive(t *testing.T) {
+	t.Run("migration-compatibility", testBackupMigrationCompatibility)
 	ctx, sourceDSN, node := testkit.PostgresWithRootProcess(t)
 	source, err := url.Parse(sourceDSN)
 	requireKeyTest(t, err)
-	installCheckpointBackupFixture(t, ctx, source)
+	checkpointFixtureSQL(t, ctx, source, testkit.PostgresInstallSQL(t, "../../../db", source.Path[1:]))
+	migrateCheckpointFixture(t, ctx, source, "up")
 
 	dir := t.TempDir()
 	requireKeyTest(t, os.Chmod(dir, 0700))
@@ -54,6 +56,22 @@ func TestBackupRehearsalVerifiesCheckpointArchiveLive(t *testing.T) {
 	checkpointFixtureSQL(t, ctx, source, "GRANT CONNECT ON DATABASE codename_test TO rehearsal_backup;")
 	passwordless, passfile := checkpointFixtureConnection(t, backupLogin)
 	dump := checkpointBackupTool(t, passwordless, passfile)
+	t.Run("postgres-tool-diagnostics", func(t *testing.T) {
+		missing := *backupLogin
+		missing.Path = "/missing_fixture_database"
+		dsn, pass := checkpointFixtureConnection(t, &missing)
+		_, private, err := ed25519.GenerateKey(rand.Reader)
+		requireKeyTest(t, err)
+		defer clear(private)
+		creation := archiveCreation{archive: archive, dump: checkpointBackupTool(t, dsn, pass), recipient: recipient, private: private}
+		_, err = creation.execute(ctx, ports.BackupArchiveRequest{Installation: installation, Organization: org})
+		assertBackupCLIError(t, err, errcode.BACKUP001, 1,
+			"pg_dump exit=1 reason=execution 원본 DB 연결과 임시 저장 공간을 확인하고 백업을 다시 생성하세요.")
+		_, err = dump.ArchivedMigrations(ctx, strings.NewReader("invalid fixture"))
+		entry, _ := errcode.Lookup(errcode.WORK002)
+		assertBackupCLIError(t, verificationFailure(err), errcode.WORK002, entry.CLIExit,
+			"pg_restore (preflight) exit=1 reason=execution 덤프 형식과 pg_restore 버전을 확인하고 이관 이력 검사를 다시 진행하세요.")
+	})
 
 	createWithoutKeyFiles := func(tool *backup.Postgres) backup.Manifest {
 		t.Helper()
@@ -207,7 +225,7 @@ func TestBackupRehearsalVerifiesCheckpointArchiveLive(t *testing.T) {
 			requireKeyTest(t, err)
 			requireKeyTest(t, os.WriteFile(passfile, append(writerLine, readerLine...), 0600))
 			copiedKeys := false
-			var restore backup.RestoreTarget = checkpointBackupTool(t, dsn, passfile)
+			var restore backup.RestoreTarget = archiveRestoreTarget{checkpointBackupTool(t, dsn, passfile)}
 			changes := map[string]string{
 				"target-database-acl":    "GRANT TEMP ON DATABASE " + database + " TO PUBLIC",
 				"missing-default-select": "ALTER DEFAULT PRIVILEGES FOR ROLE codename_migrator IN SCHEMA codename REVOKE SELECT ON TABLES FROM codename_backup",
@@ -262,8 +280,15 @@ func TestBackupRehearsalVerifiesCheckpointArchiveLive(t *testing.T) {
 					return nil
 				},
 			}
-			result, err := executor.execute(ctx, ports.BackupArchiveRequest{Installation: installation, Organization: org,
-				Artifact: tc.manifest.Digest, Manifest: tc.manifest.EncryptedDigest})
+			request := ports.BackupArchiveRequest{Installation: installation, Organization: org,
+				Artifact: tc.manifest.Digest, Manifest: tc.manifest.EncryptedDigest}
+			if tc.name == "valid" {
+				// Correct the local options and retry against the same empty target.
+				limited, err := backup.NewArchive(objects, dir, tc.manifest.Size-1)
+				requireKeyTest(t, err)
+				checkRehearsalSetup(t, executor, request, limited)
+			}
+			result, err := executor.execute(ctx, request)
 			if !errors.Is(err, tc.want) || (tc.want == nil && result.Artifact != tc.manifest.Digest) ||
 				(tc.want != nil && result.Artifact != (work.Digest{})) {
 				t.Fatalf("rehearsal result = %+v, %v, want %v", result, err, tc.want)
@@ -314,6 +339,23 @@ func TestBackupRehearsalVerifiesCheckpointArchiveLive(t *testing.T) {
 	})
 }
 
+func checkRehearsalSetup(t *testing.T, executor archiveVerification, request ports.BackupArchiveRequest, limited *backup.Archive) {
+	t.Helper()
+	executor.rehearse = func(context.Context, func(context.Context) error, func(context.Context) error) error {
+		t.Fatal("invalid local options reached the rehearsal database")
+		return nil
+	}
+	small := executor
+	small.archive = limited
+	if _, err := small.execute(t.Context(), request); !errors.Is(err, errcode.REQ006) || !errors.Is(err, backup.ErrArchiveSize) {
+		t.Fatalf("local archive size mismatch returned %v", err)
+	}
+	executor.keys = nil
+	if _, err := executor.execute(t.Context(), request); !errors.Is(err, errcode.REQ006) {
+		t.Fatalf("missing key target returned %v", err)
+	}
+}
+
 func assertRestoreArchiveError(t *testing.T, ctx context.Context, archive *backup.Archive, manifest backup.Manifest,
 	public ed25519.PublicKey, identity secretvalue.Value, installation, org work.ID, target *url.URL, dsn, passfile string,
 	want errcode.Code,
@@ -344,9 +386,8 @@ func (restore checkpointRestoreFunc) Restore(ctx context.Context, dump io.Reader
 	return restore(ctx, dump)
 }
 
-func installCheckpointBackupFixture(t *testing.T, ctx context.Context, source *url.URL) {
+func migrateCheckpointFixture(t *testing.T, ctx context.Context, source *url.URL, command ...string) {
 	t.Helper()
-	checkpointFixtureSQL(t, ctx, source, testkit.PostgresInstallSQL(t, "../../../db", source.Path[1:]))
 	target := *source
 	query := target.Query()
 	query.Set("options", "-crole=codename_migrator")
@@ -355,8 +396,8 @@ func installCheckpointBackupFixture(t *testing.T, ctx context.Context, source *u
 	requireKeyTest(t, os.WriteFile(path, []byte("GOOSE_DRIVER=postgres\nGOOSE_DBSTRING="+target.String()+"\n"), 0600))
 	migrations, err := filepath.Abs("../../../db/migrations")
 	requireKeyTest(t, err)
-	testkit.RunPostgresFixtureCommand(t, ctx, os.Getenv("CN_TEST_GOOSE"), "",
-		"-env", path, "-dir", migrations, "-table", "codename_migrations.goose_db_version", "up")
+	args := []string{"-env", path, "-dir", migrations, "-table", "codename_migrations.goose_db_version"}
+	testkit.RunPostgresFixtureCommand(t, ctx, os.Getenv("CN_TEST_GOOSE"), "", append(args, command...)...)
 }
 
 func checkpointFixtureSQL(t *testing.T, ctx context.Context, access *url.URL, statement string, variables ...string) string {

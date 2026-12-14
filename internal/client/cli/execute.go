@@ -477,6 +477,9 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 	if op.ID == "planSecretSet" {
 		return s.setSecret(ctx, cmd, api, link, input, guard)
 	}
+	if op.ID == "getAppLogs" && link.Accept == ndjsonType {
+		return s.streamLogs(ctx, api, input, guard)
+	}
 	if op.ID == "streamOperation" {
 		return s.wait(ctx, cmd, api, link, input, guard)
 	}
@@ -495,10 +498,6 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 	}
 	if op.ID == "createToken" {
 		return s.tokenIssued(ctx, cmd, link, response, guard)
-	}
-	if link.Accept == ndjsonType {
-		_, err = s.consumeStream(response, guard, "")
-		return err
 	}
 	data, err := readJSON(response, guard)
 	if err != nil {
@@ -533,7 +532,10 @@ func diffExit(cmd *cobra.Command, op operation, data []byte) error {
 	exit, _ := cmd.Flags().GetBool("exit-code")
 	if op.ID == "diffSpec" && exit {
 		var diff client.SpecDifference
-		if json.Unmarshal(data, &diff) == nil && len(diff.Diff) != 0 {
+		if json.Unmarshal(data, &diff) != nil || diff.BaseGenerations == nil || diff.Diff == nil {
+			return issue(errcode.PLATFORM001, "response", "")
+		}
+		if len(diff.Diff) != 0 {
 			return exitStatus(10)
 		}
 	}

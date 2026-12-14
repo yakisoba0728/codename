@@ -35,7 +35,18 @@ func TestPostgresBackupRestore(t *testing.T) {
 	must(t, err)
 	t.Cleanup(func() { _ = conn.Close(t.Context()) })
 	installBackupSchema(t, ctx, conn)
-	installRecoveryTargetsSchema(t, ctx, conn)
+	versions := applyLaterMigrations(t, ctx, conn)
+	// This fixture applies the SQL directly. Record that history in the same
+	// schema goose uses so mutations can exercise the post-import check.
+	_, err = conn.Exec(ctx, `SET ROLE codename_migrator;
+		CREATE TABLE codename_migrations.goose_db_version (
+			id bigint GENERATED ALWAYS AS IDENTITY, version_id bigint, is_applied boolean, tstamp timestamp DEFAULT now())`)
+	must(t, err)
+	_, err = conn.Exec(ctx, `INSERT INTO codename_migrations.goose_db_version (version_id, is_applied)
+		SELECT unnest($1::bigint[]), true`, versions)
+	must(t, err)
+	_, err = conn.Exec(ctx, "RESET ROLE")
+	must(t, err)
 	dumpDSN := testkit.BackupLogin(t, ctx, conn, dsn)
 	assertBackupAccess(t, ctx, dumpDSN)
 	checkBackupACL(t, ctx, conn)
@@ -203,6 +214,8 @@ func assertRestoreEvidence(t *testing.T, ctx context.Context, admin *pgx.Conn, d
 		{"owner", "tenant table ownership", "ALTER TABLE codename.projects OWNER TO CURRENT_USER", ""},
 		{"RLS", "tenant table ownership", "ALTER TABLE codename.projects NO FORCE ROW LEVEL SECURITY", ""},
 		{"catalog digest", "schema or object ACLs", "", ""},
+		{"migration changed without changing row counts", "migration 9999 is not part of this release",
+			"UPDATE codename_migrations.goose_db_version SET version_id=9999 WHERE version_id=1", ""},
 		{"database privileges", "PUBLIC can create temporary objects", "GRANT TEMP ON DATABASE restored TO PUBLIC", "REVOKE TEMP ON DATABASE restored FROM PUBLIC"},
 		{"direct backup TEMP", "runtime role or login has CREATE or TEMP", "GRANT TEMP ON DATABASE restored TO codename_backup", "REVOKE TEMP ON DATABASE restored FROM codename_backup"},
 		{"direct backup CREATE", "runtime role or login has CREATE or TEMP", "GRANT CREATE ON DATABASE restored TO backup_login", "REVOKE CREATE ON DATABASE restored FROM backup_login"},

@@ -347,7 +347,7 @@ func (f *supplyFixture) checkWebhookSourceOutputs(t *testing.T, source work.ID, 
 			"kind": "ai", "scopes": []string{"sources:read"}, "toolsets": sets, "ipAllowlist": []string{"127.0.0.0/8"},
 		})
 		var spec []byte
-		options := clientboot.Options{ConfigDir: t.TempDir(), Getenv: func(name string) string {
+		options := clientboot.Options{ConfigDir: filepath.Join(t.TempDir(), "config"), Getenv: func(name string) string {
 			return map[string]string{"CODENAME_SERVER": strings.Replace(f.origin, "http:", "https:", 1), "CODENAME_TOKEN": token}[name]
 		}, MCP: func(_ context.Context, embedded io.Reader, _ *restclient.Client, _ []string) error {
 			var err error

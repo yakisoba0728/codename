@@ -64,10 +64,6 @@ func (tx *tenantTx) reviewRolloutPlacements(ctx context.Context, app pgtype.UUID
 	if err := applyScaleReview(placements, wanted, scale); err != nil {
 		return err
 	}
-	if scale != nil {
-		// The hierarchy plan already checked the selected placement's labels.
-		return nil
-	}
 	return tx.reviewKubernetesDeployPlacements(ctx, app, spec, revision, placements)
 }
 

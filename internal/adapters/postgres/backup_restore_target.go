@@ -3,12 +3,15 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/codename-dev/codename/db/migrations"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/ports"
 )
@@ -199,8 +202,48 @@ type backupPreflightError struct{ error }
 
 func (err backupPreflightError) Unwrap() error { return err.error }
 
+type restoreMigrationsError struct {
+	error
+	actual, required int64
+}
+
+func (err restoreMigrationsError) Unwrap() error { return err.error }
+
+// CheckBackupMigrations checks both the authenticated dump before import and
+// the restored history after the original catalog and row-count evidence.
+func CheckBackupMigrations(applied map[int64]int) error {
+	versions, err := migrations.Versions()
+	if err != nil {
+		return errcode.New(errcode.PLATFORM001, err)
+	}
+	if err := migrations.Check(versions, applied, true); err != nil {
+		var last int64
+		for version := range applied {
+			last = max(last, version)
+		}
+		return restoreMigrationsError{err, last, slices.Max(versions)}
+	}
+	return nil
+}
+
 // RestorePreflightAdvice returns fixed operator guidance for known preflight failures.
 func RestorePreflightAdvice(err error) string {
+	if errors.Is(err, errRecoverySchema) {
+		return "복구에 필요한 DB 객체가 없습니다. 이관 0151 적용 여부를 확인하고 백업을 만든 릴리스의 codename-server로 복구를 진행하세요."
+	}
+	var mismatch restoreMigrationsError
+	if errors.As(err, &mismatch) {
+		latest := "확인 불가"
+		if mismatch.actual > 0 {
+			latest = fmt.Sprintf("%04d", mismatch.actual)
+		}
+		if mismatch.actual == mismatch.required {
+			return fmt.Sprintf("마지막 DB 이관은 %04d이지만 누락·중복 또는 알 수 없는 이관이 있습니다. "+
+				"백업을 만든 릴리스의 이관 이력을 확인하고 온전한 백업을 사용하세요.", mismatch.required)
+		}
+		return fmt.Sprintf("백업의 DB 이관 집합이 이 바이너리와 다릅니다(마지막 이관 %s, 필요 %04d). "+
+			"백업을 만든 릴리스의 codename-server로 빈 격리 DB에 복원하고 복구를 완료한 뒤 지원되는 업그레이드 절차를 따르세요.", latest, mismatch.required)
+	}
 	var preflight backupPreflightError
 	if !errors.As(err, &preflight) {
 		return ""

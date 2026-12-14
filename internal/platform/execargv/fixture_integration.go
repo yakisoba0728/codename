@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"io"
 	"maps"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -190,34 +189,6 @@ func RunProductFixtureGo(ctx context.Context, args ...string) ([]byte, error) {
 	return command.CombinedOutput()
 }
 
-// PackProductFixtureVMState archives the state files used by VM enrollment.
-func PackProductFixtureVMState(ctx context.Context, directory string) ([]byte, error) {
-	command, err := fixtureCommand(ctx, "tar", []string{"-C", directory, "-cf", "-", "state", "session.json", "ca.pem"})
-	if err != nil {
-		return nil, err
-	}
-	return command.Output()
-}
-
-// StartProductFixtureVMSSH uses pinned host keys to reach a private fixture VM.
-func StartProductFixtureVMSSH(ctx context.Context, address, key, knownHosts string, input io.Reader, output io.Writer, args ...string) (*os.Process, func() error, error) {
-	ip, err := netip.ParseAddr(address)
-	if err != nil || !ip.Is4() || !ip.IsPrivate() || ip.IsLoopback() || key == "" || knownHosts == "" || len(args) == 0 {
-		return nil, nil, ErrArgs
-	}
-	options := []string{"-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes",
-		"-o", "UserKnownHostsFile=" + knownHosts, "-i", key, "-l", "ubuntu", "--", address}
-	command, err := fixtureCommand(ctx, "ssh", append(options, args...))
-	if err != nil {
-		return nil, nil, err
-	}
-	command.Stdin, command.Stdout, command.Stderr = input, output, output
-	if err := command.Start(); err != nil {
-		return nil, nil, err
-	}
-	return command.Process, command.Wait, nil
-}
-
 // RunProductFixtureDocker runs an operation on the product test's own role containers.
 func RunProductFixtureDocker(ctx context.Context, args ...string) ([]byte, error) {
 	command, err := productFixtureDockerCommand(ctx, args)
@@ -268,6 +239,20 @@ func StartProductFixtureAgent(ctx context.Context, binary, gateway string, env [
 // StartProductFixtureEnrollment starts the built agent's enrollment command; the token reaches it on standard input only.
 func StartProductFixtureEnrollment(ctx context.Context, binary string, env []string, token io.Reader, output io.Writer) (*os.Process, func() error, error) {
 	return startProductFixtureAgent(ctx, binary, []string{"enroll"}, env, token, output)
+}
+
+// StartProductFixtureNode runs the install and status flows in an isolated node directory.
+func StartProductFixtureNode(ctx context.Context, binary, dir, config string, status bool, input io.Reader, output io.Writer) (*os.Process, func() error, error) {
+	if !filepath.IsAbs(dir) || config != "" && (!filepath.IsAbs(config) || status) {
+		return nil, nil, ErrPolicy
+	}
+	args := []string{"install", "--state-dir", dir}
+	if status {
+		args[0] = "status"
+	} else if config != "" {
+		args = append(args, "--config", config)
+	}
+	return startProductFixtureAgent(ctx, binary, args, nil, input, output)
 }
 
 func startProductFixtureAgent(ctx context.Context, binary string, args, env []string, input io.Reader, output io.Writer) (*os.Process, func() error, error) {

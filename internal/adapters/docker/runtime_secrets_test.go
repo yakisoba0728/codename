@@ -57,3 +57,47 @@ func TestWriteSecretFrameEnforcesPayloadSize(t *testing.T) {
 		t.Fatal("상한 크기의 시크릿 프레임에 올바른 길이와 페이로드가 기록되지 않았습니다")
 	}
 }
+
+func TestWrapperRecoversOnlyItsInterruptedSeed(t *testing.T) {
+	in := secretPlacement()
+	name := secretWrapperName(in)
+	seed := func(state, volume string, labels map[string]string) exchange {
+		return get("/containers/"+name+"-seed/json", encode(map[string]any{
+			"Id": "old-seed", "Name": "/" + name + "-seed",
+			"Config": map[string]any{"Labels": labels, "Entrypoint": []string{"/dev/null"}},
+			"State":  map[string]any{"Status": state},
+			"Mounts": []map[string]string{{"Type": "volume", "Name": volume, "Destination": wrapperSeedDir}},
+		}))
+	}
+	labels := secretWrapperLabels(in)
+	createConflict := exchange{method: "POST", path: "/containers/create", status: 409, body: `{"message":"name already in use"}`}
+	owned := seed("created", name, labels)
+	remove := mutate("DELETE", "/containers/old-seed", "")
+	t.Run("ensure", func(t *testing.T) {
+		e := fakeExecutor(t, secretVolumeCreation(t, in), createConflict, owned, remove, secretSeedCreation(t, in),
+			secretWrapperArchive(t), mutate("DELETE", "/containers/seed", ""))
+		if err := e.installSecretWrapper(t.Context(), in, "image-id"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("retire", func(t *testing.T) {
+		path := "/volumes/" + name
+		e := fakeExecutor(t, get(path, encode(secretVolumeFixture(in))), exchange{method: "DELETE", path: path, status: 409, body: `{"message":"in use"}`},
+			owned, remove, mutate("DELETE", path, ""))
+		if err := e.removeSecretWrapper(t.Context(), in); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for kind, inspect := range map[string]exchange{
+		"running":        seed("running", name, labels),
+		"foreign volume": seed("created", "other", labels),
+		"foreign owner":  seed("created", name, nil),
+	} {
+		t.Run(kind, func(t *testing.T) {
+			e := fakeExecutor(t, secretVolumeCreation(t, in), createConflict, inspect)
+			if err := e.installSecretWrapper(t.Context(), in, "image-id"); !errors.Is(err, errcode.RES002) {
+				t.Fatalf("expected conflict, got %v", err)
+			}
+		})
+	}
+}

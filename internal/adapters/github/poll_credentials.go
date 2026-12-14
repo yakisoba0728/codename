@@ -14,7 +14,7 @@ type pollToken struct {
 	expires  time.Time
 }
 
-func (c *Client) pollToken(key pollIdentity) (pollToken, bool) {
+func (c *Client) pollToken(key pollIdentity) (*pollToken, secretvalue.Value) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
@@ -26,11 +26,13 @@ func (c *Client) pollToken(key pollIdentity) (pollToken, bool) {
 	}
 	cached, ok := c.pollTokens[key]
 	if !ok {
-		return pollToken{}, false
+		return nil, secretvalue.Value{}
 	}
 	token, err := clonePollToken(cached.token)
-	cached.token = token
-	return cached, err == nil
+	if err != nil {
+		return nil, secretvalue.Value{}
+	}
+	return cached, token
 }
 
 func clonePollToken(token secretvalue.Value) (secretvalue.Value, error) {
@@ -58,8 +60,10 @@ func (c *Client) cachePollToken(key pollIdentity, endpoint string, token secretv
 		clone.Destroy()
 		return
 	}
-	previous.token.Destroy()
-	c.pollTokens[key] = pollToken{endpoint: endpoint, token: clone, expires: expires}
+	if exists {
+		previous.token.Destroy()
+	}
+	c.pollTokens[key] = &pollToken{endpoint: endpoint, token: clone, expires: expires}
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -69,11 +73,12 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-func (c *Client) evictPollToken(key pollIdentity, expires time.Time) {
+func (c *Client) evictPollToken(key pollIdentity, used *pollToken) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if cached := c.pollTokens[key]; cached.expires.Equal(expires) {
-		cached.token.Destroy()
+	// Separate issuances can have identical expiration timestamps.
+	if c.pollTokens[key] == used {
+		used.token.Destroy()
 		delete(c.pollTokens, key)
 	}
 }

@@ -168,6 +168,10 @@ func (f *apiFixture) approveHeldExecution(t *testing.T, ctx context.Context, adm
 	if plan.Status == nil || plan.Status.Risk != server.RiskSensitive || plan.Status.Phase != server.ChangePlanStatusPhaseAwaitingApproval {
 		t.Fatalf("held plan did not require sensitive approval: %+v", plan.Status)
 	}
+	// The person's own skip or rollback names the other person's approval it waits for, so clients stop before MFA.
+	if len(plan.Status.RequiredApprovals) != 1 || plan.Status.RequiredApprovals[0] != (server.ApprovalRequirement{Count: 1, Kind: "person"}) {
+		t.Fatalf("held plan did not name the pending approval: %+v", plan.Status.RequiredApprovals)
+	}
 	planID := model.PlanID(plan.Metadata.Uid)
 	applyPath := "/api/v1/change-plans/" + work.ID(planID).String() + "/apply"
 	approval := f.heldApprovalID(t, scope, planID, token)
@@ -217,8 +221,13 @@ WHERE (org_id,id)=($1,$2)`, org, adopted)
 			requireAdoptionHold(t, ctx, admin, org, adopted)
 		})
 	}
-	var child server.Operation
+	var child, replay server.Operation
 	f.callHeaders(t, false, "POST", applyPath, token, body, headers, 202, &child)
+	// The parent already left Held; the same request after a lost response still returns the accepted child.
+	f.callHeaders(t, false, "POST", applyPath, token, body, headers, 202, &replay)
+	if replay.Metadata.Uid != child.Metadata.Uid {
+		t.Fatalf("held %s replay returned %s, want %s", resolution, replay.Metadata.Uid, child.Metadata.Uid)
+	}
 	return child
 }
 

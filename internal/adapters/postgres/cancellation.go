@@ -27,6 +27,8 @@ func (store *Store) CheckRunningOperation(ctx context.Context, key ports.StepKey
 	})
 }
 
+// Cancellation can retire a previous generation after recovery unlocks.
+// This path never acquires a lease or schedules the restored operation.
 func (store *Store) settleCancellations(ctx context.Context, org work.ID) error {
 	orgID, installation := postgresID(org), postgresID(store.installation)
 	var due []sqlgen.FindDueCancellationsRow
@@ -74,6 +76,12 @@ func (db *tenantTx) settleCancellation(ctx context.Context, key sqlgen.LockCance
 	}
 	if err != nil {
 		return lookupError(err)
+	}
+	if due[0].Restored && rollout != nil {
+		// A snapshot can contain a Ready release while later steps are pending.
+		run := rollout.state.Run
+		evidence.Succeeded = evidence.Succeeded && run.Status == releases.Successful
+		evidence.Applied = evidence.Applied || run.Shifted > 0
 	}
 	phase, reason := sqlgen.OperationPhaseCancelled, pgtype.Text{}
 	switch {

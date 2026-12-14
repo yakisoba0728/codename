@@ -194,6 +194,10 @@ func (n *r2EnrollingNode) enroll(token []byte) *r2EnrollmentRun {
 	process, wait, err := execargv.StartProductFixtureEnrollment(n.f.ctx, filepath.Join(n.f.root, "codename-agent"),
 		[]string{"CODENAME_AGENT_SESSION_CONFIG=" + filepath.Join(n.dir, "session.json")}, input, log)
 	check(n.f.t, err)
+	return n.watchEnrollment(process, wait, log)
+}
+
+func (n *r2EnrollingNode) watchEnrollment(process *os.Process, wait func() error, log *os.File) *r2EnrollmentRun {
 	run := &r2EnrollmentRun{node: n, process: process, done: make(chan struct{}), log: log.Name()}
 	go func() {
 		run.err = wait()

@@ -66,7 +66,7 @@ func TestLogLimitRequiresTerminalRecord(t *testing.T) {
 		{strings.Repeat(heartbeat, 999) + end, ""},
 		{strings.Repeat(heartbeat, 1000) + end, errcode.PLATFORM002},
 	} {
-		got, err := s.consumeStream(reply{200, ndjsonType, io.NopCloser(strings.NewReader(stream.body))}, nil, "")
+		got, err := s.consumeStream(reply{200, ndjsonType, io.NopCloser(strings.NewReader(stream.body))}, nil, "", streamPage)
 		if stream.code == "" {
 			if err != nil || got.reason != client.StreamEndReasonLimit {
 				t.Fatalf("stream end %+v: %v", got, err)

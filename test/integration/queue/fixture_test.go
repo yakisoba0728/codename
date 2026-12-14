@@ -172,6 +172,11 @@ func notice(org, outbox, operation ports.ID, step uint32, generation uint64) por
 
 func (f *fixture) newOperation(t *testing.T, row byte, generation uint64, node bool) ports.DispatchNotice {
 	t.Helper()
+	return f.operationPlan(t, row, generation, node, "queue-test", "[]")
+}
+
+func (f *fixture) operationPlan(t *testing.T, row byte, generation uint64, node bool, action, diff string) ports.DispatchNotice {
+	t.Helper()
 	id := func(kind byte) ports.ID { return ports.ID{0: kind, 6: 0x40, 8: 0x80, 15: row} }
 	n := notice(orgA, id(2), id(3), 0, generation)
 	pool := rawPool(t, f.ctx, f.dsns["api"], "api")
@@ -184,14 +189,14 @@ func (f *fixture) newOperation(t *testing.T, row byte, generation uint64, node b
 		(org_id,id,actor_id,actor_kind,action,subject_kind,subject_id,input_digest,diff_digest,
 		 plan_digest,typed_input,sanitized_diff,base_generation,base_policy_generation,trust_generation,
 		 risk_level,impact,change_count,phase,expires_at)
-		SELECT $1,$2,$3,'human','queue-test','organization',$1,d,d,d,'{}','[]',1,1,$4,
+		SELECT $1,$2,$3,'human',$5,'organization',$1,d,d,d,'{}',$6::jsonb,1,1,$4,
 			'change','instant',1,'Applied',clock_timestamp()+interval '1 minute'
-		FROM (SELECT decode(repeat('ab',32),'hex') AS d) digest`, orgA.String(), id(1).String(), actor.String(), int64(generation))
+		FROM (SELECT decode(repeat('ab',32),'hex') AS d) digest`, orgA.String(), id(1).String(), actor.String(), int64(generation), action, diff)
 	must(t, err)
 	_, err = tx.Exec(f.ctx, `INSERT INTO operations (org_id,id,plan_id,plan_digest,actor_id,subject_kind,
 		subject_id,action,scope_kind,authority,authority_ref,trust_generation,policy_generation)
-		VALUES ($1,$2,$3,decode(repeat('ab',32),'hex'),$4,'organization',$1,'queue-test','organization','managed',$4,$5,1)`,
-		orgA.String(), id(3).String(), id(1).String(), actor.String(), int64(generation))
+		VALUES ($1,$2,$3,decode(repeat('ab',32),'hex'),$4,'organization',$1,$6,'organization','managed',$4,$5,1)`,
+		orgA.String(), id(3).String(), id(1).String(), actor.String(), int64(generation), action)
 	must(t, err)
 	must(t, tx.Commit(f.ctx))
 	var agentID, targetID ports.ID

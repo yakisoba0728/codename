@@ -19,6 +19,7 @@ import (
 
 const (
 	schema        = "codename_queue"
+	periodicQueue = "supply-periodic"
 	maxAttempts   = 25
 	defaultJobTTL = 22 * time.Minute
 	defaultRescue = 23 * time.Minute
@@ -29,11 +30,13 @@ type RiverConfig struct {
 	ProvidersOnly         bool
 	IncludeProviders      bool
 	BackupHandler         ports.DispatchHandler
+	NotificationHandler   NotificationHandler
 	JobTimeout            time.Duration
 	RescueStuckJobsAfter  time.Duration
 	PollInterval          time.Duration
 	Concurrency           int
 	Logger                *slog.Logger
+	ClassifyFailure       func(error) string
 	RecordExecutorWait    func(context.Context, ports.DispatchNotice) (time.Duration, error)
 	RetainWebhooks        func(context.Context) error
 	ProcessWebhooks       func(context.Context) error
@@ -63,7 +66,7 @@ func NewRiver(pool *pgxpool.Pool, bind BinderFactory, config RiverConfig) (*Rive
 		config.Concurrency = 1
 	}
 	// LISTEN holds one pool connection while transactions and jobs still need another.
-	if pool == nil || pool.Config().MaxConns < 2 || bind == nil || config.JobTimeout <= 0 || config.RescueStuckJobsAfter <= config.JobTimeout ||
+	if config.BackupOnly && config.ProvidersOnly || pool == nil || pool.Config().MaxConns < 2 || bind == nil || config.JobTimeout <= 0 || config.RescueStuckJobsAfter <= config.JobTimeout ||
 		config.PollInterval < 0 || config.Concurrency < 1 {
 		return nil, errcode.REQ006
 	}
@@ -99,13 +102,19 @@ func (job stepDelivery) notice() ports.DispatchNotice {
 	}
 }
 
+const buildQueue = "git-build"
 const backupQueue = "backup"
 const providerQueue = "edge-provider"
 
 func (r *River) Enqueue(ctx context.Context, tx pgx.Tx, n ports.DispatchNotice) error {
+	if n.NotificationJob {
+		return r.enqueueNotification(ctx, tx, n.DispatchRef)
+	}
 	queue := river.QueueDefault
 	if n.BackupJob {
 		queue = backupQueue
+	} else if n.BuildJob {
+		queue = buildQueue
 	} else if n.ProviderJob {
 		queue = providerQueue
 	}
@@ -148,43 +157,70 @@ func (r *River) Consume(ctx context.Context, handler ports.DispatchHandler) erro
 }
 
 func (r *River) consumerConfig(handler ports.DispatchHandler) *river.Config {
+	// A dedicated role must never subscribe to maintenance, notifications
+	// or another role's queues just because shared dependencies are populated.
+	config := r.config
+	if config.BackupOnly || config.ProvidersOnly {
+		config.RetainWebhooks, config.ProcessWebhooks, config.PollGitHub, config.CollectRegistryImages = nil, nil, nil, nil
+		config.NotificationHandler = nil
+		config.IncludeProviders = false
+		if config.ProvidersOnly {
+			config.BackupHandler = nil
+		}
+	}
 	workers := river.NewWorkers()
-	river.AddWorker(workers, stepWorker{handle: handler, backup: r.config.BackupHandler, recordExecutorWait: r.config.RecordExecutorWait, logger: r.config.Logger})
+	river.AddWorker(workers, stepWorker{
+		handle: handler, backup: config.BackupHandler, recordExecutorWait: config.RecordExecutorWait,
+		logger: config.Logger, classify: config.ClassifyFailure,
+	})
 	var periodic []*river.PeriodicJob
-	if r.config.RetainWebhooks != nil {
-		river.AddWorker(workers, periodicWorker[webhookRetention]{run: r.config.RetainWebhooks})
+	if config.RetainWebhooks != nil {
+		river.AddWorker(workers, periodicWorker[webhookRetention]{run: config.RetainWebhooks})
 		periodic = append(periodic, periodicInterval(time.Hour, webhookRetention{}))
 	}
-	if r.config.ProcessWebhooks != nil {
-		river.AddWorker(workers, periodicWorker[webhookProcess]{run: r.config.ProcessWebhooks})
+	if config.ProcessWebhooks != nil {
+		river.AddWorker(workers, periodicWorker[webhookProcess]{run: config.ProcessWebhooks})
 		periodic = append(periodic, periodicInterval(5*time.Second, webhookProcess{}))
 	}
-	if r.config.PollGitHub != nil {
-		river.AddWorker(workers, periodicWorker[gitHubPoll]{run: r.config.PollGitHub})
+	if config.PollGitHub != nil {
+		river.AddWorker(workers, periodicWorker[gitHubPoll]{run: config.PollGitHub})
 		periodic = append(periodic, periodicInterval(time.Minute, gitHubPoll{}))
 	}
-	if r.config.CollectRegistryImages != nil {
-		river.AddWorker(workers, periodicWorker[registryCollection]{run: r.config.CollectRegistryImages})
+	if config.CollectRegistryImages != nil {
+		river.AddWorker(workers, periodicWorker[registryCollection]{run: config.CollectRegistryImages})
 		periodic = append(periodic, periodicInterval(24*time.Hour, registryCollection{}))
 	}
 	queue := river.QueueDefault
-	if r.config.BackupOnly {
+	if config.BackupOnly {
 		queue = backupQueue
-	} else if r.config.ProvidersOnly {
+	} else if config.ProvidersOnly {
 		queue = providerQueue
 	}
-	queues := map[string]river.QueueConfig{queue: {MaxWorkers: r.config.Concurrency}}
-	if r.config.IncludeProviders {
-		queues[providerQueue] = river.QueueConfig{MaxWorkers: r.config.Concurrency}
+	queues := map[string]river.QueueConfig{queue: {MaxWorkers: config.Concurrency}}
+	if queue == river.QueueDefault {
+		// A build waits for the builder while holding a pool slot. Leave the
+		// regular worker free for unrelated rollouts and rollback requests.
+		queues[buildQueue] = river.QueueConfig{MaxWorkers: config.Concurrency}
 	}
-	if r.config.BackupHandler != nil {
-		queues[backupQueue] = river.QueueConfig{MaxWorkers: r.config.Concurrency}
+	if len(periodic) != 0 {
+		// Serialize supply maintenance without occupying the deployment worker.
+		queues[periodicQueue] = river.QueueConfig{MaxWorkers: 1}
+	}
+	if config.NotificationHandler != nil {
+		river.AddWorker(workers, notificationWorker{deliver: config.NotificationHandler})
+		queues[notificationQueue] = river.QueueConfig{MaxWorkers: config.Concurrency}
+	}
+	if config.IncludeProviders {
+		queues[providerQueue] = river.QueueConfig{MaxWorkers: config.Concurrency}
+	}
+	if config.BackupHandler != nil {
+		queues[backupQueue] = river.QueueConfig{MaxWorkers: config.Concurrency}
 	}
 	return &river.Config{
-		Schema: schema, Logger: r.config.Logger, Workers: workers, PeriodicJobs: periodic,
+		Schema: schema, Logger: config.Logger, Workers: workers, PeriodicJobs: periodic,
 		Queues:     queues,
-		JobTimeout: r.config.JobTimeout, RescueStuckJobsAfter: r.config.RescueStuckJobsAfter,
-		FetchPollInterval: r.config.PollInterval,
+		JobTimeout: config.JobTimeout, RescueStuckJobsAfter: config.RescueStuckJobsAfter,
+		FetchPollInterval: config.PollInterval,
 	}
 }
 
@@ -194,6 +230,7 @@ type stepWorker struct {
 	backup             ports.DispatchHandler
 	recordExecutorWait func(context.Context, ports.DispatchNotice) (time.Duration, error)
 	logger             *slog.Logger
+	classify           func(error) string
 }
 
 func (w stepWorker) Work(ctx context.Context, job *river.Job[stepDelivery]) error {
@@ -209,33 +246,70 @@ func (w stepWorker) Work(ctx context.Context, job *river.Job[stepDelivery]) erro
 	case err == nil, errors.Is(err, errcode.WORK002), errors.As(err, &done) && done.DeliveryComplete():
 		return nil
 	case errors.As(err, &unavailable) && unavailable.ExecutorUnavailable():
-		return w.deferExecutor(ctx, job.Args)
+		return w.deferExecutor(ctx, job)
 	case errors.As(err, &delay):
 		return river.JobSnooze(delay.RetryAfter())
 	case errors.Is(err, errcode.WORK003), errors.Is(err, errcode.AGENT003), errors.Is(err, errcode.RES001):
 		return river.JobCancel(errcode.Of(err))
 	default:
-		// River stores handler errors in job records. Keep private causes in the caller.
-		return errcode.Of(err)
+		return w.failure(ctx, job, err)
 	}
 }
 
-func (w stepWorker) deferExecutor(ctx context.Context, args stepDelivery) error {
+// River persists the returned error. Keep private causes out of both the job
+// record and the warning, even if a classifier returns an unexpected string.
+func (w stepWorker) failure(ctx context.Context, job *river.Job[stepDelivery], err error) error {
+	code := errcode.Of(err)
+	if code == errcode.PLATFORM001 {
+		attempt := 0
+		if job.JobRow != nil {
+			attempt = job.Attempt
+		}
+		w.log().WarnContext(ctx, "dispatch step failed without a classification",
+			"operation", job.Args.OperationID.String(), "step", job.Args.Step,
+			"attempt", attempt, "dispatch_failure", w.failureLabel(err))
+	}
+	return code
+}
+
+func (w stepWorker) failureLabel(err error) string {
+	if w.classify != nil {
+		switch label := w.classify(err); label {
+		case "store", "deadline", "canceled", "signer-unavailable", "signer-denied", "codec", "other":
+			return label
+		default:
+			return "other"
+		}
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	default:
+		return "other"
+	}
+}
+
+func (w stepWorker) log() *slog.Logger {
+	if w.logger != nil {
+		return w.logger
+	}
+	return slog.Default()
+}
+
+func (w stepWorker) deferExecutor(ctx context.Context, job *river.Job[stepDelivery]) error {
 	if w.recordExecutorWait == nil {
 		return errcode.WORK001
 	}
-	delay, err := w.recordExecutorWait(ctx, args.notice())
+	delay, err := w.recordExecutorWait(ctx, job.Args.notice())
 	if err != nil {
-		return errcode.Of(err)
+		return w.failure(ctx, job, err)
 	}
 	if delay != 0 {
 		return river.JobSnooze(delay)
 	}
-	logger := w.logger
-	if logger == nil {
-		logger = slog.Default()
-	}
-	logger.WarnContext(ctx, "edge executor wait completed", "operation", args.OperationID.String())
+	w.log().WarnContext(ctx, "edge executor wait completed", "operation", job.Args.OperationID.String())
 	return nil
 }
 
@@ -269,7 +343,7 @@ func (w periodicWorker[T]) Work(ctx context.Context, _ *river.Job[T]) error {
 
 func periodicInterval(period time.Duration, args river.JobArgs) *river.PeriodicJob {
 	return river.NewPeriodicJob(river.PeriodicInterval(period), func() (river.JobArgs, *river.InsertOpts) {
-		return args, &river.InsertOpts{UniqueOpts: river.UniqueOpts{ByPeriod: period}}
+		return args, &river.InsertOpts{Queue: periodicQueue, UniqueOpts: river.UniqueOpts{ByPeriod: period}}
 	}, &river.PeriodicJobOpts{RunOnStart: true})
 }
 

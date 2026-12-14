@@ -49,6 +49,9 @@ API 서비스는 `/etc/codename/api/environment`에 `CODENAME_INSTALLATION_ID`, 
 관리 출처와 접근 프로필은 설치 행에서 읽는다. 로컬 TLS를 쓰면 `CODENAME_MANAGEMENT_CERT_FILE`과
 `CODENAME_MANAGEMENT_KEY_FILE`을 지정한다.
 
+새 Docker 워크로드 노드와 Kubernetes 커넥터는 [노드 설치와 재접속](../../docs/node-install.md)의
+`codename-agent install`로 등록하고 `codename-agent status`로 로컬 상태를 확인한다.
+
 등록된 Docker 에이전트에는 기존 `CODENAME_AGENT_RUNTIME_CONFIG_JSON`과 함께 `CODENAME_AGENT_SESSION_CONFIG`로
 세션 설정 파일의 절대 경로를 지정한다. 세션 JSON에는 `Identity`, `Certificate`, `CA`, `CAFingerprint`, `Journal`,
 `InstallationID`, `OrganizationID`, `AgentID`, `TargetID`, `EnrollmentGeneration`, `TrustGeneration`,
@@ -227,6 +230,29 @@ River의 `backup` 큐에서 대기합니다. 로컬 root는 다음 명령을 한
   `--passfile`로 모드 `0600`인 libpq 파일을 지정합니다. 덤프는 `codename_backup` 역할을
   사용하며, 상시 API나 worker에는 덤프 로그인 자격과 복구 키를 설정하지 않습니다.
 
+암호화된 DB 덤프의 기본 상한은 32 GiB(34,359,738,368바이트)입니다. 상한까지 허용합니다.
+`backup run`, `backup verify`, `restore --from`(리허설 포함), `checkpoint key restore`에서
+`--max-bytes`에 같은 양의 바이트 수를 지정하세요. 예를 들어 40 GiB로 백업했다면
+검증·복원에도 `--max-bytes 42949672960`을 지정합니다. 상한은 각 명령에 따로 적용됩니다.
+덤프를 담을 `--scratch` 공간을 확보하고 사용한 상한과 백업을 만든 릴리스를 복구 기록에 남기세요.
+
+`daily` 정책의 생성 작업은 API가 1분마다 확인해 자동으로 큐에 넣습니다. 마지막 성공 백업이
+끝난 뒤 24시간이 지나면 실행 대상이 됩니다. 성공한 백업이 없으면 정책 승인 후 24시간이 기준입니다.
+예약 작업은 승인된 정책을 권한으로 삼아 설치 시스템 주체로 기록되며 MFA 승인을 다시 받지 않습니다.
+같은 정책과 예정 시각에는 작업 하나만 수락됩니다. 그래서 API가 여러 개이거나 다시 시작해도
+중복 실행되지 않습니다. 실패하거나 보류된 예약 작업은 첫 예정 시각부터 1시간 간격의 다음 시각에
+다시 시도합니다. 오래 멈춰 있던 동안 놓친 시각은 한 번만 실행합니다. 쓰기 잠금 중이거나,
+표준 프로필에서 검증된 체크포인트 대상이 없거나, 백업 자격이 폐기된 경우에는 작업을 만들지 않고
+API 로그에 차단 코드를 남깁니다. 정책 상태의 `BackupSucceeded` 조건은 마지막 성공 시각을,
+`ScheduledBackup` 조건은 최근 예약 작업의 실패 코드나 보류 사유를 보여 줍니다.
+예약 작업도 로컬 실행기가 준비되어야 실행됩니다. 실행기가 준비되지 않으면 수동 작업과 같이
+큐에서 기다립니다. 따라서 로컬 root가 `codename-server backup run`을 하루 한 번 이상, 예를 들어
+systemd 타이머로 실행해야 합니다. 실행기 한 번에 작업 하나를 처리합니다. 생성과 검증 실행기는
+각각 요청을 최대 30분 기다립니다. 준비 상태 조회나 거절된 요청은 대기 기한을 늘리지 않습니다.
+기한 안에 접수한 작업에는 실행 시간이 별도로 최대 18분 주어집니다. 실행기를 감싸는 타이머나
+서비스의 제한 시간은 대기와 실행을 합한 최대 48분에 초기화와 정리 시간까지 고려해 설정합니다.
+호출자가 지정한 더 짧은 기한과 취소는 그대로 적용됩니다.
+
 `checkpoint destination set` 및 `verify`와 한 번 실행하는 백업 명령에 같은
 `--backup-credential-file`을 제공합니다. 이 JSON은 기존 `endpoint`, `bucket`, `region`,
 `account`, `access_key_id`, `secret_key`, `session_token`에 더해 `installation`,
@@ -247,6 +273,14 @@ worker는 체크포인트 위치 행의 세대에 해당하는 `/etc/codename/ch
 설치 감사에 기록합니다. 백업이 완료되기 전에 CP 호스트를 잃으면 이전 백업으로 새 위치를 찾지
 못할 수 있습니다.
 
+#### 백업·복원 도구가 실패했을 때
+
+로컬 실행기는 기존 오류 코드 다음 줄에 실패한 도구, 종료 코드와 다음 조치를 표시합니다.
+`pg_dump`는 백업 생성, `pg_restore (preflight)`는 대상 DB에 쓰기 전 덤프의 이관 이력 확인,
+`pg_restore`는 격리 DB 복원 단계입니다. 시간 초과는 `deadline`, 취소는 `cancelled`,
+출력 상한 초과는 `output-limit`입니다. 도구의 종료 코드가 없으면 `exit=unknown`으로 표시합니다.
+도구 출력 원문과 인자는 기록하지 않습니다. 워커에는 기존의 실패 또는 미검증 분류만 반환합니다.
+
 ### CP 복원 대상 확인
 
 로컬 root에서 `codename-server restore --from <아카이브 SHA-256> --recovery-kit <파일>
@@ -259,6 +293,30 @@ worker는 체크포인트 위치 행의 세대에 해당하는 `/etc/codename/ch
 복원 키트와 백업 읽기 구성 파일은 root 소유 `0400`입니다. 운영 복원에는 ACL, RLS·FORCE,
 조직별 행 수를 기록한 서명 매니페스트가 필요합니다. 해당 증거가 없는 이전 백업은 운영 복원을
 시작할 수 없으므로 원본이 있는 동안 새 백업을 생성합니다.
+
+#### 백업과 복구 바이너리의 DB 호환성
+
+`backup verify`와 `restore --from`은 실행 중인 `codename-server`에 내장된 SQL 이관 번호가
+모두 한 번씩 적용된 백업을 지원합니다. 마지막 번호가 같아도 누락·중복·추가 이관이 있으면
+거부합니다. 서명 매니페스트에 버전 필드가 없는 기존 백업에도 같은 기준을 적용합니다.
+복원 명령은 이관 SQL을 실행하지 않습니다.
+
+1. 서명과 암호화 덤프를 검증한 뒤 대상에 SQL을 적용하기 전에 `pg_restore`로
+   `codename_migrations.goose_db_version`에서 `version_id > 0 AND is_applied`인 이력을 읽습니다.
+   이력을 확인할 수 없거나 이관 집합이 다르면 `E-REQ-006`과 조치 안내를 출력합니다.
+   예를 들어 마지막 이관이 `0145`, `0157` 또는 `0158`인 백업은 Kubernetes 복제본 이관 `0159`를 포함한 바이너리로 직접 복원할 수 없습니다.
+2. 이 경우 백업을 만든 릴리스의 바이너리와 복구 키트로 빈 격리 DB에서 검증하고 복원하세요.
+   해당 릴리스로 잠금 해제까지 완료한 뒤 지원되는 경로로 업그레이드합니다. 더 새 백업은
+   해당 백업과 호환되는 새 릴리스로 복구합니다. 이관 이력을 직접 고치지 마세요.
+3. 지원되는 덤프를 적용한 뒤 원본 카탈로그·권한·RLS·조직별 행 수 증적과 복원한 DB의 실제
+   이관 집합을 순서대로 확인합니다. 이 검사가 끝나야 체크포인트 검증, 키 파일 복원, 로그인
+   교체를 진행합니다. 로그인 교체 전에 중단됐다면 빈 격리 DB 및 빈 키 디렉터리를 준비해
+   처음부터 다시 실행합니다. 교체가 시작됐다면 출력된 자격 디렉터리를 보존하고 DBA와
+   로그인 상태를 확인한 뒤 복구 상태를 조회합니다.
+
+복구가 끝날 때까지 같은 릴리스의 바이너리를 사용하세요. `restore status`와 `restore continue`
+등을 실행하는 복구 역할은 전체 이관 이력을 읽을 수 없습니다. 재개 시에는 이관 `0151`에서 추가된
+공급자·사용자·체크포인트 복구용 표가 있는지 확인합니다.
 
 DB 로그인 구성은 root 소유 `0400` JSON 파일입니다. `dsn_file`은 대상 DB superuser의 root 소유
 `0400` DSN 파일, `directory`는 root 소유이며 역할 UID가 통과 가능한 자격 저장 디렉터리를 지정합니다.
@@ -331,10 +389,22 @@ root로 `codename-server install rotate-db-logins --db-logins-file <file>`을 �
 0개이거나 64개를 넘으면 응답 없이 닫고 그 요청은 스풀에 남기지 않습니다. 줄 끝 뒤에 늦게 도착한 바이트는 읽지
 않으므로 수집기는 요청 한 줄 뒤에 아무것도 보내지 않습니다. 수집기는 `ok`를 받지 못한 요청을 기록되지 않은 것으로 보고 다시 보냅니다.
 
-worker의 `CODENAME_LOG_SOURCES_FILE`에는 같은 소스의 `organization`, `agent`, `epoch`, `application`,
-`service`, `operation`, `kind`를 등록합니다. `CODENAME_LOG_INTAKE_SOCKET`과 `CODENAME_LOG_GATEWAY_UID`가
-게이트웨이에서 오는 연결을 제한합니다. 게이트웨이 조립의 `GatewayConfig.LogSocket`은 이 소켓과 worker UID를
-사용합니다. 스풀을 새로 만들 때는 양쪽 설정에 새로운 `epoch`를 배정합니다.
+Docker 워크로드 노드는 `workloadLogBytes`(세션 파일에서는 `WorkloadLogBytes`)를 64 KiB~64 MiB로 설정하면
+자기가 만든 컨테이너의 stdout·stderr를 자동으로 수집합니다. 기본값 0은 수집을 끕니다.
+에이전트는 `EnsureRevision`과 `RetireRevision`이 완료될 때 저널의 `docker_log_scope` 테이블을 갱신합니다.
+스풀은 저널 옆 `workload-logs/`에 앱·서비스마다 하나씩 둡니다.
+[Docker 앱 로그 사용법과 한계](../../docs/workload-logs.md)를 참고하세요.
+
+worker와 gateway에 같은 `CODENAME_LOG_INTAKE_SOCKET`을 지정합니다. 기본 서비스 설정은
+`/run/codename/log-intake/worker.sock`을 사용합니다. worker에 `CODENAME_LOG_GATEWAY_UID`,
+gateway에 `CODENAME_LOG_WORKER_UID`를 지정하며 각각 `CODENAME_GATEWAY_UID`, `CODENAME_WORKER_UID`로
+대체할 수 있습니다. 대체 UID만 지정하면 소켓을 열지 않습니다. 로그 전용 UID만 지정하면 기본 경로를 사용합니다.
+소켓을 활성화했다면 역할을 시작하기 전에 소켓 디렉터리를 준비해야 합니다.
+worker는 활성 세션과 현재 배치된 앱·서비스를 확인하고 해당 범위의 로그 묶음만 받습니다.
+
+worker의 `CODENAME_LOG_SOURCES_FILE`은 보조 입력입니다. 같은 소스의 `organization`, `agent`, `epoch`,
+`application`, `service`, `operation`, `kind`를 등록합니다. 스풀을 새로 만들 때는 양쪽 설정에 새로운 `epoch`를
+배정합니다.
 
 ### 중복 신원 격리 해제
 

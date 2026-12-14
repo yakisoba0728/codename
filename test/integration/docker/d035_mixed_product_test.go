@@ -119,8 +119,13 @@ WHERE s.release_id=$1 AND (c.restart_capable OR c.docker_workload_capable)
 	f.waitR4Rollout(restart.Metadata.Uid.String())
 
 	var dockerPrepares, active int
-	f.query(`SELECT count(*) FROM work_receipts
-WHERE operation_id=$1 AND agent_id=$2 AND step_no=1 AND phase='Completed' AND coalesce(result_code,'')=''`,
+	// Restart order depends on the placement sequence. Identify the Docker
+	// preparation by the signed action and the exact work it completed.
+	f.query(`SELECT count(*) FROM work_receipts r
+JOIN step_signing_intents i USING (org_id,operation_id,step_no,sequence_no,attempt,agent_id,target_id,work_digest)
+JOIN signed_envelopes e USING (org_id,operation_id,step_no,sequence_no)
+WHERE r.operation_id=$1 AND r.agent_id=$2 AND i.authorized_action='EnsureRevision'
+  AND r.phase='Completed' AND r.result_code IS NULL`,
 		&dockerPrepares, restart.Metadata.Uid, r2Agent)
 	f.query(`SELECT count(*) FROM release_target_states
 WHERE release_id=$1 AND serving_revision_id=$2 AND applied_restart_ordinal=1`, &active, release.Metadata.Uid, revision.String())

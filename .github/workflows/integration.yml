@@ -1,0 +1,78 @@
+name: Integration
+
+# 실환경(PostgreSQL·Docker·k3s·BuildKit) 시험. 수동 실행과 출시 태그에서만 돈다.
+on:
+  workflow_dispatch:
+    inputs:
+      group:
+        description: 실행할 그룹 (all이면 전체)
+        type: choice
+        options: [all, postgres, docker, k3s, build, e2e]
+        default: all
+      suite:
+        description: 특정 suite만 실행 (비우면 그룹 전체, 목록은 python3 scripts/lab/suite.py --list)
+        type: string
+        default: ''
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  GOWORK: 'off'
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      suites: ${{ steps.plan.outputs.suites }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GROUP: ${{ inputs.group || 'all' }}
+          SUITE: ${{ inputs.suite }}
+        run: |
+          if [[ -n $SUITE ]]; then
+            suites=$SUITE
+          elif [[ $GROUP == all ]]; then
+            suites=$(for g in postgres docker k3s build e2e; do python3 -I scripts/lab/suite.py --groups "$g"; done)
+            suites+=" equivalence"
+          else
+            suites=$(python3 -I scripts/lab/suite.py --groups "$GROUP")
+          fi
+          echo "suites=$(printf '%s\n' $suites | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+  suite:
+    name: ${{ matrix.suite }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - run: scripts/lab/runner-prereqs postgres-client
+      - name: Run ${{ matrix.suite }}
+        env:
+          SUITE: ${{ matrix.suite }}
+          CI_SUITE: ${{ matrix.suite }}
+        run: |
+          if [[ $SUITE == equivalence ]]; then exec make test-migrations-equivalence; fi
+          case $SUITE in
+            mixed) export CI_LAB_SCOPE=reference ;;
+            k3s-*) export CI_LAB_SCOPE=isolated ;;
+            *) export CI_LAB_SCOPE=docker ;;
+          esac
+          scripts/lab/runner-labs python3 -I scripts/lab/suite.py "$SUITE"

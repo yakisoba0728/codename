@@ -67,7 +67,7 @@ gosu postgres pg_ctl -D "$PGDATA" reload`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy, err := newDatabaseProxy(lab.ctx, u.Host)
+	proxy, err := newDatabaseProxy(t.Context(), u.Host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +147,7 @@ func standbyQuery(ctx context.Context, dsn, sql string) error {
 
 type databaseProxy struct {
 	listener net.Listener
+	cancel   context.CancelFunc
 	mu       sync.Mutex
 	upstream string
 	conns    map[net.Conn]struct{}
@@ -157,8 +158,11 @@ func newDatabaseProxy(ctx context.Context, upstream string) (*databaseProxy, err
 	if err != nil {
 		return nil, err
 	}
-	p := &databaseProxy{listener: listener, upstream: upstream, conns: make(map[net.Conn]struct{})}
-	go p.serve(ctx)
+	// t.Context ends before cleanup callbacks. Roles may need a fresh
+	// connection to flush their summaries until the proxy's own cleanup.
+	run, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	p := &databaseProxy{listener: listener, cancel: cancel, upstream: upstream, conns: make(map[net.Conn]struct{})}
+	go p.serve(run)
 	return p, nil
 }
 
@@ -214,6 +218,7 @@ func (p *databaseProxy) route(upstream string) {
 }
 
 func (p *databaseProxy) close() {
+	p.cancel()
 	_ = p.listener.Close()
 	p.route("")
 }

@@ -37,11 +37,7 @@ func (s *strictServer) specPlan(ctx context.Context, org, project, environment s
 		return server.PlanCreatedJSONResponse{}, err
 	}
 	pointer := documentsPointer(string(action))
-	docs, issues := reviewDeclarations(pointer, input)
-	if len(issues) != 0 {
-		return server.PlanCreatedJSONResponse{}, rejectedFields(issues)
-	}
-	git, issues := declaredGitBindings(pointer, docs)
+	docs, git, issues := reviewSpecInput(pointer, input)
 	if len(issues) != 0 {
 		return server.PlanCreatedJSONResponse{}, rejectedFields(issues)
 	}
@@ -55,10 +51,6 @@ func (s *strictServer) specPlan(ctx context.Context, org, project, environment s
 		request.BaseGenerations[name] = int64(gen)
 	}
 	for _, doc := range docs {
-		if doc.Metadata.Labels != nil && len(*doc.Metadata.Labels) != 0 ||
-			doc.Metadata.Annotations != nil && len(*doc.Metadata.Annotations) != 0 {
-			return server.PlanCreatedJSONResponse{}, errcode.REQ006
-		}
 		spec, err := remapBundleDocument(doc, mapping)
 		if err != nil {
 			return server.PlanCreatedJSONResponse{}, err

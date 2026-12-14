@@ -40,7 +40,7 @@ func (s *fullStack) reviewCLI(args []string, input string, result any) {
 	var stdout, stderr bytes.Buffer
 	env := s.clientEnvironment(s.owner.session)
 	options := clientbootstrap.Options{
-		ConfigDir: s.t.TempDir(), Stdin: strings.NewReader(input), Stdout: &stdout, Stderr: &stderr,
+		ConfigDir: filepath.Join(s.t.TempDir(), "config"), Stdin: strings.NewReader(input), Stdout: &stdout, Stderr: &stderr,
 		Getenv: func(name string) string { return env[name] },
 	}
 	if code := clientbootstrap.Run(s.ctx, append(args, "-o", "json"), options); code != 0 {

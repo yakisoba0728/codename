@@ -11,7 +11,7 @@ import (
 )
 
 func KubernetesCompatibility(base Compatibility) Compatibility {
-	base.Capabilities = []string{KubernetesInventoryCapability, work.CapabilityRestart, KubernetesGatewayRouteCapability,
+	base.Capabilities = []string{KubernetesInventoryCapability, work.CapabilityRestart, work.CapabilityKubernetesReplicas, KubernetesGatewayRouteCapability,
 		RouteServingCertificateCapability}
 	return base
 }
@@ -113,7 +113,7 @@ func canonicalSignerInput(message *agentv1.WorkInput) (SignerInput, []byte, erro
 }
 
 func kubernetesRevisionInput(spec runtime.KubernetesRevisionSpec, namespace string) (*agentv1.WorkInput, error) {
-	if namespace == "" || spec.Replicas != 1 || spec.Stage == 0 {
+	if namespace == "" || spec.Replicas < 1 || spec.Replicas > work.MaxKubernetesReplicas || spec.Stage == 0 {
 		return nil, errcode.REQ006
 	}
 	var stage agentv1.KubernetesRevisionStage
@@ -143,6 +143,10 @@ func kubernetesRevisionInput(spec runtime.KubernetesRevisionSpec, namespace stri
 	revision := &agentv1.EnsureRevision{
 		ServiceId: spec.Ref.ID.String(), RevisionId: spec.RevisionID.String(), Settings: settings, KubernetesStage: stage, RestartOrdinal: spec.RestartOrdinal,
 		Image: &agentv1.ImageReference{Repository: spec.Repository, Digest: spec.Digest[:]},
+	}
+	// Keep the canonical input and digest of existing single-replica work.
+	if spec.Replicas > 1 {
+		revision.KubernetesReplicas = uint32(spec.Replicas)
 	}
 	if spec.ExpectedActiveRevisionID != (work.ID{}) {
 		revision.ExpectedActiveRevisionId = spec.ExpectedActiveRevisionID.String()

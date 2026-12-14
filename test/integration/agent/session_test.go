@@ -20,6 +20,7 @@ import (
 	"github.com/codename-dev/codename/internal/agent/executor"
 	"github.com/codename-dev/codename/internal/agent/journal"
 	"github.com/codename-dev/codename/internal/agent/session"
+	"github.com/codename-dev/codename/internal/cp/bootstrap"
 	"github.com/codename-dev/codename/internal/cp/gateway"
 	agentv1 "github.com/codename-dev/codename/internal/gen/agent/v1"
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -54,7 +55,9 @@ func newFixture(t *testing.T, version workcodec.Compatibility) fixture {
 	done := make(chan struct{})
 	go func() { defer close(done); c.worker(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
-	g := &gateway.Gateway{Authority: c, Inbox: c, Relay: c, Compatibility: version, Actions: requirements()}
+	installation, err := work.ParseID(identity().InstallationId)
+	must(t, err)
+	g := &gateway.Gateway{Authority: c, Inbox: bootstrap.GatewayInbox(installation, c), Relay: c, Compatibility: version, Actions: requirements()}
 	server, err := g.Operations(pki.server, pki.roots)
 	must(t, err)
 	address := serve(t, server)
@@ -208,6 +211,25 @@ func TestRevocationAfterAcceptance(t *testing.T) {
 	}
 }
 
+// The completed receipt fits the wire but exceeds the gateway inbox limit.
+// Only the preceding acceptance may reach the store.
+func TestOversizedReceiptEndsTheSessionAsFrameTooLarge(t *testing.T) {
+	v := compatibility("0.1.0", 1)
+	f := newFixture(t, v)
+	f.engine.connectors = 7000 // About 42 bytes per observation, between 256 KiB and 1 MiB.
+	_, done := f.start(t, v)
+	wait(t, f.control.opened)
+	f.control.work <- envelope(t, f.control, 20, 1, 1)
+	wantPhase(t, f.control, workcodec.Accepted)
+	wait(t, f.engine.applied)
+	if err := wait(t, done); !agentwire.IsDenied(err) || !session.Refused(err) || session.Transient(err) {
+		t.Fatalf("oversized receipt ended the session with %v, want a final refusal", err)
+	}
+	if calls := f.control.inserts.Load(); calls != 1 {
+		t.Fatalf("store inserts = %d, want only the acceptance", calls)
+	}
+}
+
 func TestAckLostBeforeAndAfterCommit(t *testing.T) {
 	for _, before := range []bool{true, false} {
 		name := "after-commit"
@@ -215,43 +237,48 @@ func TestAckLostBeforeAndAfterCommit(t *testing.T) {
 			name = "before-commit"
 		}
 		t.Run(name, func(t *testing.T) {
-			v := compatibility("0.1.0", 1)
-			f := newFixture(t, v)
-			f.control.lostBeforeCommit.Store(before)
-			f.control.lostAfterCommit.Store(!before)
-			stop, done := f.start(t, v)
-			wait(t, f.control.opened)
-			w := envelope(t, f.control, 20, 1, 1)
-			f.control.work <- w
-			wantPhase(t, f.control, workcodec.Accepted)
-			wait(t, f.engine.applied)
-			if !before {
-				wantPhase(t, f.control, workcodec.Completed)
-			}
-			// Both sides wait ReceiptAckWait for the lost ack before the
-			// session ends.
-			select {
-			case err := <-done:
-				if err == nil {
-					t.Fatal("expected interrupted stream")
-				}
-			case <-time.After(agentwire.ReceiptAckWait + 5*time.Second):
-				t.Fatal("the session outlived the lost ack")
-			}
-			stop()
-			f.start(t, v)
-			wait(t, f.control.opened)
-			if before {
-				wantPhase(t, f.control, workcodec.Completed)
-			}
-			f.control.work <- w
-			f.control.work <- envelope(t, f.control, 21, 2, 1)
-			wantPhase(t, f.control, workcodec.Accepted)
-			wantPhase(t, f.control, workcodec.Completed)
-			if wait(t, f.engine.applied) != 2 || len(f.engine.applied) != 0 {
-				t.Fatal("replayed envelope applied twice")
-			}
+			checkLostAck(t, before)
 		})
+	}
+}
+
+func checkLostAck(t *testing.T, before bool) {
+	t.Helper()
+	v := compatibility("0.1.0", 1)
+	f := newFixture(t, v)
+	f.control.lostBeforeCommit.Store(before)
+	f.control.lostAfterCommit.Store(!before)
+	stop, done := f.start(t, v)
+	wait(t, f.control.opened)
+	w := envelope(t, f.control, 20, 1, 1)
+	f.control.work <- w
+	wantPhase(t, f.control, workcodec.Accepted)
+	wait(t, f.engine.applied)
+	if !before {
+		wantPhase(t, f.control, workcodec.Completed)
+	}
+	// Both sides wait ReceiptAckWait for the lost ack before the
+	// session ends.
+	select {
+	case err := <-done:
+		if !agentwire.IsUnavailable(err) || !session.Transient(err) {
+			t.Fatalf("lost ack ended the session with %v, want a retryable end", err)
+		}
+	case <-time.After(agentwire.ReceiptAckWait + 5*time.Second):
+		t.Fatal("the session outlived the lost ack")
+	}
+	stop()
+	f.start(t, v)
+	wait(t, f.control.opened)
+	if before {
+		wantPhase(t, f.control, workcodec.Completed)
+	}
+	f.control.work <- w
+	f.control.work <- envelope(t, f.control, 21, 2, 1)
+	wantPhase(t, f.control, workcodec.Accepted)
+	wantPhase(t, f.control, workcodec.Completed)
+	if wait(t, f.engine.applied) != 2 || len(f.engine.applied) != 0 {
+		t.Fatal("replayed envelope applied twice")
 	}
 }
 

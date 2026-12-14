@@ -34,6 +34,8 @@ func RunWithOutput(ctx context.Context, args []string, stdout, output io.Writer)
 			if len(parameters) > 0 {
 				return runSecretKeyCommand(parameters[0], parameters[1:], output)
 			}
+		case "uninstall":
+			return runPlaneUninstall(ctx, parameters, stdout, output)
 		case "install":
 			return runInstall(ctx, parameters, stdout, output)
 		case "status":
@@ -53,7 +55,7 @@ func RunWithOutput(ctx context.Context, args []string, stdout, output io.Writer)
 	}
 	role, err := configuration(args, os.Getuid(), os.Geteuid())
 	if errors.Is(err, flag.ErrHelp) {
-		_, _ = fmt.Fprintln(output, usage+"\n"+initialSetupUsage+"\n"+keyCommandUsage+"\n"+installUsage+"\n"+restoreUsage+"\n"+restoreTrustUsage+"\n"+upgradeUsage+"\nusage: codename-server status [--socket PATH]")
+		_, _ = fmt.Fprintln(output, usage+"\n"+initialSetupUsage+"\n"+keyCommandUsage+"\n"+installUsage+"\n"+planeUninstallUsage+"\n"+restoreUsage+"\n"+restoreTrustUsage+"\n"+upgradeUsage+"\nusage: codename-server status [--socket PATH]")
 		return 0
 	}
 	if err != nil {

@@ -241,12 +241,35 @@ func (tx *tenantTx) settleRecordedNodeReceipt(ctx context.Context, release *roll
 	} else if held && params.Phase == "ResultUnknown" {
 		return nil
 	} else if !held && !cancelling && !step.LeaseLive && params.Phase != "Completed" {
-		builder, err := tx.checkLateBuilderReceipt(ctx, fence, params.Phase)
-		if err != nil || !builder {
+		var settle bool
+		var err error
+		if held, settle, err = tx.holdLateReceipt(ctx, fence, step, params.Phase, &state); err != nil || !settle {
 			return err
 		}
 	}
 	return tx.settleNodeReceipt(ctx, release, state, fence, receipt, params, held, cancelling, !current || !step.LeaseLive)
+}
+
+// holdLateReceipt handles a final report that arrived after its attempt's
+// lease expired. A builder's rejection settles the step as before. Any other
+// report holds the step as its deadline would and then settles as a report
+// that came after the hold. A result-unknown report leaves the hold, and a
+// reviewed retry that already replaces the attempt keeps the step runnable.
+func (tx *tenantTx) holdLateReceipt(ctx context.Context, fence ports.LeaseFence, step sqlgen.LockStepRow, phase string,
+	state *sqlgen.LockStepOperationRow) (held, settle bool, err error) {
+	builder, err := tx.checkLateBuilderReceipt(ctx, fence, phase)
+	if err != nil || builder {
+		return false, builder, err
+	}
+	retry, err := appliedHeldRetry(ctx, tx.queries, fence.Key, step.Attempt, ports.Digest(step.WorkDigest))
+	if err != nil || retry.Attempt != 0 {
+		return false, false, err
+	}
+	if err := settleStep(ctx, tx.queries, fence.Key, sqlgen.OperationPhaseHeld, "result-unknown"); err != nil {
+		return false, false, err
+	}
+	state.Phase, state.Reason = sqlgen.OperationPhaseHeld, pgtype.Text{String: "result-unknown", Valid: true}
+	return true, phase != "ResultUnknown", nil
 }
 
 func (tx *tenantTx) duplicateNodeReceipt(ctx context.Context, params sqlgen.RecordVerifiedReceiptParams) (bool, error) {
@@ -300,9 +323,15 @@ func (tx *tenantTx) settleNodeReceipt(ctx context.Context, release *rolloutRecei
 		}
 	}
 	var err error
-	if !cancelling && release != nil {
+	switch {
+	case !cancelling && release != nil:
 		err = release.finish(ctx, tx, fence, receipt, params.TargetID.Bytes, params.AgentID.Bytes)
-	} else {
+	case release != nil:
+		err = release.recordStopped(ctx, tx, fence, receipt, params.TargetID.Bytes, params.AgentID.Bytes)
+		if err == nil {
+			err = tx.finishNodeReceipt(ctx, key, fence, receipt, cancelling)
+		}
+	default:
 		err = tx.finishNodeReceipt(ctx, key, fence, receipt, cancelling)
 	}
 	if err != nil || !held && (!late || params.Phase != "Completed") {

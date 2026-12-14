@@ -5,10 +5,12 @@ package upgrade
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -59,6 +61,84 @@ func ApplyMigrations(ctx context.Context, goose, dsn string, files fs.FS) error 
 	if err != nil {
 		return err
 	}
-	_, err = program.Run(ctx, nil, args...)
-	return err
+	result, err := program.RunWithOutput(ctx, nil, args...)
+	defer clear(result.Stdout)
+	defer clear(result.Stderr)
+	if err == nil {
+		return nil
+	}
+	return gooseFailure(err, result.Stderr)
+}
+
+var (
+	gooseStep    = regexp.MustCompile(`ERROR ([0-9]{4})_[a-z0-9_]+\.sql: failed to run SQL migration:`)
+	gooseState   = regexp.MustCompile(`\(SQLSTATE (55P03|55000|23502|23503|23505|23514|57014)\)\s*$`)
+	expandReport = regexp.MustCompile(`^goose migration=([0-9]{4}|unknown) exit=([1-9][0-9]{0,2}|unknown) reason=([0-9A-Za-z-]+) `)
+)
+
+type migrationFailure struct {
+	version, status, reason string
+	cause                   error
+}
+
+func (e migrationFailure) Unwrap() error { return e.cause }
+
+func (e migrationFailure) Error() string {
+	return fmt.Sprintf("goose migration=%s exit=%s reason=%s %s", e.version, e.status, e.reason, migrationAdvice(e.reason))
+}
+
+func migrationAdvice(reason string) string {
+	switch reason {
+	case "55P03":
+		return "잠금을 보유한 작업이 끝난 뒤 이관을 다시 실행하세요."
+	case "55000":
+		return "이관 대상 객체와 색인의 유효 상태를 확인한 뒤 다시 실행하세요."
+	case "23502", "23503", "23505", "23514":
+		return "데이터 제약 위반을 해결한 뒤 다시 실행하세요."
+	case "57014", "deadline", "cancelled":
+		return "중단된 DB 작업의 종료와 이관 이력을 확인하세요."
+	case "unknown":
+		return "이관 이력과 DB 로그를 확인하세요."
+	default:
+		return ""
+	}
+}
+
+func gooseFailure(err error, stderr []byte) error {
+	failure := migrationFailure{"unknown", execargv.ExitStatus(err), "unknown", err}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		failure.reason = "deadline"
+	case errors.Is(err, context.Canceled):
+		failure.reason = "cancelled"
+	default:
+		if step := gooseStep.FindSubmatch(stderr); step != nil {
+			failure.version = string(step[1])
+			if state := gooseState.FindSubmatch(stderr); state != nil {
+				failure.reason = string(state[1])
+			}
+		}
+	}
+	return failure
+}
+
+// Only accept a complete, canonical report for the expected candidate.
+// Rebuild it from the fixed vocabulary instead of forwarding any output.
+func candidateFailure(err error, version string, stderr []byte) error {
+	if execargv.ExitStatus(err) != "1" || len(stderr) > 512 {
+		return err
+	}
+	line, ok := strings.CutPrefix(string(stderr), "upgrade expand "+version+": ")
+	if !ok {
+		return err
+	}
+	m := expandReport.FindStringSubmatch(line)
+	if m == nil || migrationAdvice(m[3]) == "" {
+		return err
+	}
+	failure := migrationFailure{m[1], m[2], m[3], err}
+	if line != failure.Error()+"\n" {
+		return err
+	}
+	return failure
 }

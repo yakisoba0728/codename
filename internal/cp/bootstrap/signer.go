@@ -26,6 +26,8 @@ type SignerConfig struct {
 	key        signer.SigningKey
 	connectors cpipc.ConnectorSigning
 	quarantine ports.IdentityQuarantineChecker
+	// logs signs the worker's log grants on the same socket.
+	logs cpipc.LogGrantSigner
 }
 
 func StartSigner(ctx context.Context, config SignerConfig, evidence signer.WorkStore) (*cpipc.Server, error) {
@@ -47,7 +49,7 @@ func StartSigner(ctx context.Context, config SignerConfig, evidence signer.WorkS
 	if err != nil {
 		return nil, err
 	}
-	return cpipc.StartWorkSigner(ctx, config.Socket, approval.SignApprovedStep, nil, config.connectors, config.quarantine)
+	return cpipc.StartWorkSigner(ctx, config.Socket, approval.SignApprovedStep, config.logs, config.connectors, config.quarantine)
 }
 
 type approvedSigner struct{ service *signer.Service }

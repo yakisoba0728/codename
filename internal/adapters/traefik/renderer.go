@@ -222,6 +222,9 @@ func (r *Renderer) boundConfig(envelope runtime.VerifiedEnvelope, prepared runti
 		key := envelope.Key()
 		config.Installation, config.Organization, config.Target = key.InstallationID, key.OrganizationID, key.TargetID
 	}
+	if route, ok := action.(work.EdgeRouteAction); ok {
+		config.ExpectedTransition = route.ExpectedTransition
+	}
 	return config, nil
 }
 
@@ -232,23 +235,14 @@ func (r *Renderer) Apply(ctx context.Context, envelope runtime.VerifiedEnvelope,
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := ctx.Err(); err != nil {
+	if err := r.recoverPublication(ctx); err != nil {
 		return runtime.RouteReceipt{}, err
-	}
-	if action, ok := envelope.Action().(work.EdgeRouteAction); ok && action.ExpectedTransition != (work.Digest{}) {
-		if err := r.compareRouteTransition(ctx, envelope.Key().OrganizationID, action); err != nil {
-			return runtime.RouteReceipt{}, err
-		}
-	}
-	if r.recoveryRequired {
-		if err := r.restore(ctx, r.recoveryCandidate, r.recoveryPrior); err != nil {
-			return runtime.RouteReceipt{}, errors.Join(ErrRollback, err)
-		}
-		r.recoveryRequired = false
-		r.recoveryCandidate, r.recoveryPrior = routeConfig{}, confirmedRoute{}
 	}
 	known, err := r.known(prepared.Resource)
 	if err != nil {
+		return runtime.RouteReceipt{}, err
+	}
+	if err := r.compareRouteTransition(ctx, known, config); err != nil {
 		return runtime.RouteReceipt{}, err
 	}
 	if known.Handle == prepared {
@@ -323,6 +317,20 @@ func (r *Renderer) confirmAndRemember(ctx context.Context, config routeConfig, r
 		}
 	}
 	return r.remember(config, receipt)
+}
+
+// recoverPublication runs under the publication lock before any mutation
+// or comparison with the provider's active configuration.
+func (r *Renderer) recoverPublication(ctx context.Context) error {
+	if err := ctx.Err(); err != nil || !r.recoveryRequired {
+		return err
+	}
+	if err := r.restore(ctx, r.recoveryCandidate, r.recoveryPrior); err != nil {
+		return errors.Join(ErrRollback, err)
+	}
+	r.recoveryRequired = false
+	r.recoveryCandidate, r.recoveryPrior = routeConfig{}, confirmedRoute{}
+	return ctx.Err()
 }
 
 func (r *Renderer) restore(ctx context.Context, candidate routeConfig, prior confirmedRoute) error {
@@ -441,17 +449,24 @@ func matches(response ProbeResponse, revision string) bool {
 // LoadedBackends reads the active File provider service from the local management API.
 type LoadedBackends func(context.Context, runtime.ResourceRef, runtime.ApprovedHostname, string) ([]string, error)
 
-func (r *Renderer) compareRouteTransition(ctx context.Context, organization runtime.ID, action work.EdgeRouteAction) error {
-	known, err := r.known(action.Resource())
-	if err != nil || known.Organization != organization || known.Group != action.Intent.Group {
+func (r *Renderer) compareRouteTransition(ctx context.Context, known confirmedRoute, candidate routeConfig) error {
+	replay := known.Handle == candidate.Handle
+	if replay && known.ExpectedTransition != candidate.ExpectedTransition {
 		return ErrRoute
 	}
-	if err := r.transitionBackends(ctx, known); err != nil {
-		return err
+	if candidate.ExpectedTransition == (work.Digest{}) {
+		return nil
 	}
-	digest, err := workcodec.RouteTransitionDigest(workcodec.RouteTransition(known.intent()))
-	if err != nil || digest != action.ExpectedTransition {
+	if known.Organization != candidate.Organization || known.Group != candidate.Group {
 		return ErrRoute
 	}
-	return nil
+	// A replay has already replaced the predecessor. Its saved precondition
+	// must match, and the provider must still serve the confirmed configuration.
+	if !replay {
+		digest, err := workcodec.RouteTransitionDigest(workcodec.RouteTransition(known.intent()))
+		if err != nil || digest != candidate.ExpectedTransition {
+			return ErrRoute
+		}
+	}
+	return r.transitionBackends(ctx, known)
 }

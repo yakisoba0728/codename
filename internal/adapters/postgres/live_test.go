@@ -70,6 +70,35 @@ func TestOpen_ActualRoleLogins(t *testing.T) {
 	}
 }
 
+func TestIdleRolePoolsReleaseAndReconnect(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var stores []*Store
+	for _, role := range []Role{API, Signer, Gateway} {
+		store, err := Open(ctx, fixtureDSN(t, role), role, 2)
+		requireOK(t, err)
+		t.Cleanup(store.Close)
+		stores = append(stores, store)
+	}
+	for _, store := range stores {
+		for store.pool.Stat().TotalConns() != 0 {
+			select {
+			case <-ctx.Done():
+				t.Fatalf("%s retained an idle backend: %v", store.role, ctx.Err())
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		if store.pool.Stat().MaxIdleDestroyCount() == 0 {
+			t.Fatalf("%s did not retire its idle connection", store.role)
+		}
+		var role string
+		requireOK(t, store.pool.QueryRow(ctx, "SELECT current_user").Scan(&role))
+		if role != string(store.role) {
+			t.Fatalf("reconnected as %q, want %q", role, store.role)
+		}
+	}
+}
+
 func TestTenantTx_CommitAndReuse(t *testing.T) {
 	ctx, store := openFixture(t, API)
 	before := idleBackend(t, ctx, store)
@@ -207,7 +236,7 @@ func openFixture(t *testing.T, role Role) (context.Context, *Store) {
 func fixtureDSN(t *testing.T, role Role) string {
 	t.Helper()
 	if *fixturePath == "" {
-		t.Skip("run make test-migrations for the disposable PostgreSQL fixture")
+		t.Skip("run make test-suite SUITE=pg for the disposable PostgreSQL fixture")
 	}
 	raw, err := os.ReadFile(*fixturePath)
 	requireOK(t, err)

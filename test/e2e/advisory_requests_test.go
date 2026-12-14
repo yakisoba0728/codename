@@ -96,15 +96,22 @@ func bindPlan(app, service string) map[string]any {
 		"delivery": "file"}
 }
 
-// application is an Application declaration in the attacker's environment; change edits its spec.
+// application is an Application declaration in the attacker's environment, built from the organization's approved
+// GitHub source connection into its registry account as spec validation and planning require; change edits its spec.
 func (h *advisoryHarness) application(name string, change func(spec map[string]any)) map[string]any {
-	return applicationDocument(name, h.own.App.Group, change)
+	return applicationDocument(name, h.own.App.Group, func(spec map[string]any) {
+		spec["source"].(map[string]any)["git"].(map[string]any)["sourceRef"] = h.own.Source
+		spec["build"] = map[string]any{"strategy": "dockerfile", "registryRef": h.own.App.Registry}
+		if change != nil {
+			change(spec)
+		}
+	})
 }
 
 // applicationDocument is an Application declaration placed on group; change edits its spec.
 func applicationDocument(name, group string, change func(spec map[string]any)) map[string]any {
 	spec := map[string]any{
-		"source":     map[string]any{"git": map[string]any{"url": "https://github.com/example/rc.git", "ref": "main"}},
+		"source":     map[string]any{"git": map[string]any{"url": "https://github.com/example/rc", "ref": "main"}},
 		"services":   map[string]any{"web": map[string]any{"type": "web", "availability": "replicated"}},
 		"placements": []map[string]any{{"name": "default", "service": "web", "groupRef": group, "replicas": 1}},
 	}
@@ -117,9 +124,17 @@ func applicationDocument(name, group string, change func(spec map[string]any)) m
 
 func documents(items ...map[string]any) map[string]any { return map[string]any{"documents": items} }
 
+// gitSource replaces the URL and ref of a Git source and keeps its other fields, so a refusal names only the change.
 func gitSource(url, ref string) func(map[string]any) {
 	return func(spec map[string]any) {
-		spec["source"] = map[string]any{"git": map[string]any{"url": url, "ref": ref}}
+		git := map[string]any{}
+		if source, ok := spec["source"].(map[string]any); ok {
+			if declared, ok := source["git"].(map[string]any); ok {
+				maps.Copy(git, declared)
+			}
+		}
+		git["url"], git["ref"] = url, ref
+		spec["source"] = map[string]any{"git": git}
 	}
 }
 

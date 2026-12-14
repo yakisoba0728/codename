@@ -172,11 +172,7 @@ func (s gatewaySessions) AwaitAck(ctx context.Context, _ gateway.Peer, scope gat
 			return nil, err
 		}
 		if len(result) != 0 {
-			ack := new(agentwire.ReceiptAck)
-			if err := agentwire.Decode(result, ack); err != nil {
-				return nil, cpipc.ErrUnavailable
-			}
-			return ack, nil
+			return decodeReceiptAck(result, scope, sequence)
 		}
 		select {
 		case <-ctx.Done():
@@ -184,6 +180,19 @@ func (s gatewaySessions) AwaitAck(ctx context.Context, _ gateway.Peer, scope gat
 		case <-tick.C:
 		}
 	}
+}
+
+// Both signer clients must return an undecided call for an unreadable or
+// unrelated reply. Forwarding it would make the node reject the session.
+func decodeReceiptAck(frame []byte, scope gateway.Scope, sequence uint64) (*agentwire.ReceiptAck, error) {
+	ack := new(agentwire.ReceiptAck)
+	if len(frame) == 0 || agentwire.Decode(frame, ack) != nil ||
+		ack.AgentId != scope.Agent || ack.SessionId != scope.Session ||
+		ack.TrustGeneration != scope.TrustGeneration || ack.EnrollmentGeneration != scope.EnrollmentGeneration ||
+		ack.CommittedReportSequence != sequence {
+		return nil, cpipc.ErrUnavailable
+	}
+	return ack, nil
 }
 
 func (s gatewaySessions) Work(ctx context.Context, scope gateway.Scope) <-chan *agentwire.SignedEnvelope {

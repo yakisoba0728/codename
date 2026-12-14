@@ -12,6 +12,7 @@ import (
 	"github.com/codename-dev/codename/internal/domain/recovery"
 	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
 	"github.com/codename-dev/codename/internal/model"
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/id"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/jackc/pgx/v5"
@@ -28,6 +29,29 @@ func NewRecoveryStore(store *Store, effects func(pgx.Tx) recovery.Effects) (*Rec
 		return nil, recovery.ErrRestore
 	}
 	return &RecoveryStore{store: store, effects: effects}, nil
+}
+
+var errRecoverySchema = errors.New("the database lacks the recovery relations from migration 0151")
+
+// CheckRecoverySchema also protects a resumed recovery started by an older binary.
+// The recovery login cannot read goose history. Check the objects it needs
+// without granting it any additional access to the migrations schema.
+func (store *Store) CheckRecoverySchema(ctx context.Context) error {
+	return checkRecoverySchema(ctx, store.pool)
+}
+
+func checkRecoverySchema(ctx context.Context, db databaseCatalog) error {
+	var ready bool
+	err := db.QueryRow(ctx, `SELECT to_regclass('codename.provider_account_revocations') IS NOT NULL
+		AND to_regclass('codename.user_account_deletions') IS NOT NULL
+		AND to_regclass('codename.checkpoint_revocation_sources') IS NOT NULL`).Scan(&ready)
+	if err != nil {
+		return BackupDatabaseFailure(err)
+	}
+	if !ready {
+		return errcode.New(errcode.REQ006, errRecoverySchema)
+	}
+	return nil
 }
 
 // NewLocalRecoveryStore supplies the database-backed phases of the local recovery tool.

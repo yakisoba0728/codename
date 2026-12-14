@@ -170,15 +170,25 @@ func (q *Queries) InsertStepNotice(ctx context.Context, arg InsertStepNoticePara
 }
 
 const lockPendingNotice = `-- name: LockPendingNotice :one
-SELECT pending.operation_id, (pending.payload->>'step_no')::integer AS step_no, pending.trust_generation::bigint AS trust_generation,
-       EXISTS (SELECT FROM operations o WHERE o.org_id = pending.org_id AND o.id = pending.operation_id
+SELECT pending.operation_id, (pending.event_kind='operation.notification')::boolean AS notification_job,
+       (CASE WHEN pending.event_kind='operation.notification' THEN 0 ELSE (pending.payload->>'step_no')::integer END)::integer AS step_no, pending.trust_generation::bigint AS trust_generation,
+       (CASE WHEN pending.event_kind = 'operation.step' AND pending.payload->>'step_no' = '1' THEN
+           EXISTS (SELECT FROM operations o JOIN change_plans p
+                ON (p.org_id, p.id, p.plan_digest) = (o.org_id, o.plan_id, o.plan_digest)
+              WHERE o.org_id = pending.org_id AND o.id = pending.operation_id
+                AND o.action = 'planAppDeploy' AND p.phase = 'Applied'
+                AND jsonb_typeof(p.sanitized_diff #> '{0,Intent,Source,Git}') = 'object')
+        ELSE false END)::boolean AS build_job,
+       EXISTS (SELECT FROM operations o WHERE pending.event_kind = 'operation.step'
+           AND o.org_id = pending.org_id AND o.id = pending.operation_id
            AND o.action IN ('planBackupCreate', 'planBackupVerify'))::boolean AS backup_job,
-       EXISTS (SELECT FROM operations o WHERE o.org_id = pending.org_id AND o.id = pending.operation_id
+       EXISTS (SELECT FROM operations o WHERE pending.event_kind = 'operation.step'
+           AND o.org_id = pending.org_id AND o.id = pending.operation_id
            AND (o.action IN ('planProviderAccountConnect','planTunnelConnect','planTunnelDelete','planTunnelRotate')
               OR (o.action='planServerAdd' AND EXISTS (SELECT FROM provider_tailnet_work t
                   WHERE (t.org_id,t.operation_id)=(o.org_id,o.id)))))::boolean AS provider_job
 FROM outbox pending
-WHERE pending.org_id = $1 AND pending.id = $2 AND pending.event_kind = 'operation.step'
+WHERE pending.org_id = $1 AND pending.id = $2 AND pending.event_kind IN ('operation.step','operation.notification')
     AND pending.published_at IS NULL AND pending.visible_at <= clock_timestamp()
 FOR UPDATE OF pending
 `
@@ -190,8 +200,10 @@ type LockPendingNoticeParams struct {
 
 type LockPendingNoticeRow struct {
 	OperationID     pgtype.UUID
+	NotificationJob bool
 	StepNo          int32
 	TrustGeneration int64
+	BuildJob        bool
 	BackupJob       bool
 	ProviderJob     bool
 }
@@ -201,8 +213,10 @@ func (q *Queries) LockPendingNotice(ctx context.Context, arg LockPendingNoticePa
 	var i LockPendingNoticeRow
 	err := row.Scan(
 		&i.OperationID,
+		&i.NotificationJob,
 		&i.StepNo,
 		&i.TrustGeneration,
+		&i.BuildJob,
 		&i.BackupJob,
 		&i.ProviderJob,
 	)
@@ -248,8 +262,8 @@ func (q *Queries) MarkReceiptProcessed(ctx context.Context, arg MarkReceiptProce
 
 const pendingStepNotices = `-- name: PendingStepNotices :many
 SELECT id FROM outbox
-WHERE org_id = $1 AND event_kind = 'operation.step'
-    AND published_at IS NULL AND visible_at <= clock_timestamp()
+WHERE org_id = $1 AND event_kind IN ('operation.step','operation.notification')
+    AND published_at IS NULL AND visible_at <= statement_timestamp()
 ORDER BY visible_at, id LIMIT 64
 `
 
@@ -314,7 +328,7 @@ func (q *Queries) ShareTrustLock(ctx context.Context, installationID pgtype.UUID
 const takeDispatchOrg = `-- name: TakeDispatchOrg :one
 WITH due AS (
     SELECT org_id FROM dispatch_organizations
-    WHERE next_check_at <= clock_timestamp()
+    WHERE next_check_at <= statement_timestamp()
     ORDER BY next_check_at, org_id LIMIT 1 FOR UPDATE SKIP LOCKED
 )
 UPDATE dispatch_organizations AS d

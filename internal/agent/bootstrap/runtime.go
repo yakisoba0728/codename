@@ -28,6 +28,7 @@ import (
 type RuntimeComponents struct {
 	builder      *buildkit.Builder
 	session      *configuredSession
+	workloadLogs *workloadLogSources
 	connector    *edgeConnector
 	Planner      runtime.RuntimePlanner
 	Executor     runtime.RuntimeExecutor
@@ -59,10 +60,12 @@ type RuntimeConfig struct {
 	Installation    work.ID
 	DockerSocket    string
 	JournalPath     string
-	DockerReadiness dockerexec.ReadinessProbe
-	DockerUplink    *DockerUplinkConfig
-	Edge            *EdgeRuntimeConfig
-	Kubernetes      *KubernetesRuntimeConfig
+	// WorkloadLogBytes bounds each Docker workload log spool; zero leaves Docker workload log collection off.
+	WorkloadLogBytes int
+	DockerReadiness  dockerexec.ReadinessProbe
+	DockerUplink     *DockerUplinkConfig
+	Edge             *EdgeRuntimeConfig
+	Kubernetes       *KubernetesRuntimeConfig
 }
 
 type KubernetesRuntimeConfig struct {
@@ -126,6 +129,9 @@ func (config RuntimeConfig) openDocker(ctx context.Context) (RuntimeComponents, 
 		return RuntimeComponents{}, errcode.New(errcode.AGENT002, err)
 	}
 	components.Planner, components.Executor = dockerplan.Planner{}, executor
+	if config.Role == work.RoleWorkload {
+		components.workloadLogs = &workloadLogSources{engine: executor, agent: config.Target.AgentID, maxBytes: config.WorkloadLogBytes}
+	}
 	caps, err := executor.Capabilities(ctx, config.Target)
 	if err != nil || len(caps.Diagnostics) != 0 {
 		_ = components.Close()
@@ -186,6 +192,7 @@ type runtimeRegistration struct {
 	DockerSocket   string                   `json:"dockerSocket"`
 	DockerUplink   *DockerUplinkConfig      `json:"dockerUplink"`
 	JournalPath    string                   `json:"journalPath"`
+	WorkloadLogs   int                      `json:"workloadLogBytes"`
 	Edge           *EdgeRuntimeConfig       `json:"edge"`
 	Kubernetes     *KubernetesRuntimeConfig `json:"kubernetes"`
 	Session        *runtimeSessionConfig    `json:"session"`
@@ -218,6 +225,7 @@ func openConfiguredRuntime(ctx context.Context) (RuntimeComponents, error) {
 		Target:       work.TargetRef{Kind: kind[registration.Runtime], TargetID: registration.TargetID, AgentID: registration.AgentID},
 		DockerSocket: registration.DockerSocket, DockerUplink: registration.DockerUplink, Kubernetes: registration.Kubernetes,
 		JournalPath: registration.JournalPath, Edge: registration.Edge, Builder: registration.Builder,
+		WorkloadLogBytes: registration.WorkloadLogs,
 	}
 	if config.Role == work.RoleBuilder && (registration.Session == nil || os.Getenv(sessionConfigEnv) != "" || os.Getenv(edgeSessionConfigEnv) != "") {
 		return RuntimeComponents{}, errcode.AGENT001

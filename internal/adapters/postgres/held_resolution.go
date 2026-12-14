@@ -96,7 +96,10 @@ func (db *tenantTx) acceptHeldRollback(ctx context.Context, plan model.ChangePla
 		return errcode.PLAN003
 	}
 	plan.BaseGeneration = rollback.Generation
-	return db.insertReleaseForSubject(ctx, plan, work.ID(snapshot.Operation.ID), rollback.Application, rollback.Deployment.Intent)
+	if err := db.insertReleaseForSubject(ctx, plan, work.ID(snapshot.Operation.ID), rollback.Application, rollback.Deployment.Intent); err != nil {
+		return err
+	}
+	return db.supersedeDeferredGitHubBuildForPlan(ctx, rollback.Application, plan)
 }
 
 // DispatchHeldResolution applies a skip and closes a rollback's parent before
@@ -356,7 +359,7 @@ func (db *tenantTx) finishHeldParent(ctx context.Context, hold deploymentHold, c
 	if err != nil {
 		return err
 	}
-	state, err := db.store.lockOperation(ctx, db.queries, parent)
+	state, err := db.lockHeldStop(ctx, parent, hold)
 	if err != nil {
 		return err
 	}
@@ -379,7 +382,7 @@ func (db *tenantTx) finishHeldParent(ctx context.Context, hold deploymentHold, c
 		return err
 	}
 	phase := sqlgen.OperationPhaseCancelled
-	if earlier {
+	if earlier || (hold.RestoredFrom != 0 && rollout.Run != nil && rollout.Run.Plan.OperationID == work.ID(hold.Parent) && rollout.Run.Shifted > 0) {
 		phase = sqlgen.OperationPhasePartiallyApplied
 	}
 	if err := settleStep(ctx, db.queries, parent, phase, ""); err != nil {
@@ -408,7 +411,8 @@ func (db *tenantTx) checkHeldStopEvidence(ctx context.Context, hold deploymentHo
 	if hold.reason() != model.ReasonResultUnknown {
 		return effects.Earlier, nil
 	}
-	if _, err := db.reviewUnknownEffect(ctx, hold.Parent, resolution); err != nil {
+	latest, err := db.reviewUnknownEffect(ctx, hold.Parent, resolution)
+	if err != nil || latest.RestoredFrom != hold.RestoredFrom || (hold.RestoredFrom != 0 && latest.Evidence != hold.Evidence) {
 		return false, errcode.New(errcode.PLAN003, err)
 	}
 	if effects.Earlier {
@@ -416,7 +420,11 @@ func (db *tenantTx) checkHeldStopEvidence(ctx context.Context, hold deploymentHo
 	}
 	var completed bool
 	err = db.raw.QueryRow(ctx, `SELECT EXISTS (SELECT FROM work_receipts
-WHERE (org_id,operation_id)=($1,$2) AND phase='Completed')`, db.org(), postgresID(work.ID(hold.Parent))).Scan(&completed)
+WHERE (org_id,operation_id)=($1,$2) AND phase='Completed') OR ($3::boolean AND (
+    EXISTS (SELECT FROM release_command_runs WHERE (org_id,operation_id)=($1,$2) AND phase='Succeeded')
+    OR EXISTS (SELECT FROM operations o JOIN release_target_states t ON (t.org_id,t.release_id)=(o.org_id,o.release_id)
+        WHERE (o.org_id,o.id)=($1,$2) AND t.phase IN ('Prepare','Verify','Shift','Drain','Ready'))
+))`, db.org(), postgresID(work.ID(hold.Parent)), hold.RestoredFrom != 0).Scan(&completed)
 	return completed, databaseError("could not check completed effects before stopping", err)
 }
 

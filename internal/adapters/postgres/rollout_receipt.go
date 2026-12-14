@@ -158,6 +158,35 @@ func (release *rolloutReceipt) finish(ctx context.Context, tx *tenantTx, fence p
 	return tx.writeRollout(ctx, release.position, release.app, release.state, state)
 }
 
+// recordStopped records the success a receipt confirmed after its operation's
+// cancellation was requested, such as a selector that already moved to the
+// new revision. The cancellation then settles the run, so no stage follows
+// and nothing is enqueued. A receipt the run does not await, or one that
+// confirmed no success, leaves the run for the cancellation to settle as
+// before. A restart keeps that settlement too: its operation projection
+// refuses a cancelling operation, as in finishStoppedRollout.
+func (release *rolloutReceipt) recordStopped(ctx context.Context, tx *tenantTx, fence ports.LeaseFence,
+	receipt ports.StepReceipt, target, agent work.ID) error {
+	if release.child || release.state.Run.Plan.Restart {
+		return nil
+	}
+	result, err := release.result(fence, receipt, target, agent, time.Now().UTC())
+	if errors.Is(err, errcode.AGENT003) || err == nil && result.Effect != releases.Succeeded {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := release.advance(ctx, tx, fence.Key, *release.state.Run.Current, result); err != nil {
+		return err
+	}
+	payload, err := json.Marshal(release.state)
+	if err != nil {
+		return err
+	}
+	return tx.writeRollout(ctx, release.position, release.app, release.state, payload)
+}
+
 func (release *rolloutReceipt) finishChangedShift(ctx context.Context, tx *tenantTx, child ports.StepKey,
 	cmd releases.Command, effect releases.Effect) error {
 	parent := child

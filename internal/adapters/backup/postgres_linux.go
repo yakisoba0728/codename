@@ -3,12 +3,14 @@ package backup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -22,7 +24,33 @@ var (
 	ErrPostgres              = errors.New("postgres backup command failed")
 	ErrPostgresConfiguration = errors.New("postgres backup command configuration rejected")
 	ErrPostgresInputIO       = errors.New("postgres backup executable input I/O failed")
+	ErrScratchSpace          = errors.New("insufficient space for encrypted backup dump")
 )
+
+// IsStorageFull also covers a quota or space failure after the initial check.
+func IsStorageFull(err error) bool {
+	return errors.Is(err, ErrScratchSpace) || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
+}
+
+func checkScratchSpace(file *os.File, size int64) error {
+	var stats syscall.Statfs_t
+	if err := syscall.Fstatfs(int(file.Fd()), &stats); err != nil {
+		return &os.PathError{Op: "fstatfs", Path: file.Name(), Err: err}
+	}
+	blockSize := stats.Frsize
+	if blockSize == 0 {
+		blockSize = stats.Bsize
+	}
+	if !scratchFits(stats.Bavail, int64(blockSize), size) {
+		return ErrScratchSpace
+	}
+	return nil
+}
+
+func scratchFits(blocks uint64, blockSize, size int64) bool {
+	// Round the signed dump size up to whole blocks without overflowing.
+	return blockSize > 0 && size > 0 && blocks >= uint64((size-1)/blockSize)+1
+}
 
 type backupSnapshot func(context.Context, string, func(context.Context, string) error) (ports.BackupDatabaseEvidence, error)
 
@@ -33,6 +61,40 @@ type Postgres struct {
 	dir, connection string
 	timeout         time.Duration
 	snapshot        backupSnapshot
+}
+
+// PostgresCommandError retains a local diagnostic, never process arguments,
+// output, database names, file names or the original subprocess error.
+type PostgresCommandError struct {
+	tool, status, reason, advice string
+}
+
+func (e *PostgresCommandError) Error() string {
+	return fmt.Sprintf("%s exit=%s reason=%s %s", e.tool, e.status, e.reason, e.advice)
+}
+
+func (*PostgresCommandError) Unwrap() error { return ErrPostgres }
+
+func commandFailure(err error, dump, inspect bool) *PostgresCommandError {
+	d := &PostgresCommandError{tool: "pg_restore", status: execargv.ExitStatus(err), reason: "execution",
+		advice: "격리 DB의 상태와 복원 로그를 확인한 뒤 복원 절차를 다시 진행하세요."}
+	switch {
+	case dump:
+		d.tool = "pg_dump"
+		d.advice = "원본 DB 연결과 임시 저장 공간을 확인하고 백업을 다시 생성하세요."
+	case inspect:
+		d.tool = "pg_restore (preflight)"
+		d.advice = "덤프 형식과 pg_restore 버전을 확인하고 이관 이력 검사를 다시 진행하세요."
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		d.reason = "deadline"
+	case errors.Is(err, context.Canceled):
+		d.reason = "cancelled"
+	case errors.Is(err, execargv.ErrOutput):
+		d.reason = "output-limit"
+	}
+	return d
 }
 
 // NewPostgres takes local configuration. Passwords live in the provisioned libpq passfile.
@@ -163,7 +225,7 @@ func (p *Postgres) DumpWithEvidence(ctx context.Context, out io.Writer) (*ports.
 }
 
 func (p *Postgres) dumpSnapshot(ctx context.Context, out io.Writer, snapshot string) error {
-	return p.run(ctx, true, snapshot, func(stream *os.File) error {
+	return p.run(ctx, true, snapshot, nil, func(stream *os.File) error {
 		_, err := io.Copy(out, stream)
 		return err
 	})
@@ -171,25 +233,71 @@ func (p *Postgres) dumpSnapshot(ctx context.Context, out io.Writer, snapshot str
 
 // Restore loads into a fresh, isolated CP database with its database roles already provisioned.
 func (p *Postgres) Restore(ctx context.Context, archive io.Reader) error {
-	return p.run(ctx, false, "", func(stream *os.File) error {
+	return p.run(ctx, false, "", nil, func(stream *os.File) error {
 		_, err := io.Copy(stream, archive)
 		return err
 	})
 }
 
-func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, copyArchive func(*os.File) error) error {
+// ArchivedMigrations extracts only goose's COPY data, without a database
+// connection. pg_restore may finish before reaching the end of the FIFO.
+func (p *Postgres) ArchivedMigrations(ctx context.Context, archive io.Reader) (map[int64]int, error) {
+	var history []byte
+	err := p.run(ctx, false, "", &history, func(stream *os.File) error {
+		_, err := io.Copy(stream, archive)
+		if errors.Is(err, syscall.EPIPE) {
+			return nil // The child must still exit successfully.
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer clear(history)
+	return migrationCounts(string(history)), nil
+}
+
+// The product uses pg_dump custom format and goose's PostgreSQL table.
+// Never execute or log pg_restore's SQL. Unknown layouts fail closed.
+func migrationCounts(sql string) map[int64]int {
+	const header = "COPY codename_migrations.goose_db_version (id, version_id, is_applied, tstamp) FROM stdin;\n"
+	_, data, ok := strings.Cut(sql, "\n"+header)
+	if !ok || strings.Contains(data, header) {
+		return nil
+	}
+	applied := make(map[int64]int)
+	for row := range strings.Lines(data) {
+		if row == "\\.\n" {
+			return applied
+		}
+		fields := strings.Split(row, "\t")
+		if len(fields) != 4 || (fields[2] != "t" && fields[2] != "f") {
+			return nil
+		}
+		version, err := strconv.ParseInt(fields[1], 10, 64)
+		if err != nil || version < 0 {
+			return nil
+		}
+		if version > 0 && fields[2] == "t" {
+			applied[version]++
+		}
+	}
+	return nil
+}
+
+func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, history *[]byte, copyArchive func(*os.File) error) (resultErr error) {
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 	dir, err := os.MkdirTemp(p.dir, "postgres-")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(dir)) }()
 	fifo := filepath.Join(dir, "archive")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		return &os.PathError{Op: "mkfifo", Path: fifo, Err: err}
 	}
-	executable, args, err := p.executable(dir, fifo, dump, snapshot)
+	executable, args, err := p.executable(dir, fifo, dump, snapshot, history != nil)
 	if err != nil {
 		return executableConfigurationError(err)
 	}
@@ -197,14 +305,17 @@ func (p *Postgres) run(ctx context.Context, dump bool, snapshot string, copyArch
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { resultErr = errors.Join(resultErr, root.Close()) }()
 	run := func() error {
-		_, err := executable.Run(ctx, nil, args...)
+		result, err := executable.Run(ctx, nil, args...)
 		if errors.Is(err, execargv.ErrPolicy) {
 			return executableConfigurationError(err)
 		}
 		if err != nil {
-			return ErrPostgres
+			return commandFailure(err, dump, history != nil)
+		}
+		if history != nil {
+			*history = result.Stdout
 		}
 		return nil
 	}
@@ -221,12 +332,12 @@ func executableConfigurationError(err error) error {
 	return errors.Join(ErrPostgresConfiguration, err)
 }
 
-func dumpPipe(root *os.Root, run func() error, copyArchive func(*os.File) error, cancel context.CancelFunc) error {
+func dumpPipe(root *os.Root, run func() error, copyArchive func(*os.File) error, cancel context.CancelFunc) (resultErr error) {
 	stream, err := root.OpenFile("archive", os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = stream.Close() }()
+	defer func() { resultErr = errors.Join(resultErr, stream.Close()) }()
 	// Keep the reader from seeing EOF before pg_dump opens the FIFO.
 	guard, err := root.OpenFile("archive", os.O_WRONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -234,9 +345,7 @@ func dumpPipe(root *os.Root, run func() error, copyArchive func(*os.File) error,
 	}
 	result := make(chan error, 1)
 	go func() {
-		err := run()
-		_ = guard.Close()
-		result <- err
+		result <- errors.Join(run(), guard.Close())
 	}()
 	err = copyArchive(stream)
 	if err != nil {
@@ -286,14 +395,18 @@ func waitForRestoreReader(ctx context.Context, root *os.Root, exited <-chan stru
 	}
 }
 
-func (p *Postgres) executable(dir, fifo string, dump bool, snapshot string) (execargv.ApprovedExecutable, []string, error) {
+func (p *Postgres) executable(dir, fifo string, dump bool, snapshot string, inspect bool) (execargv.ApprovedExecutable, []string, error) {
 	program := p.dump
 	args := []string{"--no-password", "--dbname=" + p.connection, "--role=codename_backup", "--format=custom", "--no-sync",
 		"--schema=codename", "--schema=codename_queue", "--schema=codename_migrations", "--file=" + fifo}
 	if snapshot != "" {
 		args = append(args, "--snapshot="+snapshot)
 	}
-	if !dump {
+	if inspect {
+		program = p.restore
+		args = []string{"--no-password", "--format=custom", "--data-only", "--schema=codename_migrations",
+			"--table=goose_db_version", "--file=-", fifo}
+	} else if !dump {
 		program = p.restore
 		args = []string{"--no-password", "--dbname=" + p.connection, "--role=codename_migrator", "--single-transaction", "--exit-on-error", "--format=custom", fifo}
 	}

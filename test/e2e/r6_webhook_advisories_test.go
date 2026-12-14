@@ -233,7 +233,7 @@ func (r *r6Installation) checkWebhookClientOutputs(t *testing.T, address, path s
 			var stdout, stderr bytes.Buffer
 			env := map[string]string{"CODENAME_SERVER": origin, "CODENAME_CA_FILE": ca, "CODENAME_TOKEN": r.owner.session}
 			exit := clientbootstrap.Run(t.Context(), []string{"source", "show", r.source.String(), "--org", r.org, "-o", format},
-				clientbootstrap.Options{ConfigDir: t.TempDir(), Stdout: &stdout, Stderr: &stderr, Getenv: func(name string) string { return env[name] }})
+				clientbootstrap.Options{ConfigDir: filepath.Join(t.TempDir(), "config"), Stdout: &stdout, Stderr: &stderr, Getenv: func(name string) string { return env[name] }})
 			if exit != 0 || !showsWebhookField(stdout.String(), format, path) {
 				t.Fatalf("source show (%s) did not return the published path, exit %d", format, exit)
 			}

@@ -268,6 +268,10 @@ func (a agentAuthorityTx) checkpoint(ctx context.Context, req cpipc.AgentRequest
 	case a.isConnector():
 		compatibility = agentwire.KubernetesCompatibility(compatibility)
 	}
+	// Older gateways cannot forward the extended canonical heartbeat.
+	if !a.isConnector() && slices.Contains(req.Capabilities, agentwire.ServerMetricsCapability) {
+		compatibility = withServerMetrics(compatibility)
+	}
 	version, capabilities, compatible := compatibility.Negotiate(h)
 	if version != req.Protocol || !slices.Equal(capabilities, req.Capabilities) {
 		return nil, cpipc.ErrDenied
@@ -407,9 +411,10 @@ func (a agentAuthorityTx) confirmWritable(ctx context.Context, state postgres.Ag
 	}
 	docker := slices.Equal(a.row.RoleNames, []string{"workload"}) && slices.Contains(capabilities, work.DockerRevisionCapability)
 	restart := (docker || a.isConnector()) && slices.Contains(capabilities, work.CapabilityRestart)
-	if docker || restart {
+	replicas := a.isConnector() && slices.Contains(capabilities, work.CapabilityKubernetesReplicas)
+	if docker || restart || replicas {
 		return a.tx.ConfirmWorkloadCapabilities(ctx, state.Session, docker, restart,
-			docker && slices.Contains(capabilities, agentwire.DockerServingCapability))
+			docker && slices.Contains(capabilities, agentwire.DockerServingCapability), replicas)
 	}
 	return nil
 }
@@ -483,14 +488,9 @@ func (a agentAuthorityTx) sign(message agentwire.Message, signature *[]byte) ([]
 }
 
 func (a agentAuthorityTx) lease(ctx context.Context, req cpipc.AgentRequest, prepare bool) ([]byte, error) {
-	h := new(agentwire.Heartbeat)
-	confirming := len(req.JournalProof) != 0 && len(req.PreparedLease) != 0
-	if agentwire.Decode(req.Frame, h) != nil || !h.Writable || h.Sequence == 0 || h.Sequence > math.MaxInt64 ||
-		!a.sameBinding(a.scope.Agent.String(), h.SessionId, h.TrustGeneration, h.EnrollmentGeneration, req.Session) ||
-		!a.verifyReport(h, h.ReportProof, req.Session) || h.ReportProof.ReportSequence != h.Sequence ||
-		(len(h.RenewalLeaseSignature) != 0) != confirming ||
-		h.SentAt.CheckValid() != nil || a.now.Sub(h.SentAt.AsTime()).Abs() > time.Minute {
-		return nil, cpipc.ErrDenied
+	h, err := a.leaseHeartbeat(req)
+	if err != nil {
+		return nil, err
 	}
 	state, err := a.tx.Checkpoint(ctx, a.row)
 	if err != nil {
@@ -528,7 +528,11 @@ func (a agentAuthorityTx) lease(ctx context.Context, req cpipc.AgentRequest, pre
 			return nil, err
 		}
 	}
-	if err := a.tx.RecordObservationWatermarks(ctx, req.Session, h.Sequence, marks, expiry); err != nil {
+	var metrics ports.FleetServerMetrics
+	if !a.isConnector() {
+		metrics = heartbeatServerMetrics(h, a.now)
+	}
+	if err := a.tx.RecordObservationWatermarks(ctx, req.Session, h.Sequence, marks, expiry, metrics); err != nil {
 		return nil, err
 	}
 	if !prepare {
@@ -537,6 +541,19 @@ func (a agentAuthorityTx) lease(ctx context.Context, req cpipc.AgentRequest, pre
 		}
 	}
 	return a.signSessionLease(lease, prepare)
+}
+
+func (a agentAuthorityTx) leaseHeartbeat(req cpipc.AgentRequest) (*agentwire.Heartbeat, error) {
+	h := new(agentwire.Heartbeat)
+	confirming := len(req.JournalProof) != 0 && len(req.PreparedLease) != 0
+	if agentwire.Decode(req.Frame, h) != nil || !h.Writable || h.Sequence == 0 || h.Sequence > math.MaxInt64 ||
+		!a.sameBinding(a.scope.Agent.String(), h.SessionId, h.TrustGeneration, h.EnrollmentGeneration, req.Session) ||
+		!a.verifyReport(h, h.ReportProof, req.Session) || h.ReportProof.ReportSequence != h.Sequence ||
+		(len(h.RenewalLeaseSignature) != 0) != confirming ||
+		h.SentAt.CheckValid() != nil || a.now.Sub(h.SentAt.AsTime()).Abs() > time.Minute {
+		return nil, cpipc.ErrDenied
+	}
+	return h, nil
 }
 
 func (a agentAuthorityTx) signSessionLease(lease *agentwire.SessionLease, prepare bool) ([]byte, error) {

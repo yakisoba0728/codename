@@ -274,6 +274,41 @@ func (j sweepJournal) LastApplied(_ context.Context, id work.ID) (runtime.Applie
 	return runtime.AppliedResource{}, errors.New("not applied")
 }
 
+type resourceDeadlineProbe struct {
+	runtime.RuntimeExecutor
+	deadline time.Time
+}
+
+func (p *resourceDeadlineProbe) Observe(ctx context.Context, target runtime.TargetRef, ref runtime.ResourceRef) (runtime.Observation, error) {
+	p.deadline, _ = ctx.Deadline()
+	return runtime.Observation{Target: target, Resource: ref, ObservedAt: time.Now()}, nil
+}
+
+func TestResourceObservationBudget(t *testing.T) {
+	ref := runtime.ResourceRef{ID: work.ID{1}, Generation: 1}
+	applied, err := (reportJournal{ref}).LastApplied(t.Context(), ref.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		kind   work.RuntimeKind
+		budget time.Duration
+	}{
+		{work.RuntimeDocker, 3 * time.Second},
+		{work.RuntimeKubernetes, 10 * time.Second},
+	} {
+		probe := &resourceDeadlineProbe{}
+		source := runtimeReportSource{executor: probe, target: runtime.TargetRef{Kind: test.kind}}
+		start := time.Now()
+		if !source.reportResource(t.Context(), make(chan *workcodec.Observation, 1), ref, applied) {
+			t.Fatal("resource observation interrupted")
+		}
+		if probe.deadline.Before(start.Add(test.budget)) || probe.deadline.After(time.Now().Add(test.budget)) {
+			t.Fatalf("runtime %v: observation deadline %v, want budget %v", test.kind, probe.deadline, test.budget)
+		}
+	}
+}
+
 // slowSweep observes every applied resource until the probe deadline, as a
 // connector that holds route resources may.
 type slowSweep struct{ *candidateReporter }
@@ -294,7 +329,7 @@ func TestCandidateReadinessKeepsCadenceDuringSlowSweep(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	reports := source.start(ctx)
-	// The sweep takes four probe deadlines, 12 seconds; two candidate polls fit
+	// The sweep takes four probe deadlines; two candidate polls fit
 	// in one report interval and a little more.
 	deadline := time.After(reportInterval + 2*time.Second)
 	var candidates []time.Time

@@ -215,6 +215,44 @@ func TestStoreBindsHeldResolutionToEffectEvidence(t *testing.T) {
 	}
 }
 
+// TestAppliedReplayBoundaryChecksOnlyLiveAuthority evaluates the input-free boundary that an applied resolution or
+// restart replay asks for. It no longer reinterprets the held operation or restart generation the plan moved, yet it
+// still refuses a revoked grant, another target and a missing permission; a deployment still needs its input.
+func TestAppliedReplayBoundaryChecksOnlyLiveAuthority(t *testing.T) {
+	for _, action := range []model.Action{ResolveHeldAction, RestartAction} {
+		t.Run(string(action), func(t *testing.T) {
+			p := newProbe(t, work.ID{15})
+			// The held operation already left Held and its generation moved past the reviewed one.
+			p.held.Operation = model.Operation{ID: model.OperationID(work.ID{15}), Scope: p.boundary.Resource.Scope, Generation: 9,
+				Status: model.PhaseChange{Phase: model.OperationSucceeded}}
+			rows, err := (Store{Plans: p, Held: p, Restarts: &restartRows{err: errcode.PLAN003}}).InTenant(nil)
+			assertError(t, err, nil)
+			subject, resource := p.boundary.Access.Subject, p.boundary.Resource
+			boundary, err := rows.Boundary(t.Context(), subject, action, resource, nil)
+			assertError(t, err, nil)
+			if boundary.Resource != resource || boundary.TrustGeneration != p.boundary.TrustGeneration || boundary.DiffDigest != (work.Digest{}) {
+				t.Fatalf("replay boundary = %+v", boundary)
+			}
+			p.boundary.Access.Revoked = true
+			_, err = rows.Boundary(t.Context(), subject, action, resource, nil)
+			assertError(t, err, errcode.AUTH002)
+			p.boundary.Access.Revoked = false
+			p.boundary.Access.Permissions = nil
+			_, err = rows.Boundary(t.Context(), subject, action, resource, nil)
+			assertError(t, err, errcode.AUTH002)
+			other := resource
+			other.Resource.ID = work.ID{16}
+			_, err = rows.Boundary(t.Context(), subject, action, other, nil)
+			assertError(t, err, errcode.RES001)
+		})
+	}
+	p := newProbe(t, work.ID{2})
+	rows, err := (Store{Plans: p, Deployments: p}).InTenant(nil)
+	assertError(t, err, nil)
+	_, err = rows.Boundary(t.Context(), p.boundary.Access.Subject, Action, p.boundary.Resource, nil)
+	assertError(t, err, errcode.REQ006)
+}
+
 type stepTransaction struct {
 	ports.TenantTx
 	ports.RLSSession

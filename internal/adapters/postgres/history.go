@@ -2,11 +2,13 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/ports"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func (s *IdentityStore) ReadHistory(ctx context.Context, input ports.HistoryQuery) (result []ports.HistoryRecord, err error) {
@@ -34,7 +36,7 @@ func (s *IdentityStore) ReadHistory(ctx context.Context, input ports.HistoryQuer
 func readAuditHistory(ctx context.Context, q *sqlgen.Queries, input ports.HistoryQuery) ([]ports.HistoryRecord, error) {
 	rows, err := q.ReadAuditHistory(ctx, sqlgen.ReadAuditHistoryParams{
 		OrgID: postgresID(input.Scope.OrganizationID), ActionFilter: input.Filter,
-		FromAt: timestamp(input.From), UntilAt: timestamp(input.Until), BeforeAt: timestamp(input.Before),
+		FromAt: historyBound(input.From), UntilAt: historyBound(input.Until), BeforeAt: timestamp(input.Before),
 		BeforeID: postgresID(input.BeforeID), PageLimit: input.Limit,
 	})
 	result := make([]ports.HistoryRecord, 0, len(rows))
@@ -59,12 +61,22 @@ func readTokenHistory(ctx context.Context, q *sqlgen.Queries, input ports.Histor
 	return result, err
 }
 
+// Stored times are whole microseconds. Both >= from and < until require the
+// next representable instant when a bound falls between two microseconds.
+func historyBound(t time.Time) pgtype.Timestamptz {
+	bound := timestamp(t)
+	if remainder := time.Duration(t.Nanosecond()) % time.Microsecond; remainder != 0 {
+		bound.Time = t.Add(time.Microsecond - remainder)
+	}
+	return bound
+}
+
 func readOperationHistory(ctx context.Context, q *sqlgen.Queries, input ports.HistoryQuery) ([]ports.HistoryRecord, error) {
 	rows, err := q.ReadOperationHistory(ctx, sqlgen.ReadOperationHistoryParams{
 		OrgID: postgresID(input.Scope.OrganizationID), ProjectID: postgresID(input.Scope.ProjectID),
 		EnvironmentID: postgresID(input.Scope.EnvironmentID), ApplicationID: postgresID(input.Application),
 		TargetID: postgresID(input.Target), ScopeFilter: input.ScopeFilter, Phases: append([]string{}, input.Phases...),
-		FromAt: timestamp(input.From), UntilAt: timestamp(input.Until), BeforeAt: timestamp(input.Before),
+		FromAt: historyBound(input.From), UntilAt: historyBound(input.Until), BeforeAt: timestamp(input.Before),
 		BeforeID: postgresID(input.BeforeID), BeforeOrg: postgresID(input.BeforeOrg), PageLimit: input.Limit,
 	})
 	result := make([]ports.HistoryRecord, 0, len(rows))
@@ -72,9 +84,9 @@ func readOperationHistory(ctx context.Context, q *sqlgen.Queries, input ports.Hi
 		ref := input.Scope
 		ref.ProjectID, ref.EnvironmentID = row.ProjectID.Bytes, row.EnvironmentID.Bytes
 		op := ports.ReleaseOperation{
-			Subject: row.SubjectID.Bytes, SubjectKind: row.SubjectKind, Release: row.ReleaseID.Bytes, CreatedAt: row.CreatedAt.Time,
+			Subject: presentedSupplySubject(model.Action(row.Action), row.SubjectID.Bytes, ref.OrganizationID), SubjectKind: row.SubjectKind, Release: row.ReleaseID.Bytes, CreatedAt: row.CreatedAt.Time, FailureCode: row.FailureCode,
 			Operation: model.Operation{ID: row.ID.Bytes, PlanID: row.PlanID.Bytes, Scope: ref, Action: model.Action(row.Action),
-				Generation: 1, Status: model.PhaseChange{Phase: model.OperationPhase(row.Phase), Reason: model.OperationReason(row.Reason.String)}},
+				Generation: 1, Status: model.PhaseChange{Phase: model.OperationPhase(row.Phase), Reason: model.OperationReason(row.Reason.String), Detail: row.ReasonDetail}},
 		}
 		if row.FinishedAt.Valid {
 			op.FinishedAt = new(row.FinishedAt.Time)
@@ -92,7 +104,7 @@ func readEventHistory(ctx context.Context, q *sqlgen.Queries, input ports.Histor
 		OrgID: postgresID(input.Scope.OrganizationID), ProjectID: postgresID(input.Scope.ProjectID),
 		EnvironmentID: postgresID(input.Scope.EnvironmentID), ApplicationID: postgresID(input.Application),
 		TargetID: postgresID(input.Target), ScopeFilter: input.ScopeFilter, TypeFilter: input.Filter,
-		FromAt: timestamp(input.From), UntilAt: timestamp(input.Until), BeforeAt: timestamp(input.Before),
+		FromAt: historyBound(input.From), UntilAt: historyBound(input.Until), BeforeAt: timestamp(input.Before),
 		BeforeID: postgresID(input.BeforeID), BeforeOrg: postgresID(input.BeforeOrg), PageLimit: input.Limit,
 	})
 	result := make([]ports.HistoryRecord, 0, len(rows))

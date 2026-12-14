@@ -29,13 +29,21 @@ ORDER BY id LIMIT sqlc.arg(page_limit);
 -- name: ReadHierarchyApplications :many
 SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resource_version::bigint AS version,
        a.created_at, a.updated_at, a.spec, coalesce(release.phase, 'Unknown')::text AS phase,
-       coalesce(release.observed_generation, 0)::bigint AS observed_generation
+       coalesce(release.observed_generation, 0)::bigint AS observed_generation,
+       checkpoint.payload AS retained_checkpoint
 FROM applications a
 LEFT JOIN LATERAL (
     SELECT r.phase, r.observed_generation
     FROM releases r WHERE r.org_id = a.org_id AND r.application_id = a.id
     ORDER BY r.generation DESC, r.id DESC LIMIT 1
 ) release ON true
+-- Apply the candidate filter after LIMIT so a newer cleanup hides old evidence.
+LEFT JOIN LATERAL (
+    SELECT e.payload FROM domain_events e
+    WHERE e.org_id = a.org_id AND e.project_id = a.project_id AND e.environment_id = a.environment_id
+      AND e.event_type = 'example.codename.release.checkpoint' AND e.source = 'application/' || a.id::text
+    ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1
+) checkpoint ON jsonb_path_exists(checkpoint.payload, '$.Placements.*.Targets.*.Retained[*] ? (@.Candidate == true)')
 WHERE a.org_id = sqlc.arg(org_id) AND a.project_id = sqlc.arg(project_id)
   AND a.environment_id = sqlc.arg(environment_id) AND a.archived_at IS NULL
   AND (sqlc.narg(id)::uuid IS NULL OR a.id = sqlc.narg(id))

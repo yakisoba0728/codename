@@ -1,0 +1,15 @@
+name: Set up Go
+description: Install the Go toolchain pinned in go.mod and restore module and build caches.
+
+runs:
+  using: composite
+  steps:
+    - id: version
+      shell: bash
+      run: |
+        version=$(scripts/lab/go-toolchain)
+        echo "version=${version#go}" >> "$GITHUB_OUTPUT"
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+      with:
+        go-version: ${{ steps.version.outputs.version }}
+        cache-dependency-path: go.sum

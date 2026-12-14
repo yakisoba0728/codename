@@ -341,6 +341,72 @@ func TestRelayEndLabelsNormalStops(t *testing.T) {
 	}
 }
 
+func TestClosedReaderKeepsTheSessionCheckFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	conn := &connection{request: t.Context()}
+	conn.failure.record(ended(reasonAuthorityUnavailable, agentwire.Unavailable()))
+	cancel()
+	done, err := readEnd(ctx, make(chan struct{}), conn, incoming{}, false)
+	if !done || !agentwire.IsUnavailable(err) || endReason(err) != reasonAuthorityUnavailable {
+		t.Fatalf("closed reader lost the check failure: done=%t err=%v", done, err)
+	}
+}
+
+type closingAuthority struct {
+	gatewayAuthority
+	closeSession func(context.Context, Peer, string) error
+}
+
+func (a *closingAuthority) CloseSession(ctx context.Context, peer Peer, session string) error {
+	return a.closeSession(ctx, peer, session)
+}
+
+func TestSessionCloseRetriesOnlyAnUndecidedCall(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		err        error
+		persistent bool
+	}{
+		{"lost close", cpipc.ErrUnavailable, false},
+		{"signer down", cpipc.ErrUnavailable, true},
+		{"refusal", cpipc.ErrDenied, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				checkSessionClose(t, tc.err, tc.persistent)
+			})
+		})
+	}
+}
+
+func checkSessionClose(t *testing.T, first error, persistent bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	conn := &connection{peer: testPeer()}
+	deadline := conn.closeDeadline()
+	calls := 0
+	a := closingAuthority{closeSession: func(ctx context.Context, peer Peer, session string) error {
+		calls++
+		until, ok := ctx.Deadline()
+		if !ok || !until.Equal(deadline) || ctx.Err() != nil || peer.Identity != conn.peer.Identity || session != "old" {
+			t.Fatal("close changed the session or the shared deadline")
+		}
+		if calls == 1 || persistent {
+			return first
+		}
+		return nil
+	}}
+	(&Gateway{Authority: &a}).finishConnection(ctx, conn, "old")
+	if persistent {
+		if calls < 2 || !time.Now().Equal(deadline) {
+			t.Fatalf("close calls=%d, remaining time=%v", calls, time.Until(deadline))
+		}
+	} else if errors.Is(first, cpipc.ErrDenied) && calls != 1 || errors.Is(first, cpipc.ErrUnavailable) && calls != 2 {
+		t.Fatalf("close calls=%d after %v", calls, first)
+	}
+}
+
 // A frame whose bound ran out before its session check reached a decision
 // ends the session as unavailable, not with the deadline's own code, which
 // the node reads as final.

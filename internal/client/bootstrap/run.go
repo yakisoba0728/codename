@@ -60,6 +60,8 @@ func run(ctx context.Context, args []string, options Options, credentials creden
 	switch {
 	case len(localArgs) > 0 && localArgs[0] == "version":
 		return options.version(localArgs[1:])
+	case len(localArgs) > 0 && (localArgs[0] == "doctor" || localArgs[0] == "support-bundle"):
+		return options.diagnostics(ctx, store, localArgs)
 	case len(localArgs) > 0 && localArgs[0] == "mcp":
 		return options.mcp(ctx, localArgs[1:], store, credentials)
 	case slices.Equal(localArgs, []string{"context", "credential", "set", "--help"}):
@@ -162,7 +164,7 @@ func (options Options) cliWiring(store *contextStore, credentials credentialStor
 func (options Options) localCLIHelp(ctx context.Context, localArgs []string, wiring cli.Options, exit int) {
 	help := len(localArgs) == 0 || slices.Equal(localArgs, []string{"--help"}) || slices.Equal(localArgs, []string{"-h"})
 	if help && exit == 0 {
-		_, _ = fmt.Fprintln(options.Stdout, "  version\n  mcp serve\n  context credential set")
+		_, _ = fmt.Fprintln(options.Stdout, "  version\n  doctor\n  support-bundle\n  mcp serve\n  context credential set")
 	}
 	if exit == 2 && len(localArgs) == 1 && !strings.HasPrefix(localArgs[0], "-") {
 		root := cli.New(ctx, wiring)

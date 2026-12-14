@@ -176,7 +176,7 @@ func rotatedRecoveryStatus(ctx context.Context, installation work.ID, files reco
 		return recovery.Status{}, err
 	}
 	defer store.Close()
-	service, err := postgres.NewLocalRecoveryStore(store)
+	service, err := checkedRecoveryStore(ctx, store)
 	if err != nil {
 		return recovery.Status{}, err
 	}

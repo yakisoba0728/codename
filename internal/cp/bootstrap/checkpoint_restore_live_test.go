@@ -128,10 +128,10 @@ func TestPrivilegedRestoreProcess(t *testing.T) {
 	t.Run("checkpoint-private-scratch", func(t *testing.T) {
 		var scratch string
 		err := withCheckpointKeyFiles(func(files checkpointKeyFiles) error {
-			err := files.restore(t.Context(), fixture.Ref.Installation, fixture.Digests.Valid, fixture.Kit, verify, root,
+			err := files.restore(t.Context(), fixture.Ref.Installation, fixture.Digests.Valid, fixture.Kit, verify, root, 16<<20,
 				func(input restoreStart, _ work.ID) (*backup.Archive, work.ID, func(), error) {
 					scratch = input.scratch
-					archive, err := backup.NewArchive(fixture.Objects, scratch, 16<<20)
+					archive, err := backup.NewArchive(fixture.Objects, scratch, input.maxBytes)
 					return archive, fixture.Org, func() {}, err
 				})
 			if err != nil {
@@ -166,7 +166,7 @@ func TestPrivilegedRestoreProcess(t *testing.T) {
 		requireKeyTest(t, err)
 		path := filepath.Join(dir, "archive-credential")
 		requireKeyTest(t, os.WriteFile(path, raw, 0o400))
-		_, _, _, err = (restoreStart{storage: path, scratch: dir}).openArchive(fixture.Ref.Installation)
+		_, _, _, err = (restoreStart{storage: path, scratch: dir, maxBytes: 16 << 20}).openArchive(fixture.Ref.Installation)
 		assertBackupCLIError(t, err, errcode.REQ006, 1)
 	})
 
@@ -300,9 +300,9 @@ func assertRestorePreflightAdvice(t *testing.T, fixture privilegedRestoreFixture
 
 func restoreCheckpointFixture(ctx context.Context, fixture privilegedRestoreFixture, digest work.Digest, verify, root ed25519.PublicKey) error {
 	return withCheckpointKeyFiles(func(files checkpointKeyFiles) error {
-		return files.restore(ctx, fixture.Ref.Installation, digest, fixture.Kit, verify, root,
+		return files.restore(ctx, fixture.Ref.Installation, digest, fixture.Kit, verify, root, 16<<20,
 			func(input restoreStart, _ work.ID) (*backup.Archive, work.ID, func(), error) {
-				archive, err := backup.NewArchive(fixture.Objects, input.scratch, 16<<20)
+				archive, err := backup.NewArchive(fixture.Objects, input.scratch, input.maxBytes)
 				return archive, fixture.Org, func() {}, err
 			})
 	})

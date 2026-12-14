@@ -194,33 +194,59 @@ func (q *Queries) ReadEventHistory(ctx context.Context, arg ReadEventHistoryPara
 }
 
 const readOperationHistory = `-- name: ReadOperationHistory :many
-SELECT o.id, o.project_id, o.environment_id, o.plan_id, o.subject_id, o.subject_kind, o.action,
-    o.release_id, o.phase, o.reason, o.created_at, o.finished_at, o.failure_class
-FROM operations o
-WHERE o.org_id = $1
-AND ($2::uuid IS NULL OR o.project_id = $2)
-AND ($3::uuid IS NULL OR o.environment_id = $3)
-AND ($4::uuid IS NULL OR (o.subject_kind = 'Application' AND o.subject_id = $4))
-AND ($5::text = '' OR o.scope_kind = $5)
-AND (cardinality($6::text[]) = 0 OR o.phase::text = ANY($6::text[]))
-AND ($7::uuid IS NULL OR EXISTS (
-    SELECT FROM release_target_states r
-    JOIN targets t ON t.org_id = r.org_id AND t.id = r.target_id
-    WHERE r.org_id = o.org_id AND r.release_id = o.release_id
-    AND $7 IN (r.target_id, t.server_id, t.cluster_id)
-) OR EXISTS (
-    SELECT FROM operation_steps s JOIN targets t ON t.org_id = s.org_id AND t.id = s.target_id
-    WHERE s.org_id = o.org_id AND s.operation_id = o.id
-    AND $7 IN (s.target_id, t.server_id, t.cluster_id)
-))
-AND ($8::timestamptz IS NULL OR o.created_at >= $8)
-AND ($9::timestamptz IS NULL OR o.created_at < $9)
-AND ($10::timestamptz IS NULL
-     OR (o.created_at, o.id, o.org_id) < ($10, $11::uuid, $12::uuid))
-ORDER BY o.created_at DESC, o.id DESC LIMIT $13
+WITH history AS NOT MATERIALIZED (
+    SELECT o.id, o.project_id, o.environment_id, o.plan_id, o.subject_id, o.subject_kind, o.action,
+        o.release_id, o.phase, o.reason, o.created_at, o.finished_at, o.failure_class,
+        coalesce(CASE WHEN o.reason = 'risk-escalated' THEN (
+            SELECT a.safe_fields->>'detail' FROM audit_events a
+            WHERE a.org_id = o.org_id AND a.operation_id = o.id AND a.action = 'operation.risk-escalated'
+            ORDER BY a.id DESC LIMIT 1
+        ) END, '')::text AS reason_detail,
+        coalesce(CASE WHEN o.phase = 'Failed' THEN (
+            SELECT e.payload #>> '{data,reason}' FROM domain_events e
+            WHERE e.org_id=o.org_id AND e.source='/api/v1/operations/' || o.id::text
+              AND e.event_type='example.codename.operation.failed'
+            ORDER BY e.occurred_at DESC,e.id DESC LIMIT 1
+        ) END, '')::text AS failure_code
+    FROM operations o
+    WHERE o.org_id = $2
+    AND ($3::uuid IS NULL OR o.project_id = $3)
+    AND ($4::uuid IS NULL OR o.environment_id = $4)
+    AND ($5::uuid IS NULL OR (o.subject_kind = 'Application' AND o.subject_id = $5))
+    AND ($6::text = '' OR o.scope_kind = $6)
+    AND (cardinality($7::text[]) = 0 OR o.phase::text = ANY($7::text[]))
+    AND ($8::uuid IS NULL OR EXISTS (
+        SELECT FROM release_target_states r
+        JOIN targets t ON t.org_id = r.org_id AND t.id = r.target_id
+        WHERE r.org_id = o.org_id AND r.release_id = o.release_id
+        AND $8 IN (r.target_id, t.server_id, t.cluster_id)
+    ) OR EXISTS (
+        SELECT FROM operation_steps s JOIN targets t ON t.org_id = s.org_id AND t.id = s.target_id
+        WHERE s.org_id = o.org_id AND s.operation_id = o.id
+        AND $8 IN (s.target_id, t.server_id, t.cluster_id)
+    ))
+    AND o.created_at >= greatest($9::timestamptz, '-infinity'::timestamptz)
+    AND ($10::timestamptz IS NULL OR o.created_at < $10)
+)
+(
+    SELECT id, project_id, environment_id, plan_id, subject_id, subject_kind, action, release_id, phase, reason, created_at, finished_at, failure_class, reason_detail, failure_code FROM history
+    WHERE created_at = $11::timestamptz AND id <= $12::uuid
+      AND (id < $12::uuid OR $2::uuid < $13::uuid)
+    ORDER BY created_at DESC, id DESC LIMIT $1
+)
+UNION ALL
+(
+    SELECT id, project_id, environment_id, plan_id, subject_id, subject_kind, action, release_id, phase, reason, created_at, finished_at, failure_class, reason_detail, failure_code FROM history
+    WHERE created_at <= least('infinity'::timestamptz,
+        $11::timestamptz - interval '1 microsecond',
+        $10::timestamptz - interval '1 microsecond')
+    ORDER BY created_at DESC, id DESC LIMIT $1
+)
+ORDER BY created_at DESC, id DESC LIMIT $1
 `
 
 type ReadOperationHistoryParams struct {
+	PageLimit     int32
 	OrgID         pgtype.UUID
 	ProjectID     pgtype.UUID
 	EnvironmentID pgtype.UUID
@@ -233,7 +259,6 @@ type ReadOperationHistoryParams struct {
 	BeforeAt      pgtype.Timestamptz
 	BeforeID      pgtype.UUID
 	BeforeOrg     pgtype.UUID
-	PageLimit     int32
 }
 
 type ReadOperationHistoryRow struct {
@@ -250,10 +275,14 @@ type ReadOperationHistoryRow struct {
 	CreatedAt     pgtype.Timestamptz
 	FinishedAt    pgtype.Timestamptz
 	FailureClass  pgtype.Text
+	ReasonDetail  string
+	FailureCode   string
 }
 
+// Keep both parts of the cursor indexable under RLS even with a generic plan.
 func (q *Queries) ReadOperationHistory(ctx context.Context, arg ReadOperationHistoryParams) ([]ReadOperationHistoryRow, error) {
 	rows, err := q.db.Query(ctx, readOperationHistory,
+		arg.PageLimit,
 		arg.OrgID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -266,7 +295,6 @@ func (q *Queries) ReadOperationHistory(ctx context.Context, arg ReadOperationHis
 		arg.BeforeAt,
 		arg.BeforeID,
 		arg.BeforeOrg,
-		arg.PageLimit,
 	)
 	if err != nil {
 		return nil, err
@@ -289,6 +317,8 @@ func (q *Queries) ReadOperationHistory(ctx context.Context, arg ReadOperationHis
 			&i.CreatedAt,
 			&i.FinishedAt,
 			&i.FailureClass,
+			&i.ReasonDetail,
+			&i.FailureCode,
 		); err != nil {
 			return nil, err
 		}

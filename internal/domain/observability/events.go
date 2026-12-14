@@ -2,6 +2,7 @@ package observability
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/codename-dev/codename/internal/model"
@@ -42,10 +43,41 @@ func (e OperationEvent) At() time.Time         { return e.at }
 func (e OperationEvent) Operation() work.ID    { return e.operation }
 
 var operationEvents = map[model.OperationPhase]EventType{
-	model.OperationQueued:    OperationQueued,
-	model.OperationSucceeded: OperationSucceeded,
-	model.OperationFailed:    OperationFailed,
-	model.OperationCancelled: OperationCancelled,
+	model.OperationQueued:           OperationQueued,
+	model.OperationSucceeded:        OperationSucceeded,
+	model.OperationFailed:           OperationFailed,
+	model.OperationPartiallyApplied: OperationFailed,
+	model.OperationCancelled:        OperationCancelled,
+}
+
+var notificationFamilies = map[model.Action]string{
+	"planAppDeploy":       "deployment",
+	"planReleaseRollback": "deployment",
+	"planBackupCreate":    "backup",
+	"planBackupVerify":    "backup",
+}
+
+// ForAction validates the type selected for this channel at commit time.
+// Recovery belongs to the successful operation recorded in the outbox,
+// even if a later operation has finished before delivery.
+func (e OperationEvent) ForAction(action model.Action, requested EventType) (OperationEvent, bool) {
+	if e.kind == "" || action == "planNotificationSet" || action == "planNotificationTest" {
+		return OperationEvent{}, false
+	}
+	if requested == e.kind {
+		return e, true
+	}
+	family, ok := notificationFamilies[action]
+	if !ok {
+		return OperationEvent{}, false
+	}
+	specific := EventType(strings.Replace(string(e.kind), ".operation.", "."+family+".", 1))
+	recovery := e.kind == OperationSucceeded && requested == EventType("example.codename."+family+".recovered")
+	if requested != specific && !recovery {
+		return OperationEvent{}, false
+	}
+	e.kind = requested
+	return e, true
 }
 
 type Subscription struct {

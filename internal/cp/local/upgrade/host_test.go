@@ -122,6 +122,14 @@ func fakeCandidate(root string, args []string) int {
 			return ExitMigrationBusy
 		}
 	}
+	if report, err := readIn(root, "report"); err == nil {
+		// This child emulates the candidate's exact stderr protocol. A test
+		// binary built with -cover also prints a GOCOVERDIR warning at exit.
+		if _, err := os.Stderr.Write(report); err != nil || os.Stderr.Close() != nil {
+			return 3
+		}
+		return 1
+	}
 	step := "expand " + args[3]
 	if kill, _ := readIn(root, "kill"); strings.TrimPrefix(string(kill), "hangup:") == step {
 		if appendLine(root, "candidate.pid", strconv.Itoa(os.Getpid())) != 0 {
@@ -632,22 +640,47 @@ func TestUPF11CandidateExpand(t *testing.T) {
 			t.Fatalf("failed executor: %v", err)
 		}
 	})
-	t.Run("swapped-before-expand", func(t *testing.T) {
-		dir := fixture(t, exe)
-		instruct(t, dir, map[string]string{"swap": "backup " + nextVersion})
-		until := time.Now().Add(72 * time.Hour)
-		run := Coordinator{
-			Host: fixtureHost(dir), Now: time.Now,
-			Fence: DatabaseFence{Store: fileFence{path: filepath.Join(dir, "fence.json")}, Installation: fixtureInstallation},
-		}
-		view := binaryView{update.Release{Version: nextVersion, MinSafeVersion: priorVersion, PublishedAt: until.Add(-120 * time.Hour), CompatibleUntil: until}}
-		err := run.Apply(t.Context(), view, false)
-		state := inspect(t, dir)
-		if !errors.Is(err, ErrCandidate) || state.locked || state.open || state.binary != priorVersion || state.expands != nil ||
-			!reflect.DeepEqual(state.trail, []string{"#1:started@backup", "#1:failed@verification"}) {
-			t.Fatalf("candidate swapped before expand: %v %+v", err, state)
-		}
+	t.Run("migration-report", func(t *testing.T) {
+		message := "goose migration=0157 exit=1 reason=55P03 " + migrationAdvice("55P03")
+		report := "upgrade expand " + nextVersion + ": " + message + "\n"
+		_, err := expand(t, t.Context(), map[string]string{"report": report}, nil, time.Millisecond)
+		checkMigrationFailureReport(t, err, message, report)
 	})
+	t.Run("swapped-before-expand", func(t *testing.T) {
+		checkSwappedBeforeExpand(t, exe)
+	})
+}
+
+func checkMigrationFailureReport(t *testing.T, err error, message, report string) {
+	t.Helper()
+	var failure migrationFailure
+	if !errors.Is(err, execargv.ErrRun) || !errors.As(err, &failure) || err.Error() != message {
+		t.Fatalf("lost the migration report: %v", err)
+	}
+	for _, raw := range []string{report + "private", strings.Replace(report, nextVersion, priorVersion, 1),
+		strings.Replace(report, "55P03", "arbitrary", 1), "private"} {
+		if got := candidateFailure(failure.cause, nextVersion, []byte(raw)); got.Error() != execargv.ErrRun.Error() {
+			t.Fatalf("accepted unknown report: %v", got)
+		}
+	}
+}
+
+func checkSwappedBeforeExpand(t *testing.T, exe string) {
+	t.Helper()
+	dir := fixture(t, exe)
+	instruct(t, dir, map[string]string{"swap": "backup " + nextVersion})
+	until := time.Now().Add(72 * time.Hour)
+	run := Coordinator{
+		Host: fixtureHost(dir), Now: time.Now,
+		Fence: DatabaseFence{Store: fileFence{path: filepath.Join(dir, "fence.json")}, Installation: fixtureInstallation},
+	}
+	view := binaryView{update.Release{Version: nextVersion, MinSafeVersion: priorVersion, PublishedAt: until.Add(-120 * time.Hour), CompatibleUntil: until}}
+	err := run.Apply(t.Context(), view, false)
+	state := inspect(t, dir)
+	if !errors.Is(err, ErrCandidate) || state.locked || state.open || state.binary != priorVersion || state.expands != nil ||
+		!reflect.DeepEqual(state.trail, []string{"#1:started@backup", "#1:failed@verification"}) {
+		t.Fatalf("candidate swapped before expand: %v %+v", err, state)
+	}
 }
 
 // R6DV-008: goose receives the embedded SQL and the migrator URL through a
@@ -1119,5 +1152,25 @@ func (scenario sigkill) check(t *testing.T, exe string, until time.Time) {
 	}
 	if state := inspect(t, dir); state.binary != nextVersion || state.locked || state.open || state.progress || len(state.temps) != 0 {
 		t.Fatalf("installation did not converge: %+v", state)
+	}
+}
+
+func TestGooseFailureReportsOnlyKnownStates(t *testing.T) {
+	for _, c := range []struct {
+		cause          error
+		detail, reason string
+	}{
+		{execargv.ErrRun, "ERROR: private rows (SQLSTATE 23505)\n", "23505"},
+		{execargv.ErrRun, "private query (SQLSTATE 55P03) (SQLSTATE 55000)", "55000"},
+		{execargv.ErrRun, "private query (SQLSTATE 55P03) another failure", "unknown"},
+		{execargv.ErrRun, "private (SQLSTATE XX123)", "unknown"},
+		{context.Canceled, "private", "cancelled"},
+		{context.DeadlineExceeded, "private", "deadline"},
+	} {
+		line := "goose run: ERROR 0157_signing_route_history.sql: failed to run SQL migration: " + c.detail
+		err := gooseFailure(c.cause, []byte(line))
+		if !errors.Is(err, c.cause) || strings.Contains(err.Error(), "private") || !strings.Contains(err.Error(), "reason="+c.reason+" ") {
+			t.Fatalf("wrong report for %s: %v", c.reason, err)
+		}
 	}
 }

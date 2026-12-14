@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -44,4 +45,120 @@ func TestPollReusesReadOnlyInstallationAndRepositoryFor304(t *testing.T) {
 	if err != nil || !next.NotModified || next.ETag != etag || issued != 1 || repositories != 1 || heads != 2 {
 		t.Fatalf("conditional poll: %+v, %v, token=%d repositories=%d head=%d", next, err, issued, repositories, heads)
 	}
+}
+
+func TestPollChecksProviderETagBeforeEchoingCondition(t *testing.T) {
+	const tag = `W/"fixture"`
+	const other = `"other"`
+	sha := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		name    string
+		status  int
+		headers map[string][]string
+		want    PollResult
+		err     error
+	}{
+		{"omitted", 304, nil, PollResult{ETag: tag, NotModified: true}, nil},
+		{"matching", 304, map[string][]string{"ETag": {tag}}, PollResult{ETag: tag, NotModified: true}, nil},
+		{"conflicting", 304, map[string][]string{"Etag": {other}}, PollResult{}, ErrResponse},
+		{"multiple", 304, map[string][]string{"etag": {tag, other}}, PollResult{}, ErrResponse},
+		{"duplicate names", 304, map[string][]string{"ETag": {tag}, "Etag": {tag}}, PollResult{}, ErrResponse},
+		{"empty", 304, map[string][]string{"Etag": {""}}, PollResult{}, ErrResponse},
+		{"new", 200, map[string][]string{"etag": {other}}, PollResult{Commit: sha, ETag: other}, nil},
+		{"invalid", 200, map[string][]string{"ETag": {"invalid"}}, PollResult{}, ErrResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := New(func(_ context.Context, _, method, _ string, headers map[string][]string, _ []byte) (int, map[string][]string, []byte, error) {
+				if method != "GET" || len(headers["If-None-Match"]) != 1 || headers["If-None-Match"][0] != tag {
+					t.Fatal("expected a conditional head lookup")
+				}
+				var data []byte
+				if tc.status == 200 {
+					data = []byte(`{"ref":"refs/heads/main","object":{"type":"commit","sha":"` + sha + `"}}`)
+				}
+				return tc.status, tc.headers, data, nil
+			})
+			source := cacheFixturePollToken(t, client)
+			got, err := client.Poll(t.Context(), source, secretvalue.Value{}, tag)
+			if !errors.Is(err, tc.err) || got != tc.want {
+				t.Fatalf("poll=%+v error=%v", got, err)
+			}
+		})
+	}
+}
+
+func cacheFixturePollToken(t *testing.T, client *Client) Source {
+	t.Helper()
+	token := secretvalue.New([]byte("fixture"))
+	defer token.Destroy()
+	key := pollIdentity{2, 3}
+	client.cachePollToken(key, "https://api.github.com/repos/example/repo", token, time.Now().Add(time.Minute))
+	t.Cleanup(client.pollTokens[key].token.Destroy)
+	return Source{InstallationID: 2, RepositoryID: 3, Branch: "main"}
+}
+
+func TestCanceledPollDoesNotEvictCachedCredential(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	client := New(func(_ context.Context, _, method, _ string, _ map[string][]string, _ []byte) (int, map[string][]string, []byte, error) {
+		if method != "GET" {
+			t.Fatal("reissued a cached credential")
+		}
+		calls++
+		cancel()
+		return 304, nil, nil, nil
+	})
+	source := cacheFixturePollToken(t, client)
+	for range 2 {
+		result, err := client.Poll(ctx, source, secretvalue.Value{}, `"tag"`)
+		if !errors.Is(err, context.Canceled) || result != (PollResult{}) {
+			t.Fatalf("canceled poll=%+v error=%v", result, err)
+		}
+	}
+	result, err := client.Poll(t.Context(), source, secretvalue.Value{}, `"tag"`)
+	if err != nil || !result.NotModified || calls != 2 {
+		t.Fatalf("next poll=%+v calls=%d error=%v", result, calls, err)
+	}
+}
+
+func TestPollCanceledDuringIssuanceSkipsRepositoryAndHead(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	issued := []byte(`{"token":"fixture","expires_at":"` + time.Now().Add(time.Minute).UTC().Format(time.RFC3339) + `","permissions":{"contents":"read"}}`)
+	var calls int
+	client := New(func(_ context.Context, _, method, _ string, _ map[string][]string, _ []byte) (int, map[string][]string, []byte, error) {
+		calls++
+		if method != "POST" {
+			t.Fatal("started a provider read after cancellation")
+		}
+		cancel()
+		return 201, nil, issued, nil
+	})
+	jwt := secretvalue.New([]byte("fixture.jwt"))
+	defer jwt.Destroy()
+	source := Source{InstallationID: 2, RepositoryID: 3, Branch: "main"}
+	result, err := client.Poll(ctx, source, jwt, "")
+	if !errors.Is(err, context.Canceled) || result != (PollResult{}) || calls != 1 || len(client.pollTokens) != 0 {
+		t.Fatalf("poll=%+v calls=%d error=%v", result, calls, err)
+	}
+}
+
+func TestLateFailureCannotEvictReplacementWithSameExpiry(t *testing.T) {
+	client := New(nil)
+	key := pollIdentity{2, 3}
+	expires := time.Now().Add(time.Minute)
+	token := secretvalue.New([]byte("fixture"))
+	defer token.Destroy()
+	client.cachePollToken(key, "first", token, expires)
+	used, copyToken := client.pollToken(key)
+	defer copyToken.Destroy()
+	client.cachePollToken(key, "second", token, expires)
+	client.evictPollToken(key, used)
+	current, nextToken := client.pollToken(key)
+	defer nextToken.Destroy()
+	if current == nil || current.endpoint != "second" {
+		t.Fatal("late failure evicted a newer cache entry")
+	}
+	client.evictPollToken(key, current)
 }

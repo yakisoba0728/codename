@@ -18,7 +18,6 @@ from k3s_revision import approved_response, wait_https
 from performance import check_rollout, cleanup_docker, nearest_rank, require_route, unexpected_responses
 from process import MeasurementFailure
 from revision_image import BUILD_ID
-from run import journeys
 from run_performance import PROFILES, failed_assertions, go_report, main, qualify
 
 
@@ -294,12 +293,6 @@ class PerformanceTest(unittest.TestCase):
     def test_diagnostic_profiles_never_grant_release(self):
         for verdicts in PROFILES.values():
             self.assertNotIn("release", verdicts.values())
-
-
-    def test_upgrade_journey_is_unmeasured(self):
-        record = journeys({})["E2E-18"]
-        self.assertEqual(record["status"], "skipped")
-        self.assertEqual(record["qr"], {"QR-08": "unmeasured"})
 
 
 if __name__ == "__main__":

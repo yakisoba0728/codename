@@ -47,7 +47,7 @@ var (
 	aiToolsets = []string{"deploy", "read"}
 )
 
-// advisoryCase is one (advisory, suite, cell) binding of test/security/rc/cases.json. control is the legitimate
+// advisoryCase is one (advisory, suite, cell) regression case. control is the legitimate
 // request the boundary must keep allowing; attack sends the advisory's request shapes and requires each refusal. The
 // harness then requires that no victim row, no attacking-organization row count and no installation identity changed,
 // and that no response or API log line carried a credential or planted secret.

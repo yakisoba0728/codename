@@ -18,23 +18,23 @@ import (
 const runtimeSecretVersionsField = "runtimeSecretVersions"
 
 const dockerReservationEnvironmentPredicate = `
-NOT (r.immutable_spec->'services'->s.name::text ? 'env') OR
-(jsonb_typeof(r.immutable_spec->'services'->s.name::text->'env') = 'object'
- AND r.immutable_spec->'services'->s.name::text->'env' <> '{}'::jsonb
+NOT (revision.immutable_spec->'services'->service.name::text ? 'env') OR
+(jsonb_typeof(revision.immutable_spec->'services'->service.name::text->'env') = 'object'
+ AND revision.immutable_spec->'services'->service.name::text->'env' <> '{}'::jsonb
  AND NOT EXISTS (
-    SELECT FROM jsonb_each(CASE WHEN jsonb_typeof(r.immutable_spec->'services'->s.name::text->'env') = 'object'
-                               THEN r.immutable_spec->'services'->s.name::text->'env' END) AS env(key,value)
+    SELECT FROM jsonb_each(CASE WHEN jsonb_typeof(revision.immutable_spec->'services'->service.name::text->'env') = 'object'
+                               THEN revision.immutable_spec->'services'->service.name::text->'env' END) AS env(key,value)
     WHERE jsonb_typeof(env.value) <> 'object' OR NOT EXISTS (
         SELECT FROM revision_secrets binding
         JOIN secret_versions v ON (v.org_id,v.id,v.purpose)=(binding.org_id,binding.version_id,binding.purpose)
         JOIN secret_refs ref ON (ref.org_id,ref.id)=(v.org_id,v.secret_id)
-        WHERE (binding.org_id,binding.revision_id,binding.service_id)=(r.org_id,r.id,s.id)
+        WHERE (binding.org_id,binding.revision_id,binding.service_id)=(revision.org_id,revision.id,service.id)
           AND v.purpose='runtime' AND v.revoked_at IS NULL AND ref.archived_at IS NULL AND NOT ref.needs_review
-          AND (ref.project_id IS NULL OR ref.project_id=r.project_id)
-          AND (ref.environment_id IS NULL OR ref.environment_id=r.environment_id)
+          AND (ref.project_id IS NULL OR ref.project_id=revision.project_id)
+          AND (ref.environment_id IS NULL OR ref.environment_id=revision.environment_id)
           AND env.value=jsonb_build_object('secretRef',v.secret_id)
-          AND (NOT (r.immutable_spec ? 'runtimeSecretVersions')
-               OR v.id::text=r.immutable_spec->'runtimeSecretVersions'->s.id::text->>env.key)
+          AND (NOT (revision.immutable_spec ? 'runtimeSecretVersions')
+               OR v.id::text=revision.immutable_spec->'runtimeSecretVersions'->service.id::text->>env.key)
     )
  ))`
 

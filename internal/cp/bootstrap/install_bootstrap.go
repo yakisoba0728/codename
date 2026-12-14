@@ -26,7 +26,9 @@ import (
 )
 
 const initialSetupUsage = "usage: codename-server init [--access local|lan|tailscale] --installation ID --recovery-dsn-file PATH --identity-key-file PATH --management-origin ORIGIN --work-key-id ID --work-public-key-file PATH --work-key-expires-at RFC3339 [--isolation standard|evaluation] [--setup-token-file PATH]\n" +
-	"       codename-server init --resume --installation ID --recovery-dsn-file PATH --identity-key-file PATH [--setup-token-file PATH]"
+	"       codename-server init --resume --installation ID --recovery-dsn-file PATH --identity-key-file PATH [--setup-token-file PATH]\n" + firstAdminUsage
+
+const setupTokenPath = "/etc/codename/setup-token"
 
 var (
 	errInitialSetup = errors.New("invalid initial setup configuration")
@@ -35,6 +37,7 @@ var (
 
 type initialSetup struct {
 	resume                       bool
+	retryInitial                 bool
 	dsnFile, identityFile, token string
 	publicKeyFile                string
 	installation                 postgres.InitialInstallation
@@ -42,6 +45,12 @@ type initialSetup struct {
 
 func runInit(ctx context.Context, args []string, stdout, output io.Writer) int {
 	if len(args) > 0 {
+		switch args[0] {
+		case "--first-admin":
+			return runFirstAdmin(ctx, args[1:], stdout, output)
+		case firstAdminHelper:
+			return runFirstAdminHelper(ctx, args[1:], os.Stdin, stdout)
+		}
 		name, _, _ := strings.Cut(strings.TrimLeft(args[0], "-"), "=")
 		switch name {
 		case "api-uid", "worker-uid", "keys-dir", "recovery-kit-file":
@@ -72,7 +81,7 @@ func parseInitialSetup(args []string) (initialSetup, error) {
 	flags.BoolVar(&cfg.resume, "resume", false, "replace the setup token for an unfinished installation")
 	flags.StringVar(&cfg.dsnFile, "recovery-dsn-file", "", "private recovery database DSN file")
 	flags.StringVar(&cfg.identityFile, "identity-key-file", "", "private API identity key file")
-	flags.StringVar(&cfg.token, "setup-token-file", "/etc/codename/setup-token", "private destination for the setup token")
+	flags.StringVar(&cfg.token, "setup-token-file", setupTokenPath, "private destination for the setup token")
 	installation := flags.String("installation", "", "installation UUID")
 	flags.StringVar(&cfg.installation.Access, "access", "local", "management access profile")
 	flags.StringVar(&cfg.installation.Isolation, "isolation", "standard", "installation isolation profile")
@@ -197,7 +206,11 @@ func (cfg initialSetup) initialize(ctx context.Context, store *postgres.Store) e
 		return errors.New("initial setup requires a 32-byte Ed25519 public key file")
 	}
 	cfg.installation.WorkPublicKey = ed25519.PublicKey(body)
-	if err := store.InitializeInstallation(ctx, cfg.installation); err != nil {
+	initialize := store.InitializeInstallation
+	if cfg.retryInitial {
+		initialize = store.EnsureInitialInstallation
+	}
+	if err := initialize(ctx, cfg.installation); err != nil {
 		return errors.New("could not create the installation and register its work signing key")
 	}
 	return nil
@@ -209,9 +222,13 @@ func readSetupInput(path string, limit int64) ([]byte, error) {
 		return nil, errInitialSetup
 	}
 	defer func() { _ = root.Close() }()
-	file, info, err := validate.OpenRegular(root, filepath.Base(path))
+	return readSetupFile(root, filepath.Base(path), limit)
+}
+
+func readSetupFile(root *os.Root, name string, limit int64) ([]byte, error) {
+	file, info, err := validate.OpenRegular(root, name)
 	if err != nil {
-		return nil, errInitialSetup
+		return nil, err
 	}
 	defer func() { _ = file.Close() }()
 	if !validSetupFile(info) || info.Size() < 1 || info.Size() > limit {
@@ -230,7 +247,23 @@ func validSetupFile(info os.FileInfo) bool {
 }
 
 func (cfg initialSetup) writeToken(issue func() (secretvalue.Value, error)) error {
-	dir, err := openSigningDirectory(filepath.Dir(cfg.token))
+	return withSetupLock(cfg.token, func(dir *os.Root, lock *os.File) error {
+		name := filepath.Base(cfg.token)
+		if existing, err := dir.Lstat(name); !errors.Is(err, os.ErrNotExist) && (err != nil || !cfg.resume || !validSetupFile(existing)) {
+			return errSetupFile
+		}
+		if err := saveSetupToken(dir, name, issue); err != nil {
+			return err
+		}
+		if lock.Sync() != nil {
+			return errSetupFile
+		}
+		return nil
+	})
+}
+
+func withSetupLock(path string, run func(*os.Root, *os.File) error) error {
+	dir, err := openSigningDirectory(filepath.Dir(path))
 	if err != nil {
 		return errSetupFile
 	}
@@ -243,17 +276,7 @@ func (cfg initialSetup) writeToken(issue func() (secretvalue.Value, error)) erro
 	if lockKeyDirectory(lock) != nil {
 		return errSetupFile
 	}
-	name := filepath.Base(cfg.token)
-	if existing, err := dir.Lstat(name); !errors.Is(err, os.ErrNotExist) && (err != nil || !cfg.resume || !validSetupFile(existing)) {
-		return errSetupFile
-	}
-	if err := saveSetupToken(dir, name, issue); err != nil {
-		return err
-	}
-	if lock.Sync() != nil {
-		return errSetupFile
-	}
-	return nil
+	return run(dir, lock)
 }
 
 func saveSetupToken(dir *os.Root, name string, issue func() (secretvalue.Value, error)) error {
