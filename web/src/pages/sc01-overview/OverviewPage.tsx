@@ -10,6 +10,7 @@ import type { AccessStatus } from "../../api/types";
 import { AsyncContent } from "../../components/AsyncContent";
 import { EmptyState } from "../../components/EmptyState";
 import { Facts } from "../../components/Facts";
+import { Icon, type IconName } from "../../components/Icon";
 import { Ident } from "../../components/Ident";
 import { PageHeader } from "../../components/PageHeader";
 import { PhaseBadge } from "../../components/PhaseBadge";
@@ -30,13 +31,15 @@ export function OverviewPage(_props: PageProps<"overview">) {
       <PageHeader
         title={t("screen.overview")}
         screen="SC-01"
+        icon="home"
+        description={t("app.readOnlyNote")}
         actions={
           <button type="button" className="secondary" onClick={inventory.reload}>
+            <Icon name="refresh" />
             {t("app.refresh")}
           </button>
         }
       />
-      <p className="note">{t("app.readOnlyNote")}</p>
       <AccessSummary access={access} />
       <AsyncContent
         state={inventory}
@@ -53,8 +56,13 @@ function AccessSummary({ access }: { access: AccessStatus }) {
   const { t } = useI18n();
   const id = useId();
   return (
-    <section className={styles.section} aria-labelledby={id}>
-      <h2 id={id}>{t("access.title")}</h2>
+    <section className="card" aria-labelledby={id}>
+      <div className="card__header">
+        <div className="section__header">
+          <Icon name="shield" />
+          <h2 id={id}>{t("access.title")}</h2>
+        </div>
+      </div>
       <Facts
         items={[
           [t("access.profile"), <code>{access.accessProfile}</code>],
@@ -77,14 +85,17 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
   const empty = summary.servers.total === 0 && summary.clusters.total === 0;
 
   return (
-    <section className={styles.section} aria-labelledby={id}>
-      <h2 id={id}>{t("overview.inventoryOf", { name: inventory.org.metadata.name })}</h2>
+    <section className="section" aria-labelledby={id}>
+      <div className="section__header">
+        <Icon name="folder" />
+        <h2 id={id}>{t("overview.inventoryOf", { name: inventory.org.metadata.name })}</h2>
+      </div>
       {empty ? (
         <EmptyState command="codename server add">{t("overview.emptyInventory")}</EmptyState>
       ) : (
         <>
           <ul className={styles.stats}>
-            <Stat label={t("overview.servers")}>
+            <Stat icon="server" label={t("overview.servers")}>
               <Link to={{ name: "servers", params: { org: orgId } }}>
                 {t("overview.readyOfTotal", {
                   ready: formatNumber(summary.servers.ready),
@@ -97,7 +108,7 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
                 </span>
               ) : null}
             </Stat>
-            <Stat label={t("overview.clusters")}>
+            <Stat icon="cluster" label={t("overview.clusters")}>
               {t("overview.readyOfTotal", {
                 ready: formatNumber(summary.clusters.ready),
                 total: formatNumber(summary.clusters.total),
@@ -108,8 +119,8 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
                 </span>
               ) : null}
             </Stat>
-            <Stat label={t("overview.workloadReady")}>{formatNumber(summary.servers.workloadReady)}</Stat>
-            <Stat label={t("overview.lastSeen")}>
+            <Stat icon="check" label={t("overview.workloadReady")}>{formatNumber(summary.servers.workloadReady)}</Stat>
+            <Stat icon="activity" label={t("overview.lastSeen")}>
               <Time value={summary.lastSeenAt} />
             </Stat>
           </ul>
@@ -117,7 +128,9 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
             <p className="note">{t("app.partialCount", { count: formatNumber(summary.counted) })}</p>
           )}
           {summary.servers.workloadReady > 0 ? (
-            <EmptyState command="codename app deploy">{t("overview.nextDeploy")}</EmptyState>
+            <EmptyState icon="terminal" command="codename app deploy">
+              {t("overview.nextDeploy")}
+            </EmptyState>
           ) : (
             <p className="note">{t("overview.noWorkload")}</p>
           )}
@@ -128,10 +141,13 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
   );
 }
 
-function Stat({ label, children }: { label: string; children: ReactNode }) {
+function Stat({ icon, label, children }: { icon: IconName; label: string; children: ReactNode }) {
   return (
     <li className={styles.stat}>
-      <span className={styles.statLabel}>{label}</span>
+      <span className={styles.statLabel}>
+        {label}
+        <Icon name={icon} />
+      </span>
       <span className={styles.statValue}>{children}</span>
     </li>
   );
@@ -140,7 +156,7 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
 function AttentionTable({ orgId, items }: { orgId: string; items: readonly AttentionItem[] }) {
   const { t } = useI18n();
   const id = useId();
-  if (items.length === 0) return <p>{t("overview.noAttention")}</p>;
+  if (items.length === 0) return <p className="note">{t("overview.noAttention")}</p>;
   return (
     <div className="table-wrap" role="region" aria-labelledby={id} tabIndex={0}>
       <table>
@@ -158,15 +174,16 @@ function AttentionTable({ orgId, items }: { orgId: string; items: readonly Atten
         <tbody>
           {items.map((item) => (
             <tr key={`${item.kind}:${item.uid}`}>
-              <td>{item.name}</td>
+              <td className={styles.name}>{item.name}</td>
               <td>{item.kind === "server" ? t("overview.kindServer") : t("overview.kindCluster")}</td>
               <td>
                 <PhaseBadge phase={item.phase} />
               </td>
               <td>
                 {item.condition ? (
-                  <span title={item.condition.message}>
-                    <code>{item.condition.type}</code> <code>{item.condition.reason}</code>
+                  <span className={styles.condition} title={item.condition.message}>
+                    <code>{item.condition.type}</code>
+                    <span>{item.condition.message ?? item.condition.reason}</span>
                   </span>
                 ) : (
                   "—"

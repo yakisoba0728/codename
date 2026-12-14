@@ -11,6 +11,7 @@ export function ExposureIndicator({ access }: { access: AccessStatus }) {
   const exposed = access.publicExposure;
   return (
     <p className={`exposure ${exposed ? "exposure--public" : "exposure--private"}`} data-public={exposed}>
+      <span className="exposure__dot" aria-hidden="true" />
       <span className="visually-hidden">{t("exposure.label")}: </span>
       <strong>{exposed ? t("exposure.public") : t("exposure.private")}</strong> <code>{access.accessProfile}</code>
     </p>

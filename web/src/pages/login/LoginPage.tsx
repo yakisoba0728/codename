@@ -3,7 +3,7 @@ import type { ApiClient } from "../../api/client";
 import type { Schemas } from "../../api/types";
 import { finishLogin, startLogin } from "../../app/auth";
 import { ImeSafeForm } from "../../components/ImeSafeForm";
-import { PageHeader } from "../../components/PageHeader";
+import { BrandMark, Icon } from "../../components/Icon";
 import { ProblemCard } from "../../components/ProblemCard";
 import { useI18n } from "../../i18n/I18nProvider";
 import { Link } from "../../router/Link";
@@ -77,8 +77,12 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
   };
 
   return (
-    <>
-      <PageHeader title={t("screen.login")} />
+    <div className="auth">
+      <div className="auth__head">
+        <BrandMark size={40} />
+        <h1 tabIndex={-1}>{t("login.title")}</h1>
+        <p>{t("login.subtitle")}</p>
+      </div>
       {step.name === "password" ? (
         <ImeSafeForm className="card form" onSubmit={submitPassword} noValidate>
           <div className="field">
@@ -113,10 +117,11 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
         <ImeSafeForm className="card form" onSubmit={submitMfa} noValidate>
           {step.challenge.publicExposure ? (
             <p className="warning" role="note">
+              <Icon name="alert" />
               {t("login.publicWarning")}
             </p>
           ) : null}
-          <p>{t("login.mfaHint")}</p>
+          <p className="note">{t("login.mfaHint")}</p>
           <div className="field">
             <label htmlFor={`${ids}-totp`}>{t("login.totp")}</label>
             <input
@@ -152,10 +157,10 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
         </ImeSafeForm>
       )}
       {error !== undefined ? <ProblemCard error={error} /> : null}
-      {import.meta.env.DEV ? <p className="note">{t("login.devNote")}</p> : null}
-      <p>
+      <div className="auth__links">
         <Link to={{ name: "setup" }}>{t("login.setupLink")}</Link>
-      </p>
-    </>
+        {import.meta.env.DEV ? <p className="note">{t("login.devNote")}</p> : null}
+      </div>
+    </div>
   );
 }

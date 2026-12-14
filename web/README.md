@@ -147,6 +147,11 @@ v0.2 화면과 상태는 다음과 같다.
 
 - **경로 바뀜.** `useApi`가 이전 요청을 취소하고, 늦게 온 응답을 버린다. 페이지는 경로마다 새로 마운트된다.
 - **접근성.** `PageHeader`의 `h1` 하나, 표에는 `caption`과 `th scope="col"`, 상태는 글자와 색을 함께 쓴다(`PhaseBadge`). 폼은 `ImeSafeForm`을 쓴다. 한국어 조합 중 Enter로 제출되지 않는다.
+- **모양.** 디자인 토큰과 공통 부품은 `src/styles/base.css`에 있다. 어두운 테마가 기본이고, 밝은 테마는 시스템 설정이나 상단 전환 버튼을 따른다. 색은 토큰(`--card`, `--border`, `--text-muted`, `--ok` …)만 쓰고 값을 직접 적지 않는다.
+  - 머리: `PageHeader`에 `icon`·`description`·`actions`(새로 고침은 `button.secondary` + `Icon name="refresh"`)를 준다.
+  - 묶음: 정보 묶음은 `section.card`(머리는 `card__header`), 목록 표는 `table-wrap` 안의 `table`, 이름·값 목록은 `Facts`, 숫자 요약은 SC-01의 `stats` 카드를 따른다.
+  - 아이콘: `src/components/Icon.tsx`에서 고른다. 필요한 아이콘은 같은 파일에 24×24 선 아이콘으로 그려 넣는다. 아이콘 패키지는 런타임 의존성이 되므로 쓰지 않는다.
+  - 버튼: 기본(주요 동작), `secondary`(보조), `ghost`(도구 막대), `icon-button`(아이콘만, `visually-hidden` 글자 필수).
 - **시험.** `test/render.tsx`의 `renderPage`에 가짜 API 경로(`"GET /api/v1/…"`)를 주고 로딩·완료·빈 상태·오류(코드 표시와 다시 시도)를 확인한다. 픽스처는 `test/fixtures.ts`의 생성 타입 기반 함수로 만든다.
 
 ### 깨면 안 되는 보안 규칙

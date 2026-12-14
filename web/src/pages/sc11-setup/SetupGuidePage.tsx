@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { AppContext } from "../../app/AppContext";
 import type { PageProps } from "../../app/page";
 import { Command } from "../../components/Command";
 import { PageHeader } from "../../components/PageHeader";
@@ -12,16 +14,15 @@ import { Link } from "../../router/Link";
  */
 export function SetupGuidePage(_props: PageProps<"setup">) {
   const { t } = useI18n();
+  // Signed in, the shell already shows the access state; the sign-in link is for visitors.
+  const signedIn = useContext(AppContext) !== null;
   return (
     <>
-      <PageHeader title={t("screen.setup")} screen="SC-11" />
-      <p>{t("setup.intro")}</p>
+      <PageHeader title={t("screen.setup")} screen="SC-11" icon="book" description={t("setup.intro")} />
       <ol className="steps">
         <li>
           <p>{t("setup.stepInit")}</p>
-          <p>
-            <Command>codename-server init</Command>
-          </p>
+          <Command>codename-server init</Command>
         </li>
         <li>
           <p>{t("setup.stepMfa")}</p>
@@ -34,9 +35,11 @@ export function SetupGuidePage(_props: PageProps<"setup">) {
         </li>
       </ol>
       <p className="note">{t("setup.afterLogin")}</p>
-      <p>
-        <Link to={{ name: "login" }}>{t("setup.signIn")}</Link>
-      </p>
+      {signedIn ? null : (
+        <p>
+          <Link to={{ name: "login" }}>{t("setup.signIn")}</Link>
+        </p>
+      )}
     </>
   );
 }

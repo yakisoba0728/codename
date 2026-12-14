@@ -1,7 +1,8 @@
 import type { AccessStatus } from "../api/types";
+import { Icon } from "../components/Icon";
 import { useI18n } from "../i18n/I18nProvider";
 
-/** Instance-wide alerts go in a banner under the header (final/05 §8.2). */
+/** Instance-wide alerts go in a banner under the top bar (final/05 §8.2). */
 export function InstanceAlerts({ access }: { access: AccessStatus }) {
   const { t } = useI18n();
   const alerts: string[] = [];
@@ -15,7 +16,10 @@ export function InstanceAlerts({ access }: { access: AccessStatus }) {
   return (
     <ul className="instance-alerts">
       {alerts.map((text) => (
-        <li key={text}>{text}</li>
+        <li key={text}>
+          <Icon name="alert" />
+          {text}
+        </li>
       ))}
     </ul>
   );

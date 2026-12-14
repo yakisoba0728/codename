@@ -11,6 +11,9 @@ const ko = {
   "app.retry": "다시 시도",
   "app.switchLanguage": "English",
   "app.signOut": "로그아웃",
+  "app.account": "관리자 세션",
+  "app.themeLight": "밝은 테마로 전환",
+  "app.themeDark": "어두운 테마로 전환",
   "app.organization": "조직",
   "app.breadcrumb": "현재 위치",
   "app.mainNav": "주 메뉴",
@@ -25,6 +28,8 @@ const ko = {
   "nav.infrastructure": "인프라",
   "nav.operations": "운영",
   "nav.setup": "설치 안내",
+  "nav.groupHome": "홈",
+  "nav.groupHelp": "도움말",
 
   "screen.overview": "개요·인벤토리",
   "screen.login": "로그인",
@@ -96,6 +101,8 @@ const ko = {
   "problem.unknown": "알 수 없는 오류가 발생했습니다.",
 
   "login.account": "계정",
+  "login.title": "Codename에 로그인",
+  "login.subtitle": "관리자 계정과 MFA로 로그인합니다.",
   "login.password": "비밀번호",
   "login.continue": "계속",
   "login.totp": "TOTP 코드",
@@ -117,6 +124,7 @@ const ko = {
   "setup.signIn": "로그인으로 이동",
 
   "stub.notImplemented": "이 화면은 아직 구현하지 않았습니다.",
+  "stub.title": "준비 중인 화면",
   "stub.spec": "명세",
   "stub.operations": "부를 작업",
 
@@ -134,6 +142,9 @@ const en: Record<MessageKey, string> = {
   "app.retry": "Try again",
   "app.switchLanguage": "한국어",
   "app.signOut": "Sign out",
+  "app.account": "Admin session",
+  "app.themeLight": "Switch to light theme",
+  "app.themeDark": "Switch to dark theme",
   "app.organization": "Organization",
   "app.breadcrumb": "Current location",
   "app.mainNav": "Main navigation",
@@ -148,6 +159,8 @@ const en: Record<MessageKey, string> = {
   "nav.infrastructure": "Infrastructure",
   "nav.operations": "Operations",
   "nav.setup": "Setup guide",
+  "nav.groupHome": "Home",
+  "nav.groupHelp": "Help",
 
   "screen.overview": "Overview and inventory",
   "screen.login": "Sign in",
@@ -219,6 +232,8 @@ const en: Record<MessageKey, string> = {
   "problem.unknown": "An unknown error occurred.",
 
   "login.account": "Account",
+  "login.title": "Sign in to Codename",
+  "login.subtitle": "Use your admin account and MFA.",
   "login.password": "Password",
   "login.continue": "Continue",
   "login.totp": "TOTP code",
@@ -242,6 +257,7 @@ const en: Record<MessageKey, string> = {
   "setup.signIn": "Go to sign in",
 
   "stub.notImplemented": "This screen is not implemented yet.",
+  "stub.title": "Screen in progress",
   "stub.spec": "Specification",
   "stub.operations": "Operations to call",
 
