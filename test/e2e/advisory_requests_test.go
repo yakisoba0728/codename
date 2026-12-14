@@ -254,7 +254,8 @@ func membershipCatalogLacks(t *testing.T) int {
 		t.Fatalf("POST %s must publish %s", accountDeletePath, accountDeleteOperation)
 	}
 	plan := item.Post
-	humanOnly := openapi3.SecurityRequirements{{"HumanBearer": {}}}
+	// Human sessions travel as a bearer token (CLI) or the web session cookie; no automation scheme is listed.
+	humanOnly := openapi3.SecurityRequirements{{"HumanBearer": {}}, {"HumanCookie": {}}}
 	if !reflect.DeepEqual(plan.Security, &humanOnly) || plan.Extensions["x-codename-policy"] != "human-mfa" ||
 		plan.Extensions["x-codename-risk"] != string(model.RiskDestructive) {
 		t.Errorf("%s must remain a human-only destructive plan under the human-mfa policy", action)
