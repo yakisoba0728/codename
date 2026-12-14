@@ -26,6 +26,7 @@ codename plan apply "$PLAN" --if-match "\"$DIGEST\""
 ## 앱 선언
 
 [예제 JSON](examples/application.json)을 작업 디렉터리에 `application.json`으로 복사한다. `groupRef`를 실제 배치 그룹 UID로, `source.image`를 등록된 저장소의 이미지로 바꾼다. 레지스트리가 없다면 먼저 조직에서 `codename registry set`으로 등록한다. 예를 들어 예제 이미지의 원본은 `https://registry.example.test`, 저장소는 `team/hello`다. 예제 도메인은 실제 접속 주소로 바꾼다.
+볼륨·비밀·Git 소스·워커 같은 다른 형태의 선언은 [예제 모음](examples/README.md)에 있다.
 
 ```bash
 codename spec validate --from-stdin -o json < application.json
@@ -67,7 +68,7 @@ codename revision list "$APP" -o json
 codename app logs "$APP" --service web --follow
 ```
 
-예제는 앱만 배포한다. 외부 공개에는 별도 라우트와 DNS 설정이 필요하다. 기존 경로는 `codename route list`와 `codename route show "$ROUTE" -o json`에서 현재 세대의 조정 상태, 마지막 탐침과 인증서 만료일을 확인한다. 라우트 반영 직후에는 다음 탐침까지 만료일이 비어 있을 수 있다.
+예제는 앱만 배포한다. 외부 공개에는 별도 라우트와 DNS 설정이 필요하며 [도메인·라우트·HTTPS 연결](domains.md)에서 안내한다. 기존 경로는 `codename route list`와 `codename route show "$ROUTE" -o json`에서 현재 세대의 조정 상태, 마지막 탐침과 인증서 만료일을 확인한다. 라우트 반영 직후에는 다음 탐침까지 만료일이 비어 있을 수 있다.
 
 두 번째 배포 뒤 이전 버전으로 복귀할 때는 해당 앱의 이전 성공 릴리스에서 `spec.placementRefs`의 대상 UID와 `spec.revisionRef`를 각각 `PLACEMENT`와 `REVISION`으로 지정한다. 여러 배치가 있으면 실제로 복귀할 배치를 한 번에 하나씩 확인한다.
 

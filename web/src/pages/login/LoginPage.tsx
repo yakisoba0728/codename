@@ -1,7 +1,7 @@
 import { BookOpen, ShieldAlert } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import type { ApiClient } from "@/api/client";
-import type { Schemas } from "@/api/types";
+import type { MFAChallenge, MFAInput } from "@/api/types";
 import { finishLogin, startLogin } from "@/app/auth";
 import { BrandMark } from "@/components/BrandMark";
 import { ImeSafeForm } from "@/components/ImeSafeForm";
@@ -23,7 +23,7 @@ interface Props {
   onSignedIn: () => void;
 }
 
-type Step = { name: "password" } | { name: "mfa"; challenge: Schemas["MFAChallenge"] };
+type Step = { name: "password" } | { name: "mfa"; challenge: MFAChallenge };
 
 /**
  * Password, then TOTP or recovery code (startLogin → finishLogin), laid out
@@ -64,7 +64,7 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
     setError(undefined);
     const code = totp.trim();
     const recovery = recoveryCode.trim();
-    const input: Schemas["MFAInput"] = code
+    const input: MFAInput = code
       ? { challengeToken: step.challenge.challengeToken, totp: code }
       : { challengeToken: step.challenge.challengeToken, recoveryCode: recovery };
     try {

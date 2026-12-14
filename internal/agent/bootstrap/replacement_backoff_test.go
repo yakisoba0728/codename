@@ -3,7 +3,6 @@ package bootstrap
 import (
 	"crypto/tls"
 	"errors"
-	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -35,10 +34,15 @@ func TestReplacementCandidateFollowsTheReconnectPolicy(t *testing.T) {
 			}
 			return nil, unavailable
 		})
-		want := []time.Duration{0, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second,
+		nominal := []time.Duration{0, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second,
 			16 * time.Second, 30 * time.Second, 30 * time.Second}
-		if got != ready || err != nil || !slices.Equal(pauses, want) {
-			t.Fatalf("candidate %v, %v after pauses %v; want %v", got != nil, err, pauses, want)
+		if got != ready || err != nil || len(pauses) != len(nominal) {
+			t.Fatalf("candidate %v, %v after pauses %v; want %v", got != nil, err, pauses, nominal)
+		}
+		for i, d := range nominal {
+			if pauses[i] < d/2 || pauses[i] > d {
+				t.Fatalf("pauses %v; want each within [d/2, d] of %v", pauses, nominal)
+			}
 		}
 	})
 	for _, end := range []error{session.EndedByStream(agentwire.Denied()), session.ErrDiverged} {

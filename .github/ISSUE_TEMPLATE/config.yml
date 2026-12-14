@@ -1,0 +1,10 @@
+blank_issues_enabled: false
+contact_links:
+  # TODO(owner): once GitHub private vulnerability reporting is enabled, link
+  # /security/advisories/new here; once Discussions are enabled, add a Q&A link.
+  - name: Report a security vulnerability
+    url: https://github.com/yakisoba0728/codename/blob/main/SECURITY.md
+    about: Never post vulnerability details in a public issue. See SECURITY.md for how to report.
+  - name: Support options
+    url: https://github.com/yakisoba0728/codename/blob/main/SUPPORT.md
+    about: Where to get help, and what to run before you ask.

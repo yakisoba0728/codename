@@ -39,3 +39,51 @@ CPU 분자에서 idle, iowait, steal은 제외한다. guest와 guest_nice는 이
 2. 연결 중인데 `metrics`가 없으면 양쪽 버전의 기능 협상, 시계 동기화, 에이전트가 보는 proc 및 루트 마운트를 확인한다. 조회 시점에 수집 후 30초 이상 지난 표본은 생략한다. 수집 시각이 하트비트 수신 시각보다 5초를 초과해 앞서면 시간이 지나도 해당 하트비트의 표본을 표시하지 않는다. 일부 항목을 읽지 못하면 그 필드만 생략한다. 실제로 측정한 0은 그대로 표시한다.
 3. 최신 표본 하나만 에이전트 체크포인트에 보관한다. 이전 세션 자료, 뒤늦게 도착한 낮은 순번, 마지막 하트비트와 수신 시각이 다른 자료는 현재값으로 쓰지 않는다. 표본이 없는 하트비트가 오면 이전 값을 지운다. 재접속 후 CPU는 새로 두 번 측정해야 한다.
 4. 업그레이드할 때는 `server_metrics` 마이그레이션을 먼저 적용한 뒤 signer와 게이트웨이, API, 에이전트 순서로 갱신한다. 신구 제어면이 섞인 동안에는 에이전트 갱신을 미룬다. 구버전 에이전트는 기존 하트비트로 연결 상태만 제공할 수 있다. 이관 전 백업은 해당 백업의 스키마를 지원하는 버전으로 먼저 복원한다. 시험용 Down은 관측 열을 삭제하므로 운영 복귀에는 사용하지 않는다.
+
+## 운영 메트릭
+
+제어면 역할(`gateway`, `worker`, `signer`, `api`)은 Prometheus 텍스트 형식(0.0.4)의 `/metrics`를 운영자 전용 경로로 노출할 수 있습니다. 기본값은 꺼짐이며, 역할 설정 파일(`/etc/codename/<역할>/server.json`)에 `MetricsAddress`를 지정한 역할에서만 수신을 시작합니다. `api` 역할은 설정 파일 대신 환경 변수 `CODENAME_METRICS_ADDRESS`로 같은 값을 받습니다. 내장 시계열 저장소는 없으므로 수집과 보관은 운영자의 Prometheus가 맡습니다.
+
+```json
+{
+  "Installation": "<설치 UUID>",
+  "DatabaseDSNFile": "/etc/codename/worker/worker.dsn",
+  "MetricsAddress": "127.0.0.1:9466"
+}
+```
+
+- 주소는 `IP:포트` 형식의 리터럴이어야 하며 루프백(`127.0.0.1`, `[::1]`)만 허용합니다. `0.0.0.0`, 사설·공인 주소, `localhost` 같은 호스트 이름이면 역할이 시작되지 않고 설정 오류로 종료합니다.
+- 역할마다 포트를 따로 지정합니다. 예시는 gateway `9465`, worker `9466`, signer `9467`, api `9468`입니다.
+- 이 경로를 관리 화면이나 앱 공개 경로로 전달하지 않습니다. 다른 호스트의 Prometheus가 읽어야 하면 SSH 터널이나 전용 계측망을 사용합니다.
+- `GET`과 `HEAD`만 `/metrics`에서 응답하며 다른 경로는 404, 다른 메서드는 405입니다. 응답에는 조직·프로젝트·앱 이름, 비밀, 접속 문자열, 파일 경로가 들어가지 않습니다.
+
+```console
+$ curl -s http://127.0.0.1:9466/metrics
+# HELP codename_build_info Build information for this control-plane role.
+# TYPE codename_build_info gauge
+codename_build_info{go_version="go1.27.5",revision="0123abc…",role="worker"} 1
+```
+
+| 지표 | 의미 |
+| --- | --- |
+| `codename_build_info{role,go_version,revision}` | 항상 1입니다. 빌드에 커밋 정보가 없으면 `revision`은 `unknown`입니다. |
+| `codename_process_start_time_seconds` | 프로세스 시작 시각(Unix 초)입니다. 재시작 감지에 사용합니다. |
+| `go_goroutines` | 현재 고루틴 수입니다. |
+| `go_memstats_heap_alloc_bytes` | 사용 중인 힙 바이트입니다. |
+| `codename_database_up` | 역할 자신의 데이터베이스 풀이 1초 안에 ping에 응답하면 1, 아니면 0입니다. 결과는 5초 동안 재사용하므로 잦은 수집이 풀에 부담을 주지 않습니다. 풀을 열기 전이나 데이터베이스 재연결 중에는 0입니다. |
+
+지표를 읽지 못하는 것(수집 실패)은 역할이 정상인지와 별개로 봅니다. Prometheus의 `up{job="codename-worker"} == 0`은 수집 실패이며, 역할 상태는 서비스 관리자와 서버 목록의 `status.phase`로 확인합니다.
+
+```yaml
+scrape_configs:
+  - job_name: codename-gateway
+    static_configs: [{ targets: ["127.0.0.1:9465"] }]
+  - job_name: codename-worker
+    static_configs: [{ targets: ["127.0.0.1:9466"] }]
+  - job_name: codename-signer
+    static_configs: [{ targets: ["127.0.0.1:9467"] }]
+  - job_name: codename-api
+    static_configs: [{ targets: ["127.0.0.1:9468"] }]
+```
+
+환경 변수로 시작하는 경로 방식의 gateway·signer와 설치 도구가 만드는 역할 설정에는 아직 `MetricsAddress`가 없습니다.

@@ -2,15 +2,69 @@ package rest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 )
 
-func TestFirstDeploymentDocument(t *testing.T) {
+const exampleGlob = "../../../docs/examples/*.json"
+
+// checkExample runs a published example through the validators and the request contract of every spec action.
+func checkExample(api *advisoryAPI, raw []byte) error {
+	var input server.SpecInput
+	if err := json.Unmarshal(raw, &input); err != nil {
+		return err
+	}
+	docs, _, issues := reviewSpecInput(documentsPointer("validateSpec"), input.Documents)
+	if len(issues) != 0 {
+		return fmt.Errorf("rejected fields: %+v", issues)
+	}
+	base := make(map[string]int, len(docs))
+	for _, doc := range docs {
+		base[doc.key()] = 0
+	}
+	for _, action := range []string{"validateSpec", "diffSpec", "planSpecApply"} {
+		api.calls = nil
+		op, _ := api.operation(action)
+		body := map[string]any{"documents": input.Documents}
+		if action == "planSpecApply" {
+			body["baseGenerations"] = base
+		}
+		if status, code := api.send(op.method, advisoryPath(op.path, nil), body); status != http.StatusNotFound || code != errcode.RES001 || len(api.calls) != 1 {
+			return fmt.Errorf("%s did not reach authorization: %d %s", action, status, string(code))
+		}
+	}
+	return nil
+}
+
+func TestExampleDocuments(t *testing.T) {
+	files, err := filepath.Glob(exampleGlob)
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no examples found: %v", err)
+	}
+	api := newAdvisoryAPI(t)
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			api.t = t
+			if err := checkExample(api, raw); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// The first deployment guide creates this application by key with base generation 0.
+func TestFirstDeploymentDocumentKey(t *testing.T) {
 	raw, err := os.ReadFile("../../../docs/examples/application.json")
 	if err != nil {
 		t.Fatal(err)
@@ -19,25 +73,37 @@ func TestFirstDeploymentDocument(t *testing.T) {
 	if err := json.Unmarshal(raw, &input); err != nil {
 		t.Fatal(err)
 	}
-	docs, _, issues := reviewSpecInput(documentsPointer("validateSpec"), input.Documents)
-	if issues == nil {
-		t.Fatal("validateSpec must encode errors as an empty array on success")
+	docs, _, _ := reviewSpecInput(documentsPointer("validateSpec"), input.Documents)
+	if len(docs) != 1 || docs[0].key() != "Application/hello" {
+		t.Fatalf("first deployment example must match its creation key: %+v", docs)
 	}
-	if len(issues) != 0 || len(docs) != 1 || docs[0].key() != "Application/hello" {
-		t.Fatalf("first deployment example must match its creation key: %+v", issues)
+}
+
+func TestExampleDocumentsRejectInvalid(t *testing.T) {
+	raw, err := os.ReadFile("../../../docs/examples/static-site.json")
+	if err != nil {
+		t.Fatal(err)
 	}
 	api := newAdvisoryAPI(t)
-	for _, action := range []string{"validateSpec", "diffSpec", "planSpecApply"} {
-		api.calls = nil
-		op, _ := api.operation(action)
-		body := map[string]any{"documents": input.Documents}
-		if action == "planSpecApply" {
-			body["baseGenerations"] = map[string]int{"Application/hello": 0}
-		}
-		status, code := api.send(op.method, advisoryPath(op.path, nil), body)
-		if status != http.StatusNotFound || code != errcode.RES001 || len(api.calls) != 1 {
-			t.Fatalf("%s: example did not reach authorization: %d %s", action, status, code)
-		}
+	if err := checkExample(api, raw); err != nil {
+		t.Fatalf("control example must pass: %v", err)
+	}
+	for _, tc := range []struct{ name, from, to string }{
+		{"unknown field", `"availability": "replicated"`, `"availability": "replicated", "replicaz": 2`},
+		{"dotted service name", `"web": {`, `"web.v1": {`},
+		{"bad placement service", `"service": "web"`, `"service": "missing"`},
+		{"short image name", `"image": "registry.example.test/team/static-site:1.0.0"`, `"image": "static-site"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			broken := strings.Replace(string(raw), tc.from, tc.to, 1)
+			if broken == string(raw) {
+				t.Fatalf("mutation %q did not apply", tc.from)
+			}
+			api.t = t
+			if err := checkExample(api, []byte(broken)); err == nil {
+				t.Fatal("invalid example was accepted")
+			}
+		})
 	}
 }
 

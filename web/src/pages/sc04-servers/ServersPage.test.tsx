@@ -60,6 +60,8 @@ describe("SC-04 server and cluster list", () => {
     const page = await render({ [SERVERS]: json({ items: [] }), [CLUSTERS]: json({ items: [] }) });
     expect(page.text()).toContain("연결된 서버나 클러스터가 없습니다");
     expect(page.text()).toContain("codename server add");
+    expect(page.container.querySelector("summary")?.textContent).toBe("server.json 예시");
+    expect(page.text()).toContain('"provider": "byo"');
     expect(page.container.querySelector("table")).toBeNull();
   });
 
@@ -72,7 +74,7 @@ describe("SC-04 server and cluster list", () => {
   it("shows the error code and retries", async () => {
     let fail = true;
     const page = await render({
-      [SERVERS]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다") : json({ items: [] })),
+      [SERVERS]: () => (fail ? problem(503, "E-SYS-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json({ items: [] })),
       [CLUSTERS]: json({ items: [] }),
     });
     const alert = page.container.querySelector('[role="alert"]');

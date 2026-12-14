@@ -9,6 +9,7 @@ import {
   CircleCheck,
   Clock,
   LayoutDashboard,
+  ListChecks,
   Server,
   ServerCog,
   ServerOff,
@@ -27,8 +28,10 @@ import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
+import { Loading } from "@/components/Loading";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
+import { ProblemCard } from "@/components/ProblemCard";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section } from "@/components/Section";
 import { RowLink, TextLink } from "@/components/TextLink";
@@ -39,9 +42,12 @@ import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/comp
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli } from "@/lib/cli";
+import { cli, serverAddBody } from "@/lib/cli";
 import { cn } from "@/lib/utils";
-import { loadInventory, summarize, type AttentionItem, type OrgInventory } from "./inventory";
+import { Link } from "@/router/Link";
+import { filterQuery } from "../sc05-operations/operations";
+import { OperationTable } from "../sc05-operations/OperationTable";
+import { loadActivity, loadInventory, summarize, type AttentionItem, type OperationActivity, type OrgInventory } from "./inventory";
 
 export function OverviewPage(_props: PageProps<"overview">) {
   const { client, orgs, access } = useAppContext();
@@ -109,7 +115,11 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
         </h2>
       </div>
       {empty ? (
-        <EmptyState icon={ServerOff} command={cli.serverAdd({ org: orgId })}>
+        <EmptyState
+          icon={ServerOff}
+          command={cli.serverAdd({ org: orgId })}
+          example={{ file: "server.json", body: serverAddBody() }}
+        >
           {t("overview.emptyInventory")}
         </EmptyState>
       ) : (
@@ -157,9 +167,59 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
             <NextStep icon={ServerCog}>{t("overview.noWorkload")}</NextStep>
           )}
           <AttentionTable orgId={orgId} items={summary.attention} />
+          <RecentOperations orgId={orgId} />
         </>
       )}
     </section>
+  );
+}
+
+/** Recent operations of one organization; its own request, so a failure leaves the inventory alone. */
+function RecentOperations({ orgId }: { orgId: string }) {
+  const { client } = useAppContext();
+  const { t } = useI18n();
+  const activity = useApi((signal) => loadActivity(client, orgId, signal), [client, orgId]);
+  if (activity.status === "loading") return <Loading />;
+  if (activity.status === "error") {
+    return (
+      <Section icon={ListChecks} title={t("overview.recentTitle")} level={3}>
+        <ProblemCard error={activity.error} onRetry={activity.reload} />
+      </Section>
+    );
+  }
+  if (activity.data.recent.length === 0) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <ListChecks className="size-4" />
+        {t("overview.noRecent")}
+      </p>
+    );
+  }
+  return (
+    <OperationTable
+      compact
+      items={activity.data.recent}
+      title={t("overview.recentTitle")}
+      description={t("overview.recentHint")}
+      aside={<RecentAside orgId={orgId} activity={activity.data} />}
+    />
+  );
+}
+
+function RecentAside({ orgId, activity }: { orgId: string; activity: OperationActivity }) {
+  const { t, formatNumber } = useI18n();
+  const count = activity.failingMore ? `${formatNumber(activity.failing)}+` : formatNumber(activity.failing);
+  return (
+    <>
+      {activity.failing > 0 ? (
+        <Link to={{ name: "operations", query: filterQuery({ org: orgId, app: undefined, group: "attention" }) }}>
+          <ToneBadge tone="bad">{t("overview.failingCount", { count })}</ToneBadge>
+        </Link>
+      ) : null}
+      <TextLink to={{ name: "operations", query: { org: orgId } }} className="text-sm">
+        {t("overview.allOperations")}
+      </TextLink>
+    </>
   );
 }
 

@@ -1,15 +1,16 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
+import { track } from "../../test/roots";
 import { ImeSafeForm } from "./ImeSafeForm";
 
 async function renderForm(onSubmit: () => void) {
   const container = document.createElement("div");
   document.body.append(container);
   await act(async () =>
-    createRoot(container).render(
+    track(createRoot(container)).render(
       <ImeSafeForm onSubmit={onSubmit}>
-        <input name="q" />
+        <input name="q" aria-label="q" />
       </ImeSafeForm>,
     ),
   );

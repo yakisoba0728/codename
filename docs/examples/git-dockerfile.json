@@ -1,0 +1,39 @@
+{
+  "documents": [
+    {
+      "apiVersion": "codename.example/v1alpha1",
+      "kind": "Application",
+      "metadata": {"name": "git-web"},
+      "spec": {
+        "source": {
+          "git": {
+            "url": "https://git.example.test/team/web",
+            "ref": "main",
+            "context": ".",
+            "sourceRef": "00000000-0000-4000-8000-000000000006"
+          }
+        },
+        "build": {
+          "strategy": "dockerfile",
+          "dockerfile": "Dockerfile",
+          "registryRef": "00000000-0000-4000-8000-000000000007"
+        },
+        "services": {
+          "web": {
+            "type": "web",
+            "availability": "replicated",
+            "ports": [{"name": "http", "port": 8080, "protocol": "http"}]
+          }
+        },
+        "placements": [
+          {
+            "name": "default",
+            "service": "web",
+            "groupRef": "00000000-0000-4000-8000-000000000001",
+            "replicas": 1
+          }
+        ]
+      }
+    }
+  ]
+}

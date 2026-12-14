@@ -45,6 +45,8 @@ type productConfig struct {
 	WorkerSocket, GatewaySocket               cpipc.Endpoint
 	EdgeRelay                                 *cpipc.Endpoint
 	EnrollmentLookupSocket                    cpipc.Endpoint
+	// MetricsAddress optionally serves operator /metrics on a loopback address.
+	MetricsAddress string
 }
 
 func runProductRole(ctx context.Context, role, configPath string) error {
@@ -57,6 +59,11 @@ func runProductRole(ctx context.Context, role, configPath string) error {
 		roleConfig.DatabaseDSNFile == "" {
 		return errProductConfig
 	}
+	metrics, err := startOperatorMetrics(ctx, role, roleConfig.MetricsAddress)
+	if err != nil {
+		return err
+	}
+	defer metrics.Close()
 	rawDSN, err := config.ReadPrivate(roleConfig.DatabaseDSNFile)
 	if err != nil {
 		return errProductConfig
@@ -65,22 +72,22 @@ func runProductRole(ctx context.Context, role, configPath string) error {
 	dsn := strings.TrimSpace(string(rawDSN))
 	switch role {
 	case "worker":
-		return roleConfig.runWorker(ctx, dsn)
+		return roleConfig.runWorker(ctx, dsn, metrics)
 	case "gateway":
-		return roleConfig.runGateway(ctx, dsn)
+		return roleConfig.runGateway(ctx, dsn, metrics)
 	case "signer":
-		return roleConfig.runSigner(ctx, dsn)
+		return roleConfig.runSigner(ctx, dsn, metrics)
 	default:
 		return errProductConfig
 	}
 }
 
-func (c productConfig) runWorker(ctx context.Context, dsn string) error {
+func (c productConfig) runWorker(ctx context.Context, dsn string, metrics *operatorMetrics) error {
 	if _, err := readWorkerSecretKeys(); errors.Is(err, errSecretKeyPermissions) {
 		return err
 	}
 	for delay := time.Second; ; delay = min(2*delay, 8*time.Second) {
-		err := c.workerSession(ctx, dsn)
+		err := c.workerSession(ctx, dsn, metrics)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -98,14 +105,14 @@ func (c productConfig) runWorker(ctx context.Context, dsn string) error {
 	}
 }
 
-func (c productConfig) workerSession(ctx context.Context, dsn string) error {
+func (c productConfig) workerSession(ctx context.Context, dsn string, metrics *operatorMetrics) error {
 	config, role, err := c.configuredProductWorker(dsn)
 	if err != nil {
 		return err
 	}
 	deps := WorkerDependencies{
 		Dispatch: dockerDispatch(c.Installation, c.WorkerPrincipal), productGitHub: c.GitHub,
-		productRollouts: c.ReleaseRollouts, productWorker: &role,
+		productRollouts: c.ReleaseRollouts, productWorker: &role, observeDatabase: metrics.observeDatabase,
 	}
 	if c.RegistryGC != nil {
 		credential, err := c.RegistryGC.configure(&deps)
@@ -117,7 +124,7 @@ func (c productConfig) workerSession(ctx context.Context, dsn string) error {
 	return RunWorker(ctx, config, deps)
 }
 
-func (c productConfig) runGateway(ctx context.Context, dsn string) error {
+func (c productConfig) runGateway(ctx context.Context, dsn string, metrics *operatorMetrics) error {
 	client, err := cpipc.NewSessionClient(c.GatewaySocket)
 	if err != nil {
 		return err
@@ -148,7 +155,8 @@ func (c productConfig) runGateway(ctx context.Context, dsn string) error {
 	service, err := StartGateway(ctx, GatewayConfig{
 		DatabaseDSN: dsn, Installation: c.Installation, ListenAddress: c.Listen, TLS: tlsCertificate, ClientCA: pool, EdgeSocket: c.EdgeRelay,
 		Compatibility: compatibility, Actions: actions, ClusterActions: agentwire.KubernetesActions(), LogSocket: logs,
-	}, GatewayDependencies{Authority: sessions, Relay: sessions, Renewal: sessions, Rotation: sessions, Quarantine: client})
+	}, GatewayDependencies{Authority: sessions, Relay: sessions, Renewal: sessions, Rotation: sessions, Quarantine: client,
+		observeDatabase: metrics.observeDatabase})
 	if err != nil {
 		return err
 	}
@@ -176,7 +184,7 @@ func loadGatewayTLS(certPath, keyPath string) (tls.Certificate, error) {
 	return tls.X509KeyPair(certificate, key)
 }
 
-func (c productConfig) runSigner(ctx context.Context, dsn string) error {
+func (c productConfig) runSigner(ctx context.Context, dsn string, metrics *operatorMetrics) error {
 	if c.SigningKeyID == "" {
 		return errProductConfig
 	}
@@ -193,6 +201,7 @@ func (c productConfig) runSigner(ctx context.Context, dsn string) error {
 		return err
 	}
 	defer store.Close()
+	metrics.observeDatabase(store)
 	ca, replacement, err := c.nodeIssuer(root.Raw)
 	if err != nil {
 		return err

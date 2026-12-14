@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
@@ -44,9 +45,30 @@ func (s *session) streamLogs(ctx context.Context, api client.ClientInterface, in
 		if err != nil {
 			return reply{}, executionError(err)
 		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		return streamReply(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, response.Header.Get("Retry-After"), guard)
 	})
 	return err
+}
+
+// statusTooManyRequests is HTTP 429; this package may not import net/http.
+const statusTooManyRequests = 429
+
+// streamReply turns an over-cap open (429 before any stream header) into a
+// stream-cap failure that names Retry-After. It never retries.
+func streamReply(out reply, retryAfter string, guard protector) (reply, error) {
+	if out.status != statusTooManyRequests {
+		return out, nil
+	}
+	defer func() { _ = out.body.Close() }()
+	err := readProblem(out, guard)
+	var problem *failure
+	if errors.As(err, &problem) && problem.code == errcode.AUTH004 {
+		problem.text = "problem.stream-cap"
+		if seconds, convErr := strconv.ParseUint(retryAfter, 10, 31); convErr == nil {
+			problem.retryAfter = int(seconds)
+		}
+	}
+	return reply{}, err
 }
 
 func (s *session) streamPages(ctx context.Context, cursor *string, guard protector, mode streamMode, open func(*string) (reply, error)) (streamResult, error) {
@@ -265,10 +287,14 @@ func (s *session) waitForOperation(ctx context.Context, api, streamAPI client.Cl
 }
 
 func (s *session) track(ctx context.Context, api, streamAPI client.ClientInterface, id client.UID, params client.StreamOperationParams, guard protector, emit bool) ([]byte, error) {
+	progress := io.Discard
+	if !emit {
+		progress = s.newProgress(id)
+	}
 	streamComplete := false
 	for {
 		if !streamComplete {
-			result, err := s.readProgress(ctx, streamAPI, id, params, guard, emit)
+			result, err := s.readProgress(ctx, streamAPI, id, params, guard, emit, progress)
 			if err != nil {
 				return nil, operationError(err, id)
 			}
@@ -290,10 +316,10 @@ func (s *session) track(ctx context.Context, api, streamAPI client.ClientInterfa
 	}
 }
 
-func (s *session) readProgress(ctx context.Context, api client.ClientInterface, id client.UID, params client.StreamOperationParams, guard protector, emit bool) (streamResult, error) {
+func (s *session) readProgress(ctx context.Context, api client.ClientInterface, id client.UID, params client.StreamOperationParams, guard protector, emit bool, progress io.Writer) (streamResult, error) {
 	sink := *s
 	if !emit {
-		sink.Stdout = io.Discard
+		sink.Stdout = progress
 	}
 	mode := streamMode{operation: id, follow: emit}
 	result, err := sink.streamPages(ctx, params.Cursor, guard, mode, func(cursor *string) (reply, error) {
@@ -302,7 +328,7 @@ func (s *session) readProgress(ctx context.Context, api client.ClientInterface, 
 		if err != nil {
 			return reply{}, executionError(err)
 		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		return streamReply(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, response.Header.Get("Retry-After"), guard)
 	})
 	if emit {
 		s.streamStarted = sink.streamStarted

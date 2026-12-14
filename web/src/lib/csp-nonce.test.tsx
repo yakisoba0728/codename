@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vitest";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { track, untrack } from "../../test/roots";
 import { adoptScriptNonce } from "./csp-nonce";
 
 // get-nonce keeps the nonce in module state, so the cases run in this order.
@@ -19,7 +20,7 @@ describe("CSP nonce for the Radix scroll lock (ruling R-2, amended 2026-12-14)",
 
     const container = document.createElement("div");
     document.body.append(container);
-    const root = createRoot(container);
+    const root = track(createRoot(container));
     await act(async () =>
       root.render(
         <Sheet open>
@@ -35,6 +36,7 @@ describe("CSP nonce for the Radix scroll lock (ruling R-2, amended 2026-12-14)",
     expect(styles.length).toBeGreaterThan(0);
     for (const style of styles) expect(style.getAttribute("nonce")).toBe("c2VydmVyLW5vbmNl");
 
+    untrack(root);
     await act(async () => root.unmount());
     expect(document.querySelectorAll("style")).toHaveLength(0);
     script.remove();

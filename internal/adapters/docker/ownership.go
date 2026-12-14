@@ -76,8 +76,8 @@ func containerLabels(input runtime.ResolvedPlacement) map[string]string {
 }
 
 func specDigest(input runtime.ResolvedPlacement) string {
-	return runtime.DockerSpecDigest(input.Docker.Repository, input.ImageDigest, input.Docker.Port,
-		input.RestartOrdinal, input.Docker.FixedPort, input.Docker.Volumes).String()
+	return runtime.DockerSpecDigestWithTmpfs(input.Docker.Repository, input.ImageDigest, input.Docker.Port,
+		input.RestartOrdinal, input.Docker.FixedPort, input.Docker.Volumes, input.Docker.Tmpfs).String()
 }
 
 func labelsMatch(actual, expected map[string]string) bool {

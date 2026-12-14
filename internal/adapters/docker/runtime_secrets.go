@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
@@ -84,8 +83,6 @@ func (e *Executor) configureSecretWorkload(ctx context.Context, input runtime.Re
 	options.Config.OpenStdin = true
 	options.Config.StdinOnce = true
 	options.HostConfig.Init = new(true)
-	options.HostConfig.Tmpfs = map[string]string{runtime.WorkloadSecretDir: "nosuid,nodev,noexec,mode=0700,size=64m,uid=" +
-		strconv.Itoa(runtime.WorkloadUID) + ",gid=" + strconv.Itoa(runtime.WorkloadGID)}
 	options.HostConfig.Mounts = append(options.HostConfig.Mounts, mount.Mount{
 		Type: mount.TypeVolume, Source: secretWrapperName(input), Target: runtime.WorkloadEntrypoint, ReadOnly: true,
 		VolumeOptions: &mount.VolumeOptions{NoCopy: true, Subpath: path.Base(runtime.WorkloadEntrypoint)},

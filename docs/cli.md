@@ -4,7 +4,7 @@
 
 알파 `codename`은 관리 API를 그대로 호출하는 사람·자동화용 CLI다. AI 클라이언트가 쓰는 로컬 서버는 [MCP 사용법](mcp.md#실행)을 본다.
 
-새 환경에서는 [컨트롤 플레인 설치](control-plane-install.md), [첫 관리자 등록](first-admin.md)과 [노드 설치](node-install.md)를 먼저 진행한다. [첫 OCI 앱 배포](first-deployment.md)에서 선언부터 롤백까지 따라 할 수 있다.
+처음이라면 [빠른 시작](quickstart.md)과 [개념](concepts.md)을 먼저 본다. 새 환경에서는 [컨트롤 플레인 설치](control-plane-install.md), [첫 관리자 등록](first-admin.md)과 [노드 설치](node-install.md)를 먼저 진행한다. [첫 OCI 앱 배포](first-deployment.md)에서 선언부터 롤백까지 따라 할 수 있다.
 운영 중에는 [복구 리허설과 전환](recovery.md), [서버 상태와 자원 관측](fleet-observability.md), [앱 로그](workload-logs.md), [운영 알림](operation-notifications.md), [로컬 진단](local-diagnostics.md), [오류 코드별 조치](problems.md), [작업 목록과 디스패처 실측](research/backend-scaling.md)을 참고한다.
 설치·업그레이드 순서와 제약은 [백엔드 통합판 운영 준비](research/backend-integration.md), 조사 시점의 현황과 후속 제안은 [백엔드 기능 비교와 확장 순서](research/backend-capability-research.md)에 정리했다.
 
@@ -116,6 +116,7 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 - `--wait`(기본)는 작업이 끝날 때까지 기다리고 최종 `Operation`을 출력한다. `--no-wait`는 접수된 `Operation`을 바로 출력한다.
 - `--timeout`(기본 10분)을 넘기면 `E-CLI-002`(종료 6)와 작업 ID를 남긴다. `codename operation wait <작업 ID>`로 이어서 추적한다.
+- 기본 `table` 출력에서는 기다리는 동안 stderr에 진행 줄을 남긴다. 대기를 시작할 때 작업 ID와 이어서 추적하는 명령 한 줄을, 이후 진행 기록마다 경과 시간(`MM:SS`)·단계(`Build step 2`)를 한 줄씩 쓴다. 같은 단계가 반복되면 한 줄로 합치고 건너뛴 기록이 있으면 그 사실을 알린다. 색상 코드나 덧쓰기는 없고 stdout과 종료 코드는 그대로다. `-o json`·`-o yaml`은 stderr도 조용하다.
 - `operation wait -o ndjson`은 진행 기록을 한 줄씩 출력한다. `-o json`과 `-o yaml`은 성공 시 최종 작업 한 건을 출력한다. 보류 이벤트가 오면 작업을 다시 조회해 현재 상태를 확인한다.
 - `Failed`에 등록된 오류 코드가 있으면 그 코드의 종료 값을 사용한다. 예를 들어 `E-BUILD-001`·`E-RUN-002`는 종료 1이다. 코드가 없거나 알 수 없으면 종료 8이며 JSON·YAML은 받은 작업을 그대로 출력한다.
 - `PartiallyApplied`·`Held`는 `E-WORK-002`, `Cancelled`는 `E-WORK-003`으로 종료한다(종료 8).
@@ -152,6 +153,7 @@ $ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:a
 
 - `-o json`·`yaml`·`table`은 `items`·`cursor`·`truncated`가 있는 한 페이지다. 다음 페이지는 `cursor` 값을 `--cursor`에 넣는다.
 - `-o ndjson`이나 `--follow`는 한 줄에 레코드 하나인 NDJSON 스트림이다. `kind`는 `log`, `gap`, `progress`, `heartbeat`, `end` 중 하나다.
+- 열린 스트림이 사용자당 8개(서버당 64개)를 넘으면 서버가 `429 E-AUTH-004`와 `Retry-After`로 거절한다. CLI는 스트림이 너무 많다는 안내와 `Retry-After` 초를 출력하고 종료 코드 1로 끝나며 자동으로 다시 열지 않는다. 다른 `logs --follow` 세션이나 브라우저 탭을 닫은 뒤 다시 실행한다.
 - `--follow`는 서버의 건수 상한이나 연결 기한에 도달하면 마지막으로 출력한 레코드의 커서와 같은 조회 조건으로 이어서 읽는다. 연결 사이의 `limit`·`deadline` 종료 레코드는 출력하지 않는다.
 - 재개 위치는 한 줄 전체를 출력한 `log`, `gap`, `progress`에서만 갱신한다. `heartbeat`와 `end`는 위치를 바꾸지 않는다. 사용자가 추적을 취소하면 종료 코드는 6이다. 자동화에서는 표준 출력의 NDJSON과 표준 오류의 진단을 분리해 받는다.
 - `end`의 `reason`이 `revoked`면 `E-STREAM-002`(종료 3), `unavailable`이거나 레코드가 줄 중간에서 끊기면 `E-PLATFORM-002`(종료 9)다.
@@ -163,6 +165,21 @@ $ codename logs 00000000-0000-4000-8000-000000000042 --limit 2 -o ndjson
 {"kind":"log","cursor":"c2","at":"2026-12-03T00:00:01Z","stream":"runtime","entry":{"untrusted":true,"source":"runtime","text":"GET /healthz 200","truncated":false}}
 {"kind":"end","at":"2026-12-03T00:00:01Z","cursor":"c2","reason":"complete"}
 ```
+
+## 셸 자동 완성과 버전 확인
+
+`codename completion <shell>`은 자동 완성 스크립트를 표준 출력으로 씁니다. `bash`, `zsh`, `fish`, `powershell`을 지원합니다.
+완성 대상은 명령, 하위 명령, 플래그와 `--output`·`--lang`의 고정 값뿐입니다. 탭을 누를 때 서버에 연결하거나 저장 컨텍스트와 자격을 읽지 않습니다.
+
+- bash: `source <(codename completion bash)`를 실행하면 현재 셸에 적용됩니다. `~/.bashrc`에 넣으면 계속 적용됩니다.
+- zsh: `codename completion zsh > "${fpath[1]}/_codename"`로 저장하면 새 셸부터 적용됩니다. `compinit`이 켜져 있어야 합니다.
+- fish: `codename completion fish > ~/.config/fish/completions/codename.fish`로 저장합니다.
+
+`codename version`은 클라이언트 빌드를 한 줄로 보여 줍니다. 네트워크 연결 없이 바이너리에 담긴 정보만 읽으며, 지원 요청에는 이 출력을 함께 보내 주십시오.
+소스 트리에서 만든 빌드는 버전이 `devel`, 커밋을 알 수 없으면 `unknown`이고, 커밋에 변경이 있으면 `-dirty`가 붙습니다.
+`-o json`·`-o yaml`은 `version`, `revision`, `goVersion`, `platform` 필드를 씁니다.
+
+예를 들어 `codename version`은 `codename v0.1.0 (3f2a9c1d7b4e, go1.27.5, linux/amd64)`처럼 출력하고, `codename version -o json`은 `{"version":"v0.1.0","revision":"3f2a9c1d7b4e","goVersion":"go1.27.5","platform":"linux/amd64"}`처럼 출력합니다.
 
 ## 종료 코드
 
@@ -181,7 +198,7 @@ $ codename logs 00000000-0000-4000-8000-000000000042 --limit 2 -o ndjson
 | 10 | `spec diff --exit-code`에서 차이 있음 | |
 
 오류 코드와 종료 코드의 전체 대응은 [오류 레지스트리](../internal/platform/errcode/registry.go)가 정본이다.
-`-o json`·`-o yaml`이면 오류를 Problem 객체로 stdout에 쓰고, `table`·`ndjson`이면 stderr에 `코드  설명  문서 주소`와 요청 ID를 쓴다.
+`-o json`·`-o yaml`이면 오류를 Problem 객체로 stdout에 쓰고, `table`이면 stderr에 코드·원인·영향·해결(다음에 실행할 명령이나 조치)·문서 주소 카드와 요청 ID를, `ndjson`이면 `코드  설명  문서 주소` 한 줄을 쓴다.
 MCP 도구의 같은 오류는 [MCP 오류 대응](mcp.md#오류-대응)을 본다.
 
 ```console
@@ -189,7 +206,7 @@ $ codename plan show 00000000-0000-4000-8000-000000000049 2>&1; echo $?
 E-RES-001 존재하지 않거나 숨겨진 자원
 원인 존재하지 않거나 숨겨진 자원
 영향 명령이 완료되지 않았습니다
-해결 다시 시도하기 전에 이 코드의 복구 절차를 확인하세요
+해결 선택한 환경의 목록에서 ID를 확인하세요. 없으면 소유자에게 대상과 조회 권한을 확인하세요
 자세히 https://docs.codename.example/problems/E-RES-001
 요청 00000000-0000-4000-8000-000000000005
 4

@@ -70,10 +70,12 @@ first_admin --status
 ```sh
 codename-server init --resume --installation "$installation_id" \
   --recovery-dsn-file /etc/codename/db/initial/recovery.dsn \
-  --identity-key-file /etc/codename/install-identity.key \
+  --identity-key-file /etc/codename/identity.key \
   --setup-token-file "$token"
 first_admin --account owner
 ```
+
+`codename-server install control-plane`은 신원 키를 `/etc/codename/identity.key`에 만듭니다. [역할 배치](../deploy/roles/README.md)로 직접 설치했다면 그때 정한 키 경로를 쓰세요.
 
 `Ready`는 서버에 첫 관리자가 등록됐다는 뜻입니다. `recoveryCodesFile`은 같은 폴더의
 `setup-token.recovery-codes`에서 파일 소유자, 권한과 복구 코드 10줄의 형식을 확인했을 때만 표시됩니다.

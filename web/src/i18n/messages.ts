@@ -12,6 +12,12 @@ import { messages as sc04 } from "./screens/sc04";
 import { messages as sc05 } from "./screens/sc05";
 import { messages as sc06 } from "./screens/sc06";
 import { messages as sc08 } from "./screens/sc08";
+import { messages as sc07 } from "./screens/sc07";
+import { messages as sc12 } from "./screens/sc12";
+import { messages as sc13 } from "./screens/sc13";
+import { messages as sc14 } from "./screens/sc14";
+import { messages as settings } from "./screens/settings";
+import { messages as palette } from "./screens/palette";
 
 const baseKo = {
   "app.name": "Codename",
@@ -33,11 +39,13 @@ const baseKo = {
   "app.checkingSession": "세션을 확인하는 중…",
   "app.copy": "복사",
   "app.copied": "복사했습니다",
+  "app.exampleOf": "{file} 예시",
+  "app.exampleNote": "<…>로 표시한 값은 직접 정해 바꿔 넣습니다.",
   "app.toggleSidebar": "사이드바 열기·닫기",
   "app.mainNavDescription": "화면 사이를 이동합니다.",
   "app.switchOrganization": "조직 전환",
   "app.orgsPartial": "조직이 많아 앞쪽 일부만 보입니다.",
-  "app.readOnlyNote": "웹 v0.2는 조회 전용입니다. 변경은 CLI·MCP의 계획 → 검토 → 적용으로 합니다.",
+  "app.readOnlyNote": "웹은 조회 전용입니다. 변경은 CLI·MCP의 계획 → 검토 → 적용으로 합니다.",
   "app.backTo": "상위 화면:",
   "app.placement": "배치",
   "app.notObserved": "관측 없음",
@@ -65,6 +73,17 @@ const baseKo = {
   "screen.operation": "작업 진행",
   "screen.changePlan": "변경 차이 검토",
   "screen.notFound": "없는 화면",
+  "screen.approvals": "승인함",
+  "screen.approval": "승인 요청",
+  "screen.domains": "도메인",
+  "screen.tunnels": "터널",
+  "screen.tunnel": "터널 상세",
+  "screen.backups": "백업·복원",
+  "screen.security": "보안·접속",
+  "screen.audit": "감사 기록",
+  "screen.secrets": "시크릿",
+  "screen.notifications": "알림",
+  "nav.settings": "설정",
 
   "exposure.label": "관리 접속 상태",
   "exposure.public": "공개 노출",
@@ -73,7 +92,7 @@ const baseKo = {
   "alert.writeLock": "쓰기 잠금({reason}): 새 변경을 받지 않고 조회만 합니다.",
   "alert.evaluation": "evaluation 프로필: 제어 평면과 워크로드가 같은 호스트를 씁니다.",
   "alert.upgrade": "검증된 새 버전 {version}이 있습니다. 최소 안전 버전은 {minSafe}입니다.",
-  "alert.recovery": "설치 복구 중입니다. 원인 {cause}, 단계 {stage}.",
+  "alert.recovery": "설치를 복구하는 중입니다. 원인은 {cause}, 단계는 {stage}입니다.",
 
   "access.title": "관리 접속",
   "access.description": "관리 화면에 닿는 경로와 로그인 보호 설정입니다.",
@@ -112,6 +131,11 @@ const baseKo = {
   "overview.emptyInventory": "연결된 서버나 클러스터가 없습니다. 설치 호스트나 CLI에서 서버를 연결합니다.",
   "overview.nextDeploy": "Ready 상태의 workload 서버가 있습니다. 첫 앱은 CLI에서 선언으로 만들고, 계획을 검토한 뒤 적용합니다.",
   "overview.noWorkload": "Ready 상태의 workload 서버가 없습니다. 서버 상태와 역할을 확인합니다.",
+  "overview.recentTitle": "최근 작업",
+  "overview.recentHint": "이 조직에서 가장 최근에 접수한 작업입니다.",
+  "overview.allOperations": "모든 작업 보기",
+  "overview.failingCount": "실패·보류 {count}",
+  "overview.noRecent": "접수한 작업이 없습니다.",
 
   "problem.code": "오류 코드",
   "problem.status": "HTTP 상태",
@@ -121,9 +145,13 @@ const baseKo = {
   "problem.remedies": "다음 조치",
   "problem.network": "제어 평면에 연결하지 못했습니다.",
   "problem.protocol": "응답이 API 계약과 다릅니다.",
-  "problem.http": "요청이 실패했습니다(HTTP {status}).",
+  "problem.http": "HTTP {status} 응답으로 요청이 실패했습니다.",
   "problem.request": "요청을 만들 수 없습니다.",
   "problem.unknown": "알 수 없는 오류가 발생했습니다.",
+  "problem.reload": "다시 불러오기",
+  "problem.reloadHintActions": "같은 요청은 같은 결과를 냅니다. 위 조치를 먼저 합니다.",
+  "problem.reloadHint": "원인을 해결한 뒤 다시 불러옵니다.",
+  "problem.copySupport": "지원 요청용 정보 복사",
 
   "login.account": "계정",
   "login.title": "Codename에 로그인",
@@ -178,12 +206,14 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "app.partialCount": "There are many items; only the first {count} were counted.",
   "app.checkingSession": "Checking your session…",
   "app.copy": "Copy",
+  "app.exampleOf": "Example {file}",
+  "app.exampleNote": "Replace the values in <…> with your own.",
   "app.copied": "Copied",
   "app.toggleSidebar": "Toggle sidebar",
   "app.mainNavDescription": "Move between screens.",
   "app.switchOrganization": "Switch organization",
   "app.orgsPartial": "There are many organizations; only the first ones are listed.",
-  "app.readOnlyNote": "The v0.2 web UI is read-only. Changes go through CLI or MCP plan → review → apply.",
+  "app.readOnlyNote": "The web UI is read-only. Changes go through CLI or MCP plan → review → apply.",
   "app.backTo": "Back to",
   "app.placement": "Placement",
   "app.notObserved": "Not observed",
@@ -211,6 +241,17 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "screen.operation": "Operation progress",
   "screen.changePlan": "Change review",
   "screen.notFound": "Not found",
+  "screen.approvals": "Approvals",
+  "screen.approval": "Approval request",
+  "screen.domains": "Domains",
+  "screen.tunnels": "Tunnels",
+  "screen.tunnel": "Tunnel",
+  "screen.backups": "Backups and restore",
+  "screen.security": "Security and access",
+  "screen.audit": "Audit log",
+  "screen.secrets": "Secrets",
+  "screen.notifications": "Notifications",
+  "nav.settings": "Settings",
 
   "exposure.label": "Management access",
   "exposure.public": "Publicly exposed",
@@ -258,6 +299,11 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "overview.emptyInventory": "No servers or clusters are connected. Connect one from the install host or the CLI.",
   "overview.nextDeploy": "Ready workload servers are available. Create the first app from its declarations with the CLI, then review and apply the plan.",
   "overview.noWorkload": "No workload server is Ready. Check server status and roles.",
+  "overview.recentTitle": "Recent operations",
+  "overview.recentHint": "The operations this organization accepted most recently.",
+  "overview.allOperations": "View all operations",
+  "overview.failingCount": "{count} failed or held",
+  "overview.noRecent": "No operations yet.",
 
   "problem.code": "Error code",
   "problem.status": "HTTP status",
@@ -270,6 +316,10 @@ const baseEn: Record<keyof typeof baseKo, string> = {
   "problem.http": "The request failed (HTTP {status}).",
   "problem.request": "The request could not be built.",
   "problem.unknown": "An unknown error occurred.",
+  "problem.reload": "Reload",
+  "problem.reloadHintActions": "The same request gives the same result. Do the steps above first.",
+  "problem.reloadHint": "Fix the cause, then reload.",
+  "problem.copySupport": "Copy support details",
 
   "login.account": "Account",
   "login.title": "Sign in to Codename",
@@ -315,6 +365,12 @@ const ko = {
   ...sc05.ko,
   ...sc06.ko,
   ...sc08.ko,
+  ...sc07.ko,
+  ...sc12.ko,
+  ...sc13.ko,
+  ...sc14.ko,
+  ...settings.ko,
+  ...palette.ko,
 };
 
 export type MessageKey = keyof typeof ko;
@@ -327,6 +383,12 @@ const en: Record<MessageKey, string> = {
   ...sc05.en,
   ...sc06.en,
   ...sc08.en,
+  ...sc07.en,
+  ...sc12.en,
+  ...sc13.en,
+  ...sc14.en,
+  ...settings.en,
+  ...palette.en,
 };
 
 /** Keys of the shared table, for the collision check. */

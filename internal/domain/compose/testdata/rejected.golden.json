@@ -1,0 +1,95 @@
+{
+  "project": null,
+  "problems": [
+    {
+      "path": "/volumes/data/external",
+      "rule": "compose.external-resource",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/build",
+      "rule": "compose.build",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/image",
+      "rule": "compose.image",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/privileged",
+      "rule": "compose.privilege",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/network_mode",
+      "rule": "compose.host-namespace",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/ports",
+      "rule": "compose.host-port",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/volumes/0",
+      "rule": "compose.host-mount",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/volumes/1",
+      "rule": "compose.host-mount",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/security_opt",
+      "rule": "compose.privilege",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/env_file",
+      "rule": "compose.file-path",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/environment/0",
+      "rule": "compose.host-env",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/environment/1",
+      "rule": "compose.secret-placement",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/labels/codename.example~1placement",
+      "rule": "compose.reserved-label",
+      "code": "E-REQ-006",
+      "severity": "error"
+    },
+    {
+      "path": "/services/app/labels/traefik.http.routers.app.rule",
+      "rule": "compose.routing-label",
+      "code": "E-REQ-006",
+      "severity": "warning"
+    },
+    {
+      "path": "/services/app/extra_hosts",
+      "rule": "compose.unknown-key",
+      "code": "E-REQ-006",
+      "severity": "error"
+    }
+  ]
+}

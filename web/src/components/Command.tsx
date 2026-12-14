@@ -1,8 +1,6 @@
-import { Check, Copy } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { useI18n } from "@/i18n/I18nProvider";
+import { Fragment } from "react";
 import { cn } from "@/lib/utils";
+import { CopyButton } from "./CopyButton";
 
 /**
  * A CLI command the operator can read and copy, e.g. `codename server add`.
@@ -13,19 +11,6 @@ import { cn } from "@/lib/utils";
  * word longer than the box breaks inside.
  */
 export function Command({ children, className }: { children: string; className?: string }) {
-  const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  const copy = () => {
-    navigator.clipboard?.writeText(children).then(
-      () => setCopied(true),
-      () => undefined,
-    );
-  };
   return (
     <div
       className={cn(
@@ -44,10 +29,7 @@ export function Command({ children, className }: { children: string; className?:
           </Fragment>
         ))}
       </code>
-      <Button type="button" variant="ghost" size="icon-xs" onClick={copy} title={t("app.copy")} className="ml-1 shrink-0">
-        {copied ? <Check /> : <Copy />}
-        <span className="sr-only">{copied ? t("app.copied") : t("app.copy")}</span>
-      </Button>
+      <CopyButton text={children} className="ml-1" />
     </div>
   );
 }

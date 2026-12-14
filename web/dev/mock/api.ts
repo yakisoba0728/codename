@@ -24,6 +24,11 @@ import {
 } from "./contract";
 import { buildWorld, hex, SUBJECT, untrusted, type Operation, type World } from "./fixtures";
 import { applyScenario, DEFAULT_SCENARIO, names, SCENARIO_HELP, type Scenario } from "./scenario";
+import { register as registerApprovals } from "./v03/approvals";
+import { register as registerBackups } from "./v03/backups";
+import { register as registerDomains } from "./v03/domains";
+import { register as registerSecurity } from "./v03/security";
+import { register as registerSettings } from "./v03/settings";
 
 type S = Schemas;
 
@@ -92,6 +97,9 @@ interface RouteDef {
 }
 
 const ROUTES: RouteDef[] = [];
+
+/** The route() registrar, for the per-screen handler modules in ./v03. */
+export type RouteFn = typeof route;
 
 /**
  * Registers a handler for an OpenAPI path and method. `operationId` must be
@@ -799,6 +807,13 @@ async function* ndjsonLines(records: AsyncIterable<StreamRecord>, signal: AbortS
     throw error;
   }
 }
+
+// v0.3 read-only screens: each module registers its own routes and data.
+registerApprovals(route);
+registerDomains(route);
+registerBackups(route);
+registerSecurity(route);
+registerSettings(route);
 
 export function createMockApi(options: MockApiOptions = {}): MockApi {
   let scenario = options.scenario ?? DEFAULT_SCENARIO;

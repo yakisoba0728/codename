@@ -1,7 +1,7 @@
 // SC-02 environment (docs/design/05-ux.md §9): the apps and services of one
 // environment with their phase and current release. An empty environment
 // points at connecting a server and deploying with the CLI (final/05 §5.2–§5.3).
-import { Boxes, Info, Layers, PackageOpen } from "lucide-react";
+import { Boxes, Globe, Info, Layers, PackageOpen } from "lucide-react";
 import type { Application } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -17,14 +17,14 @@ import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section, SectionBody } from "@/components/Section";
-import { RowLink, TextLink } from "@/components/TextLink";
+import { HeaderLink, RowLink, TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Code } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli, routeScope } from "@/lib/cli";
+import { cli, routeScope, specApplyBody } from "@/lib/cli";
 import { ProductionBadge, ProtectedBadge } from "./badges";
 import { countApps, loadEnvironment, serviceLines, type EnvironmentView, type ReleaseInfo } from "./environment";
 import { isProduction } from "./projects";
@@ -52,7 +52,14 @@ export function EnvironmentPage({ params }: PageProps<"environment">) {
         icon={Layers}
         description={t("environment.description")}
         back={{ to: { name: "projects", params: { org } }, label: t("screen.projects") }}
-        actions={<RefreshButton onClick={view.reload} />}
+        actions={
+          <>
+            <HeaderLink to={{ name: "domains", params: { org, project, env } }} icon={Globe}>
+              {t("screen.domains")}
+            </HeaderLink>
+            <RefreshButton onClick={view.reload} />
+          </>
+        }
       />
       <AsyncContent state={view}>
         {(data) => (
@@ -130,7 +137,12 @@ function AppsSection({
     >
       {apps.length === 0 ? (
         <SectionBody>
-          <EmptyState compact icon={PackageOpen} command={cli.specApply(routeScope({ org, project, env }))}>
+          <EmptyState
+            compact
+            icon={PackageOpen}
+            command={cli.specApply(routeScope({ org, project, env }))}
+            example={{ file: "spec-plan.json", body: specApplyBody() }}
+          >
             {t("environment.emptyApps")}
           </EmptyState>
           <NextStep command={cli.serverAdd({ org })}>{t("environment.nextServer")}</NextStep>

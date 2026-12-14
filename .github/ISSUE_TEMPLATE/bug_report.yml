@@ -1,0 +1,82 @@
+name: Bug report
+description: A reproducible defect. Questions are not handled here (see SUPPORT.md); do not post vulnerability details here (see SECURITY.md).
+title: "bug: "
+labels: ["kind:bug", "needs-info"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security issue?** Do not file it here. See SECURITY.md for how to report it.
+
+        This issue is public. Attach only locally sanitized output and synthetic examples. English or Korean (한국어) is fine.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: Expected result vs. actual result, in a few sentences.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or tag
+      description: Release tag or archive name of each installed binary (`codename-server`, `codename-agent`, `codename`), or the commit if you built from source. Only the CLI has a version command, `codename version` (it prints `dev` for development builds); `codename-server` and `codename-agent` do not.
+    validations:
+      required: true
+  - type: input
+    id: os-cpu
+    attributes:
+      label: OS and CPU architecture
+      placeholder: e.g. Ubuntu 24.04 amd64
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Runtime
+      options:
+        - Docker
+        - k3s / Kubernetes
+        - Swarm
+        - Not runtime related
+    validations:
+      required: true
+  - type: input
+    id: topology
+    attributes:
+      label: Topology
+      description: Control plane and node count, and where they run (single host, several VPS, existing cluster).
+      placeholder: e.g. 1 control plane, 2 Docker nodes
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics
+      description: |
+        Output of `codename doctor -o json` and, if relevant, `codename support-bundle` (add `--operation-id`, `--error-code` to point at the failing operation). Both run locally and send nothing; review the output before pasting. See docs/local-diagnostics.md.
+      render: json
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs
+      description: Relevant lines only.
+      render: text
+  - type: checkboxes
+    id: sanitized
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed secrets, tokens, private keys, customer data, internal domains, and full configuration files from everything above.
+          required: true
+        - label: This is not a security vulnerability (see SECURITY.md).
+          required: true

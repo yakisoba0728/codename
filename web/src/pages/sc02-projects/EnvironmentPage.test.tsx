@@ -89,6 +89,8 @@ describe("SC-02 environment", () => {
     expect(text).toContain("아직 앱이 없습니다");
     expect(text).toContain(`codename spec apply --dry-run --from-stdin --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID} < spec-plan.json`);
     expect(text).toContain(`codename server add --dry-run --from-stdin --org ${ORG_ID} < server.json`);
+    expect(rendered.container.querySelector("summary")?.textContent).toBe("spec-plan.json 예시");
+    expect(text).toContain('"Application/hello": 0');
     expect(rendered.container.querySelector("table")).toBeNull();
   });
 
@@ -105,7 +107,7 @@ describe("SC-02 environment", () => {
     expect(alert?.textContent).toContain("E-RES-001");
 
     fail = false;
-    const retry = [...rendered.container.querySelectorAll("button")].find((b) => b.textContent === "다시 시도");
+    const retry = [...rendered.container.querySelectorAll("button")].find((b) => b.textContent === "다시 불러오기");
     await click(retry as HTMLButtonElement);
     expect(rendered.container.querySelector('[role="alert"]')).toBeNull();
     expect(rendered.text()).toContain("staging");

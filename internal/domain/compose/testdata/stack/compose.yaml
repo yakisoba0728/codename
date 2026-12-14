@@ -1,0 +1,53 @@
+name: shop
+x-notes: extensions are inert and dropped
+services:
+  web:
+    image: registry.example.com/shop/web:${WEB_TAG}
+    command: ["serve", "--port", "8080"]
+    entrypoint: []
+    env_file:
+      - ./config/app.env
+    environment:
+      MODE: ${MODE:-production}
+      DB_PASSWORD: ${DB_PASSWORD}
+      PUBLIC_URL: https://${DOMAIN}/
+    expose: [8080]
+    volumes:
+      - uploads:/srv/uploads
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 2s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    labels:
+      team: shop
+      traefik.enable: "true"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256m
+  db:
+    image: registry.example.com/library/postgres:16@sha256:0000000000000000000000000000000000000000000000000000000000000001
+    environment:
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - PGDATA=/var/lib/postgresql/data/pgdata
+    volumes:
+      - type: volume
+        source: pgdata
+        target: /var/lib/postgresql/data
+    networks:
+      backend:
+    healthcheck:
+      test: pg_isready -U postgres
+      start_period: 30s
+volumes:
+  uploads:
+  pgdata: {}
+networks:
+  backend:

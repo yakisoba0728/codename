@@ -109,6 +109,25 @@ describe("SC-06 logs", () => {
     expect(Date.parse(url.searchParams.get("until") ?? "") - Date.parse(url.searchParams.get("from") ?? "")).toBe(6 * 3600_000);
   });
 
+  it("preselects the service from the URL only when the app declares it", async () => {
+    const open = async (service: string) => {
+      const page = await renderPage(<LogsPage params={params} query={{ service }} />, { routes: routes(() => json(jsonPage())) });
+      const select = page.container.querySelector("select") as HTMLSelectElement;
+      const sent = new URL(page.calls.filter((c) => c.path.endsWith("/logs")).at(-1)?.url ?? "", "http://ui.test").searchParams.get("service");
+      return { select, sent, text: page.text() };
+    };
+    const known = await open("worker");
+    expect(known.select.value).toBe("worker");
+    expect(known.sent).toBe("worker");
+
+    for (const bad of ["billing", "web;rm -rf /"]) {
+      const ignored = await open(bad);
+      expect(ignored.select.value).toBe("");
+      expect(ignored.sent).toBeNull();
+      expect(ignored.text).not.toContain(bad);
+    }
+  });
+
   it("refuses a custom range longer than a day", async () => {
     const page = await renderPage(<LogsPage params={params} query={{}} />, { routes: routes(() => json(jsonPage())) });
     await click(button(page, "직접 지정"));
@@ -133,23 +152,38 @@ describe("SC-06 logs", () => {
     expect((page.container.querySelector('input[role="switch"]') as HTMLInputElement).disabled).toBe(true);
   });
 
-  it("follows new lines when asked, from the page's cursor, and shows the end of the stream", async () => {
+  it("follows new lines when asked, from the end of the range, and shows the end of the stream", async () => {
+    const pageRequests: string[] = [];
     const streamRequests: string[] = [];
     const page = await renderPage(<LogsPage params={params} query={{}} />, {
       routes: routes((request) => {
-        if (!wantsStream(request)) return json(jsonPage());
+        if (!wantsStream(request)) {
+          pageRequests.push(request.url);
+          return json(jsonPage());
+        }
         streamRequests.push(request.url);
-        return ndjson([line(logRecord("L6", at(6), "fresh line")), line(endRecord("complete"))]);
+        // A connection cap ends the first connection; the second carries on.
+        return streamRequests.length === 1
+          ? ndjson([line(logRecord("L6", at(6), "fresh line")), line(endRecord("deadline"))])
+          : ndjson([line(logRecord("L7", at(7), "later line")), line(endRecord("complete"))]);
       }),
     });
     expect(streamRequests).toHaveLength(0);
     await click(page.container.querySelector('input[role="switch"]') as HTMLInputElement);
     await wait(150);
-    expect(streamRequests).toHaveLength(1);
-    const url = new URL(streamRequests[0] ?? "", "http://ui.test");
-    expect(url.searchParams.get("follow")).toBe("true");
-    expect(url.searchParams.get("cursor")).toBe("L5");
+    expect(streamRequests).toHaveLength(2);
+    const snapshot = new URL(pageRequests[0] ?? "", "http://ui.test");
+    const [first, second] = streamRequests.map((u) => new URL(u, "http://ui.test"));
+    // The server binds a cursor to its request: a JSON page's cursor never goes into a follow request, and the
+    // resumed connection repeats the first one's query with the stream's own cursor.
+    expect(first?.searchParams.get("follow")).toBe("true");
+    expect(first?.searchParams.get("from")).toBe(snapshot.searchParams.get("until"));
+    expect(first?.searchParams.has("cursor")).toBe(false);
+    expect(second?.searchParams.get("cursor")).toBe("L6");
+    expect(second?.searchParams.get("from")).toBe(first?.searchParams.get("from"));
+    expect(second?.searchParams.get("follow")).toBe("true");
     expect(page.text()).toContain("fresh line");
+    expect(page.text()).toContain("later line");
     expect(page.text()).toContain("스트림 종료");
   });
 
@@ -195,14 +229,14 @@ describe("SC-06 logs", () => {
     });
     expect(failed.container.querySelector('[role="alert"]')?.textContent).toContain("E-RES-001");
     fail = false;
-    await click(button(failed, "다시 시도"));
+    await click(button(failed, "다시 불러오기"));
     expect(failed.container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("shows a problem from the log request with its code and retries", async () => {
     let fail = true;
     const page = await renderPage(<LogsPage params={params} query={{}} />, {
-      routes: routes(() => (fail ? problem(503, "E-PLATFORM-002", "제어 평면을 사용할 수 없습니다") : json(jsonPage()))),
+      routes: routes(() => (fail ? problem(503, "E-PLATFORM-002", "제어 평면을 사용할 수 없습니다", { retryable: true }) : json(jsonPage()))),
     });
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("E-PLATFORM-002");
     // the controls stay while the lines are unavailable

@@ -4,11 +4,24 @@ CI는 세 단계로 나뉜다. PR마다 도는 검사는 빠르게 끝나는 것
 
 | 단계 | 언제 | 무엇 | 워크플로 |
 | --- | --- | --- | --- |
-| PR 검사 | 모든 PR, main push | gofmt·golangci-lint·vet, 아키텍처 의존 검사, 빌드, 생성물 일치, 단위 시험(`-race`, 2샤드). `web/`이나 내장 번들이 바뀌면 웹 검사(생성 타입·라이선스·소스 규칙·tsc·vitest·출하 번들 검사·커밋된 내장 번들과 바이트 대조) | `.github/workflows/ci.yml` |
+| PR 검사 | 모든 PR, main push | gofmt·golangci-lint·vet, 아키텍처 의존 검사, 빌드, 생성물 일치, 단위 시험(`-race`, 2샤드), 실제 브라우저 스모크(러너의 Chrome). `web/`이나 내장 번들이 바뀌면 웹 검사(생성 타입·라이선스·소스 규칙·tsc·vitest·출하 번들 검사·커밋된 내장 번들과 바이트 대조) | `.github/workflows/ci.yml` |
 | 실환경 시험 | 수동 실행, `v*` 태그 | `scripts/lab/suite.py`의 suite를 잡 하나씩 병렬 실행 | `.github/workflows/integration.yml` |
 | 보안 스캔 | 매주 월요일, 수동 | govulncheck. PR을 막지 않는다. 의존성 갱신은 Dependabot이 PR로 연다 | `.github/workflows/security.yml`, `.github/dependabot.yml` |
 
-브랜치 보호에는 `ci.yml`의 `ci-ok` 잡 하나만 필수로 등록한다. 문서(`*.md`, `docs/`)나 `web/`만 바뀐 PR은 Go 검사를 건너뛴다. 웹 검사(`web` 잡)는 `web/`, `ci.yml`, `api/openapi/openapi.yaml`, 내장 번들(`internal/cp/webui/dist/`, `dist.sha256`)이 바뀔 때만 돈다. 로컬에서는 `web/`에서 `npm run check`와 `npm run build`로 같은 검사를 한다(`web/README.md`).
+브랜치 보호에는 `ci.yml`의 `ci-ok` 잡 하나만 필수로 등록한다. 문서(`*.md`, `docs/`)나 `web/`만 바뀐 PR은 Go 검사를 건너뛴다. 웹 검사(`web` 잡)는 `web/`, `ci.yml`, `api/openapi/openapi.yaml`, 내장 번들(`internal/cp/webui/dist/`, `dist.sha256`)이 바뀔 때만 돈다. 로컬에서는 `web/`에서 `npm run check`와 `npm run build`로 같은 검사를 한다(`web/README.md`). Go 빌드·모듈·golangci-lint 캐시는 잡별 키로 main push에서만 저장하고 PR은 복원만 한다.
+
+### 브라우저 스모크
+
+`browser` 잡은 Go 검사가 도는 PR마다 `internal/cp/rest`의 `TestWebUIBrowserSmoke`를 실행한다. 이 시험은 러너에 깔린 Chrome(`/opt/google/chrome/chrome`)을 headless로 띄우고, 관리 라우트가 내장 번들과 쿠키 세션을 TLS 루프백 출처에서 서빙하는 모습을 연다. 확인 항목은 판정 [web-ui-v02](design/rulings/web-ui-v02.md) R-6 5·7과 06 §11.1 UI-12의 기본 스모크다.
+
+- 응답마다 새로운 `index.html` nonce
+- SC-11이 API를 부르지 않음
+- 다른 출처·같은 사이트 다른 출처의 쓰기·JSON과 NDJSON 읽기·프레임 거부
+- CSRF 없는 로그아웃과 쿠키+Bearer·쿠키 두 개 거부
+- 세션 회수 뒤 열린 NDJSON 스트림의 `revoked` 종료
+- 관리 출처가 바뀐 뒤 이전 쿠키 거부
+
+브라우저를 내려받지 않는다. `CODENAME_TEST_BROWSER`가 없으면 시험이 건너뛰므로 잡이 실행 파일부터 확인한다. 실제 컨트롤 플레인과 적대적 데이터로 같은 항목을 보는 시험은 실환경 `e2e` 그룹의 `e2e-web`이다(`test/e2e/README.md`의 웹 UI 브라우저 시험).
 
 ### 내장 웹 번들
 
@@ -38,11 +51,11 @@ python3 -I scripts/lab/suite.py --list        # suite 설명
 
 각 suite는 필요한 `CODENAME_TEST_*` 스위치를 켜고, goose·어댑터 바이너리·DinD 이미지 같은 픽스처를 준비한 뒤 `go test`나 해당 하니스 스크립트를 실행한다. 종료 코드는 시험 결과 그대로다. 실행 ID 라벨(`codename.example/ir0-gate`)이 붙은 컨테이너·네트워크·볼륨은 끝날 때 지운다. 실행 중 `-race`가 필요하면 `python3 -I scripts/lab/suite.py <suite> --race`를 쓴다.
 
-`e2e` 그룹은 출시 전 스모크다. 출시 바이너리 스택의 기동·등록(`e2e-stack`), 트래픽 중 노드 단절 여정 하나(`e2e-traffic`, E2E-05), 보안 권고 회귀만 돈다. 나머지 사용자 여정은 그룹 밖의 `e2e-journeys`로 필요할 때 하나씩 실행한다(`python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E09$'`). 여정 목록과 준비물은 `test/e2e/README.md`에 있다.
+`e2e` 그룹은 출시 전 스모크다. 출시 바이너리 스택의 기동·등록(`e2e-stack`), 트래픽 중 노드 단절 여정 하나(`e2e-traffic`, E2E-05), 보안 권고 회귀, 웹 UI 브라우저 보안(`e2e-web`)만 돈다. 나머지 사용자 여정은 그룹 밖의 `e2e-journeys`로 필요할 때 하나씩 실행한다(`python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E09$'`). 여정 목록과 준비물은 `test/e2e/README.md`에 있다.
 
 E2E·제품 시험은 시험 안에서 `go`로 픽스처를 빌드하는데, 실행 경계가 `PATH`의 `go`를 상위 디렉터리까지 root나 현재 사용자만 쓸 수 있을 때만 실행한다. 그룹 쓰기 권한이 있는 디렉터리에 받은 Go 도구 체인을 쓰면 `invalid executable policy`로 멈춘다.
 
-보안 권고 회귀 시험은 `e2e` 그룹의 `e2e-cp`·`e2e-advisories`·`e2e-deploy`·`e2e-builder`와 `docker` suite에 나뉘어 있다. suite별 시험과 범위는 `test/security/README.md`의 권고 suite 표를 따른다. `e2e-builder`는 호스트 Docker에 고정 BuildKit·DinD 이미지를 받아 둔다(`scripts/lab/prepare-runner images buildkit docker`).
+보안 권고 회귀 시험은 `e2e` 그룹의 `e2e-cp`·`e2e-advisories`·`e2e-deploy`·`e2e-builder`와 `docker` suite에 나뉘어 있다. 웹 UI를 실제 브라우저로 보는 보안 시험은 같은 그룹의 `e2e-web`이다. GitHub 러너의 Chrome을 쓰고, 로컬에서는 `CODENAME_TEST_BROWSER`에 Chrome·Chromium 실행 파일의 절대 경로를 준다. suite별 시험과 범위는 `test/security/README.md`의 권고 suite 표를 따른다. `e2e-builder`는 호스트 Docker에 고정 BuildKit·DinD 이미지를 받아 둔다(`scripts/lab/prepare-runner images buildkit docker`).
 
 한 시험은 한 suite에만 속한다. 예전 CI는 같은 시험을 여러 잡에서 다시 돌렸는데(예: PostgreSQL 통합 시험을 세 번), 지금은 suite 표(`scripts/lab/suite.py`의 `SUITES`)가 유일한 목록이다. 새 통합 시험 패키지를 추가하면 이 표에 등록한다.
 

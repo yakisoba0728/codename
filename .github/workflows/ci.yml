@@ -60,8 +60,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
+      - id: go
+        uses: ./.github/actions/setup-go
+        with:
+          cache-name: lint
       - run: make lint vet arch-lint
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-paths }}
+          key: ${{ steps.go.outputs.cache-key }}
 
   generated:
     needs: changes
@@ -72,8 +80,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
+      - id: go
+        uses: ./.github/actions/setup-go
+        with:
+          cache-name: generated
       - run: make build check-generated
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-paths }}
+          key: ${{ steps.go.outputs.cache-key }}
 
   test:
     name: test (${{ matrix.shard }}/2)
@@ -89,13 +105,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
+      - id: go
+        uses: ./.github/actions/setup-go
+        with:
+          cache-name: test-${{ matrix.shard }}
       - name: go test -race
         env:
           SHARD: ${{ matrix.shard }}
         run: |
           mapfile -t packages < <(go list ./... | awk -v shard="$SHARD" 'NR % 2 == shard')
           go test -race -count=1 "${packages[@]}"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-paths }}
+          key: ${{ steps.go.outputs.cache-key }}
 
   # 웹 UI(web/): 생성 타입 차이·라이선스·소스 규칙·tsc·vitest, 출하 번들 빌드와 산출물 검사,
   # 다시 빌드한 결과를 커밋된 내장 번들(internal/cp/webui/dist, dist.sha256)과 바이트 단위로 대조
@@ -129,10 +153,42 @@ jobs:
           npm run build
           node scripts/embed-dist.mjs --check
 
+  # 실제 브라우저 스모크(06 §11.1 UI-12, 판정 web-ui-v02 R-6 5·7): 러너에 깔린 Chrome으로 관리 라우트가
+  # 내장 번들을 서빙하는 모습을 연다. index nonce, SC-11의 API 무호출, 다른 출처·같은 사이트 다른 출처의
+  # 쓰기·NDJSON 읽기·프레임 거부, CSRF·이중 자격 거부, 세션 회수 뒤 NDJSON 종료, 출처 변경 뒤 쿠키 거부를 본다.
+  # 실제 컨트롤 플레인과 적대적 데이터는 실환경 e2e 그룹의 e2e-web이 맡는다. 브라우저를 내려받지 않는다.
+  browser:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: 러너의 Chrome을 쓰기 제한 경로로 복사
+        run: |
+          # 실행 경계(execargv)는 상위 디렉터리에 그룹·기타 쓰기가 있는 실행 파일을 거부한다. 러너의 /opt는 0777이다.
+          source=/opt/google/chrome
+          target="$HOME/.codename-ci/chrome"
+          [[ -x $source/chrome ]] || { echo "러너에 Chrome이 없습니다: $source/chrome"; exit 1; }
+          rm -rf -- "$target"
+          install -d -m 0755 "$target"
+          cp -a --no-preserve=ownership -- "$source/." "$target/"
+          chmod -R go-w -- "$target"
+          python3 -I tools/quality/executable-paths.py "$target"
+          printf 'CODENAME_TEST_BROWSER=%s\n' "$target/chrome" >> "$GITHUB_ENV"
+      - name: 브라우저 스모크 (러너의 Chrome)
+        run: |
+          # 변수가 없으면 시험이 건너뛰므로, 실행 파일이 없으면 여기서 실패한다.
+          [[ -x $CODENAME_TEST_BROWSER ]] || { echo "복사한 Chrome이 없습니다: $CODENAME_TEST_BROWSER"; exit 1; }
+          go test -tags=integration -count=1 -v -run '^TestWebUIBrowserSmoke$' ./internal/cp/rest
+
   # 브랜치 보호에는 이 잡 하나만 필수로 등록한다.
   ci-ok:
     if: always()
-    needs: [changes, lint, generated, test, web]
+    needs: [changes, lint, generated, test, web, browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

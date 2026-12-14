@@ -100,6 +100,7 @@ components:
     - internal/platform/id
     - internal/platform/lifecycle
     - internal/platform/log
+    - internal/platform/opsmetrics
     - internal/platform/redact
     - internal/platform/retry
     - internal/platform/secretvalue
@@ -257,6 +258,10 @@ components:
     in:
     - internal/domain/routing
     - internal/domain/routing/**
+  domain-compose:
+    in:
+    - internal/domain/compose
+    - internal/domain/compose/**
   domain-providers:
     in:
     - internal/domain/providers
@@ -1016,6 +1021,12 @@ deps:
     - ports
     - model
     - runtime-ports
+  domain-compose:
+    mayDependOn:
+    - domain-compose
+    - runtime-ports
+    canUse:
+    - yaml
   domain-providers:
     mayDependOn:
     - domain-providers

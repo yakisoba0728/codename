@@ -1,6 +1,19 @@
 name: Set up Go
 description: Install the Go toolchain pinned in go.mod, restore caches and give fixtures a go they may run.
 
+inputs:
+  cache-name:
+    description: Cache scope. Jobs with different build workloads pass different names so each keeps its own GOCACHE.
+    default: shared
+
+outputs:
+  cache-key:
+    description: Exact key the job's final actions/cache/save step must use.
+    value: ${{ steps.key.outputs.key }}
+  cache-paths:
+    description: Paths the job's final actions/cache/save step must store.
+    value: ${{ steps.key.outputs.paths }}
+
 runs:
   using: composite
   steps:
@@ -12,7 +25,32 @@ runs:
     - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
       with:
         go-version: ${{ steps.version.outputs.version }}
-        cache-dependency-path: go.sum
+        cache: false
+    - id: key
+      shell: bash
+      env:
+        PREFIX: go-${{ inputs.cache-name }}-${{ runner.os }}-${{ steps.version.outputs.version }}-
+        GENERATED_PREFIX: go-generated-${{ runner.os }}-${{ steps.version.outputs.version }}-
+        SHARED: ${{ inputs.cache-name == 'shared' }}
+        SUM: ${{ hashFiles('go.sum') }}
+      run: |
+        {
+          echo "key=${PREFIX}${SUM}-${GITHUB_SHA}"
+          echo "restore<<EOF"
+          echo "${PREFIX}${SUM}-"
+          echo "$PREFIX"
+          # integration and security build every tag the generated job compiles
+          [[ $SHARED == true ]] && echo "$GENERATED_PREFIX"
+          echo EOF
+          echo "paths<<EOF"
+          printf '%s\n' ~/.cache/go-build ~/go/pkg/mod ~/.cache/golangci-lint
+          echo EOF
+        } >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.paths }}
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.restore }}
     - name: Prepare the Go executable for isolated fixtures
       shell: bash
       run: |

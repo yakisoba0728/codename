@@ -84,6 +84,7 @@ var DecodeCommittedObservation = workcodec.DecodeCommittedObservation
 
 type DockerRevisionInput = workcodec.DockerRevisionInput
 type DockerRetirementInput = workcodec.DockerRetirementInput
+type DockerVolumeInput = workcodec.DockerVolumeInput
 type WorkInput = workcodec.WorkInput
 type SignerEnvelope = workcodec.SignerEnvelope
 type SignerInput = workcodec.SignerInput

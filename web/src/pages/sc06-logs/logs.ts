@@ -2,11 +2,9 @@
 // into one bounded, ordered list, and flags for truncated or redacted lines.
 // No React here, so each piece has a unit test.
 import type { ApiClient } from "@/api/client";
-import type { Schemas } from "@/api/types";
+import type { GapRecord, LogPage, LogRecord } from "@/api/types";
 
-export type LogRecord = Schemas["LogRecord"];
-export type GapRecord = Schemas["GapRecord"];
-export type LogPage = Schemas["LogPage"];
+export type { GapRecord, LogPage, LogRecord };
 
 /** One row of the log view: a line the app wrote, or a stretch nobody observed. */
 export type LogItem = { kind: "log"; record: LogRecord } | { kind: "gap"; record: GapRecord };
@@ -113,11 +111,6 @@ export function appendBatch(
   return { items: dropped ? next.slice(dropped) : next, dropped };
 }
 
-/** The cursor to continue after: the newest item's. */
-export function newestCursor(items: readonly LogItem[]): string | undefined {
-  return items.at(-1)?.record.cursor;
-}
-
 /** The time before which "load older" should read: the oldest item's time. */
 export function oldestAt(items: readonly LogItem[]): string | undefined {
   return items[0]?.record.at;
@@ -196,8 +189,11 @@ export function loadOlder(
 }
 
 /**
- * Follows new records (NDJSON) from `cursor`; with no cursor, from the end of
- * the range, so lines already shown are not read twice.
+ * Follows new records (NDJSON) from the end of the range, so lines already
+ * shown are not read twice. The server binds a cursor to the request that
+ * issued it (follow, from, until, service; docs/design/05-ux.md §2.6), so a
+ * JSON page's cursor is not valid here: `cursor` is only the stream's own,
+ * and a resumed connection repeats the same query with it.
  */
 export function followLogs(
   client: ApiClient,
@@ -211,7 +207,8 @@ export function followLogs(
     query: {
       ...(query.service ? { service: query.service } : {}),
       follow: true,
-      ...(cursor ? { cursor } : { from: query.range.until }),
+      from: query.range.until,
+      ...(cursor ? { cursor } : {}),
     },
     signal,
   });

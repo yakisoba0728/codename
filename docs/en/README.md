@@ -1,0 +1,55 @@
+# Codename
+
+A self-hosted PaaS that manages several Docker servers and an existing k3s cluster from a single control plane. The product name is undecided; we use the code name `Codename`.
+
+> **Status: alpha stage, not yet publicly released.** The v0.1 backend scope is implemented, but there is no stable release. Interfaces, installation steps and defaults can still change. Most documentation is available only in Korean; the pages translated into English are listed below, and links to pages that have no English edition point to the Korean original.
+
+## English documentation
+
+| Page | Content |
+|---|---|
+| [Single-host control plane installation](control-plane-install.md) | Install the four roles on one host and prepare a pre-created, empty dedicated PostgreSQL 18 database |
+| [First administrator registration and resume](first-admin.md) | Set up the first administrator and MFA with the setup token |
+| [Node installation](node-install.md) | Install and register a node agent |
+| [First deployment](first-deployment.md) | Deploy the first application |
+| [CLI](cli.md) | The `codename` command line |
+| [MCP](mcp.md) | The `codename` MCP server for AI clients |
+| [Recovery](recovery.md) | Recovery procedures |
+
+## Korean-only pages
+
+These pages have no English edition yet.
+
+- [Quickstart](../quickstart.md)
+- [Concepts](../concepts.md)
+- [Web console](../web-console.md)
+- [Upgrade](../upgrade.md)
+- [Support](../support.md)
+- [FAQ](../faq.md)
+
+## Repository layout
+
+The backend, the frontend and the design documents live in one repository. The Go module (`github.com/codename-dev/codename`) is the repository root.
+
+| Path | Content |
+|---|---|
+| `cmd/`, `internal/` | Go backend. The control plane `codename-server`, the node agent `codename-agent`, and the CLI/MCP `codename` |
+| `api/` | REST (OpenAPI 3.1) and agent (protobuf) contracts, and code generation |
+| `db/` | PostgreSQL migrations and sqlc queries |
+| `deploy/` | systemd units, role accounts, Helm chart, installation scripts |
+| `test/` | Integration, contract and E2E tests |
+| `scripts/`, `tools/` | Lab and release scripts, pinned development tools |
+| `web/` | Web console (v0.2, React/Vite). Read-only; changes are made through the CLI and MCP. The build output is embedded in `codename-server` and served from the management origin. The release condition (ruling web-ui-v02 R-6) is verified by browser tests. For development, see [`web/README.md`](../../web/README.md); for usage, see [`docs/web-console.md`](../web-console.md) (Korean) |
+| `docs/` | Installation, operations, CLI and MCP guides |
+| `docs/en/` | English edition of the core user guides |
+| `docs/design/` | Design sources: decision log, PRD, architecture, security, implementation blueprint, design rulings (`rulings/`). Korean only |
+
+## Development
+
+- Running checks and tests: [`docs/ci.md`](../ci.md) (Korean). The full PR check is `make check`.
+- Current status and design baseline: [`docs/design/README.md`](../design/README.md) (Korean), implementation blueprint [`docs/design/12-impl-blueprint.md`](../design/12-impl-blueprint.md) (Korean).
+- Session and serving rules of the web UI: [`docs/design/rulings/web-ui-v02.md`](../design/rulings/web-ui-v02.md) (Korean).
+
+## License
+
+[Apache License 2.0](../../LICENSE). The rationale is in [`docs/design/11-risk-legal.md`](../design/11-risk-legal.md) §3.2 (Korean).

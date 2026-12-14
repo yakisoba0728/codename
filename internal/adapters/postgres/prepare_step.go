@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/codename-dev/codename/internal/domain/releases"
@@ -37,7 +38,12 @@ type DockerStep struct {
 	Routes      uint32
 	Shift       DockerRouteShift
 	HasShift    bool
+	// Volumes are set only for the stage that ensures a revision.
+	Volumes DockerVolumes
 }
+
+// Equal reports whether two reads describe the same step, mounts included.
+func (step DockerStep) Equal(other DockerStep) bool { return reflect.DeepEqual(step, other) }
 
 // RolloutStage is the position of a step within the four stages one target runs.
 type RolloutStage uint32
@@ -430,7 +436,10 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	if input.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {
 		return input, err
 	}
-	err = finishDockerStepSecrets(ctx, tx, key, rows, &input)
+	if err = finishDockerStepSecrets(ctx, tx, key, rows, &input); err != nil || input.Stage != StagePrepare || input.PullDelivery {
+		return input, err
+	}
+	input.Volumes, err = readDockerVolumes(ctx, tx, key.OrganizationID, input.Environment, input.Service, input.Target)
 	return input, err
 }
 

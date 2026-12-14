@@ -55,6 +55,8 @@ func TestHostname(t *testing.T) {
 	for _, host := range []string{
 		"app", "127.0.0.1", "::1", "*.test", "APP.example.test", "app.example.test.", "café.example",
 		"a..test", "a_b.test", "-bad.test", "ab--bad.test", "app.test`)", "a." + strings.Repeat("x", 64),
+		// Names a resolver reads as an IPv4 address: every runtime consumer refuses them after admission.
+		"127.1", "0x7f.0.0.1", "app.123",
 	} {
 		if validHost(runtime.ApprovedHostname(host)) {
 			t.Errorf("잘못된 호스트 수락: %q", host)

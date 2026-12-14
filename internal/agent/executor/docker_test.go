@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -61,7 +62,8 @@ func TestSignedDockerRevisionRejectsRuntimeVersionSubstitution(t *testing.T) {
 	}
 }
 
-func TestSignedDockerRevisionBinding(t *testing.T) {
+func dockerBindingFixture(t *testing.T) (DockerRevisionBinder, *workcodec.SignedEnvelope) {
+	t.Helper()
 	cluster, source := clusterRevisionFixture(t)
 	cluster.Target.Kind = work.RuntimeDocker
 	source.TargetKind, source.Role = workcodec.ServerTarget, workcodec.WorkloadRole
@@ -73,6 +75,11 @@ func TestSignedDockerRevisionBinding(t *testing.T) {
 	ensure.Settings = nil
 	binder := DockerRevisionBinder{Target: cluster.Target, Installation: cluster.Installation, Verify: acceptFixtureSignature}
 	digestFixture(t, source)
+	return binder, source
+}
+
+func TestSignedDockerRevisionBinding(t *testing.T) {
+	binder, source := dockerBindingFixture(t)
 	envelope, err := binder.Bind(t.Context(), source)
 	if err != nil {
 		t.Fatal(err)
@@ -103,4 +110,106 @@ func TestSignedDockerRevisionBinding(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSignedDockerRevisionVolumes(t *testing.T) {
+	binder, source := dockerBindingFixture(t)
+	own := binder.Target.TargetID.String()
+	stateful := func(w *workcodec.SignedEnvelope) {
+		w.Input.GetEnsureRevision().Settings = &workcodec.WorkloadSettings{Availability: "stateful"}
+		w.Input.GetEnsureRevision().Volumes = []*workcodec.DockerVolumeMount{{ClaimId: (work.ID{30}).String(), MountPath: "/data", PinnedTargetId: own}}
+	}
+	stateful(source)
+	digestFixture(t, source)
+	bound, err := binder.Bind(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := bound.Action().(runtime.DockerAction).Placement().Docker
+	if spec.Availability != "stateful" || len(spec.Volumes) != 1 || spec.Volumes[0] != (runtime.DockerVolume{
+		ClaimID: work.ID{30}, PinnedTargetID: binder.Target.TargetID, MountPath: "/data"}) {
+		t.Fatalf("incorrect volume projection: %+v", spec)
+	}
+	ensure := func(w *workcodec.SignedEnvelope) *workcodec.DockerRevision { return w.Input.GetEnsureRevision() }
+	for _, tc := range []struct {
+		name   string
+		mutate func(*workcodec.SignedEnvelope)
+	}{
+		{"other target", func(w *workcodec.SignedEnvelope) { ensure(w).Volumes[0].PinnedTargetId = (work.ID{99}).String() }},
+		{"empty pinned target", func(w *workcodec.SignedEnvelope) { ensure(w).Volumes[0].PinnedTargetId = "" }},
+		{"read only", func(w *workcodec.SignedEnvelope) { ensure(w).Volumes[0].ReadOnly = true }},
+		{"replicated", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.Availability = "replicated" }},
+		{"no availability", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.Availability = "" }},
+		{"same claim twice", func(w *workcodec.SignedEnvelope) {
+			ensure(w).Volumes = append(ensure(w).Volumes, &workcodec.DockerVolumeMount{ClaimId: (work.ID{30}).String(), MountPath: "/other", PinnedTargetId: own})
+		}},
+		{"reserved mount path", func(w *workcodec.SignedEnvelope) { ensure(w).Volumes[0].MountPath = "/proc/x" }},
+		{"legacy application resource", func(w *workcodec.SignedEnvelope) {
+			ensure(w).ApplicationId = w.ResourceId
+		}},
+		{"environment network", func(w *workcodec.SignedEnvelope) {
+			ensure(w).EnvironmentNetwork = &workcodec.DockerEnvironmentNetwork{Alias: "db"}
+		}},
+		{"unknown availability", func(w *workcodec.SignedEnvelope) { ensure(w).Settings.Availability = "bogus" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire, denier := workcodec.Clone(source), binder
+			tc.mutate(wire)
+			denier.LegacyApplicationResource = tc.name == "legacy application resource"
+			digestFixture(t, wire)
+			if _, err := denier.Bind(t.Context(), wire); !errors.Is(err, workcodec.ErrWorkDenied) {
+				t.Fatalf("unsuitable volume work accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestSignedDockerRevisionTmpfs(t *testing.T) {
+	binder, source := dockerBindingFixture(t)
+	own := binder.Target.TargetID.String()
+	declare := func(w *workcodec.SignedEnvelope, paths ...string) {
+		input := w.Input.GetEnsureRevision()
+		input.Settings = &workcodec.WorkloadSettings{Availability: "stateful", TmpfsPaths: paths}
+		input.Volumes = []*workcodec.DockerVolumeMount{{ClaimId: (work.ID{30}).String(), MountPath: "/var/lib/postgresql/data", PinnedTargetId: own}}
+	}
+	declare(source, "/tmp", "/run/postgresql")
+	digestFixture(t, source)
+	bound, err := binder.Bind(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := bound.Action().(runtime.DockerAction).Placement().Docker.Tmpfs; !slices.Equal(got, []string{"/run/postgresql", "/tmp"}) {
+		t.Fatalf("tmpfs paths not projected sorted: %q", got)
+	}
+	for name, paths := range map[string][]string{
+		"root":             {"/"},
+		"proc":             {"/proc/x"},
+		"secret dir":       {runtime.WorkloadSecretDir},
+		"under secret dir": {runtime.WorkloadSecretDir + "/a"},
+		"entrypoint":       {runtime.WorkloadEntrypoint},
+		"traversal":        {"../tmp"},
+		"unclean":          {"/tmp/"},
+		"five":             {"/a", "/b", "/c", "/d", "/e"},
+		"nested":           {"/tmp", "/tmp/x"},
+		"volume":           {"/var/lib/postgresql/data"},
+		"under volume":     {"/var/lib/postgresql/data/pg_wal"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wire := workcodec.Clone(source)
+			declare(wire, paths...)
+			digestFixture(t, wire)
+			if _, err := binder.Bind(t.Context(), wire); !errors.Is(err, workcodec.ErrWorkDenied) {
+				t.Fatalf("invalid tmpfs set %q accepted: %v", paths, err)
+			}
+		})
+	}
+	t.Run("legacy application resource", func(t *testing.T) {
+		wire, legacy := workcodec.Clone(source), binder
+		wire.Input.GetEnsureRevision().ApplicationId = wire.ResourceId
+		legacy.LegacyApplicationResource = true
+		digestFixture(t, wire)
+		if _, err := legacy.Bind(t.Context(), wire); !errors.Is(err, workcodec.ErrWorkDenied) {
+			t.Fatalf("legacy resource accepted tmpfs: %v", err)
+		}
+	})
 }

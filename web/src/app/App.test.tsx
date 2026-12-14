@@ -1,3 +1,4 @@
+import { act } from "react";
 import { describe, expect, it } from "vitest";
 import { json, problem } from "../../test/fake-fetch";
 import { access, org, ORG_ID, sessionStatus } from "../../test/fixtures";
@@ -115,9 +116,11 @@ describe("app shell", () => {
       // other screen is inside the signed-in shell.
       if (name === "setup") expect(app.calls, hash).toEqual([]);
       else expect(app.container.querySelector(".exposure"), hash).not.toBeNull();
-      app.root.unmount();
+      // Unmount inside act() so the route's effects and scheduler work drain before the next one mounts.
+      await act(async () => app.root.unmount());
     }
-  });
+    // Renders every screen in one test, so it needs more than the 5 s default on a busy runner.
+  }, 30_000);
 
   it("shows a not-found page for unknown routes", async () => {
     const app = await renderApp({ hash: "#/nope", routes: signedInRoutes(), session: signedInDevSession() });

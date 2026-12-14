@@ -35,6 +35,7 @@ import {
   loadAppDetail,
   placementReview,
   replicaTotals,
+  rollbackCandidates,
   serviceHealth,
   type AppDetail,
   type PlacementRow,
@@ -85,21 +86,27 @@ export function AppPage({ params }: PageProps<"app">) {
 }
 
 function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const { app, releases, revisions, assignments } = detail;
   const release = currentRelease(releases.items);
   const names = new Map((revisions?.items ?? []).map((r) => [r.metadata.uid, r.metadata.name]));
   const services = serviceHealth(app);
   const rows = placementReview(releases.items, assignments?.items ?? []);
   const never = releases.items.length === 0 && app.status.phase === "Pending";
+  const candidates = release ? rollbackCandidates(release).length : 0;
 
   return (
     <>
       <Summary detail={detail} names={names} services={services} params={params} />
       {never ? (
         <NextStep command={cli.appDeploy(params.app, routeScope(params))}>{t("appDetail.nextFirstDeploy")}</NextStep>
+      ) : release && candidates > 0 ? (
+        <NextStep command={cli.releaseRollback(params.app, routeScope(params))}>
+          {t("appDetail.nextRollback", { count: formatNumber(candidates) })}{" "}
+          <TextLink to={{ name: "release", params: { ...params, release: release.metadata.uid } }}>{t("appDetail.openRelease")}</TextLink>
+        </NextStep>
       ) : release ? (
-        <NextStep command={cli.releaseRollback(params.app, routeScope(params))}>{t("appDetail.nextRollback")}</NextStep>
+        <NextStep command={cli.appDeploy(params.app, routeScope(params))}>{t("appDetail.nextNoRollback")}</NextStep>
       ) : (
         <NextStep>{t("appDetail.nextChange")}</NextStep>
       )}
@@ -250,6 +257,7 @@ function ServicesSection({
             { label: t("appDetail.colRestarts"), align: "right" },
             { label: t("appDetail.colLastExit") },
             { label: t("appDetail.colObserved") },
+            { label: t("appDetail.openServiceLogs"), hidden: true },
           ]}
         >
           {services.map((s) => {
@@ -288,6 +296,9 @@ function ServicesSection({
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   <Time value={s.observation?.observedAt} mode="relative" />
+                </TableCell>
+                <TableCell className="text-right">
+                  <RowLink to={{ name: "logs", params, query: { service: s.name } }}>{t("appDetail.openServiceLogs")}</RowLink>
                 </TableCell>
               </TableRow>
             );

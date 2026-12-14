@@ -8,6 +8,7 @@ import (
 	"github.com/codename-dev/codename/internal/domain/releases"
 	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
 	"github.com/codename-dev/codename/internal/model"
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/jackc/pgx/v5"
@@ -42,6 +43,7 @@ type ManagedStepEvidence struct {
 	Routes                                                                                           uint32
 	Shift                                                                                            DockerRouteShift
 	HasShift                                                                                         bool
+	Volumes                                                                                          DockerVolumes
 	// CurrentAuthority reports that the principal and operation phase still
 	// allow a new effect. Without it only a discard may be signed.
 	CurrentAuthority bool
@@ -284,7 +286,6 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_genera
              approved.agent_id,approved.enrollment_generation)
           =(o.org_id,o.id,placement.id,target.id,target.generation,intent.agent_id,intent.enrollment_generation)
   ))
-  AND NOT EXISTS (SELECT FROM service_volume_mounts v WHERE v.org_id = service.org_id AND v.service_id = service.id)
   AND (NOT $7::boolean OR (` + dockerRuntimeDeliveryAuthority + `))
 LIMIT 2`
 
@@ -363,7 +364,14 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 	if e.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {
 		return e, pgx.ErrNoRows
 	}
-	return e, rows.Err()
+	if err := rows.Err(); err != nil || e.Stage != StagePrepare || e.PullDelivery {
+		return e, err
+	}
+	rows.Close()
+	if e.Volumes, err = readDockerVolumes(ctx, tx.tx, tx.key.OrganizationID, e.Environment, e.Service, e.Target); errors.Is(err, errcode.WORK001) {
+		return e, pgx.ErrNoRows
+	}
+	return e, err
 }
 
 func (tx *SigningStepTx) Agent(agent ports.ID) *AgentTx {

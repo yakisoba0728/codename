@@ -7,9 +7,10 @@
 | `e2e-stack` | `TestStackServesTheOwner`, `TestStackEnrollsANode`, `TestStackEnrollsABuilder`, 하네스 자체 단언 | 출시 전 스모크 |
 | `e2e-traffic` | `TestE2E05` | 출시 전 스모크. 두 노드에 라우트 배포, 트래픽 중 노드 하나 단절과 복귀 |
 | `e2e-cp`·`e2e-advisories`·`e2e-deploy`·`e2e-builder` | 보안 권고 회귀 | 출시 전 (`test/security/README.md`) |
+| `e2e-web` | `TestWebUIBrowser` | 출시 전. 실제 브라우저로 본 웹 UI 보안(판정 web-ui-v02 R-6 5~7, 아래 [웹 UI 브라우저 시험](#웹-ui-브라우저-시험)) |
 | `e2e-journeys` | 나머지 사용자 여정 | 수동. `--run`으로 하나씩 고른다 |
 
-앞의 여섯 suite가 `e2e` 그룹이고 `make test-e2e`와 실환경 워크플로가 이 그룹을 돈다. `e2e-journeys`는 그룹에 넣지 않는다.
+앞의 일곱 suite가 `e2e` 그룹이고 `make test-e2e`와 실환경 워크플로가 이 그룹을 돈다. `e2e-journeys`는 그룹에 넣지 않는다.
 
 시험 프로세스는 `go`로 픽스처(배포 이미지, 빌더 피어, 시험 바이너리)를 빌드한다. `internal/platform/execargv`는 경로의 모든 상위 디렉터리를 root나 현재 사용자만 쓸 수 있는 `go`만 실행하므로, 그룹 쓰기 권한이 있는 디렉터리의 Go 도구 체인을 `PATH`에 두면 스택이 `build codename-server: invalid executable policy`로 멈춘다.
 
@@ -154,6 +155,56 @@ E2E-09는 15분쯤 걸려 출시 스모크에서는 같은 라우트·에지 경
   - AI의 작업 스트림 거부는 프로젝트 밖 환경을 만든 작업과 조직 수준의 백업 작업으로 본다.
   - 거부 뒤 비교에 랩 저장소가 더해진다. `rc-bucket`은 객체가 etag까지 그대로이고 새 객체가 없어야 한다. `rc-checkpoints`는 기존 객체의 etag가 그대로여야 한다. 워커가 체크포인트를 더할 수 있으므로 추가는 허용한다.
   - 시간: 여정의 step-up은 9번(비밀 3, 목적지, 정책, 백업, 검증, 토큰 2)이다. TOTP 창은 30초마다 하나씩 열리므로 여정에 몇 분이 든다. 전체 실행은 증거 수집의 10분 제한 안에 들어야 한다.
+
+## 웹 UI 브라우저 시험
+
+`TestWebUIBrowser`(`webui_browser_test.go`)는 실제 headless Chrome으로 관리 출처의 웹 UI를 연다(`make test-suite SUITE=e2e-web`). API 역할은 `RC 권고 바인딩`과 같이 시험 프로세스 안에서 PostgreSQL 위에 돌고, 커밋된 내장 번들을 관리 리스너로 서빙한다. 브라우저는 화면에서 계정·비밀번호·TOTP(뒤의 로그인은 복구 코드)로 로그인한다. 요소는 접근성 역할과 이름, 그리고 `web/src/i18n`의 영어 문구로 찾는다. CSS 구조에는 기대지 않는다. 노출 표시기만 그 구성 요소가 시험용으로 남긴 `exposure` 클래스와 `data-public`으로 찾는다.
+
+- 적대적 값을 넣는다.
+  - 앱 로그 줄(`logs.safe_text`)과 같은 작업의 로그
+  - 서버 라벨의 키와 값
+  - 두 앱의 소스 Git URL과 이미지
+- 값은 스크립트·이벤트 처리기·`srcdoc`·`javascript:`·외부 이미지와 스타일시트·템플릿 식이다. 실행되면 페이지 카나리 `__codenameCanary`를 부르고, 요소가 되면 `data-canary`가 붙는다.
+- 화면마다(프로젝트, 환경, 앱 둘, 서버, 로그, 작업) 다음을 확인한다.
+  - 값이 글자로 보인다.
+  - 카나리 호출, CSP·Trusted Types 위반, 예외가 0건이다.
+  - 값이 만든 요소가 없다.
+  - 관리 출처의 `/`·`/assets/`·`/api/` 밖으로 나간 요청이 없다.
+- `https://localhost:<포트>`(다른 사이트)와 `https://127.0.0.1:<다른 포트>`(같은 사이트의 다른 출처) 공격 페이지를 피해자의 브라우저에서 연다.
+  - 공격 페이지는 다음을 시도한다.
+    - 로그아웃·프로젝트 계획 POST(단순 요청·`no-cors`·`text/plain`·preflight 요청, 폼 POST)
+    - JSON 읽기
+    - `getAppLogs` 따라가기와 `streamOperation` NDJSON 읽기
+    - 관리 화면 프레임
+  - 공격 페이지가 읽은 바이트, 성공한 API 응답, 열린 프레임은 0건이어야 한다.
+  - 같은 사이트 공격에는 쿠키가 실려 가고, 서버가 거부해야 한다.
+  - 프로젝트·계획·작업·살아 있는 세션 수가 그대로여야 한다.
+- 다음 쿠키 요청은 거부된다.
+  - CSRF 토큰 없이 보낸 로그아웃
+  - 다른 CSRF 토큰으로 보낸 로그아웃
+  - 쿠키와 Bearer를 함께 보낸 요청
+  - 세션 쿠키 두 개를 보낸 요청(브라우저는 같은 이름의 `__Host-` 쿠키를 하나만 두므로 HTTP로 보낸다)
+- `index.html`을 세 번 받는다. 매번 nonce가 새롭고, 로드된 스크립트의 nonce와 같으며, R-2 헤더가 모두 붙는다. SC-11(`#/setup`)은 API를 한 번도 부르지 않는다.
+- 로그 화면에서 따라가기를 켠 뒤 다른 탭에서 로그아웃하면, 열린 NDJSON 스트림이 `revoked`로 끝나고 화면이 그 이유를 보인다.
+- SEC-REQ-028을 다음으로 확인한다.
+  - API 역할을 띄우면 이 프로세스의 TCP 리스너가 관리 주소(루프백) 하나만 는다. 그 주소는 `getAccess`의 `listenAddresses`·`listenPorts`와 같다. 초기화 소켓은 웹 UI를 서빙하지 않는다.
+  - 노출 표시기는 같은 세션의 `getAccess().publicExposure`와 같다(`local`, `public` 둘 다). 공개 프로필의 로그인 MFA 단계는 경고를 보인다.
+  - 관리 출처를 다른 포트로 옮기면, 저장소에 살아 있는 이전 쿠키 세션도 새 출처에서 401 `E-AUTH-001`이다. 다시 로그인하면 된다.
+  - 출처 변경 절차(세션 무효화·패스키 재등록)는 아직 제품에 없다. 그래서 시험은 설치 행을 직접 바꾸고 쿠키의 출처 결속만 본다.
+
+브라우저는 `CODENAME_TEST_BROWSER`가 가리키는 Chrome·Chromium 실행 파일이다. 변수가 없으면 시험은 건너뛴다. suite의 `browser` 픽스처는 GitHub Ubuntu 러너에 깔린 `/opt/google/chrome/chrome`을 쓴다. 시험 중에는 아무것도 내려받지 않는다. `internal/platform/execargv`가 실행하므로 다음 조건을 지킨다.
+
+- 셸 스크립트인 `google-chrome` 래퍼가 아니라 실제 실행 파일을 가리킨다.
+- 상위 디렉터리를 root나 현재 사용자만 쓸 수 있어야 한다.
+
+Playwright가 받은 브라우저처럼 그룹 쓰기 디렉터리에 있으면 `chmod -R go-w`한 복사본을 쓴다. 브라우저는 DevTools 프로토콜을 파이프(`--remote-debugging-pipe`)로 몰고, 포트를 열지 않는다. 구동기는 표준 라이브러리만 쓴 `internal/testkit/browser`다.
+
+PR마다 도는 브라우저 스모크는 `internal/cp/rest`의 `TestWebUIBrowserSmoke`다. 같은 관리 라우트와 내장 번들을 메모리 세션 저장소로 띄우고 CI `browser` 잡이 돌린다(`docs/ci.md`).
+
+```sh
+CODENAME_TEST_BROWSER=/opt/google/chrome/chrome make test-suite SUITE=e2e-web
+CODENAME_TEST_BROWSER=/opt/google/chrome/chrome go test -tags=integration -count=1 -run '^TestWebUIBrowserSmoke$' ./internal/cp/rest
+```
 
 ## 성능 타깃
 

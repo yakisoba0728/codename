@@ -73,6 +73,8 @@ func (redactor Redactor) redact(value string) string {
 	if redactor.contains(value) || redactor.contains(clean(value)) {
 		return Mask
 	}
+	// An escape sequence glued to the BEGIN line (ESC [ -----B) would otherwise swallow the header and hide the key.
+	value = replace(privateKey, value, Mask)
 	value = replace(terminal, value, "")
 	value = replace(privateKey, value, Mask)
 	value = header.ReplaceAllString(value, Mask)

@@ -55,6 +55,7 @@ const TONES: Readonly<Record<string, Tone>> = {
   Decommissioned: "neutral",
   Expired: "neutral",
   Superseded: "neutral",
+  Outdated: "neutral",
   Consumed: "neutral",
   Deleted: "neutral",
 };

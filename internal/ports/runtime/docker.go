@@ -43,6 +43,7 @@ type DockerPlacement struct {
 	Port           uint16
 	Replicas       uint32
 	Volumes        []DockerVolume
+	Tmpfs          []string
 	Availability   string
 	FixedPort      uint16
 	Readiness      BackendHealth
@@ -140,7 +141,7 @@ func RestartInterruption(availability string, fixedPort, volume bool) string {
 func validDockerWorkload(input ResolvedPlacement) bool {
 	spec := input.Docker
 	return input.ImageDigest != (Digest{}) && validate.OCIRepository(spec.Repository) && spec.Pull.valid() &&
-		spec.Port != 0 && spec.Replicas == 1 && ValidDockerVolumes(input) && validDockerSecrets(spec)
+		spec.Port != 0 && spec.Replicas == 1 && ValidDockerVolumes(input) && ValidDockerTmpfs(input) && validDockerSecrets(spec)
 }
 
 func validDockerSecrets(spec *DockerPlacement) bool {
@@ -166,11 +167,11 @@ func ValidDockerVolumes(input ResolvedPlacement) bool {
 	claims := make(map[ID]bool, len(spec.Volumes))
 	for i, volume := range spec.Volumes {
 		if volume.ClaimID == (ID{}) || claims[volume.ClaimID] ||
-			volume.PinnedTargetID != input.Target.TargetID || !validMountPath(volume.MountPath) {
+			volume.PinnedTargetID != input.Target.TargetID || !ValidMountPath(volume.MountPath) {
 			return false
 		}
 		for _, prior := range spec.Volumes[:i] {
-			if pathContains(prior.MountPath, volume.MountPath) || pathContains(volume.MountPath, prior.MountPath) {
+			if MountPathsOverlap(prior.MountPath, volume.MountPath) {
 				return false
 			}
 		}
@@ -179,21 +180,41 @@ func ValidDockerVolumes(input ResolvedPlacement) bool {
 	return true
 }
 
-func validMountPath(value string) bool {
-	if !strings.HasPrefix(value, "/") || value == "/" || path.Clean(value) != value ||
-		validate.Text(value, 128) != nil || strings.Contains(value, "\\") {
+// MaxDockerTmpfs bounds the declared writable scratch paths of one workload.
+const MaxDockerTmpfs = 4
+
+// ValidDockerTmpfs accepts a few clean scratch paths that neither overlap each other nor any volume mount.
+func ValidDockerTmpfs(input ResolvedPlacement) bool {
+	spec := input.Docker
+	if spec == nil || len(spec.Tmpfs) > MaxDockerTmpfs {
 		return false
 	}
-	for _, denied := range []string{"/proc", "/sys", "/dev", "/run/secrets", WorkloadEntrypoint} {
-		if pathContains(denied, value) || pathContains(value, denied) {
+	for i, target := range spec.Tmpfs {
+		if !ValidMountPath(target) || slices.ContainsFunc(spec.Tmpfs[:i], func(prior string) bool { return MountPathsOverlap(prior, target) }) ||
+			slices.ContainsFunc(spec.Volumes, func(volume DockerVolume) bool { return MountPathsOverlap(volume.MountPath, target) }) {
 			return false
 		}
 	}
 	return true
 }
 
-func pathContains(parent, child string) bool {
-	return parent == child || strings.HasPrefix(child, parent+"/")
+// ValidMountPath applies the D-025 container-side mount rules shared by native specs and Compose.
+func ValidMountPath(value string) bool {
+	if !strings.HasPrefix(value, "/") || value == "/" || path.Clean(value) != value ||
+		validate.Text(value, 128) != nil || strings.Contains(value, "\\") {
+		return false
+	}
+	for _, denied := range []string{"/proc", "/sys", "/dev", "/run/secrets", WorkloadEntrypoint} {
+		if MountPathsOverlap(denied, value) {
+			return false
+		}
+	}
+	return true
+}
+
+// MountPathsOverlap reports whether two mount paths are equal or one lies under the other.
+func MountPathsOverlap(a, b string) bool {
+	return a == b || strings.HasPrefix(b, a+"/") || strings.HasPrefix(a, b+"/")
 }
 
 func cloneDockerPlacement(input ResolvedPlacement) ResolvedPlacement {
@@ -201,6 +222,7 @@ func cloneDockerPlacement(input ResolvedPlacement) ResolvedPlacement {
 		spec := *input.Docker
 		spec.Volumes = slices.Clone(spec.Volumes)
 		spec.Secrets = slices.Clone(spec.Secrets)
+		spec.Tmpfs = slices.Clone(spec.Tmpfs)
 		input.Docker = &spec
 	}
 	return input
@@ -212,6 +234,11 @@ func (a DockerAction) Placement() ResolvedPlacement { return cloneDockerPlacemen
 
 // DockerSpecDigest describes the immutable runtime specification shared by the worker and its verifier.
 func DockerSpecDigest(repository string, image Digest, port uint16, ordinal uint64, fixedPort uint16, volumes []DockerVolume) Digest {
+	return DockerSpecDigestWithTmpfs(repository, image, port, ordinal, fixedPort, volumes, nil)
+}
+
+// DockerSpecDigestWithTmpfs additionally binds the declared tmpfs paths; an empty set keeps the legacy digest.
+func DockerSpecDigestWithTmpfs(repository string, image Digest, port uint16, ordinal uint64, fixedPort uint16, volumes []DockerVolume, tmpfs []string) Digest {
 	fields := []string{repository + "@sha256:" + image.String(), strconv.Itoa(int(port))}
 	for _, volume := range volumes {
 		fields = append(fields, volume.ClaimID.String(), volume.MountPath)
@@ -222,5 +249,21 @@ func DockerSpecDigest(repository string, image Digest, port uint16, ordinal uint
 	if fixedPort != 0 {
 		fields = append(fields, "fixed_port", strconv.Itoa(int(fixedPort)))
 	}
+	if len(tmpfs) != 0 {
+		fields = append(fields, "tmpfs")
+		fields = append(fields, slices.Sorted(slices.Values(tmpfs))...)
+	}
 	return sha256.Sum256([]byte(strings.Join(fields, "\x00")))
+}
+
+// VolumeEvidence binds a named-volume archive to its claim and to the content,
+// numeric ownership, permission bits and extended attributes of every entry.
+type VolumeEvidence struct {
+	Claim   ID
+	Entries int64
+	Content Digest
+}
+
+func (e VolumeEvidence) Valid() bool {
+	return e.Claim != (ID{}) && e.Entries > 0 && e.Content != (Digest{})
 }

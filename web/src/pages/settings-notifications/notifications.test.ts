@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { isEnabled, sortChannels, splitEvents, summarize } from "./notifications";
+import type { NotificationSummary } from "../../api/types";
+import { notification } from "../../../test/fixtures";
+
+const ID = "00000000-0000-4000-8000-0000000a1e01";
+const channel = (name: string, extra: Partial<NotificationSummary> = {}): NotificationSummary => notification(ID, name, extra);
+
+describe("notification helpers", () => {
+  it("treats a channel as enabled unless the API says otherwise", () => {
+    expect(isEnabled(channel("a"))).toBe(true);
+    expect(isEnabled(channel("a", { enabled: false }))).toBe(false);
+  });
+
+  it("sorts failures first, then channels without a delivery, then by name", () => {
+    const list = [
+      channel("d", { lastDeliveryStatus: "delivered" }),
+      channel("c"),
+      channel("b", { lastDeliveryStatus: "failed" }),
+      channel("a", { lastDeliveryStatus: "pending" }),
+      channel("0", { enabled: false, lastDeliveryStatus: "failed" }),
+    ];
+    expect(sortChannels(list).map((c) => c.name)).toEqual(["b", "c", "a", "d", "0"]);
+  });
+
+  it("counts channels, enabled ones, failures and enabled channels that never delivered", () => {
+    expect(
+      summarize([
+        channel("a", { lastDeliveryStatus: "failed" }),
+        channel("b"),
+        channel("c", { enabled: false }),
+        channel("d", { lastDeliveryStatus: "delivered" }),
+      ]),
+    ).toEqual({ total: 4, enabled: 3, failing: 1, untested: 1 });
+  });
+
+  it("folds events after three", () => {
+    expect(splitEvents(["a", "b", "c", "d", "e"])).toEqual({ shown: ["a", "b", "c"], rest: ["d", "e"] });
+    expect(splitEvents(["a"])).toEqual({ shown: ["a"], rest: [] });
+  });
+});
