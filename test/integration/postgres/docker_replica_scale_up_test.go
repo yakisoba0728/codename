@@ -61,3 +61,48 @@ func TestDockerScaleUpReservesTheNewSlotOnAnotherHost(t *testing.T) {
 		t.Fatalf("a repeated reservation moved a slot: %v → %v", slots, again)
 	}
 }
+
+// Scaling a serving Docker placement down reserves nothing and retires no
+// assignment while the rollout runs: the slots above the replica count stay
+// active until their Drain settles, so their hosts keep their reservations
+// and the route still names them until the kept slots re-apply it.
+func TestDockerScaleDownKeepsTheRemovedSlotUntilItsDrain(t *testing.T) {
+	digest := work.Digest{0x74}
+	ctx, admin, dsns := releasedOCIFixture(t, digest.String())
+	installation := work.ID{6: 0x40, 8: 0x80, 15: 1}
+	org, op := mustID(t, historyOrg), model.OperationID(mustID(t, historyOwn))
+	worker, err := postgres.OpenWorker(ctx, dsns["worker"], installation, 2, time.Minute)
+	require(t, err)
+	defer worker.Close()
+	source, err := worker.DockerStepSource(ctx, ports.StepKey{OrganizationID: org, OperationID: op, TrustGeneration: 1})
+	require(t, err)
+	actor, err := model.NewSubject(model.SubjectID(newFixtureID(t)), model.SubjectSystem)
+	require(t, err)
+	scope, err := model.NewTenantScope(actor, work.ScopeEnvironment, model.ScopeRef{InstallationID: installation,
+		OrganizationID: org, ProjectID: source.Project, EnvironmentID: source.Environment})
+	require(t, err)
+	binding := postgres.DockerSecretBinding{Secret: newFixtureID(t), Ref: work.RuntimeSecret{Key: "APP_TOKEN", Version: newFixtureID(t)}}
+	public := sha256.Sum256([]byte("scale-down node fixture"))
+	seedDockerRuntimeSecret(t, ctx, admin, org, source, binding, newFixtureID(t), sha256.Sum256(public[:]), public, [32]byte{})
+	seedDockerReservationCandidates(t, ctx, admin, org, op, source)
+	execute(t, ctx, admin, `UPDATE codename.assignments SET retired_at=NULL WHERE id='`+source.Assignment.String()+`'`)
+	reserve := func() error { return worker.EnsureDockerRolloutReservations(ctx, scope, source.Application, op) }
+
+	require(t, reserve())
+	slots := reservationSlots(t, ctx, admin, org, source.Placement)
+	if len(slots) != 2 {
+		t.Fatalf("the placement must serve two slots before the scale-down: %v", slots)
+	}
+	execute(t, ctx, admin, `UPDATE codename.placements SET desired_replicas=1 WHERE id='`+source.Placement.String()+`'`)
+	require(t, reserve())
+	if again := reservationSlots(t, ctx, admin, org, source.Placement); len(again) != 2 || again[0] != slots[0] || again[1] != slots[1] {
+		t.Fatalf("a scale-down changed the active slots before their Drain: %v → %v", slots, again)
+	}
+	var released int
+	require(t, admin.QueryRow(ctx, `SELECT count(*) FROM codename.runtime_reservations r
+JOIN codename.assignments a ON (a.org_id,a.reservation_id)=(r.org_id,r.id)
+WHERE (a.org_id,a.placement_id)=($1,$2) AND a.retired_at IS NULL AND r.released_at IS NOT NULL`, org, source.Placement).Scan(&released))
+	if released != 0 {
+		t.Fatalf("a scale-down released %d reservations of active slots", released)
+	}
+}
