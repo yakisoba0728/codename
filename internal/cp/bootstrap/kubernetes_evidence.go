@@ -10,6 +10,7 @@ import (
 	"github.com/codename-dev/codename/internal/adapters/postgres"
 	"github.com/codename-dev/codename/internal/cp/signer"
 	"github.com/codename-dev/codename/internal/domain/trust"
+	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
@@ -109,6 +110,7 @@ type connectorLedger interface {
 	ObservationFloor(ctx context.Context, step postgres.KubernetesStepEvidence) (ports.ID, uint64, uint64, error)
 	PlacedRevision(ctx context.Context, step postgres.KubernetesStepEvidence, revision ports.ID) (postgres.PlacedRevision, error)
 	ReadinessReports(ctx context.Context, prepared work.StepNumber, target ports.ID) ([]postgres.ReadinessReport, error)
+	OperationPhase(ctx context.Context, operation work.ID) (string, error)
 }
 
 // connectorHistory reads what a connector resource serves from the node's own
@@ -151,10 +153,10 @@ func (h connectorHistory) approvedInput() (agentwire.SignerInput, []byte, error)
 		switch {
 		case own.mayRetire():
 			return h.approvedRetirement(own)
-		case own.mayDiscard():
+		case own.mayDiscard() && h.proposesRevision(step.Revision):
 			return h.approvedDiscard()
 		}
-		return agentwire.SignerInput{}, nil, trust.ErrDenied
+		return h.approvedReclaim()
 	}
 	stage, expected := runtime.KubernetesPrepare, work.ID{}
 	selected := postgres.PlacedRevision{ID: step.Revision, Repository: step.Repository, ImageDigest: step.ImageDigest,
@@ -268,6 +270,68 @@ func (h connectorHistory) approvedDiscard() (agentwire.SignerInput, []byte, erro
 		return agentwire.SignerInput{}, nil, trust.ErrDenied
 	}
 	return agentwire.PrepareKubernetesRetirement(step.Service, step.Revision, step.Namespace, step.Limits.DrainTimeout)
+}
+
+// proposesRevision reports that the retirement the worker proposed names the
+// revision.
+func (h connectorHistory) proposesRevision(revision work.ID) bool {
+	proposed, err := proposedRetirement(h.step.Input)
+	return err == nil && proposed.Revision == revision
+}
+
+// approvedReclaim removes a revision an earlier operation prepared and left
+// behind (failed-candidate ruling R-4, S-1 to S-4). That operation completed a
+// Prepare of it, has ended, and neither it nor any other signed a shift of the
+// revision. The last verified completed shift must name another revision and
+// none may be open. The node refuses a revision a selector names.
+func (h connectorHistory) approvedReclaim() (agentwire.SignerInput, []byte, error) {
+	step := h.step
+	proposed, err := proposedRetirement(step.Input)
+	if err != nil || proposed.Revision == (work.ID{}) {
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
+	}
+	var creator work.ID
+	err = h.each(work.ID{}, func(row postgres.ConnectorIntent, revision agentwire.ConnectorRevision) (bool, error) {
+		if revision.Revision != proposed.Revision {
+			return false, nil
+		}
+		switch report := h.report(row); {
+		case revision.Stage == runtime.KubernetesShift:
+			return false, trust.ErrDenied
+		case revision.Stage != runtime.KubernetesPrepare:
+		case report == reportForged:
+			return false, trust.ErrDenied
+		case report != reportSucceeded && report != reportFailed:
+		case creator != (work.ID{}) && creator != row.Operation:
+			return false, trust.ErrDenied
+		default:
+			creator = row.Operation
+		}
+		return false, nil
+	})
+	if err != nil {
+		return agentwire.SignerInput{}, nil, err
+	}
+	if creator == (work.ID{}) || creator == work.ID(step.Lease.Key.OperationID) {
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
+	}
+	phase, err := h.ledger.OperationPhase(h.ctx, creator)
+	if err != nil {
+		return agentwire.SignerInput{}, nil, err
+	}
+	switch model.OperationPhase(phase) {
+	case model.OperationFailed, model.OperationCancelled, model.OperationPartiallyApplied:
+	default:
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
+	}
+	active, err := h.activeRevision()
+	if err != nil {
+		return agentwire.SignerInput{}, nil, err
+	}
+	if active == proposed.Revision {
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
+	}
+	return agentwire.PrepareKubernetesRetirement(step.Service, proposed.Revision, step.Namespace, step.Limits.DrainTimeout)
 }
 
 func (h connectorHistory) approvedRestart() (agentwire.SignerInput, []byte, error) {

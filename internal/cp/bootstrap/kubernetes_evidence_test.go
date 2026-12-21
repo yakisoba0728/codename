@@ -43,6 +43,7 @@ type connectorLab struct {
 	unsessioned   error
 	unreadable    map[connectorSigner]error
 	placed        map[work.ID]postgres.PlacedRevision
+	phases        map[work.ID]string
 }
 
 type connectorWork struct {
@@ -162,6 +163,15 @@ func (lab *connectorLab) ConnectorIntents(_ context.Context, step postgres.Kuber
 func (lab *connectorLab) CertifiedKeys(_ context.Context, agent ports.ID, trustGeneration, enrollment uint64) ([][ed25519.PublicKeySize]byte, error) {
 	signer := connectorSigner{agent: agent, trust: trustGeneration, enrollment: enrollment}
 	return lab.keys[signer], lab.unreadable[signer]
+}
+
+// OperationPhase answers the phase of an operation, which is Failed unless the
+// test says otherwise.
+func (lab *connectorLab) OperationPhase(_ context.Context, operation work.ID) (string, error) {
+	if phase, ok := lab.phases[operation]; ok {
+		return phase, nil
+	}
+	return "Failed", nil
 }
 
 func (lab *connectorLab) ReadinessReports(context.Context, work.StepNumber, ports.ID) ([]postgres.ReadinessReport, error) {
@@ -652,6 +662,7 @@ func TestConnectorDiscardsAnUnshiftedCandidate(t *testing.T) {
 	build := func(t *testing.T, works ...connectorWork) *connectorLab {
 		lab := newConnectorLab(t)
 		lab.step.Retire = true
+		lab.step.Input = lab.retirement(t, second)
 		lab.step.Lease.Key.Step = 5
 		for _, w := range works {
 			lab.add(w)
@@ -696,6 +707,77 @@ func TestConnectorDiscardsAnUnshiftedCandidate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A revision an earlier operation prepared and left behind may be retired by a
+// later one, once that operation ended and no shift ever named the revision
+// (failed-candidate ruling R-4).
+func TestConnectorReclaimsAnEarlierOperationsCandidate(t *testing.T) {
+	first, stray := restartEvidenceID(0x70), restartEvidenceID(0x71)
+	earlier, current := restartEvidenceID(0x30), restartEvidenceID(0x20)
+	build := func(t *testing.T, phase string, works ...connectorWork) *connectorLab {
+		lab := newConnectorLab(t)
+		lab.step.Retire = true
+		lab.step.Lease.Key.Step = 1 << 21
+		lab.step.Input = lab.retirement(t, stray)
+		lab.phases = map[work.ID]string{earlier: phase}
+		for _, w := range works {
+			lab.add(w)
+		}
+		return lab
+	}
+	bound := connectorWork{operation: restartEvidenceID(0x11), step: 2, stage: runtime.KubernetesShift, revision: first, phase: completed}
+	left := connectorWork{operation: earlier, step: 0, stage: runtime.KubernetesPrepare, revision: stray, phase: completed}
+	leftFailed := left
+	leftFailed.code = string(errcode.RUN002)
+	want, _, _ := agentwire.PrepareKubernetesRetirement(newConnectorLab(t).step.Service, stray, connectorNamespace, 4*time.Second)
+	for name, c := range map[string]struct {
+		phase string
+		works []connectorWork
+	}{
+		"a prepared candidate":    {"Failed", []connectorWork{bound, left}},
+		"a failed prepare":        {"Failed", []connectorWork{bound, leftFailed}},
+		"a cancelled operation":   {"Cancelled", []connectorWork{bound, left}},
+		"a partially applied one": {"PartiallyApplied", []connectorWork{bound, left}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input, _, err := build(t, c.phase, c.works...).history().approvedInput()
+			if err != nil || input.Digest != want.Digest {
+				t.Fatalf("reclaim of the candidate: %+v, %v", input, err)
+			}
+		})
+	}
+	selected := connectorWork{operation: restartEvidenceID(0x31), step: 2, stage: runtime.KubernetesShift, revision: stray, expected: first, phase: completed}
+	for name, c := range map[string]struct {
+		phase string
+		works []connectorWork
+	}{
+		"no prepare":                   {"Failed", []connectorWork{bound}},
+		"the operation is not over":    {"Prepare", []connectorWork{bound, left}},
+		"the operation held":           {"Held", []connectorWork{bound, left}},
+		"the operation succeeded":      {"Succeeded", []connectorWork{bound, left}},
+		"a rejected prepare":           {"Failed", []connectorWork{bound, withPhase(left, rejected)}},
+		"a shift of its own":           {"Failed", []connectorWork{bound, left, withPhase(connectorWork{operation: earlier, step: 2, stage: runtime.KubernetesShift, revision: stray, expected: first}, rejected)}},
+		"another operation shifted it": {"Failed", []connectorWork{bound, left, selected}},
+		"two operations prepared it":   {"Failed", []connectorWork{bound, left, {operation: restartEvidenceID(0x32), step: 0, stage: runtime.KubernetesPrepare, revision: stray, phase: completed}}},
+		"this operation prepared it":   {"Failed", []connectorWork{bound, {operation: current, step: 0, stage: runtime.KubernetesPrepare, revision: stray, phase: completed}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := build(t, c.phase, c.works...).history().approvedInput(); err == nil {
+				t.Fatal("the candidate was reclaimed")
+			}
+		})
+	}
+}
+
+// retirement is the retirement of a revision as the worker would propose it.
+func (lab *connectorLab) retirement(t *testing.T, revision work.ID) []byte {
+	t.Helper()
+	_, raw, err := agentwire.PrepareKubernetesRetirement(lab.step.Service, revision, connectorNamespace, 4*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
 
 func withPhase(w connectorWork, phase string) connectorWork {

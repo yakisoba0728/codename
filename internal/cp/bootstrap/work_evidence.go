@@ -81,6 +81,17 @@ func signableNode(ctx context.Context, agent *postgres.AgentTx, evidence postgre
 
 func (s workEvidenceStore) approvedEffect(ctx context.Context, tx *postgres.SigningStepTx, evidence postgres.ManagedStepEvidence,
 	node postgres.AgentIdentityRow) (retiredInstance, []byte, error) {
+	if evidence.Reclaim {
+		if len(evidence.Signature) != 0 {
+			retired, err := proposedRetirement(evidence.Input)
+			if err != nil || !reclaimTarget(evidence) {
+				return retiredInstance{}, nil, trust.ErrDenied
+			}
+			return retired, nil, nil
+		}
+		retired, err := s.reclaiming(ctx, tx, evidence, node.PublicKey)
+		return retired, nil, err
+	}
 	switch evidence.Stage {
 	case postgres.StageShift:
 		if len(evidence.Signature) != 0 {
@@ -209,6 +220,14 @@ func newWorkEvidence(tx *postgres.SigningStepTx, evidence postgres.ManagedStepEv
 			RestartOrdinal: retired.Ordinal, DrainTimeout: evidence.Limits.DrainTimeout,
 		})
 	case postgres.StagePrepare:
+		if evidence.Reclaim {
+			view.action = work.ActionRetireRevision
+			view.approvedInput, view.approvedBytes, err = agentwire.PrepareDockerRetirement(agentwire.DockerRetirementInput{
+				Application: evidence.Application, Service: evidence.Service, Revision: retired.Revision,
+				RestartOrdinal: retired.Ordinal, DrainTimeout: evidence.Limits.DrainTimeout,
+			})
+			return view, err
+		}
 		if evidence.PullDelivery {
 			return approvedPullDelivery(view, row.SealID)
 		}

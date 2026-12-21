@@ -69,6 +69,38 @@ WHERE org_id=$1 AND id=$2 AND failure_class IS NULL AND finished_at IS NULL`,
 	})
 }
 
+// SkipReclaim settles a reclaim the signer found no ground to sign: the
+// instance stays retained for the next rollout, the step ends unsent, and the
+// rollout goes on to the target's Prepare. A step the signer already signed is
+// not skipped, since its work may still arrive.
+func (store *Store) SkipReclaim(ctx context.Context, scope model.TenantScope, app work.ID, key ports.StepKey, token releases.Token) error {
+	return store.updateRollout(ctx, scope, app, func(db *tenantTx, state *releases.State) error {
+		run := state.Run
+		if run == nil || run.Current == nil || run.Current.Token != token {
+			return nil
+		}
+		if run.Current.Receipt == nil {
+			return errcode.WORK001
+		}
+		var signed bool
+		err := db.raw.QueryRow(ctx, `SELECT EXISTS (
+    SELECT FROM signed_envelopes WHERE (org_id,operation_id,step_no)=($1,$2,$3)
+)`, db.org(), postgresID(work.ID(key.OperationID)), signedStepNumber(uint32(key.Step))).Scan(&signed)
+		if err != nil || signed {
+			return errors.Join(errcode.WORK001, databaseError("could not check the reclaim signature", err))
+		}
+		if err := state.SkipReclaim(token); err != nil {
+			return err
+		}
+		if _, err := db.raw.Exec(ctx, `UPDATE operation_steps SET completed_at=clock_timestamp(),lease_holder=NULL,lease_expires_at=NULL
+WHERE (org_id,operation_id,step_no)=($1,$2,$3) AND completed_at IS NULL`,
+			db.org(), postgresID(work.ID(key.OperationID)), signedStepNumber(uint32(key.Step))); err != nil {
+			return databaseError("could not end the skipped reclaim step", err)
+		}
+		return enqueueNextRollout(ctx, db, state, key)
+	})
+}
+
 func (store *Store) updateRollout(ctx context.Context, scope model.TenantScope, app work.ID,
 	update func(*tenantTx, *releases.State) error) error {
 	if err := store.rolloutScope(scope, app); err != nil {

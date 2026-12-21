@@ -120,6 +120,14 @@ func (r *Run) reclaimed(placement, target work.ID, kept RetainedInstance) bool {
 	})
 }
 
+// CurrentTargetKind is the runtime of the target the run is at.
+func (r *Run) CurrentTargetKind() work.RuntimeKind {
+	if r.PlacementIndex >= len(r.Plan.Deployments) || r.TargetIndex >= len(r.Plan.Deployments[r.PlacementIndex].Targets) {
+		return 0
+	}
+	return r.Plan.Deployments[r.PlacementIndex].Targets[r.TargetIndex].Ref.Kind
+}
+
 // Reclaiming reports that the next command retires a retained instance of an
 // earlier run before its target's Prepare. Such a command is not held for a
 // changed policy any more than a discard is.
@@ -131,8 +139,11 @@ func (s *State) Reclaiming() bool {
 	if r.Current != nil {
 		return r.Current.Reclaim
 	}
-	deployment := r.Plan.Deployments[r.PlacementIndex]
-	phase, sequence, err := r.nextPosition(deployment.Targets[r.TargetIndex].Ref.Kind)
+	kind := r.CurrentTargetKind()
+	if kind == 0 {
+		return false
+	}
+	phase, sequence, err := r.nextPosition(kind)
 	if err != nil {
 		return false
 	}

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/jackc/pgx/v5"
@@ -36,8 +37,11 @@ func (tx *SigningStepTx) LockDiscardRoutes(ctx context.Context, routes []DockerR
 	return nil
 }
 
-// DiscardRoutes reads the signed route work a discard must not overlap.
-func (tx *SigningStepTx) DiscardRoutes(ctx context.Context, target work.ID, routes []DockerRouteShift) (DiscardRouteRecord, error) {
+// DiscardRoutesOf reads the signed route work that could have routed to an
+// instance the operation started: its own, and any operation's on the routes
+// signed since its first signature. A reclaim asks about the operation that
+// started the instance, not the one reclaiming it.
+func (tx *SigningStepTx) DiscardRoutesOf(ctx context.Context, operation, target work.ID, routes []DockerRouteShift) (DiscardRouteRecord, error) {
 	var record DiscardRouteRecord
 	const failure = "could not read the route work of the discarded candidate"
 	ids := make([]pgtype.UUID, 0, len(routes))
@@ -50,7 +54,7 @@ JOIN signed_envelopes signed USING (org_id,operation_id,step_no,sequence_no)
 WHERE i.org_id=$1 AND i.authorized_action='ApplyRoute' AND i.role='edge'
   AND (i.operation_id=$2 OR (i.resource_id=ANY($3::uuid[]) AND signed.signed_at >= (
       SELECT min(own.signed_at) FROM signed_envelopes own WHERE (own.org_id,own.operation_id)=($1,$2))))
-ORDER BY i.operation_id,i.step_no,i.sequence_no`, postgresID(tx.key.OrganizationID), postgresID(work.ID(tx.key.OperationID)), ids)
+ORDER BY i.operation_id,i.step_no,i.sequence_no`, postgresID(tx.key.OrganizationID), postgresID(operation), ids)
 	if err != nil {
 		return record, databaseError(failure, err)
 	}
@@ -102,4 +106,20 @@ WHERE (i.org_id,i.operation_id,i.target_id)=($1,$2,$3) AND i.authorized_action='
 // applied before it.
 func (tx *SigningStepTx) LastCompletedRoute(ctx context.Context, shift DockerRouteShift) (CarriedRoute, error) {
 	return carriedRoute(ctx, tx.tx, tx.key.OrganizationID, work.ID(tx.key.OperationID), tx.key.Step, shift, work.ID{}, 0, true)
+}
+
+// OperationPhase reads the phase of an operation of the organization.
+func (tx *SigningStepTx) OperationPhase(ctx context.Context, operation work.ID) (string, error) {
+	var phase string
+	err := tx.tx.QueryRow(ctx, `SELECT phase::text FROM operations WHERE org_id=$1 AND id=$2`,
+		postgresID(tx.key.OrganizationID), postgresID(operation)).Scan(&phase)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return phase, databaseError("could not read the phase of the operation that started the instance", err)
+}
+
+// DiscardRoutes reads the signed route work a discard must not overlap.
+func (tx *SigningStepTx) DiscardRoutes(ctx context.Context, target work.ID, routes []DockerRouteShift) (DiscardRouteRecord, error) {
+	return tx.DiscardRoutesOf(ctx, work.ID(tx.key.OperationID), target, routes)
 }

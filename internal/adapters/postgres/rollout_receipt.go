@@ -262,7 +262,8 @@ func enqueueNextRollout(ctx context.Context, tx *tenantTx, state *releases.State
 
 // enqueueRolloutStep queues the notice of the next command. A command out of
 // the sequence of steps (a discard skipping the unissued ones, a reclaim in its
-// own band) is driven by the step just before its own number.
+// own band, the Prepare that follows one) is driven by the step just before its
+// own number.
 func enqueueRolloutStep(ctx context.Context, tx *tenantTx, state *releases.State, completed ports.StepKey, step work.StepNumber) error {
 	publish := tx.store.rolloutEnqueue
 	if publish == nil || state.Run.Status != releases.Pending {
@@ -275,7 +276,7 @@ func enqueueRolloutStep(ctx context.Context, tx *tenantTx, state *releases.State
 	if err != nil || !pending {
 		return err
 	}
-	if cmd.Discard || cmd.Reclaim {
+	if _, _, reclaimed := work.ParseDockerReclaimStep(completed.Step); cmd.Discard || cmd.Reclaim || reclaimed {
 		step = cmd.Token.Sequence - 1
 	}
 	return publishRolloutStep(ctx, tx, completed, step)

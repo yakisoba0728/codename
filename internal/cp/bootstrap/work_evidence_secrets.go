@@ -44,7 +44,7 @@ func dockerVolumeInputs(volumes postgres.DockerVolumes) ([]agentwire.DockerVolum
 
 func (s workEvidenceStore) approveDockerSecrets(ctx context.Context, tx *postgres.SigningStepTx,
 	e *postgres.ManagedStepEvidence, node postgres.AgentIdentityRow) error {
-	if e.Stage != postgres.StagePrepare {
+	if e.Stage != postgres.StagePrepare || e.Reclaim {
 		return nil
 	}
 	bindings, err := tx.RuntimeSecretBindings(ctx, *e)

@@ -47,6 +47,9 @@ type ManagedStepEvidence struct {
 	// CurrentAuthority reports that the principal and operation phase still
 	// allow a new effect. Without it only a discard may be signed.
 	CurrentAuthority bool
+	// Reclaim marks the retirement of a retained instance an earlier run left,
+	// signed as the logical Prepare it precedes.
+	Reclaim bool
 }
 
 type SigningStepTx struct {
@@ -153,7 +156,7 @@ SELECT o.project_id, o.environment_id, p.id, o.actor_id, coalesce(h.id, token.id
            WHERE (prior.org_id, prior.operation_id, prior.step_no) = (step.org_id, step.operation_id, step.step_no)
              AND prior.attempt < step.attempt
        ) AS unsigned_predecessors,pull.version_id,pull_version.secret_id,stage.pull_delivery,placement.desired_replicas,
-       coalesce(` + currentStepAuthority + `, false)
+       coalesce(` + currentStepAuthority + `, false), stage.reclaim
 FROM operations AS o
 JOIN operation_steps AS step ON (step.org_id, step.operation_id, step.step_no) = (o.org_id, o.id, $3)
 JOIN operation_authorizations AS a ON (a.org_id, a.operation_id, a.authority) = (o.org_id, o.id, o.authority)
@@ -235,16 +238,16 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_genera
   AND (p.project_id,p.environment_id) = (o.project_id,o.environment_id)
   AND p.trust_generation = o.trust_generation AND p.base_policy_generation = o.policy_generation
   AND a.policy_generation = o.policy_generation
-  AND (stage.phase = 3 OR o.policy_generation = greatest(org.policy_generation, env.policy_generation))
+  AND (stage.phase = 3 OR stage.reclaim OR o.policy_generation = greatest(org.policy_generation, env.policy_generation))
   AND (` + approvedSigningPrincipal + ` OR ` + triggerSigningPrincipal + `)
-  AND (stage.phase = 3 OR ` + currentStepAuthority + `)
+  AND (stage.phase = 3 OR stage.reclaim OR ` + currentStepAuthority + `)
   AND (stage.phase = 2 OR placement.server_pin IS NULL OR placement.server_pin = target.server_id)
   AND (CASE WHEN stage.slot IS NULL THEN placement.desired_replicas = 1
        ELSE coalesce(` + approvedDockerSlot("slot_assignment") + `
          AND (stage.phase = 2 OR slot_assignment.target_id = step.target_id), false) END)
   AND member.runtime = 'docker'
   AND application.archived_at IS NULL
-  AND (stage.phase <> 0 OR stage.pull_step = (pull.version_id IS NOT NULL))
+  AND (stage.phase <> 0 OR stage.reclaim OR stage.pull_step = (pull.version_id IS NOT NULL))
 ` + dockerRevisionImage + approvedRolloutGeneration + registryPullApprovalPredicate + `
   AND (o.release_id IS NULL OR revision.id = release.revision_id)
   AND (
@@ -270,10 +273,11 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_genera
   AND intent.resource_fence = fence.fence_token AND fence.resource_generation = intent.resource_generation
   AND fence.work_digest = step.work_digest AND intent.lease_fence = step.lease_fence
   AND intent.trust_generation = o.trust_generation
-  AND (intent.policy_generation = o.policy_generation OR (stage.phase = 3 AND intent.policy_generation > o.policy_generation))
+  AND (intent.policy_generation = o.policy_generation OR ((stage.phase = 3 OR stage.reclaim) AND intent.policy_generation > o.policy_generation))
   AND intent.role = CASE WHEN stage.phase = 2 THEN 'edge'::agent_role ELSE 'workload'::agent_role END AND intent.sequence_no = intent.attempt
   AND intent.authorized_action = CASE WHEN stage.pull_delivery OR $7::boolean THEN 'DeliverSecret'
-      ELSE CASE stage.phase WHEN 0 THEN 'EnsureRevision' WHEN 2 THEN 'ApplyRoute' WHEN 3 THEN 'RetireRevision' END END
+      ELSE CASE stage.phase WHEN 0 THEN CASE WHEN stage.reclaim THEN 'RetireRevision' ELSE 'EnsureRevision' END
+                            WHEN 2 THEN 'ApplyRoute' WHEN 3 THEN 'RetireRevision' END END
   AND (NOT stage.pull_delivery OR (intent.delivery_secret_id,intent.delivery_secret_version_id,intent.delivery_purpose)
         =(pull_version.secret_id,pull.version_id,'registry-pull'))
   AND (stage.phase = 2 OR pull.version_id IS NULL AND NOT EXISTS (
@@ -332,7 +336,7 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 		&stage, &minReady, &drain, &routes,
 		&e.HasShift, &shift.ID, &shift.Group, &shift.Target, &shift.Agent, &shift.Generation, &shift.Enrollment, &shift.Host, &shift.Profile,
 		&shift.Step, &logicalStep, &e.UnsignedPredecessors, &pullVersion, &pullSecret, &e.PullDelivery, &replicas,
-		&e.CurrentAuthority)
+		&e.CurrentAuthority, &e.Reclaim)
 	if err != nil {
 		return e, err
 	}
@@ -364,7 +368,7 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 	if e.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {
 		return e, pgx.ErrNoRows
 	}
-	if err := rows.Err(); err != nil || e.Stage != StagePrepare || e.PullDelivery {
+	if err := rows.Err(); err != nil || e.Stage != StagePrepare || e.PullDelivery || e.Reclaim {
 		return e, err
 	}
 	rows.Close()
