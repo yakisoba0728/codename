@@ -143,6 +143,11 @@ type Command struct {
 	// Discard marks the retirement of this run's own failed candidate. The
 	// retired instance is Desired at Ordinal, not the previous instance.
 	Discard bool `json:",omitzero"`
+	// Reclaim marks the retirement of an instance an earlier failed run left
+	// behind, issued before this target's Prepare in the reclaim step band. It
+	// is also a Discard. The retired instance is Retiring at ReclaimOrdinal.
+	Reclaim        bool   `json:",omitzero"`
+	ReclaimOrdinal uint64 `json:",omitzero"`
 }
 
 // ReceiptBinding identifies the issued work that may settle this command.
@@ -192,6 +197,17 @@ type Run struct {
 	// Discarding retires a Docker candidate that failed before its shift. The
 	// run ends Unsuccessful once that retirement settles.
 	Discarding bool `json:",omitzero"`
+	// Reclaimed lists the retained instances this rollout already tried to
+	// reclaim, whatever came of it. A failed or skipped one stays retained for
+	// the next rollout, so it is not tried again here.
+	Reclaimed []ReclaimedInstance `json:",omitempty"`
+}
+
+// ReclaimedInstance names a retained instance a rollout handled.
+type ReclaimedInstance struct {
+	Placement, Target work.ID
+	Revision          work.ID
+	Ordinal           uint64
 }
 
 func (s *State) Start(plan Plan) error {
