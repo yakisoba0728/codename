@@ -28,10 +28,11 @@ type DockerRouteShift struct {
 // A live scale-down appends one Drain step per active slot above the replica
 // count, in slot order, after the kept slots' steps. A removed slot's step is
 // first_step+4*replicas plus its distance above the replica count, so a slot
-// keeps its step number while the lower removed slots retire.
+// keeps its step number while the lower removed slots retire. The signer may read
+// only active_group_id of assignments, which is null exactly for a retired slot.
 const rolloutPlacementWidth = `CASE WHEN g.runtime='kubernetes' THEN 6 ELSE 4 * p.desired_replicas + greatest(coalesce((
         SELECT max(removable.slot) FROM assignments removable
-        WHERE (removable.org_id,removable.placement_id)=(p.org_id,p.id) AND removable.retired_at IS NULL),0) - p.desired_replicas, 0) END`
+        WHERE (removable.org_id,removable.placement_id)=(p.org_id,p.id) AND removable.active_group_id IS NOT NULL),0) - p.desired_replicas, 0) END`
 
 const rolloutPlacementRanges = `
     SELECT p.id, row_number() OVER (ORDER BY p.id) - 1 AS target_index,
