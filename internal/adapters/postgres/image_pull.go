@@ -44,6 +44,11 @@ type ImagePullStage struct {
 	Session        work.ID
 	Phase, Code    string
 	Fresh, Expired bool
+	Attempt        uint32
+	WorkDigest     work.Digest
+	// RetryApproved is set only by the worker's read: a human retry release is
+	// applied for this attempt, so the step key takes a new attempt.
+	RetryApproved bool
 }
 
 func (store *Store) ImagePullStages(ctx context.Context, key ports.StepKey, delivery, ensure work.StepNumber) (ImagePullStage, ImagePullStage, error) {
@@ -55,6 +60,13 @@ func (store *Store) ImagePullStages(ctx context.Context, key ports.StepKey, deli
 			return err
 		}
 		consumed, err = readImagePullStage(ctx, tx, key, ensure, "EnsureRevision")
+		if err != nil || (staged.Phase != "pending" && staged.Phase != "ResultUnknown") {
+			return err
+		}
+		stepKey := key
+		stepKey.Step = delivery
+		retry, err := appliedHeldRetry(ctx, sqlgen.New(tx), stepKey, signedStepNumber(staged.Attempt), staged.WorkDigest)
+		staged.RetryApproved = retry.Attempt != 0 && retry.Action == work.ActionDeliverSecret
 		return err
 	})
 	return staged, consumed, err
@@ -65,11 +77,14 @@ func (store *Store) ImagePullStages(ctx context.Context, key ports.StepKey, deli
 func readImagePullStage(ctx context.Context, tx pgx.Tx, key ports.StepKey, stage work.StepNumber, action string) (ImagePullStage, error) {
 	var row ImagePullStage
 	var session pgtype.UUID
+	var attempt int32
+	var digest []byte
 	err := tx.QueryRow(ctx, `
 SELECT i.canonical_input,r.report_signing_bytes,r.report_signature,c.active_session_id,
        CASE WHEN i.step_no IS NULL THEN '' ELSE coalesce(r.phase,'pending') END,coalesce(r.result_code,''),
        coalesce(r.committed_at>statement_timestamp()-interval '120 seconds',false),
-       coalesce(i.expires_at<=statement_timestamp()-interval '120 seconds',false)
+       coalesce(i.expires_at<=statement_timestamp()-interval '120 seconds',false),
+       coalesce(i.attempt,0),coalesce(i.work_digest::bytea,''::bytea)
 FROM (SELECT 1) AS result LEFT JOIN LATERAL (
     SELECT intent.* FROM step_signing_intents intent JOIN signed_envelopes USING (org_id,operation_id,step_no,sequence_no)
     WHERE (intent.org_id,intent.operation_id,intent.step_no,intent.trust_generation)=($1,$2,$3,$4)
@@ -81,8 +96,9 @@ LEFT JOIN agent_progress_checkpoints c ON (c.org_id,c.agent_id,c.enrollment_gene
   =(i.org_id,i.agent_id,i.enrollment_generation,i.trust_generation)`,
 		postgresID(key.OrganizationID), postgresID(work.ID(key.OperationID)), signedStepNumber(uint32(stage)),
 		signedStepGeneration(uint64(key.TrustGeneration)), action).
-		Scan(&row.Proof.Input, &row.Proof.SigningBytes, &row.Proof.Signature, &session, &row.Phase, &row.Code, &row.Fresh, &row.Expired)
-	row.Session = session.Bytes
+		Scan(&row.Proof.Input, &row.Proof.SigningBytes, &row.Proof.Signature, &session, &row.Phase, &row.Code, &row.Fresh, &row.Expired,
+			&attempt, &digest)
+	row.Session, row.Attempt, row.WorkDigest = session.Bytes, unsignedStepNumber(attempt), digestValue(digest)
 	return row, databaseError("could not read private pull stage", err)
 }
 

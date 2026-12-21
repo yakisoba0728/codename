@@ -104,6 +104,10 @@ func (s workEvidenceStore) approveRuntimeSecretRefresh(ctx context.Context, tx *
 		// The signer's attempt rule requires the Rejected receipt itself.
 		return nil
 	}
+	if prior.Step == e.Lease.Key.Step && prior.Attempt+1 == e.Lease.Attempt && signerAllowsDeliveryRetry(prior, node.PublicKey) {
+		// The held-retry proof the signer reads for the attempt rule is still required.
+		return nil
+	}
 	next, ok := work.NextDockerSecretStep(prior.Step)
 	if ok && next == e.Lease.Key.Step && signerConfirmsSuperseded(prior, node.PublicKey) {
 		return nil
@@ -203,4 +207,25 @@ func signerConfirmsSuperseded(prior postgres.DockerSecretStage, public [32]byte)
 		return false
 	}
 	return len(signing) != 0 && ed25519.Verify(public[:], signing, signature) && endedSessionReceipt(signing, signature, prior.Session)
+}
+
+// signerAllowsDeliveryRetry recomputes that an unfinished delivery is a
+// candidate for a human retry release: a node-signed receipt of the current
+// session shows an acceptance or an unknown result. A delivery confirmed to
+// have no effect continues with the next round instead, never a new attempt.
+func signerAllowsDeliveryRetry(prior postgres.DockerSecretStage, public [32]byte) bool {
+	var signing, signature []byte
+	switch prior.Phase {
+	case "pending":
+		signing, signature = prior.Accepted.SigningBytes, prior.Accepted.Signature
+	case "ResultUnknown":
+		signing, signature = prior.Proof.SigningBytes, prior.Proof.Signature
+	default:
+		return false
+	}
+	if len(signing) == 0 || prior.Session == (work.ID{}) || !ed25519.Verify(public[:], signing, signature) {
+		return false
+	}
+	receipt, err := agentwire.DecodeCommittedReceipt(signing, signature)
+	return err == nil && receipt.GetReportProof().GetSessionId() == prior.Session.String()
 }

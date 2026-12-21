@@ -85,11 +85,11 @@ func (r ActionRequirement) Allows(version string, capabilities []string) bool {
 // unresolved stage. Ordinary dispatch retains its existing requirements.
 func HeldRetryRequirement(action work.ActionKind) (ActionRequirement, bool) {
 	switch action {
-	case work.ActionEnsureRevision, work.ActionSetReplicas, work.ActionRetireRevision:
+	case work.ActionEnsureRevision, work.ActionSetReplicas, work.ActionRetireRevision, work.ActionDeliverSecret:
 		return ActionRequirement{Version: HeldRetryWorkloadVersion}, true
 	case work.ActionApplyRoute:
 		return ActionRequirement{Version: HeldRetryEdgeVersion, Capability: EdgeRouteCapability}, true
-	case work.ActionEnsureVolume, work.ActionRunBuild, work.ActionDeliverSecret, work.ActionApplyAgentUpgrade,
+	case work.ActionEnsureVolume, work.ActionRunBuild, work.ActionApplyAgentUpgrade,
 		work.ActionEnsureTunnelConnector, work.ActionRetireTunnelConnector:
 		return ActionRequirement{}, false
 	default:
