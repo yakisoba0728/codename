@@ -285,7 +285,11 @@ func (db *tenantTx) projectRolloutTargets(ctx context.Context, args sqlgen.Verif
 		if item.ObservedAt.IsZero() {
 			continue
 		}
-		target := state.Placements[item.PlacementID].Targets[item.Target.TargetID]
+		target, present := state.Placements[item.PlacementID].Targets[item.Target.TargetID]
+		if !present && removedInPlan(run.Plan, item) {
+			// A retired slot has left the placement; its release row stays as written.
+			continue
+		}
 		applied := target.AppliedOrdinal
 		if target.Serving.ID == (work.ID{}) {
 			applied = 0
@@ -304,6 +308,22 @@ func (db *tenantTx) projectRolloutTargets(ctx context.Context, args sqlgen.Verif
 		}
 	}
 	return nil
+}
+
+// removedInPlan reports whether the plan names the target as a slot the
+// rollout removes.
+func removedInPlan(plan releases.Plan, item releases.TargetProgress) bool {
+	for _, deployment := range plan.Deployments {
+		if deployment.PlacementID != item.PlacementID {
+			continue
+		}
+		for _, target := range deployment.Targets {
+			if target.Ref.TargetID == item.Target.TargetID {
+				return target.Removed
+			}
+		}
+	}
+	return false
 }
 
 func servingRevision(p releases.PlacementState) work.ID {

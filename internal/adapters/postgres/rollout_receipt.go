@@ -243,7 +243,34 @@ func (release *rolloutReceipt) advance(ctx context.Context, tx *tenantTx, key po
 			return logical, nil
 		}
 	}
-	return logical + 1, release.state.Record(result)
+	if err := release.state.Record(result); err != nil {
+		return 0, err
+	}
+	if cmd.Remove && result.Effect == releases.Succeeded {
+		if err := tx.retireRemovedSlot(ctx, cmd); err != nil {
+			return 0, err
+		}
+	}
+	return logical + 1, nil
+}
+
+// retireRemovedSlot closes the assignment of a slot whose Drain the node
+// completed, and releases its reservation, so the host can take a new slot. The
+// slot must lie above the placement's replica count: a scale-down never retires
+// a kept slot.
+func (tx *tenantTx) retireRemovedSlot(ctx context.Context, cmd releases.Command) error {
+	_, err := tx.raw.Exec(ctx, `
+WITH retired AS (
+    UPDATE assignments a SET retired_at=statement_timestamp()
+    FROM placements p
+    WHERE (a.org_id,a.id,a.placement_id,a.target_id)=($1,$2,$3,$4) AND a.retired_at IS NULL
+      AND (p.org_id,p.id)=(a.org_id,a.placement_id) AND a.slot > p.desired_replicas
+    RETURNING a.org_id,a.target_id,a.reservation_id
+)
+UPDATE runtime_reservations r SET released_at=statement_timestamp()
+FROM retired a WHERE (a.org_id,a.target_id,a.reservation_id)=(r.org_id,r.target_id,r.id) AND r.released_at IS NULL`,
+		tx.org(), postgresID(cmd.Token.Resource.ID), postgresID(cmd.PlacementID), postgresID(cmd.Token.Target.TargetID))
+	return databaseError("could not retire the removed Docker slot", err)
 }
 
 func (release *rolloutReceipt) restartReceiptScope(tx *tenantTx) (tenantTx, error) {
