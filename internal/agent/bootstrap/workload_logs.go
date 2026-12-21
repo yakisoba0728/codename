@@ -13,6 +13,26 @@ import (
 	"github.com/codename-dev/codename/internal/transport/agentwire"
 )
 
+const (
+	// DefaultWorkloadLogBytes is the per-app/service spool bound used when no setting is given.
+	DefaultWorkloadLogBytes = 4 << 20
+	// WorkloadLogsOff is the explicit setting that turns Docker workload log collection off.
+	WorkloadLogsOff = -1
+)
+
+// resolveWorkloadLogBytes maps a configured value to the spool bound: zero
+// means unset and takes the default, a negative value turns collection off,
+// and a positive value is used as given (the spool rejects out-of-range bounds).
+func resolveWorkloadLogBytes(configured int) int {
+	switch {
+	case configured == 0:
+		return DefaultWorkloadLogBytes
+	case configured < 0:
+		return 0
+	}
+	return configured
+}
+
 type workloadLogSources struct {
 	engine   workloadEngine
 	agent    work.ID

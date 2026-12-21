@@ -2,10 +2,26 @@
 
 Docker 워크로드 에이전트는 배포한 컨테이너의 표준 출력과 표준 오류를 읽는다. 앱은 로그를 `stdout` 또는 `stderr`에 써야 한다. 컨테이너 안의 파일과 빌드 로그, Kubernetes 워크로드는 이 수집 경로에 포함되지 않는다.
 
+## 수집 기본값과 끄기
+
+`role=workload`, `runtime=docker` 노드는 별도 설정 없이 앱·서비스별 4 MiB(4194304바이트)로 수집한다. 설정은 다음 순서로 적용한다.
+
+| 값 | 의미 |
+|---|---|
+| 없음 또는 `0` | 기본값 4 MiB |
+| `-1` | 수집을 명시적으로 끈다 |
+| 65,536~67,108,864 | 앱·서비스별 상한 |
+| 그 밖의 양수 | 스풀을 열지 못해 수집만 꺼지고 작업 수신은 계속한다. 설치기는 등록 전에 거절한다 |
+
+- 끄려면 설치 JSON의 `"WorkloadLogBytes": -1`, 또는 `CODENAME_AGENT_RUNTIME_CONFIG_JSON`의 `"workloadLogBytes": -1`을 쓴다.
+- 세션 파일의 `WorkloadLogBytes`가 0이 아니면 런타임 설정을 덮어쓴다. 세션의 0은 런타임 설정을 유지하고, 세션의 `-1`은 끈다.
+- **업그레이드.** 이 기본값이 없던 버전의 에이전트를 올리면 `workloadLogBytes`가 없던 기존 노드도 에이전트를 다시 시작한 뒤부터 수집한다. 이전 동작을 유지하려면 업그레이드 전에 `-1`을 설정한다. 수집량은 앱·서비스마다 4 MiB 스풀로 제한되지만 노드 전체 총량은 제한하지 않는다.
+- 이 기본값은 CP가 로그 수신 소켓을 켜 둔 설치(출하 drop-in)를 전제로 한다. 소켓이 없으면 노드가 수집해도 조회되지 않는다.
+
 ## 수집 켜기
 
 1. [서버 역할 구성](../deploy/roles/README.md#에이전트-로그-스풀)에 따라 worker와 gateway에 같은 로그 수신 소켓을 지정한다. 기본 배포 파일은 `CODENAME_LOG_INTAKE_SOCKET=/run/codename/log-intake/worker.sock`을 사용한다. worker에는 gateway 계정의 UID를 `CODENAME_LOG_GATEWAY_UID` 또는 `CODENAME_GATEWAY_UID`로, gateway에는 worker 계정의 UID를 `CODENAME_LOG_WORKER_UID` 또는 `CODENAME_WORKER_UID`로 지정한다. 기본 디렉터리는 worker가 소유하고 gateway가 `codename-log-intake` 그룹으로 접근한다.
-2. [노드 설치 명령](node-install.md)으로 Docker 노드를 새로 등록할 때는 설치 JSON에 `"WorkloadLogBytes": 4194304`를 추가한다. 이미 이 명령으로 설치했다면 생성된 `agent.env`를 그대로 두고 `session.json`의 `WorkloadLogBytes`를 설정한다. 수동 구성한 `role=workload`, `runtime=docker` 노드는 `CODENAME_AGENT_RUNTIME_CONFIG_JSON` 최상위에 `"workloadLogBytes": 4194304`를 추가한다. 별도의 `CODENAME_AGENT_SESSION_CONFIG` 파일을 사용하면 그 파일의 `"WorkloadLogBytes": 4194304`처럼 0이 아닌 값으로 덮어쓸 수 있다. 세션의 0은 런타임 설정을 유지한다. 두 설정이 모두 0이거나 없으면 수집을 끈다. 허용 범위는 앱·서비스별로 65,536~67,108,864바이트다. 잘못된 상한이나 스풀 오류가 발생해도 작업 수신은 계속한다.
+2. 노드는 기본으로 수집한다. 상한을 바꾸려면 [노드 설치 명령](node-install.md)의 설치 JSON에 `"WorkloadLogBytes": 값`을, 수동 구성에는 `CODENAME_AGENT_RUNTIME_CONFIG_JSON` 최상위에 `"workloadLogBytes": 값`을, 이미 설치한 노드에는 `session.json`의 `WorkloadLogBytes`를 지정한다. 위 표의 범위를 따른다. 잘못된 상한이나 스풀 오류가 발생해도 작업 수신은 계속한다.
 3. 변경한 역할과 에이전트를 다시 시작한다. 에이전트는 서명된 `EnsureRevision`을 성공적으로 적용하고 저널에 기록한 컨테이너를 찾는다. 기능 도입 전에 만든 저널에는 앱·서비스 정보가 없으므로 다음 배포로 정보가 기록된 뒤부터 수집한다. 자동 수집에는 `CODENAME_LOG_SOURCES_FILE`이나 수동 로그 소켓이 필요 없다.
 
 ## 조회

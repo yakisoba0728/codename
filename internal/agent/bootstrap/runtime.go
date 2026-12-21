@@ -60,7 +60,7 @@ type RuntimeConfig struct {
 	Installation    work.ID
 	DockerSocket    string
 	JournalPath     string
-	// WorkloadLogBytes bounds each Docker workload log spool; zero leaves Docker workload log collection off.
+	// WorkloadLogBytes bounds each Docker workload log spool; zero uses the 4 MiB default and WorkloadLogsOff disables collection.
 	WorkloadLogBytes int
 	DockerReadiness  dockerexec.ReadinessProbe
 	DockerUplink     *DockerUplinkConfig
@@ -130,7 +130,7 @@ func (config RuntimeConfig) openDocker(ctx context.Context) (RuntimeComponents, 
 	}
 	components.Planner, components.Executor = dockerplan.Planner{}, executor
 	if config.Role == work.RoleWorkload {
-		components.workloadLogs = &workloadLogSources{engine: executor, agent: config.Target.AgentID, maxBytes: config.WorkloadLogBytes}
+		components.workloadLogs = &workloadLogSources{engine: executor, agent: config.Target.AgentID, maxBytes: resolveWorkloadLogBytes(config.WorkloadLogBytes)}
 	}
 	caps, err := executor.Capabilities(ctx, config.Target)
 	if err != nil || len(caps.Diagnostics) != 0 {
