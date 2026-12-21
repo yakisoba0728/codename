@@ -262,6 +262,44 @@ func (s rolloutStore) Update(ctx context.Context, app rollout.Application, run f
 	return s.store.UpdateRollout(ctx, app.Scope, app.ID, run)
 }
 
+// BackfillRetained fills the ordinal of retained elements an earlier release
+// wrote without one, before the rollout looks for instances to reclaim.
+func (s rolloutStore) BackfillRetained(ctx context.Context, app rollout.Application) error {
+	return s.store.BackfillRetained(ctx, app.Scope, app.ID, slotWork, slotRoutes)
+}
+
+// slotWork reads the revision and restart ordinal of a signed start or retirement.
+func slotWork(input []byte, retire bool) (work.ID, uint64, bool) {
+	decoded, err := agentwire.DecodeEnvelopeInput(input)
+	if err != nil {
+		return work.ID{}, 0, false
+	}
+	revision, ordinal := decoded.GetEnsureRevision().GetRevisionId(), decoded.GetEnsureRevision().GetRestartOrdinal()
+	if retire {
+		revision, ordinal = decoded.GetRetireRevision().GetRevisionId(), decoded.GetRetireRevision().GetRestartOrdinal()
+	}
+	id, err := work.ParseID(revision)
+	return id, ordinal, err == nil
+}
+
+// slotRoutes reads the backends of a signed route application.
+func slotRoutes(input []byte) ([]domainrelease.RouteEvent, bool) {
+	decoded, err := agentwire.DecodeEnvelopeInput(input)
+	if err != nil || decoded.GetApplyRoute() == nil {
+		return nil, false
+	}
+	var backends []domainrelease.RouteEvent
+	for _, backend := range decoded.GetApplyRoute().GetBackends() {
+		revision, revisionErr := work.ParseID(backend.GetRevisionId())
+		target, targetErr := work.ParseID(backend.GetWorkloadTargetId())
+		backends = append(backends, domainrelease.RouteEvent{
+			Revision: revision, Target: target,
+			Unbound: revisionErr != nil || targetErr != nil || revision == (work.ID{}) || target == (work.ID{}),
+		})
+	}
+	return backends, true
+}
+
 func (s rolloutStore) StartRollout(ctx context.Context, app rollout.Application, plan domainrelease.Plan) error {
 	return s.store.StartAdoptableRollout(ctx, app.Scope, app.ID, plan)
 }
