@@ -217,6 +217,33 @@ func TestEdgeRouteProbeReadsSelectedTraefik(t *testing.T) {
 	}
 }
 
+// TestEdgeRouteProbeReportsNoLeafWithoutAVerifiedHandshake keeps a failed probe and a leaf verified for another
+// name out of the route observation, so neither can become the route's recorded expiry.
+func TestEdgeRouteProbeReportsNoLeafWithoutAVerifiedHandshake(t *testing.T) {
+	const host = "app.example.test"
+	listener := netip.MustParseAddrPort("127.0.0.1:8000")
+	revision := strings.Repeat("a", 64)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, "[{\"name\":\"route-test@file\",\"rule\":\"Host(`%s`)\",\"service\":\"route-test-%s@file\",\"status\":\"enabled\"}]", host, revision)
+	}))
+	t.Cleanup(server.Close)
+	management := netip.MustParseAddrPort(server.Listener.Addr().String())
+	other := &probe.ServedCertificate{LeafSHA256: [32]byte{1}, NotAfter: time.Unix(2000, 0).UTC(), ServerName: "other.example.test"}
+	for name, request := range map[string]localRequest{
+		"handshake failure": func(context.Context, netip.AddrPort, string, string) (int, string, *probe.ServedCertificate, error) {
+			return 0, "", nil, errors.New("tls: bad certificate")
+		},
+		"leaf for another name": func(context.Context, netip.AddrPort, string, string) (int, string, *probe.ServedCertificate, error) {
+			return http.StatusOK, "", other, nil
+		},
+	} {
+		got, _ := routeProbe(management, listener, request)(t.Context(), host)
+		if got.Certificate != nil {
+			t.Errorf("%s: reported a serving certificate %+v", name, got.Certificate)
+		}
+	}
+}
+
 type candidateJournal struct {
 	reportJournal
 }
