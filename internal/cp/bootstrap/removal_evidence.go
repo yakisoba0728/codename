@@ -22,8 +22,13 @@ func (s workEvidenceStore) removing(ctx context.Context, tx *postgres.SigningSte
 		return retiredInstance{}, trust.ErrDenied
 	}
 	shifts, err := approvedRouteSet(ctx, tx, evidence)
-	if err != nil || len(shifts) == 0 {
+	if err != nil {
 		return retiredInstance{}, trust.ErrDenied
+	}
+	if len(shifts) == 0 {
+		// approvedRouteSet matched the plan's route count, so an empty set means
+		// the service has no route at all: no edge backend can name the slot.
+		return removed, nil
 	}
 	if err := tx.LockDiscardRoutes(ctx, shifts); err != nil {
 		return retiredInstance{}, err

@@ -60,12 +60,10 @@ func validateLiveScale(binding sqlgen.ReadLiveScaleBoundaryRow, before, after in
 	}
 	switch binding.Runtime {
 	case "docker":
-		// docs/design/rulings/docker-scale-down.md: the release state machine,
-		// step numbering, signer evidence and slot retirement exist, but no
-		// end-to-end test has driven a removal yet, so planning still refuses it.
+		// docs/design/rulings/docker-scale-down.md: a shrink is planned like a
+		// grow. ReadyTargets is zero when any occupied host is not ready, which
+		// also refuses a shrink because the retiring Drain needs that node.
 		switch {
-		case after < before:
-			return errcode.WithDetail(errcode.REQ006, "실행 중인 Docker 배치의 복제본 감축은 아직 지원하지 않습니다.")
 		case after > maxInitialDockerReplicas:
 			return errcode.WithDetail(errcode.REQ006, "Docker 배치는 복제본을 32개까지 지원합니다.")
 		case int64(after) > binding.ReadyTargets:
