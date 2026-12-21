@@ -318,6 +318,8 @@ ON CONFLICT (org_id, agent_id) DO UPDATE SET
       AND agent_progress_checkpoints.active_session_id=excluded.active_session_id,
   docker_workload_capable = agent_progress_checkpoints.docker_workload_capable
       AND agent_progress_checkpoints.active_session_id IS NOT DISTINCT FROM excluded.active_session_id,
+  docker_volume_capable = agent_progress_checkpoints.docker_volume_capable
+      AND agent_progress_checkpoints.active_session_id IS NOT DISTINCT FROM excluded.active_session_id,
   kubernetes_replicas_capable = agent_progress_checkpoints.kubernetes_replicas_capable
       AND agent_progress_checkpoints.active_session_id IS NOT DISTINCT FROM excluded.active_session_id,
   restart_capable = agent_progress_checkpoints.restart_capable
@@ -354,11 +356,14 @@ WHERE (org_id,agent_id,active_session_id,trust_generation,enrollment_generation,
 	return nil
 }
 
-func (tx *AgentTx) ConfirmWorkloadCapabilities(ctx context.Context, session work.ID, docker, restart, serving, replicas bool) error {
+// ConfirmWorkloadCapabilities stores what the session's verified hello advertised, per session like the other
+// capability flags. volumes is the docker-volume-revisions capability the signer and worker require for mounts.
+func (tx *AgentTx) ConfirmWorkloadCapabilities(ctx context.Context, session work.ID, docker, restart, serving, volumes, replicas bool) error {
 	_, err := tx.tx.Exec(ctx, `
-UPDATE agent_progress_checkpoints SET docker_workload_capable=$4, restart_capable=$5, docker_serving_capable=$6, kubernetes_replicas_capable=$7
+UPDATE agent_progress_checkpoints SET docker_workload_capable=$4, restart_capable=$5, docker_serving_capable=$6,
+  kubernetes_replicas_capable=$7, docker_volume_capable=$8
 WHERE org_id=$1 AND agent_id=$2 AND active_session_id=$3`,
-		postgresID(tx.scope.Org), postgresID(tx.scope.Agent), postgresID(session), docker, restart, serving, replicas)
+		postgresID(tx.scope.Org), postgresID(tx.scope.Agent), postgresID(session), docker, restart, serving, replicas, volumes)
 	return databaseError("could not confirm workload capabilities", err)
 }
 

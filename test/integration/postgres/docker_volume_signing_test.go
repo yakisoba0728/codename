@@ -21,7 +21,6 @@ func TestDockerVolumesBindToTheTargetServer(t *testing.T) {
 	ctx, admin, dsns := releasedOCIFixture(t, digestHex)
 	execute(t, ctx, admin, `
 UPDATE codename.services SET availability='stateful' WHERE id='00000000-0000-4000-8000-0000000000e2';
-UPDATE codename.targets SET capabilities='{"docker-volume-revisions":true}' WHERE id='00000000-0000-4000-8000-0000000000a5';
 INSERT INTO codename.servers (org_id,id,name,roles,network_provider)
 VALUES ('00000000-0000-4000-8000-00000000000a','00000000-0000-4000-8000-0000000002a4','srv-other','{workload}','byo');
 INSERT INTO codename.volume_claims (org_id,project_id,environment_id,id,name,server_id,size_bytes)
@@ -41,9 +40,31 @@ VALUES ('00000000-0000-4000-8000-00000000000a','00000000-0000-4000-8000-00000000
 	signer, err := postgres.Open(ctx, dsns["signer"], postgres.Signer, 1)
 	require(t, err)
 	defer signer.Close()
+	// The capability reaches the database only through the verified hello's recording path, per session.
+	agent := work.ID{6: 0x40, 8: 0x80, 15: 0xa6}
+	scope := postgres.AgentScope{Installation: installation, Org: org, Agent: agent}
+	hello := func(session work.ID, volumes bool) {
+		t.Helper()
+		require(t, signer.InAgentTx(ctx, scope, false, func(tx *postgres.AgentTx) error {
+			if err := tx.SaveCheckpoint(ctx, postgres.AgentIdentityRow{Trust: 1, Enrollment: 1},
+				postgres.AgentCheckpointRow{Instance: newFixtureID(t), Session: session}); err != nil {
+				return err
+			}
+			return tx.ConfirmWorkloadCapabilities(ctx, session, true, true, false, volumes, false)
+		}))
+	}
+	session := newFixtureID(t)
 	key := ports.StepKey{OrganizationID: org, OperationID: ports.OperationID(work.ID{6: 0x40, 8: 0x80, 15: 0xf2}),
 		Step: 0, TrustGeneration: 1, HolderID: newFixtureID(t)}
 
+	if _, err := worker.DockerStepSource(ctx, key); err == nil {
+		t.Fatal("worker resolved a volume mount before any session advertised the capability")
+	}
+	hello(session, false)
+	if _, err := worker.DockerStepSource(ctx, key); err == nil {
+		t.Fatal("worker resolved a volume mount for a session that did not advertise the capability")
+	}
+	hello(session, true)
 	step, err := worker.DockerStepSource(ctx, key)
 	require(t, err)
 	if got := step.Volumes; got.Availability != "stateful" || len(got.Mounts) != 1 || got.Mounts[0] !=
@@ -82,8 +103,11 @@ VALUES ('00000000-0000-4000-8000-00000000000a','00000000-0000-4000-8000-00000000
 			`UPDATE codename.volume_claims SET server_id='00000000-0000-4000-8000-0000000002a4' WHERE id='00000000-0000-4000-8000-0000000003c1'`,
 			`UPDATE codename.volume_claims SET server_id='00000000-0000-4000-8000-0000000000a4' WHERE id='00000000-0000-4000-8000-0000000003c1'`},
 		{"target without the volume capability",
-			`UPDATE codename.targets SET capabilities='{}' WHERE id='00000000-0000-4000-8000-0000000000a5'`,
-			`UPDATE codename.targets SET capabilities='{"docker-volume-revisions":true}' WHERE id='00000000-0000-4000-8000-0000000000a5'`},
+			`UPDATE codename.agent_progress_checkpoints SET docker_volume_capable=false WHERE agent_id='00000000-0000-4000-8000-0000000000a6'`,
+			`UPDATE codename.agent_progress_checkpoints SET docker_volume_capable=true WHERE agent_id='00000000-0000-4000-8000-0000000000a6'`},
+		{"agent whose enrollment was revoked",
+			`UPDATE codename.agents SET revoked_at=now() WHERE id='00000000-0000-4000-8000-0000000000a6'`,
+			`UPDATE codename.agents SET revoked_at=NULL WHERE id='00000000-0000-4000-8000-0000000000a6'`},
 		{"claim of another environment",
 			`SET session_replication_role = replica;
 UPDATE codename.volume_claims SET environment_id='00000000-0000-4000-8000-0000000003e1' WHERE id='00000000-0000-4000-8000-0000000003c1';
@@ -105,5 +129,13 @@ SET session_replication_role = DEFAULT`},
 		if _, err := evidence(); err != nil {
 			t.Fatalf("signer did not recover after restoring the %s: %v", deny.name, err)
 		}
+	}
+	// A new session starts without the capability until its own verified hello advertises it again.
+	hello(newFixtureID(t), false)
+	if _, err := evidence(); !errors.Is(err, postgres.ErrNotFound) {
+		t.Fatalf("signer resolved work for a session that did not advertise the capability: %v", err)
+	}
+	if _, err := worker.DockerStepSource(ctx, key); err == nil {
+		t.Fatal("worker resolved a step for a session that did not advertise the capability")
 	}
 }
