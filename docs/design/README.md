@@ -4,7 +4,7 @@
 
 **현재 상태(2026-12-22) · v0.1 구현 완료 · 목표 D 조건부 합격 유지 · v0.1 RC 미수용.** 공개 `main`은 `985df00c`(PR #86 병합)다. 목표 D 판정과 아래 [최종 검증](#최종-검증)·[구현 라운드와 게이트](#구현-라운드와-게이트)의 결과는 최종 후보 `62f6d404` 기준이고, 그 뒤 판정을 다시 내리지 않았다. [구현 범위](#구현-범위)와 [남은 위험과 다음 할 일](#남은-위험과-다음-할-일)은 2026-12-22에 `985df00c`의 코드·시험과 대조해 고쳤다. 2026-12-14에 RC 판정 방식이 바뀌어(D-035·D-065 개정) 출시 게이트 원장과 역할 여정 잡이 없어졌다. v0.1 RC 시나리오 E2E-04·15·29는 아직 수용 기록이 없다. 2026-12-08까지의 첫머리 기록은 [이전 상태 기록](#이전-상태-기록-2026-12-08)에 그대로 옮겼다. 완료 조건 · D단계 최종 판정 · 진행 기록 · 통합 인수 기록
 
-2026-12-14에 PR 10개를 `main`에 병합했다. 이어서 같은 날 #11~#86을 병합했다([12월 14일 후속 PR](#12월-14일-후속-pr)).
+2026-12-14에 PR 10개를 `main`에 병합했다. 이어서 같은 날 #11~#86을 병합했다([12월 14일 후속 PR](#12월-14일-후속-pr)). 2026-12-22에는 남은 일을 PR #90~#108로 올렸고, 아직 병합하지 않았다([12월 22일 미병합 PR](#12월-22일-미병합-pr)).
 
 - [#1](https://github.com/yakisoba0728/codename/pull/1) 감사 수정·릴리스 신뢰성·3단 CI·E2E 경량화·go1.27.5(`2d4e1505`)
 - [#2](https://github.com/yakisoba0728/codename/pull/2) actions/checkout 7.0.1
@@ -46,6 +46,42 @@ PR #11~#86 가운데 같은 날 병합한 73개다(#13·#24·#61은 닫음). 비
 - **API·CLI·MCP.** 릴리스 목록 최신순, 배정 필터, 배치 이름, 관측된 서버 기능(#48). CLI 셸 완성·버전(#42·#66), `--wait` 진행 표시(#69), 문제 코드별 조치(#19·#70·#73). MCP 도구 설명(#68).
 - **강화와 퍼징.** 에이전트 보고·서명 작업 입력·계획 정규화·커서·웹훅·검증기 퍼징(#46·#47·#49·#50·#52·#53·#72). 숫자 호스트 거부(#53·#77·#85), 비밀 키 가림 보강(#52·#85), 커서 MAC 길이 접두(#82), NDJSON 동시 스트림 상한(#54), 게이트웨이 헤더·유휴 연결 상한(#38), 릴리스 작업의 조직 소속 검사(#55), hardened 워크로드 tmpfs(#79).
 - **그 밖.** Go 잡별 CI 캐시(#57), 에이전트 재접속 백오프 통일(#63), 감사 이력 인덱스(#74), 취소된 세션의 종료 사유 보고(#26), 시험 보강·플레이크 수정(#39·#45·#83).
+
+### 12월 22일 미병합 PR
+
+2026-12-22 새벽에 아래 「남은 위험과 다음 할 일」을 기준으로 작업해 PR로 올렸다. 아직 `main`에 병합하지 않았으므로, 아래 목록(`985df00c` 기준)은 그대로 둔다. 초안(draft) PR은 새 판정이나 리뷰가 필요한 판단을 담고 있다.
+
+- **CI·의존성 복구.**
+  - [#92](https://github.com/yakisoba0728/codename/pull/92): 웹 의존성 갱신(#87 대체). 날짜에 묶인 승인 화면 시험도 고쳤다.
+  - [#98](https://github.com/yakisoba0728/codename/pull/98): Go 모듈 갱신(#88 대체). gateway-api v1.7과 맞추려고 k8s.io는 v0.37.4에 묶었다.
+  - `main` `985df00c`에서 `integration.yml` `group=all`을 돌렸다([50864708395](https://github.com/yakisoba0728/codename/actions/runs/50864708395)). 실패한 잡은 셋이고 나머지 잡은 통과했다. 세 잡의 원인은 모두 시험 쪽이며, 각각 아래 PR로 고쳤다.
+  - [#105](https://github.com/yakisoba0728/codename/pull/105): `pg` 잡의 `TestSurfaceParity` 실패. `e6b8766c`가 MCP 주석을 바꾼 뒤 시험이 따라가지 못했다.
+  - [#107](https://github.com/yakisoba0728/codename/pull/107): `e2e-web` 잡의 실행 정책 실패. 러너의 `/opt`가 0777이라 처음부터 한 번도 통과하지 못했다. 이 PR에서 처음 통과했다.
+  - [#108](https://github.com/yakisoba0728/codename/pull/108): `e2e-cp` 잡의 웹훅 사례 실패. `2ecd30da`부터 `pull_request`가 지원 이벤트가 되었는데, 시험은 여전히 이를 미지원 이벤트로 보냈다.
+- **E2E-15.**
+  - [#90](https://github.com/yakisoba0728/codename/pull/90): 노드 워크로드 로그 수집의 출하 기본값을 4 MiB로 켰다(남은 일 ①).
+  - [#102](https://github.com/yakisoba0728/codename/pull/102): 임대 회수와 stale fence 거부를 큐 계층에서 단언한다(남은 일 ②).
+- **E2E-04.**
+  - [#95](https://github.com/yakisoba0728/codename/pull/95): Docker 라우트 만료를 엣지가 실제로 서빙하는 leaf의 `NotAfter`와 대조한다(`docker-r4`).
+  - 같은 PR에서 CLI `route show`가 종단, 소유, 만료, 마지막 관측을 보이게 했다.
+- **M1 실패 후보 정리 후속(쌓인 PR).**
+  - [#99](https://github.com/yakisoba0728/codename/pull/99): R-5 K 후보 은퇴, R-4 잔여 회수 단계 띠.
+  - [#100](https://github.com/yakisoba0728/codename/pull/100): R-1 Docker 폐기·회수의 1회 재발행과 signer 거부 영수증 증거.
+  - [#104](https://github.com/yakisoba0728/codename/pull/104): K 폐기의 1회 재발행.
+  - [#106](https://github.com/yakisoba0728/codename/pull/106): R-3 순번 없는 옛 원소의 순번 보강.
+  - 남은 것: R-7 단계 라벨(OpenAPI 변경 필요).
+- **N3 시크릿 전달 보류.**
+  - [#103](https://github.com/yakisoba0728/codename/pull/103): R-1 끝난 세션 영수증의 `superseded` 분류, R-2 같은 step key 재시도, R-8 재시도 승인 조건. 이관 `0171`이 함께 온다.
+  - 같은 PR에 R-5 봉인 키 회전과 registry-pull 재시도 PostgreSQL 시험을 더했다.
+  - 남은 것: DinD 재연결 시험, R-6 기록. R-6은 이 PR이 병합되면 이 문서에서 닫으면 된다.
+- **N9.** [#93](https://github.com/yakisoba0728/codename/pull/93): 관측 저장 대기 응답을 `E-RUN-002` + `observation-pending`(`retryable: true`)으로 바꾸고 CLI 안내를 더했다(R-2·R-4).
+- **Docker 런타임.**
+  - [#94](https://github.com/yakisoba0728/codename/pull/94): tmpfs 통합 시험과 상태 저장 공백 기록.
+  - [#97](https://github.com/yakisoba0728/codename/pull/97): 실서비스 코드가 `docker-volume-revisions` 기능을 기록하지 않아 볼륨을 쓰는 서비스가 모두 `E-WORK-001`로 막히던 문제를 고쳤다. 검증된 hello 세션 기준으로 바꿨고, 이관 `0174`가 함께 온다.
+  - [#101](https://github.com/yakisoba0728/codename/pull/101): 복제 배치의 실행 중 축소. 판정은 새로 썼다([docker-scale-down](rulings/docker-scale-down.md)). 축소 뒤 같은 호스트에 같은 리비전으로 다시 증설하는 것은 `E-AGENT-003`으로 안전하게 실패한다(알려진 제약).
+- **릴리스와 판정.**
+  - [#96](https://github.com/yakisoba0728/codename/pull/96): 태그·야간 릴리스 워크플로(plan → build → sign → tag).
+  - [#91](https://github.com/yakisoba0728/codename/pull/91): D-065 로컬 이미지 배포 판정 초안. 구현은 없고 열린 질문 Q-1~Q-7이 있다.
 
 ## 이전 상태 기록 (2026-12-08)
 
@@ -221,7 +257,7 @@ v0.1 범위에서 정본이 정한 제약이다. 결함이 아니다. 풀려면 
    - **격리 조회 재시도의 작은 경계(낮음).** 재시도가 끝까지 판정하지 못하면 인증서 만료 재검사 전에 `quarantine-error`·`unavailable`로 끝난다. 만료 재검사 자체는 들어갔다(아래 4).
    - **`ir4-supply` BuildKit 준비 시간 초과.** 호스트의 k3s kube-router 규칙이 빌더 훅보다 앞서는 경우를 찾아 진단에 이름을 남겼고(`8a6d6d82`), `supply` suite를 전용 DinD 데몬으로 옮겼다(`66552baa`). 같은 실패였는지, 그 뒤 재발하지 않는지는 실행 기록이 없다.
    - **시험 정리(시험 중복 제거, PostgreSQL 템플릿 확대).** 이번 대조에서 확인하지 않았다.
-   - **CI·의존성.** Dependabot [#87](https://github.com/yakisoba0728/codename/pull/87)·[#88](https://github.com/yakisoba0728/codename/pull/88)의 `ci-ok` 실패를 고쳐야 한다. #11~#86 뒤의 `main`에서 실환경 `integration.yml`을 아직 돌리지 않았다.
+   - **CI·의존성.** Dependabot [#87](https://github.com/yakisoba0728/codename/pull/87)·[#88](https://github.com/yakisoba0728/codename/pull/88)의 `ci-ok` 실패와 `main` 실환경 실패 3건은 [12월 22일 미병합 PR](#12월-22일-미병합-pr)에서 고쳤다(#92·#98·#105·#107·#108).
 4. **2026-12-22 대조로 닫힘을 확인한 항목.** 2026-12-08 목록에 남은 것으로 적혀 있었지만 코드와 시험으로 해소를 확인했다.
    - **E2E-06 `failureClass` `user_health`.** `35fe3294`(이미 `7803db10`에 포함). `Verify` 마감 때 마감 창 안의 서명 보고가 이 후보의 미준비를 보이면 `user_health`, 근거가 없으면 미분류다(`internal/cp/bootstrap/rollout_readiness.go`). [E2E-06 판정](rulings/e2e06-manifest-problem.md)
    - **R4 · 커넥터 세션 견고성.** 표준 구성에서 해소(후속 재검증 2차). 남았던 N5·N7·N8은 `7803db10`, N9 R-1은 위 3에서 닫혔다. VM K 라우트 재실행은 하지 않았다.
