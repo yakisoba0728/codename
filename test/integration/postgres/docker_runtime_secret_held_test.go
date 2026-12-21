@@ -33,6 +33,8 @@ type heldDeliveryFixture struct {
 	seal     work.Digest
 	version  work.ID
 	api      string
+	// purpose is the delivery purpose the retry review binds: runtime or registry-pull.
+	purpose string
 }
 
 // newHeldDeliveryFixture signs one runtime delivery and holds it: its envelope
@@ -53,6 +55,7 @@ func newHeldDeliveryFixture(t *testing.T, digest string) *heldDeliveryFixture {
 	source, err := worker.DockerStepSource(ctx, ensure)
 	require(t, err)
 	f := &heldDeliveryFixture{api: dsns["api"], ctx: ctx, admin: admin, worker: worker, signer: signer, install: installation, ensure: ensure,
+		purpose: work.RuntimeSecretPurpose,
 		binding: postgres.DockerSecretBinding{Secret: newFixtureID(t), Ref: work.RuntimeSecret{Key: "APP_TOKEN", Version: newFixtureID(t)}}}
 	public := sha256.Sum256([]byte("runtime delivery public key fixture"))
 	f.seal = sha256.Sum256(public[:])
@@ -67,25 +70,89 @@ func newHeldDeliveryFixture(t *testing.T, digest string) *heldDeliveryFixture {
 	}
 	f.delivery = ensure
 	f.delivery.Step, _ = work.DockerSecretStep(ensure.Step, 0)
-	_, err = worker.PrepareDockerStep(ctx, f.delivery, f.input)
+	return f.hold(t)
+}
+
+// newHeldPullFixture signs one registry-pull delivery of a private image and
+// holds it, the way newHeldDeliveryFixture holds a runtime delivery.
+func newHeldPullFixture(t *testing.T, digest string) *heldDeliveryFixture {
+	t.Helper()
+	ctx, admin, dsns := releasedOCIFixture(t, digest)
+	installation := work.ID{6: 0x40, 8: 0x80, 15: 1}
+	org := work.ID{6: 0x40, 8: 0x80, 15: 0x0a}
+	operation := work.ID{6: 0x40, 8: 0x80, 15: 0xf2}
+	registry := work.ID{6: 0x40, 8: 0x80, 15: 0xe1}
+	worker, err := postgres.OpenWorker(ctx, dsns["worker"], installation, 2, time.Minute)
 	require(t, err)
-	require(t, signer.InSigningStep(ctx, installation, f.delivery, func(tx *postgres.SigningStepTx) error {
-		return tx.StoreSignature(ctx, 1, "fixture", make([]byte, 64))
+	t.Cleanup(worker.Close)
+	signer, err := postgres.Open(ctx, dsns["signer"], postgres.Signer, 1)
+	require(t, err)
+	t.Cleanup(signer.Close)
+	secret, version := newFixtureID(t), newFixtureID(t)
+	public := sha256.Sum256([]byte("registry pull delivery public key fixture"))
+	seal := sha256.Sum256(public[:])
+	payload := sha256.Sum256([]byte("registry pull storage ciphertext fixture"))
+	var project, environment, agent work.ID
+	require(t, admin.QueryRow(ctx, `SELECT o.project_id,o.environment_id,(SELECT id FROM codename.agents WHERE org_id=o.org_id LIMIT 1)
+FROM codename.operations o WHERE (o.org_id,o.id)=($1,$2)`, org, operation).Scan(&project, &environment, &agent))
+	_, err = admin.Exec(ctx, `INSERT INTO codename.secret_refs(org_id,project_id,environment_id,id,secret_key,delivery_mode,platform_generated)
+VALUES ($1,$2,$3,$4,'REGISTRY_PULL','file',true)`, org, project, environment, secret)
+	require(t, err)
+	_, err = admin.Exec(ctx, `INSERT INTO codename.secret_versions(org_id,secret_id,id,version_no,purpose) VALUES ($1,$2,$3,1,'registry-pull')`,
+		org, secret, version)
+	require(t, err)
+	_, err = admin.Exec(ctx, `INSERT INTO codename.secret_payloads(org_id,version_id,key_id,ciphertext,purpose)
+VALUES ($1,$2,'fixture-storage',$3,'registry-pull')`, org, version, payload[:])
+	require(t, err)
+	_, err = admin.Exec(ctx, `UPDATE codename.registry_accounts SET pull_version_id=$3 WHERE (org_id,id)=($1,$2)`, org, registry, version)
+	require(t, err)
+	_, err = admin.Exec(ctx, `INSERT INTO codename.approved_registry_pulls(org_id,operation_id,registry_id,registry_generation,version_id)
+SELECT org_id,$2,id,generation,pull_version_id FROM codename.registry_accounts WHERE (org_id,id)=($1,$3)`, org, operation, registry)
+	require(t, err)
+	_, err = admin.Exec(ctx, `INSERT INTO codename.agent_sealing_keys(org_id,agent_id,enrollment_generation,key_id,public_key)
+VALUES ($1,$2,1,$3,$4)`, org, agent, seal[:], public[:])
+	require(t, err)
+	deliveryStep, ensureStep := work.DockerPullSteps(0, false)
+	ensure := ports.StepKey{OrganizationID: org, OperationID: ports.OperationID(operation), Step: ensureStep,
+		TrustGeneration: 1, HolderID: newFixtureID(t)}
+	f := &heldDeliveryFixture{api: dsns["api"], ctx: ctx, admin: admin, worker: worker, signer: signer, install: installation, ensure: ensure,
+		purpose: "registry-pull", seal: seal,
+		binding: postgres.DockerSecretBinding{Secret: secret, Ref: work.RuntimeSecret{Key: "REGISTRY_PULL", Version: version}}}
+	f.input = func(source postgres.DockerStep) ([]byte, work.Digest, error) {
+		raw, err := agentwire.EncodeDockerSecretDelivery(source.Target, f.binding.Ref, agentwire.BuildDeliveryInput{
+			Secret: secret, Version: version, KeyID: seal, Sealed: []byte("sealed for a held pull delivery"),
+		})
+		return raw, sha256.Sum256(raw), err
+	}
+	f.delivery = ensure
+	f.delivery.Step = deliveryStep
+	return f.hold(t)
+}
+
+// hold signs the delivery in f.delivery and holds it: its envelope expired
+// without an acknowledgement.
+func (f *heldDeliveryFixture) hold(t *testing.T) *heldDeliveryFixture {
+	t.Helper()
+	org := f.ensure.OrganizationID
+	_, err := f.worker.PrepareDockerStep(f.ctx, f.delivery, f.input)
+	require(t, err)
+	require(t, f.signer.InSigningStep(f.ctx, f.install, f.delivery, func(tx *postgres.SigningStepTx) error {
+		return tx.StoreSignature(f.ctx, 1, "fixture", make([]byte, 64))
 	}))
-	_, err = admin.Exec(ctx, `UPDATE codename.step_signing_intents
+	_, err = f.admin.Exec(f.ctx, `UPDATE codename.step_signing_intents
 SET issued_at=statement_timestamp()-interval '200 seconds',expires_at=statement_timestamp()-interval '150 seconds'
 WHERE (org_id,operation_id,step_no)=($1,$2,$3)`, org, f.delivery.OperationID, f.delivery.Step)
 	require(t, err)
-	_, err = admin.Exec(ctx, `UPDATE codename.signed_envelopes SET signed_at=statement_timestamp()-interval '190 seconds'
+	_, err = f.admin.Exec(f.ctx, `UPDATE codename.signed_envelopes SET signed_at=statement_timestamp()-interval '190 seconds'
 WHERE (org_id,operation_id,step_no)=($1,$2,$3)`, org, f.delivery.OperationID, f.delivery.Step)
 	require(t, err)
-	require(t, worker.HoldUnacknowledged(ctx, org))
-	if phase := operationPhase(t, ctx, admin, f.delivery); phase != "Held" {
+	require(t, f.worker.HoldUnacknowledged(f.ctx, org))
+	if phase := operationPhase(t, f.ctx, f.admin, f.delivery); phase != "Held" {
 		t.Fatalf("만료된 전달이 보류되지 않았습니다: %s", phase)
 	}
-	principal, err := model.NewSubject(model.SubjectID(installation), model.SubjectSystem)
+	principal, err := model.NewSubject(model.SubjectID(f.install), model.SubjectSystem)
 	require(t, err)
-	f.scope, err = model.NewTenantScope(principal, work.ScopeOrganization, model.ScopeRef{InstallationID: installation, OrganizationID: org})
+	f.scope, err = model.NewTenantScope(principal, work.ScopeOrganization, model.ScopeRef{InstallationID: f.install, OrganizationID: org})
 	require(t, err)
 	return f
 }
@@ -230,7 +297,7 @@ FROM codename.step_signing_intents WHERE (org_id,operation_id,step_no,attempt)=(
 	}
 	reviewed, err := json.Marshal([]hold{{Parent: f.delivery.OperationID, Step: f.delivery.Step, Reason: model.ReasonResultUnknown,
 		Retry: binding{Attempt: 1, WorkDigest: work.Digest(digest), Agent: agent, Target: target, Trust: trust, Enrollment: enrollment,
-			Action: work.ActionDeliverSecret, Delivery: delivery{Secret: secret, Version: version, Purpose: work.RuntimeSecretPurpose, SealKey: seal}}}})
+			Action: work.ActionDeliverSecret, Delivery: delivery{Secret: secret, Version: version, Purpose: f.purpose, SealKey: seal}}}})
 	require(t, err)
 	_, err = f.admin.Exec(f.ctx, `WITH reviewed AS (
   INSERT INTO codename.change_plans (org_id,id,project_id,environment_id,actor_id,actor_kind,action,subject_kind,subject_id,
@@ -387,5 +454,56 @@ func TestDockerRuntimeSecretRecheckFailsAfterSealKeyRetired(t *testing.T) {
 	expectCode(t, err, errcode.SECRET001)
 	if count := f.intents(t); count != 1 {
 		t.Fatalf("봉인 키가 없는데 두 번째 시도를 남겼습니다: %d", count)
+	}
+}
+
+// N3 R-2/R-8 for a registry pull: a human retry release of a held pull
+// delivery takes the same step key again with the reviewed secret version and
+// sealing key. Once the node's sealing key is rotated, the retry is refused
+// with the plan-changed code and no second attempt is signed.
+func TestDockerRegistryPullHeldRetry(t *testing.T) {
+	const digest = "7575757575757575757575757575757575757575757575757575757575757575"
+	f := newHeldPullFixture(t, digest)
+	f.receipt(t, f.currentSession(t))
+	_, ensure := work.DockerPullSteps(0, false)
+	staged, _, err := f.worker.ImagePullStages(f.ctx, f.ensure, f.delivery.Step, ensure)
+	require(t, err)
+	if staged.Phase != "pending" || staged.RetryApproved {
+		t.Fatalf("해제 전에 풀 전달의 재시도가 승인된 것으로 읽혔습니다: %+v", staged)
+	}
+	f.applyRetry(t, f.binding.Secret, f.binding.Ref.Version, f.seal)
+	staged, _, err = f.worker.ImagePullStages(f.ctx, f.ensure, f.delivery.Step, ensure)
+	require(t, err)
+	if !staged.RetryApproved || staged.Attempt != 1 {
+		t.Fatalf("적용된 해제를 읽지 못했습니다: %+v", staged)
+	}
+	next := f.rotateSealKey(t, true)
+	_, err = f.worker.PrepareDockerStep(f.ctx, f.delivery, f.input)
+	expectCode(t, err, errcode.PLAN003)
+	if count := f.intents(t); count != 1 {
+		t.Fatalf("교체된 키 %x로 두 번째 시도를 남겼습니다: %d", next[:4], count)
+	}
+}
+
+// The same release carries the pull delivery while the reviewed sealing key is
+// still the node's current one: attempt 2 on the same step key, the pull
+// secret version and the key unchanged.
+func TestDockerRegistryPullHeldRetryReissuesTheSameStepKey(t *testing.T) {
+	const digest = "7676767676767676767676767676767676767676767676767676767676767676"
+	f := newHeldPullFixture(t, digest)
+	f.receipt(t, f.currentSession(t))
+	f.applyRetry(t, f.binding.Secret, f.binding.Ref.Version, f.seal)
+	second, err := f.worker.PrepareDockerStep(f.ctx, f.delivery, f.input)
+	require(t, err)
+	if second.Attempt != 2 {
+		t.Fatalf("같은 단계 키의 다음 시도가 아닙니다: %+v", second)
+	}
+	var same bool
+	require(t, f.admin.QueryRow(f.ctx, `SELECT count(*)=2 AND count(DISTINCT resource_fence)=1 AND count(DISTINCT delivery_key_id)=1
+    AND count(DISTINCT delivery_secret_version_id)=1 AND bool_and(delivery_purpose='registry-pull') AND bool_and(authorized_action='DeliverSecret')
+FROM codename.step_signing_intents WHERE (org_id,operation_id,step_no)=($1,$2,$3)`,
+		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step).Scan(&same))
+	if !same {
+		t.Fatal("풀 전달의 재시도 의도가 펜스·봉인 키·시크릿 버전·용도를 보존하지 않았습니다")
 	}
 }
