@@ -60,10 +60,12 @@ func validateLiveScale(binding sqlgen.ReadLiveScaleBoundaryRow, before, after in
 	}
 	switch binding.Runtime {
 	case "docker":
-		// Removing a serving slot also needs route withdrawal and drain evidence.
+		// Removing a serving slot needs the removed-slot rollout, signing and
+		// drain evidence of docs/design/rulings/docker-scale-down.md. The release
+		// state machine has it; the worker and signer inputs do not yet.
 		switch {
 		case after < before:
-			return errcode.WithDetail(errcode.REQ006, "실행 중인 Docker 배치는 증설만 지원합니다.")
+			return errcode.WithDetail(errcode.REQ006, "실행 중인 Docker 배치의 복제본 감축은 아직 지원하지 않습니다.")
 		case after > maxInitialDockerReplicas:
 			return errcode.WithDetail(errcode.REQ006, "Docker 배치는 복제본을 32개까지 지원합니다.")
 		case int64(after) > binding.ReadyTargets:

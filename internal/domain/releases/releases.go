@@ -23,6 +23,10 @@ type Target struct {
 	ResourceID work.ID
 	HostID     work.ID
 	Exclusive  bool
+	// Removed marks a Docker slot a live scale-down takes out of service. Its
+	// instance is retired after every kept slot has shifted, so the route no
+	// longer names it when it stops (docker-scale-down ruling).
+	Removed bool `json:",omitzero"`
 }
 
 type Deployment struct {
@@ -129,13 +133,16 @@ type Token struct {
 }
 
 type Command struct {
-	Token           Token
-	PlacementID     work.ID
-	Desired         Revision
-	Retiring        Revision
-	Previous        Revision
-	Exclusive       bool
-	Restart         bool
+	Token       Token
+	PlacementID work.ID
+	Desired     Revision
+	Retiring    Revision
+	Previous    Revision
+	Exclusive   bool
+	Restart     bool
+	// Remove retires the serving instance of a removed slot. It is the only
+	// step the slot gets, and Retiring names the instance it stops.
+	Remove          bool `json:",omitzero"`
 	Ordinal         uint64
 	PreviousOrdinal uint64
 	RouteShiftIndex uint32
@@ -263,6 +270,9 @@ func (s *State) validateDeployments(plan Plan) ([]TargetProgress, error) {
 		if len(state.Targets) > len(deployment.Targets) || (plan.Rollback && len(state.Targets) != len(deployment.Targets)) {
 			return nil, errcode.RES002
 		}
+		if err := validateRemoved(plan, deployment, state); err != nil {
+			return nil, err
+		}
 		if err := validateTargets(deployment, state, resources); err != nil {
 			return nil, err
 		}
@@ -271,6 +281,36 @@ func (s *State) validateDeployments(plan Plan) ([]TargetProgress, error) {
 		}
 	}
 	return progress, nil
+}
+
+// validateRemoved admits a scale-down: removed slots follow every kept slot,
+// each serves the revision being kept, and at least one slot stays. A removed
+// slot never belongs to a rollback or restart.
+func validateRemoved(plan Plan, deployment Deployment, state PlacementState) error {
+	kept, removed := 0, 0
+	for _, target := range deployment.Targets {
+		if !target.Removed {
+			if removed > 0 {
+				return errcode.RUN002
+			}
+			kept++
+			continue
+		}
+		removed++
+		current := state.Targets[target.Ref.TargetID]
+		serving := current.Serving
+		if len(current.Retained) != 0 {
+			return errcode.RES002
+		}
+		if plan.Rollback || plan.Restart || target.Ref.Kind != work.RuntimeDocker || target.Exclusive ||
+			serving != deployment.Revision || state.LastHealthy != deployment.Revision {
+			return errcode.RES002
+		}
+	}
+	if removed > 0 && kept == 0 {
+		return errcode.RUN002
+	}
+	return nil
 }
 
 func (s PlacementState) canRestart(deployment Deployment) bool {
@@ -293,7 +333,7 @@ func validateTargets(deployment Deployment, state PlacementState, resources map[
 		if targets[id] || resources[target.ResourceID] || (target.HostID != (work.ID{}) && hosts[target.HostID]) {
 			return errcode.RES002
 		}
-		if existing, ok := state.Targets[id]; ok && existing.Target != target {
+		if existing, ok := state.Targets[id]; ok && !existing.Target.sameSlot(target) {
 			return errcode.RES002
 		}
 		targets[id], resources[target.ResourceID], hosts[target.HostID] = true, true, true
@@ -304,6 +344,12 @@ func validateTargets(deployment Deployment, state PlacementState, resources map[
 		}
 	}
 	return nil
+}
+
+// sameSlot compares the slot a target names, ignoring a scale-down's mark.
+func (t Target) sameSlot(other Target) bool {
+	t.Removed, other.Removed = false, false
+	return t == other
 }
 
 func validateTarget(target Target, kind work.RuntimeKind, count int) error {
