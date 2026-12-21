@@ -41,6 +41,8 @@ env:
 jobs:
   # 신뢰 판정: main·저장소·채널·버전·소스 커밋. 통과하지 못하면 아래 잡은 시작하지 않는다.
   plan:
+    # 예약 실행은 출시 신원의 저장소에서만 돈다. 이름 확정(D-001) 전의 저장소에서 매일 실패하지 않게 한다.
+    if: github.event_name != 'schedule' || github.repository == 'codename-dev/codename'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
