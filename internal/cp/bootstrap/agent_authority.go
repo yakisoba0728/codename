@@ -409,14 +409,22 @@ func (a agentAuthorityTx) confirmWritable(ctx context.Context, state postgres.Ag
 			return err
 		}
 	}
-	docker := slices.Equal(a.row.RoleNames, []string{"workload"}) && slices.Contains(capabilities, work.DockerRevisionCapability)
+	docker, serving, volumes := dockerSessionCapabilities(a.row.RoleNames, capabilities)
 	restart := (docker || a.isConnector()) && slices.Contains(capabilities, work.CapabilityRestart)
 	replicas := a.isConnector() && slices.Contains(capabilities, work.CapabilityKubernetesReplicas)
 	if docker || restart || replicas {
-		return a.tx.ConfirmWorkloadCapabilities(ctx, state.Session, docker, restart,
-			docker && slices.Contains(capabilities, agentwire.DockerServingCapability), replicas)
+		return a.tx.ConfirmWorkloadCapabilities(ctx, state.Session, docker, restart, serving, volumes, replicas)
 	}
 	return nil
+}
+
+// dockerSessionCapabilities reads the Docker capabilities of the session's verified hello. Only an agent approved
+// for exactly the workload role that advertises docker.ensure-revision counts; serving and volume revisions
+// are meaningful only on top of it, so the signer and worker never see them without the base capability.
+func dockerSessionCapabilities(roles, capabilities []string) (docker, serving, volumes bool) {
+	docker = slices.Equal(roles, []string{"workload"}) && slices.Contains(capabilities, work.DockerRevisionCapability)
+	return docker, docker && slices.Contains(capabilities, agentwire.DockerServingCapability),
+		docker && slices.Contains(capabilities, agentwire.DockerVolumeCapability)
 }
 
 // confirmConnector records the Gateway binding the connector session tested
