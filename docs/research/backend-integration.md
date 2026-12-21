@@ -24,7 +24,7 @@
 | 순서 | 이관과 영향 | 적용할 때 확인할 내용 |
 |---|---|---|
 | 0158 | [Docker 재시작 순번](../../db/migrations/0158_docker_release_ordinal.sql) | 같은 리비전의 순번은 유지한다. 리비전이 바뀌면 0부터 시작한다. 과거에 서로 어긋난 승인과 상태를 자동 보정하지 않는다. |
-| 0159 | [Kubernetes 복제본](../../db/migrations/0159_kubernetes_replicas.sql) | Kubernetes 증설·축소와 Docker의 별도 호스트 증설을 지원한다. Docker 축소와 복제본 0개는 지원하지 않는다. |
+| 0159 | [Kubernetes 복제본](../../db/migrations/0159_kubernetes_replicas.sql) | Kubernetes 증설·축소와 Docker의 별도 호스트 증설·축소를 지원한다(Docker 축소는 `docs/design/rulings/docker-scale-down.md`). 복제본 0개는 지원하지 않는다. |
 | 0160 | [조직별 작업 이력 색인](../../db/migrations/0160_operation_history_index.sql) | 트랜잭션 밖에서 만드는 색인이다. 중단 시 색인 상태와 이관 결과를 함께 확인한다. |
 | 0161 | [서버 자원 표본](../../db/migrations/0161_server_metrics.sql) | 재접속한 노드가 이전 연결의 사용량을 정상값으로 보여 주지 않는지 확인한다. |
 | 0162 | [운영 알림](../../db/migrations/0162_operation_notifications.sql) | 기존 채널의 활성 기본값과 구독을 워커 갱신 전에 확인한다. |
