@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import signal
 import subprocess
 import sys
@@ -163,16 +164,32 @@ def tool(name):
     return subprocess.check_output([ROOT / "scripts/lab/install-tool", name], text=True, cwd=ROOT).strip()
 
 
-def browser():
+def writable(directory):
+    """Whether group or other can replace entries of directory; a sticky bit protects only directories below it."""
+    mode = directory.stat().st_mode
+    return bool(mode & 0o022) and not mode & stat.S_ISVTX
+
+
+def browser(scratch):
     """The native Chrome the browser tests drive: CODENAME_TEST_BROWSER, or the one GitHub's Ubuntu runners ship.
 
     Not the google-chrome wrapper script: internal/platform/execargv runs native executables only. Nothing is
-    downloaded at test time.
+    downloaded at test time. The execution policy rejects a program whose directory chain has group or other write
+    outside a sticky directory, and GitHub's runners ship /opt as 0777, so such a Chrome is copied into the run's
+    private scratch directory first (ci.yml's browser job does the same).
     """
     path = os.environ.get("CODENAME_TEST_BROWSER") or "/opt/google/chrome/chrome"
     if not (os.path.isabs(path) and os.access(path, os.X_OK)):
         sys.exit(f"브라우저 실행 파일이 없습니다: {path} (CODENAME_TEST_BROWSER에 Chrome·Chromium 절대 경로를 지정)")
-    return path
+    source = Path(path).resolve()
+    if not any(writable(d) for d in (source.parent, *source.parent.parents)):
+        return str(source)
+    target = scratch / "chrome"
+    shutil.copytree(source.parent, target, symlinks=True)
+    for entry in (target, *target.rglob("*")):
+        if not entry.is_symlink():
+            entry.chmod(entry.stat().st_mode & ~0o022)
+    return str(target / source.name)
 
 
 @contextmanager
@@ -197,7 +214,7 @@ def fixtures(names, scratch):
         elif name == "cosign":
             env["CODENAME_TEST_COSIGN"] = tool("cosign")
         elif name == "browser":
-            env["CODENAME_TEST_BROWSER"] = browser()
+            env["CODENAME_TEST_BROWSER"] = browser(scratch)
         elif name == "docker":
             agent, images = scratch / "codename-agent", scratch / "dind-images"
             run("go", "build", "-o", agent, "./cmd/codename-agent", env=os.environ | {"CGO_ENABLED": "0"})
