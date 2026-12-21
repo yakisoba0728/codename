@@ -95,6 +95,10 @@ func TestAwaitedTransitionConfirmKeepsItsAnswers(t *testing.T) {
 			if !errors.Is(err, test.want) || (test.want == nil && err != nil) || calls < 2 {
 				t.Fatalf("got %v after %d confirmations, want %v", err, calls, test.want)
 			}
+			// Only the never-stored case may tell the caller to apply again.
+			if retryable := test.last == ports.ErrTransitionObservationPending; errcode.Retryable(err) != retryable {
+				t.Fatalf("retryable = %t for %v, want %t", errcode.Retryable(err), err, retryable)
+			}
 		})
 	}
 }
@@ -121,5 +125,61 @@ func TestTransitionReviewBoundsInFlightRequests(t *testing.T) {
 	})
 	if !errors.Is(err, ports.ErrTransitionObservationPending) {
 		t.Fatalf("cancellation was treated as changed evidence: %v", err)
+	}
+}
+
+// N9 R-3 test 2: an apply that outlasts the wait answers the retryable case and
+// leaves everything for the same plan to be confirmed again once stored.
+func TestTimedOutAdoptionConfirmCanBeAppliedAgain(t *testing.T) {
+	stored := false
+	var seen []ports.TransitionAdoptionConfirmation
+	confirm := awaitedTransitionConfirm(func(_ context.Context, request ports.TransitionAdoptionConfirmation) error {
+		seen = append(seen, request)
+		if !stored {
+			return ports.ErrTransitionObservationPending
+		}
+		return nil
+	})
+	request := ports.TransitionAdoptionConfirmation{PlanID: model.PlanID{1}, Digest: work.Digest{2}}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	err := confirm(ctx, request)
+	var marked errcode.Case
+	if !errors.As(err, &marked) || marked != (errcode.Case{Code: errcode.RUN002, ID: errcode.ObservationPending}) || !errcode.Retryable(err) {
+		t.Fatalf("first apply answered %v", err)
+	}
+	stored = true
+	if err := confirm(t.Context(), request); err != nil {
+		t.Fatalf("second apply of the same plan: %v", err)
+	}
+	for _, got := range seen {
+		if got != request {
+			t.Fatalf("confirmed %+v, want the same plan %+v", got, request)
+		}
+	}
+}
+
+func TestPlanTransitionReviewMarksOnlyTheWaitingCase(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		err       error
+		retryable bool
+	}{
+		{name: "waiting for the stored observation", err: ports.ErrTransitionObservationPending, retryable: true},
+		{name: "wrapped waiting signal", err: errTransitionObservationPending, retryable: true},
+		{name: "any other failure", err: errors.New("lease expired")},
+	} {
+		review := planTransitionReview(func(context.Context, ports.TransitionAdoptionRequest) (ports.TransitionAdoptionEvidence, error) {
+			return ports.TransitionAdoptionEvidence{}, test.err
+		})
+		_, err := review(t.Context(), ports.TransitionAdoptionRequest{})
+		problem, perr := errcode.ToProblem(err, "00000000-0000-4000-8000-000000000001")
+		if perr != nil || !errors.Is(err, errcode.RUN002) || problem.Status != 422 || problem.Retryable != test.retryable ||
+			(problem.Detail == errcode.RUN002.Error()) {
+			t.Errorf("%s: %v %+v %v", test.name, err, problem, perr)
+		}
+		if entry, _ := errcode.LookupCase(errcode.RUN002, errcode.ObservationPending); (problem.Detail == entry.Detail) != test.retryable {
+			t.Errorf("%s: detail %q", test.name, problem.Detail)
+		}
 	}
 }
