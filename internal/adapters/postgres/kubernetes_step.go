@@ -203,8 +203,10 @@ func loadPlacedRevision(ctx context.Context, tx pgx.Tx, org, placement, service,
 }
 
 // PrepareKubernetesStep leases one connector step and records its signing
-// intent. A selector restoration names the revision it returns to.
-func (store *Store) PrepareKubernetesStep(ctx context.Context, key ports.StepKey, placement, restored ports.ID, action work.ActionKind,
+// intent. A selector restoration names the revision it returns to. A discard
+// or reclaim whose first attempt the node rejected is leased once more on the
+// same step (failed-candidate follow-up ruling R-1).
+func (store *Store) PrepareKubernetesStep(ctx context.Context, key ports.StepKey, placement, restored ports.ID, action work.ActionKind, discard bool,
 	input func(KubernetesStep) ([]byte, work.Digest, error)) (ports.LeaseFence, error) {
 	authorized := kubernetesIntentAction(action)
 	if key.HolderID == (work.ID{}) || placement == (work.ID{}) || authorized == "" {
@@ -230,7 +232,7 @@ func (store *Store) PrepareKubernetesStep(ctx context.Context, key ports.StepKey
 		})); err != nil {
 			return err
 		}
-		fence, err = store.acquireStep(ctx, q, key)
+		fence, err = store.acquireKubernetesStep(ctx, tx, q, key, discard)
 		if errors.Is(err, errcode.WORK002) {
 			held = true
 			return nil
@@ -250,6 +252,19 @@ func (store *Store) PrepareKubernetesStep(ctx context.Context, key ports.StepKey
 		err = errcode.WORK002
 	}
 	return fence, err
+}
+
+// acquireKubernetesStep leases a connector step, admitting the single reissue
+// of a discard or reclaim the node rejected.
+func (store *Store) acquireKubernetesStep(ctx context.Context, tx pgx.Tx, q *sqlgen.Queries, key ports.StepKey, discard bool) (ports.LeaseFence, error) {
+	rejected := false
+	if discard {
+		var err error
+		if rejected, err = rejectedRuntimeDelivery(ctx, tx, key, true); err != nil {
+			return ports.LeaseFence{}, err
+		}
+	}
+	return store.acquireStepAfter(ctx, q, key, rejected)
 }
 
 // loadSelectedStep reads the step with the revision its work describes: the

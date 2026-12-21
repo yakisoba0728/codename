@@ -169,6 +169,7 @@ func TestFailedKubernetesRetirementKeepsTheCandidate(t *testing.T) {
 	step(t, &state, Prepare, Succeeded)
 	step(t, &state, Verify, Failed)
 	step(t, &state, Retire, Failed)
+	step(t, &state, Retire, Failed)
 	target := state.Placements[work.ID{11}].Targets[work.ID{22}]
 	if state.Run.Status != Unsuccessful || !keeps(target.Retained, candidate) || !state.ProtectsDigest(candidate.Digest) {
 		t.Fatalf("정리 실패 뒤 후보를 잃음: %+v %+v", state.Run, target)
@@ -372,5 +373,58 @@ func TestRejectedReclaimIsReissuedOnce(t *testing.T) {
 	prepare, _, _ := state.Next(state.Run.Plan.OperationID)
 	if prepare.Reclaim || prepare.Token.Phase != Prepare || len(retainedOf(state, 20)) != 1 {
 		t.Fatalf("두 번째 거부 뒤 상태 불일치: %+v %+v", prepare, retainedOf(state, 20))
+	}
+}
+
+// A Kubernetes discard the node rejected never ran, so the same Retire step is
+// issued once more and the candidate stays protected meanwhile.
+func TestRejectedKubernetesDiscardIsReissuedOnce(t *testing.T) {
+	base, candidate := revision(1), revision(2)
+	state := servedCluster(t, base)
+	start(t, &state, kubernetesPlan(2, candidate))
+	step(t, &state, Prepare, Succeeded)
+	step(t, &state, Verify, Failed)
+	discard := step(t, &state, Retire, Failed)
+	if state.Run.Status != Pending || !state.Reissuing(discard.Token) || !state.ProtectsDigest(candidate.Digest) {
+		t.Fatalf("첫 거부 뒤 재발급 대기 아님: %+v", state.Run)
+	}
+	again, more, err := state.Next(state.Run.Plan.OperationID)
+	if err != nil || !more || again.Token != discard.Token || !again.Reissued || again.Receipt != nil || !again.Discard {
+		t.Fatalf("재발급 명령 불일치: %+v %v %v", again, more, err)
+	}
+	step(t, &state, Retire, Succeeded)
+	assertCandidateRetired(t, state, base, candidate)
+}
+
+// A second rejection settles the Kubernetes discard Failed and keeps the
+// candidate for the next rollout's reclaim.
+func TestSecondRejectionSettlesTheKubernetesDiscardFailed(t *testing.T) {
+	base, candidate := revision(1), revision(2)
+	state := servedCluster(t, base)
+	start(t, &state, kubernetesPlan(2, candidate))
+	step(t, &state, Prepare, Succeeded)
+	step(t, &state, Verify, Failed)
+	discard := step(t, &state, Retire, Failed)
+	step(t, &state, Retire, Failed)
+	target := state.Placements[work.ID{11}].Targets[work.ID{22}]
+	if state.Run.Status != Unsuccessful || state.Reissuing(discard.Token) || state.Run.Current != nil ||
+		!keeps(target.Retained, candidate) || !state.ProtectsDigest(candidate.Digest) {
+		t.Fatalf("두 번째 거부 뒤 상태 불일치: %+v %+v", state.Run, target)
+	}
+}
+
+// A Kubernetes discard the node completed with a failure code is no rejection.
+func TestCompletedKubernetesDiscardFailureIsNotReissued(t *testing.T) {
+	base, candidate := revision(1), revision(2)
+	state := servedCluster(t, base)
+	start(t, &state, kubernetesPlan(2, candidate))
+	step(t, &state, Prepare, Succeeded)
+	step(t, &state, Verify, Failed)
+	discard, _, _ := state.Next(state.Run.Plan.OperationID)
+	if err := state.Record(Result{Token: discard.Token, Effect: Failed, ObservedAt: time.Now(), Completed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if state.Reissuing(discard.Token) || state.Run.Status != Unsuccessful {
+		t.Fatalf("재발급하면 안 되는 결과: %+v", state.Run)
 	}
 }

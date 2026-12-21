@@ -165,7 +165,7 @@ VALUES ($1,$2,$3,2,$4,1,jsonb_build_object('resource_id',$5::text),1,sha256($6::
 func (lab *connectorLedger) proposeConnectorInput(t *testing.T, step work.StepNumber, input agentwire.SignerInput, raw []byte) ports.LeaseFence {
 	t.Helper()
 	key := lab.step(step)
-	fence, err := lab.worker.PrepareKubernetesStep(lab.ctx, key, mustID(t, connectorPlacement), work.ID{}, input.Action,
+	fence, err := lab.worker.PrepareKubernetesStep(lab.ctx, key, mustID(t, connectorPlacement), work.ID{}, input.Action, false,
 		func(source postgres.KubernetesStep) ([]byte, work.Digest, error) {
 			envelope, err := agentwire.PrepareSignerEnvelope(agentwire.SignerEnvelope{
 				WorkAuthorization: agentwire.WorkAuthorization{WorkAttempt: agentwire.WorkAttempt{

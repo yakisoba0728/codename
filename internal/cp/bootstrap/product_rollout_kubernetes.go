@@ -52,7 +52,7 @@ func (d productReleaseDispatch) issueKubernetes(ctx context.Context, app rollout
 		restored = selected.ID
 	}
 	var binding releases.ReceiptBinding
-	fence, err := d.store.PrepareKubernetesStep(ctx, key, cmd.PlacementID, restored, action, func(step postgres.KubernetesStep) ([]byte, work.Digest, error) {
+	fence, err := d.store.PrepareKubernetesStep(ctx, key, cmd.PlacementID, restored, action, cmd.Discard, func(step postgres.KubernetesStep) ([]byte, work.Digest, error) {
 		if step.Application != app.ID || step.Project != scope.ProjectID || step.Environment != scope.EnvironmentID ||
 			step.Target != token.Target.TargetID || step.Agent != token.Target.AgentID ||
 			step.Revision != selected.ID || step.ImageDigest != selected.Digest || !approvedConnectorOrdinal(cmd, step) {
