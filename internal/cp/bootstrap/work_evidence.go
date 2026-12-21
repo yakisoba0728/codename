@@ -148,6 +148,9 @@ func (s workEvidenceStore) retiring(ctx context.Context, tx *postgres.SigningSte
 	if discardTarget(evidence) {
 		return s.discarding(ctx, tx, evidence, publicKey)
 	}
+	if evidence.RemovedSlot() {
+		return s.removing(ctx, tx, evidence)
+	}
 	shifts, err := approvedRouteSet(ctx, tx, evidence)
 	if err != nil {
 		return retiredInstance{}, err

@@ -24,12 +24,12 @@ func (s *State) Next(operation work.ID) (Command, bool, error) {
 	deployment := r.Plan.Deployments[r.PlacementIndex]
 	target := deployment.Targets[r.TargetIndex]
 	prior := s.Placements[deployment.PlacementID].Targets[target.Ref.TargetID]
-	phase, sequence, err := r.nextPosition(target.Ref.Kind)
+	phase, sequence, err := r.nextPosition(target.Ref.Kind, target.Removed)
 	if err != nil {
 		return Command{}, false, err
 	}
 	previous, previousOrdinal := prior.Serving, prior.AppliedOrdinal
-	if phase != Prepare {
+	if phase != Prepare && !target.Removed {
 		previous, previousOrdinal = r.Previous, r.PreviousOrdinal
 	}
 	var ordinal uint64
@@ -43,7 +43,7 @@ func (s *State) Next(operation work.ID) (Command, bool, error) {
 		Token: Token{OperationID: operation, Sequence: sequence,
 			Target: target.Ref, Resource: ref, Phase: phase},
 		PlacementID: deployment.PlacementID, Desired: deployment.Revision, Previous: previous, Exclusive: target.Exclusive,
-		Restart: r.Plan.Restart, Ordinal: ordinal, PreviousOrdinal: previousOrdinal,
+		Restart: r.Plan.Restart, Ordinal: ordinal, PreviousOrdinal: previousOrdinal, Remove: target.Removed,
 	}
 	if phase == Restore {
 		command.Ordinal, command.PreviousOrdinal = previousOrdinal, ordinal
@@ -56,7 +56,7 @@ func (s *State) Next(operation work.ID) (Command, bool, error) {
 	return command, true, nil
 }
 
-func (r *Run) nextPosition(kind work.RuntimeKind) (Phase, work.StepNumber, error) {
+func (r *Run) nextPosition(kind work.RuntimeKind, removed bool) (Phase, work.StepNumber, error) {
 	if len(r.Results) == 0 {
 		return Prepare, 1, nil
 	}
@@ -64,6 +64,10 @@ func (r *Run) nextPosition(kind work.RuntimeKind) (Phase, work.StepNumber, error
 	last := result.Token
 	if last.Sequence == math.MaxUint32 {
 		return 0, 0, errcode.WORK001
+	}
+	if removed {
+		// A removed slot only drains: the kept slots already moved the route.
+		return Drain, last.Sequence + 1, nil
 	}
 	if r.Discarding {
 		// The candidate never reached its shift. Its retirement takes the
@@ -87,6 +91,10 @@ func (r *Run) nextPosition(kind work.RuntimeKind) (Phase, work.StepNumber, error
 
 func (r *Run) setRetiring(command *Command, previous Revision) {
 	if command.Token.Phase != Drain && command.Token.Phase != Retire {
+		return
+	}
+	if command.Remove {
+		command.Retiring = previous
 		return
 	}
 	if r.Discarding {
@@ -191,6 +199,11 @@ func (s *State) recordCurrent(result Result) {
 		s.settleDiscard(command, result.Effect)
 		return
 	}
+	if result.Effect == Failed && command.Remove {
+		// The removed slot kept serving its revision, so nothing is retained.
+		r.fail()
+		return
+	}
 	if result.Effect == Failed {
 		switch {
 		case discardable(command, result):
@@ -249,7 +262,10 @@ func (s *State) advance(command Command) {
 		})
 		s.Run.Shifted--
 	case Drain:
-		if command.Token.Target.Kind != work.RuntimeKubernetes {
+		if command.Remove {
+			s.removeTarget(command)
+			s.completeTarget(command)
+		} else if command.Token.Target.Kind != work.RuntimeKubernetes {
 			s.finishTarget(command)
 		}
 	case Retire:
@@ -291,6 +307,13 @@ func (s *State) settleDiscard(command Command, effect Effect) {
 		})
 	}
 	s.Run.fail()
+}
+
+// removeTarget forgets a slot whose instance a scale-down retired.
+func (s *State) removeTarget(command Command) {
+	placement := s.Placements[command.PlacementID]
+	delete(placement.Targets, command.Token.Target.TargetID)
+	s.Placements[command.PlacementID] = placement
 }
 
 func (s *State) finishTarget(command Command) {
@@ -339,6 +362,7 @@ func (s *State) updateTarget(command Command, update func(*TargetState)) {
 	// Keep the approved topology even if the first candidate fails.
 	for _, target := range s.Run.Plan.Deployments[s.Run.PlacementIndex].Targets {
 		if _, exists := placement.Targets[target.Ref.TargetID]; !exists {
+			target.Removed = false
 			placement.Targets[target.Ref.TargetID] = TargetState{Target: target}
 		}
 	}

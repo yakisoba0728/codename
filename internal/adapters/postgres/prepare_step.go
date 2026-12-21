@@ -430,7 +430,9 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	input.LogicalStep = work.StepNumber(unsignedStepNumber(logicalStep))
 	input.Stage, input.Routes = RolloutStage(unsignedStepNumber(stage)), unsignedStepNumber(routes)
 	input.Replicas = unsignedStepNumber(replicas)
-	if input.Slot == 0 || input.Replicas == 0 || input.Slot > input.Replicas {
+	// Only a live scale-down's Drain addresses a slot above the replica count;
+	// approvedDockerSlot admits no other stage there.
+	if input.Slot == 0 || input.Replicas == 0 || input.Slot > input.Replicas && input.Stage != StageDrain {
 		return input, errcode.WORK001
 	}
 	if input.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {

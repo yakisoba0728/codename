@@ -163,6 +163,13 @@ SELECT org_id,group_id,$3,'docker' FROM codename.placements WHERE (org_id,id)=($
 
 func (lab *scaleWorker) drive(t *testing.T, operation work.ID, replicas int32, hosts int) {
 	t.Helper()
+	lab.driveRemoving(t, operation, replicas, hosts, 0)
+}
+
+// driveRemoving runs a scale operation whose kept Docker slots number hosts and
+// whose removed slots each receive one RetireRevision step.
+func (lab *scaleWorker) driveRemoving(t *testing.T, operation work.ID, replicas int32, hosts, removed int) {
+	t.Helper()
 	deadline := time.NewTimer(45 * time.Second)
 	defer deadline.Stop()
 	reports := time.NewTicker(300 * time.Millisecond)
@@ -170,7 +177,7 @@ func (lab *scaleWorker) drive(t *testing.T, operation work.ID, replicas int32, h
 	var observe func()
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
-	run := scaleRun{worker: lab, operation: operation, replicas: replicas, hosts: hosts, slots: make(map[uint32]work.ID)}
+	run := scaleRun{worker: lab, operation: operation, replicas: replicas, hosts: hosts, removed: removed, slots: make(map[uint32]work.ID), retired: make(map[work.ID]int)}
 	for {
 		select {
 		case <-reports.C:
@@ -202,8 +209,9 @@ type scaleRun struct {
 	worker            *scaleWorker
 	operation         work.ID
 	replicas          int32
-	hosts             int
+	hosts, removed    int
 	slots             map[uint32]work.ID
+	retired           map[work.ID]int
 	prepared, shifted int
 }
 
@@ -221,6 +229,15 @@ func (run *scaleRun) deliver(t *testing.T, signed ports.SignedEnvelope) func() {
 			run.connector(t, node, a.Spec())
 		case runtime.DockerAction:
 			p := a.Placement()
+			if p.Docker.Operation == runtime.DockerRetire {
+				// A removed slot is stopped, not prepared or shifted: one
+				// RetireRevision on the host that still holds its container.
+				if a.Kind() != work.ActionRetireRevision || p.RevisionID != run.worker.revision || run.removed == 0 {
+					t.Fatalf("제거 작업 불일치: %+v", p.Docker)
+				}
+				run.retired[node.target.TargetID]++
+				return
+			}
 			if p.RevisionID != run.worker.revision || p.Docker.Replicas != 1 || p.Docker.PlacementID != run.worker.placement {
 				t.Fatalf("Docker 배치 불일치: %+v", p.Docker)
 			}
@@ -263,6 +280,14 @@ func (run *scaleRun) check(t *testing.T) {
 	}
 	lab, slots := run.worker, run.slots
 	lab.checkSettlement(t, run.operation, wantTargets)
+	if len(run.retired) != run.removed {
+		t.Fatalf("제거 슬롯 수 불일치: %v", run.retired)
+	}
+	for host, n := range run.retired {
+		if n != 1 || host == lab.firstHost {
+			t.Fatalf("제거 대상 호스트 불일치: %s, %d", host, n)
+		}
+	}
 	if len(slots) != run.hosts {
 		t.Fatalf("Docker 슬롯 수 불일치: %v", slots)
 	}
@@ -345,7 +370,9 @@ VALUES ($1,$2,$3,$5::bigint+1,$4,$5,now()) ON CONFLICT (org_id,agent_id,resource
 	return func() {
 		node.sequence++
 		seen := agentwire.RuntimeObservation(ref, runtime.Observation{Ready: true, RevisionID: lab.revision, ObservedAt: time.Now(), Conditions: []work.ResourceCondition{work.ResourceReady}}, runtime.AppliedResource{Generation: ref.Generation, RevisionID: lab.revision, OperationID: mustID(t, wire.OperationId), Step: work.StepNumber(wire.Step), WorkDigest: work.Digest(wire.WorkDigest)})
-		seen.Resources[0].ImageDigest = wire.Input.GetEnsureRevision().Image.Digest
+		if ensure := wire.Input.GetEnsureRevision(); ensure != nil {
+			seen.Resources[0].ImageDigest = ensure.Image.Digest
+		}
 		if node.target.Kind == work.RuntimeDocker {
 			seen.Resources[0].RestartOrdinal = new(uint64(0))
 		}

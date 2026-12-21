@@ -100,7 +100,7 @@ func (db *tenantTx) approvedRollout(ctx context.Context, ref model.ScopeRef, app
 		return releases.Plan{}, err
 	}
 	deployments, err := db.approvedRolloutPlacements(ctx, params.OrgID, postgresID(app), row.ReleaseID,
-		releases.Revision{ID: release.RevisionID.Bytes, Digest: revision.Image})
+		releases.Revision{ID: release.RevisionID.Bytes, Digest: revision.Image}, row.Action == string(deploy.ScaleAction))
 	if err != nil {
 		return releases.Plan{}, err
 	}
@@ -241,7 +241,7 @@ func rolloutHoldReason(row sqlgen.LoadScopedHeldDeploymentRow) model.OperationRe
 }
 
 func (db *tenantTx) approvedRolloutPlacements(ctx context.Context, org, app, release pgtype.UUID,
-	revision releases.Revision) ([]releases.Deployment, error) {
+	revision releases.Revision, scale bool) ([]releases.Deployment, error) {
 	selected, err := db.queries.ReadReleasePlacements(ctx, sqlgen.ReadReleasePlacementsParams{OrgID: org, ReleaseID: release})
 	if err != nil {
 		return nil, databaseError("could not find accepted release placements", err)
@@ -262,7 +262,7 @@ func (db *tenantTx) approvedRolloutPlacements(ctx context.Context, org, app, rel
 	}
 	deployments := make([]releases.Deployment, len(placements))
 	for i, p := range placements {
-		targets, err := db.approvedRolloutTargets(ctx, org, p)
+		targets, err := db.approvedRolloutTargets(ctx, org, p, scale)
 		if err != nil {
 			return nil, err
 		}
@@ -271,7 +271,7 @@ func (db *tenantTx) approvedRolloutPlacements(ctx context.Context, org, app, rel
 	return deployments, nil
 }
 
-func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID, p sqlgen.ReadDeployPlacementsRow) ([]releases.Target, error) {
+func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID, p sqlgen.ReadDeployPlacementsRow, scale bool) ([]releases.Target, error) {
 	kind := work.RuntimeDocker
 	switch p.GRuntime {
 	case "docker":
@@ -303,7 +303,15 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID,
 	if err != nil {
 		return nil, databaseError("could not find release reservations", err)
 	}
-	if p.DesiredReplicas <= 0 || len(slots) != int(p.DesiredReplicas) {
+	if p.DesiredReplicas <= 0 || !removedSlotsAllowed(len(slots), int(p.DesiredReplicas), scale, p.Availability) {
+		return nil, errcode.PLAN003
+	}
+	if !slotsContiguous(slots) {
+		// A removed slot whose Drain failed leaves a gap. The plan numbers
+		// steps by slot and the evidence by step, so fail closed here.
+		if scale {
+			return nil, errcode.WithDetail(errcode.REQ006, "활성 슬롯이 1부터 연속되지 않아 복제 수를 변경할 수 없습니다. 이전 스케일 다운이 일부만 적용된 상태입니다.")
+		}
 		return nil, errcode.PLAN003
 	}
 	result := make([]releases.Target, len(slots))
@@ -313,8 +321,27 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID,
 			return nil, errcode.PLAN003
 		}
 		result[i] = releases.Target{ResourceID: slot.ID.Bytes, HostID: slot.ServerID.Bytes,
-			Exclusive: p.Availability != "replicated",
-			Ref:       work.TargetRef{Kind: kind, TargetID: slot.TargetID.Bytes, AgentID: agent}}
+			Exclusive: p.Availability != "replicated", Removed: i >= int(p.DesiredReplicas),
+			Ref: work.TargetRef{Kind: kind, TargetID: slot.TargetID.Bytes, AgentID: agent}}
 	}
 	return result, nil
+}
+
+// removedSlotsAllowed accepts one active slot per replica. A scale plan of a
+// replicated placement may also name active slots above its replica count: the
+// rollout retires them after the kept slots shift (docker-scale-down ruling).
+// Slots arrive in slot order, so the removed ones are the highest.
+func removedSlotsAllowed(active, desired int, scale bool, availability string) bool {
+	return active == desired || (scale && availability == "replicated" && active > desired)
+}
+
+// slotsContiguous reports whether the active slots, in slot order, are exactly
+// 1..N. The removed-slot numbering relies on it.
+func slotsContiguous(slots []sqlgen.ReadAssignmentReservationsRow) bool {
+	for i, slot := range slots {
+		if int(slot.Slot) != i+1 {
+			return false
+		}
+	}
+	return true
 }
