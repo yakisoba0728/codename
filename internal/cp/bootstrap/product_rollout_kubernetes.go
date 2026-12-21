@@ -13,6 +13,7 @@ import (
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/transport/agentwire"
+	"github.com/codename-dev/codename/internal/transport/cpipc"
 )
 
 // submitKubernetes proposes the connector work of one rollout command. The
@@ -75,6 +76,10 @@ func (d productReleaseDispatch) issueKubernetes(ctx context.Context, app rollout
 		return err
 	}
 	_, err = d.signer.SignApprovedStep(ctx, ports.ApprovedStepRef{Key: key, Fence: fence})
+	if cmd.Reclaim && errors.Is(err, cpipc.ErrDenied) {
+		// No ground to retire the residue: it stays retained for the next rollout.
+		return d.store.SkipReclaim(ctx, app.Scope, app.ID, key, token)
+	}
 	return err
 }
 
@@ -117,6 +122,9 @@ func (d productReleaseDispatch) verifyKubernetesCandidate(ctx context.Context, a
 }
 
 func connectorCommand(cmd releases.Command) (work.ActionKind, runtime.KubernetesRevisionStage, work.ID) {
+	if cmd.Reclaim {
+		return work.ActionRetireRevision, 0, cmd.Retiring.ID
+	}
 	if cmd.Restart {
 		if cmd.Token.Phase == releases.Prepare || cmd.Token.Phase == releases.Restore {
 			return work.ActionEnsureRevision, runtime.KubernetesRestart, cmd.Desired.ID

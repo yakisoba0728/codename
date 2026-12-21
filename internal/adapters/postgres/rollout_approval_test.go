@@ -30,16 +30,21 @@ func TestRolloutHoldPriority(t *testing.T) {
 // the stage-start authority check.
 func TestDiscardingRunSkipsTheAuthorityHold(t *testing.T) {
 	op := work.ID{1}
-	run := &releases.Run{Plan: releases.Plan{OperationID: op}, Status: releases.Pending, Discarding: true}
+	plan := func(id work.ID, kind work.RuntimeKind) releases.Plan {
+		target := releases.Target{Ref: work.TargetRef{Kind: kind}}
+		return releases.Plan{OperationID: id, Deployments: []releases.Deployment{{Targets: []releases.Target{target}}}}
+	}
+	run := &releases.Run{Plan: plan(op, work.RuntimeDocker), Status: releases.Pending, Discarding: true}
 	if !discardingRun(releases.State{Run: run}, op) {
 		t.Fatal("a pending discard must go ahead without the stage-start authority check")
 	}
 	for name, state := range map[string]releases.State{
 		"no run":          {},
-		"other operation": {Run: &releases.Run{Plan: releases.Plan{OperationID: work.ID{2}}, Status: releases.Pending, Discarding: true}},
-		"not discarding":  {Run: &releases.Run{Plan: releases.Plan{OperationID: op}, Status: releases.Pending}},
-		"settled":         {Run: &releases.Run{Plan: releases.Plan{OperationID: op}, Status: releases.Unsuccessful, Discarding: true}},
-		"result unknown":  {Run: &releases.Run{Plan: releases.Plan{OperationID: op}, Status: releases.EffectUnknown, Discarding: true}},
+		"other operation": {Run: &releases.Run{Plan: plan(work.ID{2}, work.RuntimeDocker), Status: releases.Pending, Discarding: true}},
+		"not discarding":  {Run: &releases.Run{Plan: plan(op, work.RuntimeDocker), Status: releases.Pending}},
+		"settled":         {Run: &releases.Run{Plan: plan(op, work.RuntimeDocker), Status: releases.Unsuccessful, Discarding: true}},
+		"result unknown":  {Run: &releases.Run{Plan: plan(op, work.RuntimeDocker), Status: releases.EffectUnknown, Discarding: true}},
+		"kubernetes":      {Run: &releases.Run{Plan: plan(op, work.RuntimeKubernetes), Status: releases.Pending, Discarding: true}},
 	} {
 		if discardingRun(state, op) {
 			t.Errorf("%s must keep the stage-start authority check", name)

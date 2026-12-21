@@ -45,6 +45,16 @@ func (s *State) Next(operation work.ID) (Command, bool, error) {
 		PlacementID: deployment.PlacementID, Desired: deployment.Revision, Previous: previous, Exclusive: target.Exclusive,
 		Restart: r.Plan.Restart, Ordinal: ordinal, PreviousOrdinal: previousOrdinal,
 	}
+	if reclaim, step, ok := s.nextReclaim(phase, sequence); ok {
+		// The reclaim takes the Prepare's identity, so the approval that binds
+		// the target binds it too, and leaves the Prepare itself unissued.
+		command.Token.Sequence, command.Retiring, command.Discard, command.Reclaim = step+1, reclaim.Revision, true, true
+		if reclaim.RestartOrdinal != nil {
+			command.ReclaimOrdinal = *reclaim.RestartOrdinal
+		}
+		r.Current = &command
+		return command, true, nil
+	}
 	if phase == Restore {
 		command.Ordinal, command.PreviousOrdinal = previousOrdinal, ordinal
 	}
@@ -56,6 +66,91 @@ func (s *State) Next(operation work.ID) (Command, bool, error) {
 	return command, true, nil
 }
 
+// nextReclaim finds the retained instance an earlier failed run left on the
+// target about to be prepared, which this rollout retires first. Only a failed
+// candidate no instance serves qualifies, and an element without a restart
+// ordinal has no instance to name on Docker. A rollout takes at most
+// DockerReclaimPerTarget of them per target; the next rollout takes the rest.
+func (s *State) nextReclaim(phase Phase, sequence work.StepNumber) (RetainedInstance, work.StepNumber, bool) {
+	r := s.Run
+	if phase != Prepare || sequence == 0 || r.Discarding || r.Restoring {
+		return RetainedInstance{}, 0, false
+	}
+	deployment := r.Plan.Deployments[r.PlacementIndex]
+	target := deployment.Targets[r.TargetIndex]
+	kind := target.Ref.Kind
+	if kind == work.RuntimeKubernetes && r.Plan.Restart {
+		return RetainedInstance{}, 0, false
+	}
+	state := s.Placements[deployment.PlacementID].Targets[target.Ref.TargetID]
+	handled := 0
+	for _, done := range r.Reclaimed {
+		if done.Placement == deployment.PlacementID && done.Target == target.Ref.TargetID {
+			handled++
+		}
+	}
+	step, ok := work.DockerReclaimStep(sequence-1, handled)
+	if !ok {
+		return RetainedInstance{}, 0, false
+	}
+	for _, kept := range state.Retained {
+		if kept.reclaimable(kind, state, r.Plan.OperationID) && !r.reclaimed(deployment.PlacementID, target.Ref.TargetID, kept) {
+			return kept, step, true
+		}
+	}
+	return RetainedInstance{}, 0, false
+}
+
+// reclaimable reports a failed candidate of an earlier run that neither serves
+// nor is the instance this run created.
+func (r RetainedInstance) reclaimable(kind work.RuntimeKind, target TargetState, operation work.ID) bool {
+	if !r.Candidate || r.Operation == operation || !r.valid() {
+		return false
+	}
+	if kind == work.RuntimeKubernetes {
+		return r.Revision != target.Serving
+	}
+	return r.RestartOrdinal != nil && !r.Is(kind, target.Serving, target.AppliedOrdinal)
+}
+
+func (r *Run) reclaimed(placement, target work.ID, kept RetainedInstance) bool {
+	return slices.ContainsFunc(r.Reclaimed, func(done ReclaimedInstance) bool {
+		return done.Placement == placement && done.Target == target && done.Revision == kept.ID &&
+			(r.Plan.Deployments[r.PlacementIndex].Targets[r.TargetIndex].Ref.Kind == work.RuntimeKubernetes || kept.RestartOrdinal != nil && done.Ordinal == *kept.RestartOrdinal)
+	})
+}
+
+// CurrentTargetKind is the runtime of the target the run is at.
+func (r *Run) CurrentTargetKind() work.RuntimeKind {
+	if r.PlacementIndex >= len(r.Plan.Deployments) || r.TargetIndex >= len(r.Plan.Deployments[r.PlacementIndex].Targets) {
+		return 0
+	}
+	return r.Plan.Deployments[r.PlacementIndex].Targets[r.TargetIndex].Ref.Kind
+}
+
+// Reclaiming reports that the next command retires a retained instance of an
+// earlier run before its target's Prepare. Such a command is not held for a
+// changed policy any more than a discard is.
+func (s *State) Reclaiming() bool {
+	r := s.Run
+	if r == nil || r.Status != Pending {
+		return false
+	}
+	if r.Current != nil {
+		return r.Current.Reclaim
+	}
+	kind := r.CurrentTargetKind()
+	if kind == 0 {
+		return false
+	}
+	phase, sequence, err := r.nextPosition(kind)
+	if err != nil {
+		return false
+	}
+	_, _, ok := s.nextReclaim(phase, sequence)
+	return ok
+}
+
 func (r *Run) nextPosition(kind work.RuntimeKind) (Phase, work.StepNumber, error) {
 	if len(r.Results) == 0 {
 		return Prepare, 1, nil
@@ -65,14 +160,19 @@ func (r *Run) nextPosition(kind work.RuntimeKind) (Phase, work.StepNumber, error
 	if last.Sequence == math.MaxUint32 {
 		return 0, 0, errcode.WORK001
 	}
+	if logical, _, reclaim := work.ParseDockerReclaimStep(last.Sequence - 1); reclaim && last.Phase == Prepare {
+		// The reclaims precede the Prepare they were issued for.
+		return Prepare, logical + 1, nil
+	}
 	if r.Discarding {
 		// The candidate never reached its shift. Its retirement takes the
-		// target's planned Drain step, so the steps between stay unissued.
-		skipped := map[Phase]work.StepNumber{Prepare: 3, Verify: 2}[last.Phase]
-		if skipped == 0 || last.Target.Kind != work.RuntimeDocker || last.Sequence > math.MaxUint32-skipped {
+		// target's planned Drain (Docker) or Retire (Kubernetes) step, so the
+		// steps between stay unissued.
+		phase, skipped := discardStep(last.Target.Kind, last.Phase)
+		if skipped == 0 || last.Sequence > math.MaxUint32-skipped {
 			return 0, 0, errcode.WORK001
 		}
-		return Drain, last.Sequence + skipped, nil
+		return phase, last.Sequence + skipped, nil
 	}
 	phase := Prepare
 	if r.Plan.Restart && last.Target.Kind == work.RuntimeKubernetes {
@@ -83,6 +183,23 @@ func (r *Run) nextPosition(kind work.RuntimeKind) (Phase, work.StepNumber, error
 		phase = r.nextPhase(last, kind)
 	}
 	return phase, last.Sequence + 1, nil
+}
+
+// discardStep places the retirement of a candidate that failed at phase: its
+// phase and the distance from the failed step. It is zero for a runtime that
+// never discards.
+func discardStep(kind work.RuntimeKind, failed Phase) (Phase, work.StepNumber) {
+	switch {
+	case kind == work.RuntimeDocker && failed == Prepare:
+		return Drain, 3
+	case kind == work.RuntimeDocker && failed == Verify:
+		return Drain, 2
+	case kind == work.RuntimeKubernetes && failed == Prepare:
+		return Retire, 5
+	case kind == work.RuntimeKubernetes && failed == Verify:
+		return Retire, 4
+	}
+	return 0, 0
 }
 
 func (r *Run) setRetiring(command *Command, previous Revision) {
@@ -157,6 +274,10 @@ func (s *State) Record(result Result) error {
 func (s *State) recordCurrent(result Result) {
 	r := s.Run
 	command := *r.Current
+	if command.Reclaim {
+		s.recordReclaim(command, result)
+		return
+	}
 	index := r.progressIndex()
 	if !command.Discard {
 		// A discard keeps the failed stage as the target's progress.
@@ -194,10 +315,13 @@ func (s *State) recordCurrent(result Result) {
 	if result.Effect == Failed {
 		switch {
 		case discardable(command, result):
-			s.retainFailedCandidate(command, false)
+			s.retainFailedCandidate(command, false, true)
 			r.Discarding, r.Status = true, Pending
 		case result.Token.Phase != VerifyServing:
-			s.retainFailedCandidate(command, result.PreviousStopped)
+			// A Prepare the node only rejected had no effect, unless it stopped
+			// the serving instance first, so it left no candidate to reclaim.
+			s.retainFailedCandidate(command, result.PreviousStopped,
+				result.Token.Phase != Prepare || result.Completed || result.PreviousStopped)
 			r.fail()
 		case command.Previous.valid() && command.Previous != command.Desired:
 			r.Restoring, r.Status = true, Pending
@@ -209,6 +333,49 @@ func (s *State) recordCurrent(result Result) {
 	}
 	r.Status = Pending
 	s.advance(command)
+}
+
+// recordReclaim settles the retirement of a retained instance of an earlier
+// run. Only a retired instance leaves Retained. A failed one stays for the next
+// rollout, and either way this rollout goes on to the target's Prepare. An
+// unknown result holds the rollout like any other.
+func (s *State) recordReclaim(command Command, result Result) {
+	r := s.Run
+	if result.Effect == Unknown {
+		r.Status, r.UncertainAt = EffectUnknown, result.ObservedAt
+		return
+	}
+	r.Results = append(r.Results, result)
+	r.Current, r.UncertainAt, r.Status = nil, time.Time{}, Pending
+	if result.Effect == Succeeded {
+		s.updateTarget(command, func(target *TargetState) {
+			kind := command.Token.Target.Kind
+			target.Retained = slices.DeleteFunc(target.Retained, func(kept RetainedInstance) bool {
+				return kept.Is(kind, command.Retiring, command.ReclaimOrdinal)
+			})
+			if len(target.Retained) == 0 {
+				target.Retained = nil
+			}
+		})
+	}
+	r.markReclaimed(command)
+}
+
+// SkipReclaim records that the signer found no ground to sign the reclaim, so
+// this rollout leaves the instance retained and goes on.
+func (s *State) SkipReclaim(token Token) error {
+	r := s.Run
+	if r == nil || r.Current == nil || !r.Current.Reclaim || r.Current.Token != token || r.Status != Pending {
+		return errcode.WORK001
+	}
+	r.markReclaimed(*r.Current)
+	r.Current = nil
+	return nil
+}
+
+func (r *Run) markReclaimed(command Command) {
+	r.Reclaimed = append(r.Reclaimed, ReclaimedInstance{Placement: command.PlacementID, Target: command.Token.Target.TargetID,
+		Revision: command.Retiring.ID, Ordinal: command.ReclaimOrdinal})
 }
 
 func (r *Run) progressIndex() int {
@@ -264,15 +431,17 @@ func (r *Run) fail() {
 	}
 }
 
-// discardable reports whether a failed stage left a separate Docker candidate
+// discardable reports whether a failed stage left a separate candidate
 // instance behind: a Verify that ran out of time, or a Prepare the node
 // completed with a failure code. A rejected Prepare had no effect. A candidate
 // equal to the instance that served before this run only converged that
 // instance, so it is never discarded. A restart keeps its own failure handling.
+// A Kubernetes candidate keeps one Deployment per revision, so only a revision
+// other than the selected one is discarded.
 func discardable(command Command, result Result) bool {
 	failedStage := result.Token.Phase == Verify ||
 		(result.Token.Phase == Prepare && result.Completed && !result.PreviousStopped)
-	return failedStage && !command.Restart && command.Token.Target.Kind == work.RuntimeDocker && command.Desired.valid() &&
+	return failedStage && !command.Restart && command.Desired.valid() &&
 		(command.Previous != command.Desired || command.PreviousOrdinal != command.Ordinal)
 }
 
@@ -318,9 +487,9 @@ func (s *State) finishTarget(command Command) {
 // retired, marked as this run's candidate. The serving instance an exclusive
 // Prepare stopped is kept too, but it was routed before, so it is never
 // recovered as a candidate.
-func (s *State) retainFailedCandidate(command Command, previousStopped bool) {
+func (s *State) retainFailedCandidate(command Command, previousStopped, candidate bool) {
 	s.updateTarget(command, func(target *TargetState) {
-		retain(target, RetainedInstance{Revision: command.Desired, Operation: s.Run.Plan.OperationID, Candidate: true}, command.Ordinal)
+		retain(target, RetainedInstance{Revision: command.Desired, Operation: s.Run.Plan.OperationID, Candidate: candidate}, command.Ordinal)
 		if previousStopped {
 			retain(target, RetainedInstance{Revision: target.Serving}, target.AppliedOrdinal)
 			target.Serving = Revision{}
@@ -374,6 +543,9 @@ func retain(target *TargetState, instance RetainedInstance, ordinal uint64) {
 // retiredOrdinal is the restart ordinal of the instance a Drain or Retire
 // retires: the failed candidate for a discard, the previous instance otherwise.
 func (c Command) retiredOrdinal() uint64 {
+	if c.Reclaim {
+		return c.ReclaimOrdinal
+	}
 	if c.Discard {
 		return c.Ordinal
 	}

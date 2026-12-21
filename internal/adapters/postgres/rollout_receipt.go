@@ -257,22 +257,13 @@ func (release *rolloutReceipt) restartReceiptScope(tx *tenantTx) (tenantTx, erro
 }
 
 func enqueueNextRollout(ctx context.Context, tx *tenantTx, state *releases.State, completed ports.StepKey) error {
-	next := completed.Step + 1
-	if run := state.Run; run != nil && run.Discarding && run.Status == releases.Pending {
-		// A failed candidate's retirement skips its unissued Shift step, so
-		// the notice names the step of the command it drives.
-		cmd, pending, err := state.Next(work.ID(completed.OperationID))
-		if err != nil || !pending {
-			return err
-		}
-		if !cmd.Discard || cmd.Token.Sequence <= next {
-			return errcode.WORK001
-		}
-		next = cmd.Token.Sequence - 1
-	}
-	return enqueueRolloutStep(ctx, tx, state, completed, next)
+	return enqueueRolloutStep(ctx, tx, state, completed, completed.Step+1)
 }
 
+// enqueueRolloutStep queues the notice of the next command. A command out of
+// the sequence of steps (a discard skipping the unissued ones, a reclaim in its
+// own band, the Prepare that follows one) is driven by the step just before its
+// own number.
 func enqueueRolloutStep(ctx context.Context, tx *tenantTx, state *releases.State, completed ports.StepKey, step work.StepNumber) error {
 	publish := tx.store.rolloutEnqueue
 	if publish == nil || state.Run.Status != releases.Pending {
@@ -281,9 +272,12 @@ func enqueueRolloutStep(ctx context.Context, tx *tenantTx, state *releases.State
 	if completed.Step >= math.MaxInt32 || step > math.MaxInt32 {
 		return errcode.WORK001
 	}
-	_, pending, err := state.Next(work.ID(completed.OperationID))
+	cmd, pending, err := state.Next(work.ID(completed.OperationID))
 	if err != nil || !pending {
 		return err
+	}
+	if _, _, reclaimed := work.ParseDockerReclaimStep(completed.Step); cmd.Discard || cmd.Reclaim || reclaimed {
+		step = cmd.Token.Sequence - 1
 	}
 	return publishRolloutStep(ctx, tx, completed, step)
 }

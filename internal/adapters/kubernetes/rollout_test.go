@@ -64,6 +64,32 @@ func TestStablePortsAndDrainJournal(t *testing.T) {
 	}
 }
 
+func TestRetireRemovesAFailedCandidateNoShiftSelected(t *testing.T) {
+	executor, _ := fixtureExecutor(t, runtime.ProfileGateway)
+	prior := guardedRevision()
+	revision := prior
+	revision.RevisionID, revision.Ref.Generation, revision.Ref.Fence = work.ID{10}, 2, 2
+	previous := executor.deployment(executor.metadata(prior.Ref), prior)
+	candidate := executor.deployment(executor.metadata(revision.Ref), revision)
+	active := service(executor.metadata(prior.Ref), previous, portsForDeployment(previous))
+	executor.kube = fake.NewSimpleClientset(active, previous, candidate)
+	deployments := executor.kube.AppsV1().Deployments(executor.config.Namespace)
+	retire := runtime.KubernetesRetirementSpec{Ref: revision.Ref, RevisionID: revision.RevisionID, DrainTimeout: time.Hour}
+	if err := executor.retireRevision(t.Context(), retire); err != nil {
+		t.Fatalf("retire of an unserved candidate: %v", err)
+	}
+	if _, err := deployments.Get(t.Context(), candidate.Name, meta.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("candidate still exists: %v", err)
+	}
+	if _, err := deployments.Get(t.Context(), previous.Name, meta.GetOptions{}); err != nil {
+		t.Fatalf("serving revision touched: %v", err)
+	}
+	retire.RevisionID = prior.RevisionID
+	if err := executor.retireRevision(t.Context(), retire); !errors.Is(err, errcode.RUN002) {
+		t.Fatalf("selected revision retirement: %v", err)
+	}
+}
+
 func TestSelectCandidatePreservesLegacyAndRejectsRemovedRoutePort(t *testing.T) {
 	executor, _ := fixtureExecutor(t, runtime.ProfileGateway)
 	prior := guardedRevision()

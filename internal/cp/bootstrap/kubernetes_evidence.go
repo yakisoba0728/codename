@@ -10,6 +10,7 @@ import (
 	"github.com/codename-dev/codename/internal/adapters/postgres"
 	"github.com/codename-dev/codename/internal/cp/signer"
 	"github.com/codename-dev/codename/internal/domain/trust"
+	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
@@ -109,6 +110,7 @@ type connectorLedger interface {
 	ObservationFloor(ctx context.Context, step postgres.KubernetesStepEvidence) (ports.ID, uint64, uint64, error)
 	PlacedRevision(ctx context.Context, step postgres.KubernetesStepEvidence, revision ports.ID) (postgres.PlacedRevision, error)
 	ReadinessReports(ctx context.Context, prepared work.StepNumber, target ports.ID) ([]postgres.ReadinessReport, error)
+	OperationPhase(ctx context.Context, operation work.ID) (string, error)
 }
 
 // connectorHistory reads what a connector resource serves from the node's own
@@ -148,10 +150,13 @@ func (h connectorHistory) approvedInput() (agentwire.SignerInput, []byte, error)
 		return agentwire.SignerInput{}, nil, err
 	}
 	if step.Retire {
-		if !own.mayRetire() {
-			return agentwire.SignerInput{}, nil, trust.ErrDenied
+		switch {
+		case own.mayRetire():
+			return h.approvedRetirement(own)
+		case own.mayDiscard() && h.proposesRevision(step.Revision):
+			return h.approvedDiscard()
 		}
-		return h.approvedRetirement(own)
+		return h.approvedReclaim()
 	}
 	stage, expected := runtime.KubernetesPrepare, work.ID{}
 	selected := postgres.PlacedRevision{ID: step.Revision, Repository: step.Repository, ImageDigest: step.ImageDigest,
@@ -251,6 +256,88 @@ func (h connectorHistory) approvedRetirement(own operationWork) (agentwire.Signe
 	return agentwire.PrepareKubernetesRetirement(step.Service, retired, step.Namespace, step.Limits.DrainTimeout)
 }
 
+// approvedDiscard removes this operation's own candidate that failed before
+// any shift of it was signed (failed-candidate ruling R-5, S-1 to S-4). The
+// last completed shift must name another revision, and no shift may be open,
+// which activeRevision settles. The node refuses a revision a selector names.
+func (h connectorHistory) approvedDiscard() (agentwire.SignerInput, []byte, error) {
+	step := h.step
+	active, err := h.activeRevision()
+	if err != nil {
+		return agentwire.SignerInput{}, nil, err
+	}
+	if active == step.Revision {
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
+	}
+	return agentwire.PrepareKubernetesRetirement(step.Service, step.Revision, step.Namespace, step.Limits.DrainTimeout)
+}
+
+// proposesRevision reports that the retirement the worker proposed names the
+// revision.
+func (h connectorHistory) proposesRevision(revision work.ID) bool {
+	proposed, err := proposedRetirement(h.step.Input)
+	return err == nil && proposed.Revision == revision
+}
+
+// approvedReclaim removes a revision an earlier operation prepared and left
+// behind (failed-candidate ruling R-4, S-1 to S-4). That operation completed a
+// Prepare of it, has ended, and neither it nor any other signed a shift of the
+// revision. The last verified completed shift must name another revision and
+// none may be open. The node refuses a revision a selector names.
+func (h connectorHistory) approvedReclaim() (agentwire.SignerInput, []byte, error) {
+	step := h.step
+	proposed, err := proposedRetirement(step.Input)
+	if err != nil || proposed.Revision == (work.ID{}) {
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
+	}
+	var creator work.ID
+	err = h.each(work.ID{}, func(row postgres.ConnectorIntent, revision agentwire.ConnectorRevision) (bool, error) {
+		if revision.Revision != proposed.Revision {
+			return false, nil
+		}
+		switch report := h.report(row); {
+		case revision.Stage == runtime.KubernetesShift:
+			return false, trust.ErrDenied
+		case revision.Stage != runtime.KubernetesPrepare:
+		case report == reportForged:
+			return false, trust.ErrDenied
+		case report != reportSucceeded && report != reportFailed:
+		case creator != (work.ID{}) && creator != row.Operation:
+			return false, trust.ErrDenied
+		default:
+			creator = row.Operation
+		}
+		return false, nil
+	})
+	if err != nil {
+		return agentwire.SignerInput{}, nil, err
+	}
+	if creator == (work.ID{}) || creator == work.ID(step.Lease.Key.OperationID) {
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
+	}
+	phase, err := h.ledger.OperationPhase(h.ctx, creator)
+	if err != nil {
+		return agentwire.SignerInput{}, nil, err
+	}
+	switch model.OperationPhase(phase) {
+	case model.OperationFailed, model.OperationCancelled, model.OperationPartiallyApplied:
+	case model.OperationQueued, model.OperationResolve, model.OperationBuild, model.OperationPublish,
+		model.OperationPrepare, model.OperationVerify, model.OperationShift, model.OperationDrain,
+		model.OperationRetryWait, model.OperationCancelling, model.OperationSucceeded, model.OperationHeld:
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
+	default:
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
+	}
+	active, err := h.activeRevision()
+	if err != nil {
+		return agentwire.SignerInput{}, nil, err
+	}
+	if active == proposed.Revision {
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
+	}
+	return agentwire.PrepareKubernetesRetirement(step.Service, proposed.Revision, step.Namespace, step.Limits.DrainTimeout)
+}
+
 func (h connectorHistory) approvedRestart() (agentwire.SignerInput, []byte, error) {
 	step := h.step
 	active, err := h.activeRevision()
@@ -321,10 +408,20 @@ func (h connectorHistory) restartOrdinal() (uint64, error) {
 // approved revision: its candidate, the revision its shift moved the selector
 // from, a check of that selector which failed, and a shift back from it.
 type operationWork struct {
-	prepared                               postgres.ConnectorIntent
-	selected, unverified, restored         bool
+	prepared                       postgres.ConnectorIntent
+	selected, unverified, restored bool
+	// attempted is a Prepare the node completed, with or without a failure
+	// code. shifted is any shift of the approved revision this operation
+	// signed, whatever became of it.
+	attempted, shifted                     bool
 	shiftFence, servingFence, failureFence uint64
 	replaced                               work.ID
+}
+
+// mayDiscard reports a candidate that may have been left behind and was never
+// handed to a selector by this operation.
+func (o operationWork) mayDiscard() bool {
+	return o.attempted && !o.shifted
 }
 
 func (o operationWork) mayRetire() bool {
@@ -342,30 +439,41 @@ func (h connectorHistory) ownWork() (operationWork, error) {
 	key := h.step.Lease.Key
 	current := connectorStep{work.ID(key.OperationID), uint32(key.Step)}
 	err := h.each(current.operation, func(row postgres.ConnectorIntent, revision agentwire.ConnectorRevision) (bool, error) {
-		report := h.report(row)
-		succeeded := report == reportSucceeded
-		switch {
-		case revision.Stage == runtime.KubernetesPrepare:
-			if own.prepared.Operation == (work.ID{}) && succeeded && revision.Revision == h.step.Revision {
-				own.prepared = row
-			}
-		case revision.Stage != runtime.KubernetesShift:
-		case revision.Revision != h.step.Revision:
-			if succeeded && revision.Expected == h.step.Revision {
-				returned[revision.Revision] = max(returned[revision.Revision], row.Fence)
-			}
-		case revision.Expected != revision.Revision:
-			if succeeded && own.shiftFence == 0 {
-				own.selected, own.shiftFence, own.replaced = true, row.Fence, revision.Expected
-			}
-		case (connectorStep{row.Operation, row.Step}) != current:
-			own.recordServingCheck(row.Fence, report)
-		}
+		own.record(h.step.Revision, current, row, revision, h.report(row), returned)
 		return false, nil
 	})
 	own.unverified = own.failureFence > own.shiftFence && own.servingFence <= own.shiftFence
 	own.restored = own.shiftFence > 0 && returned[own.replaced] > max(own.shiftFence, own.failureFence)
 	return own, err
+}
+
+// record folds one connector row of the operation into what it completed.
+func (o *operationWork) record(approved work.ID, current connectorStep, row postgres.ConnectorIntent,
+	revision agentwire.ConnectorRevision, report connectorReport, returned map[work.ID]uint64) {
+	succeeded := report == reportSucceeded
+	if revision.Stage == runtime.KubernetesShift && revision.Revision == approved {
+		o.shifted = true
+	}
+	switch {
+	case revision.Stage == runtime.KubernetesPrepare:
+		if revision.Revision == approved && (succeeded || report == reportFailed) {
+			o.attempted = true
+		}
+		if o.prepared.Operation == (work.ID{}) && succeeded && revision.Revision == approved {
+			o.prepared = row
+		}
+	case revision.Stage != runtime.KubernetesShift:
+	case revision.Revision != approved:
+		if succeeded && revision.Expected == approved {
+			returned[revision.Revision] = max(returned[revision.Revision], row.Fence)
+		}
+	case revision.Expected != revision.Revision:
+		if succeeded && o.shiftFence == 0 {
+			o.selected, o.shiftFence, o.replaced = true, row.Fence, revision.Expected
+		}
+	case (connectorStep{row.Operation, row.Step}) != current:
+		o.recordServingCheck(row.Fence, report)
+	}
 }
 
 func (o *operationWork) recordServingCheck(fence uint64, report connectorReport) {
