@@ -16,16 +16,18 @@ func TestRouteShowTableReportsObservedCertificateOrNone(t *testing.T) {
 	for _, tc := range []struct {
 		name, status string
 		want, absent []string
+		koNone       bool
 	}{
 		{"current observation",
 			`{"phase":"Reconciled","observedGeneration":3,"routeGeneration":3,"tlsTermination":"edge","lastProbeAt":"2026-12-22T01:02:03Z","certificateExpiresAt":"2027-01-01T00:00:00Z"}`,
-			[]string{"2027-01-01T00:00:00Z", "2026-12-22T01:02:03Z", "Codename edge", "edge"}, []string{"not observed"}},
+			[]string{"2027-01-01T00:00:00Z", "2026-12-22T01:02:03Z", "Codename edge", "edge"}, []string{"not observed"}, false},
 		{"no observation",
 			`{"phase":"Reconciled","observedGeneration":3,"routeGeneration":3,"tlsTermination":"edge"}`,
-			[]string{"Certificate expires  not observed", "Last probe           not observed"}, nil},
+			[]string{"Certificate expires  not observed", "Last probe           not observed"}, nil, true},
 		{"earlier generation",
 			`{"phase":"Progressing","observedGeneration":2,"routeGeneration":3,"tlsTermination":"edge","lastProbeAt":"2026-12-22T01:02:03Z","certificateExpiresAt":"2027-01-01T00:00:00Z"}`,
-			[]string{"not observed"}, nil},
+			// An earlier generation's observation must not read as current.
+			[]string{"not observed"}, []string{"2027-01-01", "2026-12-22"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := optionsFor(t, func(w http.ResponseWriter, r *http.Request) {
@@ -36,25 +38,28 @@ func TestRouteShowTableReportsObservedCertificateOrNone(t *testing.T) {
 			}, env)
 			got := invoke(t, options, "route", "show", "--route-id", routeID, "--lang", "en")
 			requireStatus(t, got, 0)
-			for _, want := range tc.want {
-				if !strings.Contains(got.out, want) {
-					t.Errorf("missing %q in %q", want, got.out)
-				}
-			}
-			summary, _, _ := strings.Cut(got.out, "\n\n")
-			for _, absent := range tc.absent {
-				if strings.Contains(summary, absent) {
-					t.Errorf("unexpected %q in %q", absent, summary)
-				}
-			}
-			if tc.name == "earlier generation" && (strings.Contains(summary, "2027-01-01") || strings.Contains(summary, "2026-12-22")) {
-				t.Errorf("an earlier generation's observation read as current: %q", summary)
-			}
+			checkRouteTable(t, got.out, tc.want, tc.absent)
 			ko := invoke(t, options, "route", "show", "--route-id", routeID, "--lang", "ko")
 			requireStatus(t, ko, 0)
-			if tc.name != "current observation" && !strings.Contains(ko.out, "관측 없음") {
+			if tc.koNone && !strings.Contains(ko.out, "관측 없음") {
 				t.Errorf("Korean table lacks 관측 없음: %q", ko.out)
 			}
 		})
+	}
+}
+
+// checkRouteTable requires every want line in the output and no absent text in the summary block above the raw fields.
+func checkRouteTable(t *testing.T, out string, want, absent []string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q in %q", w, out)
+		}
+	}
+	summary, _, _ := strings.Cut(out, "\n\n")
+	for _, a := range absent {
+		if strings.Contains(summary, a) {
+			t.Errorf("unexpected %q in %q", a, summary)
+		}
 	}
 }
