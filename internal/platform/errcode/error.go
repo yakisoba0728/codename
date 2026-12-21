@@ -157,11 +157,34 @@ func (err *Error) Code() Code {
 	return err.code
 }
 
+// Case marks one registered occurrence of a code, such as RUN002 waiting for
+// a stored observation. errors.Is matches the code. An unregistered case
+// renders as the plain code.
+type Case struct {
+	Code Code
+	ID   CaseID
+}
+
+func (c Case) Error() string { return string(c.Code) }
+func (c Case) Is(target error) bool {
+	code, ok := target.(Code)
+	return ok && code == c.Code
+}
+
+// registered reports the case entry when the case is in the registry.
+func (c Case) registered() (CaseEntry, bool) { return LookupCase(c.Code, c.ID) }
+
 // Of returns the outermost registered code of an error.
 func Of(err error) Code {
 	var coded *Error
 	if errors.As(err, &coded) {
 		return coded.Code()
+	}
+	var marked Case
+	if errors.As(err, &marked) {
+		if _, ok := Lookup(marked.Code); ok {
+			return marked.Code
+		}
 	}
 	var code Code
 	if errors.As(err, &code) {
@@ -175,7 +198,23 @@ func Of(err error) Code {
 // Retryable is a hint to reconsider a request within its own authorization and budget.
 func Retryable(err error) bool {
 	entry, _ := Lookup(Of(err))
+	if _, ok := caseOf(err); ok {
+		return true
+	}
 	return entry.Retryable
+}
+
+// caseOf returns the registered case an error carries for its own code.
+func caseOf(err error) (CaseEntry, bool) {
+	var coded *Error
+	if errors.As(err, &coded) {
+		return CaseEntry{}, false
+	}
+	var marked Case
+	if !errors.As(err, &marked) || marked.Code != Of(err) {
+		return CaseEntry{}, false
+	}
+	return marked.registered()
 }
 
 // Problem carries only fields safe for RFC 9457 projection.
@@ -212,10 +251,14 @@ func ToProblem(err error, requestID string) (Problem, error) {
 			detail = coded.detail
 		}
 	}
+	retryable := entry.Retryable
+	if marked, ok := caseOf(err); ok && code == Of(err) && marked.Detail != "" {
+		detail, retryable = marked.Detail, true
+	}
 	return Problem{
 		Type:  "https://docs.codename.example/problems/" + string(code),
 		Title: entry.Title, Status: entry.HTTPStatus, Detail: detail,
-		Instance: "urn:uuid:" + requestID, Code: code, RequestID: requestID, Retryable: entry.Retryable, Errors: fields,
+		Instance: "urn:uuid:" + requestID, Code: code, RequestID: requestID, Retryable: retryable, Errors: fields,
 	}, nil
 }
 
