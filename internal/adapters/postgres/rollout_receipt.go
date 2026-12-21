@@ -259,7 +259,7 @@ func (release *rolloutReceipt) advance(ctx context.Context, tx *tenantTx, key po
 // slot must lie above the placement's replica count: a scale-down never retires
 // a kept slot.
 func (tx *tenantTx) retireRemovedSlot(ctx context.Context, cmd releases.Command) error {
-	_, err := tx.raw.Exec(ctx, `
+	tag, err := tx.raw.Exec(ctx, `
 WITH retired AS (
     UPDATE assignments a SET retired_at=statement_timestamp()
     FROM placements p
@@ -270,7 +270,12 @@ WITH retired AS (
 UPDATE runtime_reservations r SET released_at=statement_timestamp()
 FROM retired a WHERE (a.org_id,a.target_id,a.reservation_id)=(r.org_id,r.target_id,r.id) AND r.released_at IS NULL`,
 		tx.org(), postgresID(cmd.Token.Resource.ID), postgresID(cmd.PlacementID), postgresID(cmd.Token.Target.TargetID))
-	return databaseError("could not retire the removed Docker slot", err)
+	if err != nil {
+		return databaseError("could not retire the removed Docker slot", err)
+	}
+	// Exactly one reservation must be released: any other count means the
+	// slot was already retired or is not removable, which must not pass silently.
+	return requireWrite(tag.RowsAffected(), nil)
 }
 
 func (release *rolloutReceipt) restartReceiptScope(tx *tenantTx) (tenantTx, error) {
