@@ -39,6 +39,14 @@ var messages = map[string]translation{
 	"join.server":                {"Server ID of the completed registration", "등록을 완료한 서버 ID"},
 	"join.pending":               {"Server registration has not finished", "서버 등록이 아직 완료되지 않았습니다"},
 
+	"route.termination":      {"TLS termination", "TLS 종단"},
+	"route.owner":            {"Certificate owner", "인증서 소유자"},
+	"route.expires-at":       {"Certificate expires", "인증서 만료"},
+	"route.last-probe":       {"Last probe", "마지막 탐침"},
+	"route.not-observed":     {"not observed", "관측 없음"},
+	"route.owner-edge":       {"Codename edge (ACME or operator certificate)", "Codename 에지(ACME 또는 운영자 인증서)"},
+	"route.owner-cloudflare": {"Cloudflare", "Cloudflare"},
+
 	"ssh.endpoint":    {"Operator SSH endpoint (user@host[:port])", "운영자 SSH 주소 (user@host[:port])"},
 	"ssh.identity":    {"Private SSH key file (default: SSH agent)", "SSH 개인 키 파일 (기본값: SSH 에이전트)"},
 	"ssh.fingerprint": {"Verified SHA256 fingerprint of the SSH host key", "검증한 SSH 호스트 키의 SHA256 지문"},

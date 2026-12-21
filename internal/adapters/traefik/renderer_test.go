@@ -672,3 +672,54 @@ func TestRemoveRetriesRecoveryWithoutRestart(t *testing.T) {
 		}
 	}
 }
+
+// TestObservationCarriesTheLeafOnlyAPassingProbeVerifiedForTheHost covers the route expiry source (D-014,
+// 2026-12-08): the observation reports the leaf of the probe that passed for the route host, nothing from a
+// failing probe, nothing for another name, and the renewed leaf once the edge serves one.
+func TestObservationCarriesTheLeafOnlyAPassingProbeVerifiedForTheHost(t *testing.T) {
+	f := newFixture(t)
+	intent := fixtureIntent(1, "10.2.0.1")
+	prepared := f.prepare(t, runtime.LastKnownRoute{}, intent)
+	if _, err := f.apply(t, prepared, intent); err != nil {
+		t.Fatal(err)
+	}
+	served := &runtime.ServingCertificate{LeafSHA256: work.Digest{1}, NotAfter: time.Unix(2000, 0).UTC(), ServerName: intent.Hostname}
+	failing := false
+	base := f.renderer.probe
+	f.renderer.probe = func(ctx context.Context, host runtime.ApprovedHostname) (ProbeResponse, error) {
+		response, err := base(ctx, host)
+		if failing {
+			response.StatusCode = 503
+		}
+		response.Certificate = served
+		return response, err
+	}
+	certificate := func() *runtime.ServingCertificate {
+		t.Helper()
+		observation, err := f.renderer.Observe(t.Context(), intent.Resource)
+		if failing {
+			if err == nil || !observation.ReadyAt.IsZero() {
+				t.Fatalf("a failing probe was observed ready: %+v, %v", observation, err)
+			}
+		} else if err != nil || observation.ReadyAt.IsZero() {
+			t.Fatalf("observation = %+v, %v", observation, err)
+		}
+		return observation.Certificate
+	}
+	if got := certificate(); got == nil || got.NotAfter != served.NotAfter || got.ServerName != intent.Hostname {
+		t.Fatalf("verified leaf not reported: %+v", got)
+	}
+	served = &runtime.ServingCertificate{LeafSHA256: work.Digest{2}, NotAfter: time.Unix(4000, 0).UTC(), ServerName: intent.Hostname}
+	if got := certificate(); got == nil || got.LeafSHA256 != served.LeafSHA256 || !got.NotAfter.Equal(served.NotAfter) {
+		t.Fatalf("renewed leaf not reported: %+v", got)
+	}
+	served = &runtime.ServingCertificate{LeafSHA256: work.Digest{3}, NotAfter: time.Unix(6000, 0).UTC(), ServerName: "other.example.test"}
+	if got := certificate(); got != nil {
+		t.Fatalf("a leaf verified for another name was reported: %+v", got)
+	}
+	served = &runtime.ServingCertificate{LeafSHA256: work.Digest{4}, NotAfter: time.Unix(8000, 0).UTC(), ServerName: intent.Hostname}
+	failing = true
+	if got := certificate(); got != nil {
+		t.Fatalf("a failing probe reported a leaf: %+v", got)
+	}
+}
