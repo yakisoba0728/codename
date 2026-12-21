@@ -539,7 +539,7 @@ func (lab *connectorLedger) probe() (postgres.KubernetesStep, error) {
 // revision, without recording it.
 func (lab *connectorLedger) returning(revision ports.ID) (postgres.KubernetesStep, error) {
 	var seen postgres.KubernetesStep
-	_, err := lab.worker.PrepareKubernetesStep(lab.ctx, lab.step(0), mustID(lab.t, connectorPlacement), revision, work.ActionEnsureRevision,
+	_, err := lab.worker.PrepareKubernetesStep(lab.ctx, lab.step(0), mustID(lab.t, connectorPlacement), revision, work.ActionEnsureRevision, false,
 		func(step postgres.KubernetesStep) ([]byte, work.Digest, error) {
 			seen = step
 			return nil, work.Digest{}, errLedgerProbe
@@ -551,7 +551,7 @@ func (lab *connectorLedger) returning(revision ports.ID) (postgres.KubernetesSte
 }
 
 func (lab *connectorLedger) propose(step work.StepNumber, action work.ActionKind, input []byte) (ports.LeaseFence, error) {
-	return lab.worker.PrepareKubernetesStep(lab.ctx, lab.step(step), mustID(lab.t, connectorPlacement), ports.ID{}, action,
+	return lab.worker.PrepareKubernetesStep(lab.ctx, lab.step(step), mustID(lab.t, connectorPlacement), ports.ID{}, action, false,
 		func(postgres.KubernetesStep) ([]byte, work.Digest, error) { return input, sha256.Sum256(input), nil })
 }
 
