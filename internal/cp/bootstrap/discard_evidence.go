@@ -34,7 +34,7 @@ func sessionPolicy(evidence postgres.ManagedStepEvidence, node postgres.AgentIde
 
 func discardTarget(evidence postgres.ManagedStepEvidence) bool {
 	proposed, err := proposedRetirement(evidence.Input)
-	return err == nil && evidence.Action != "planAppRestart" &&
+	return err == nil && evidence.Action != "planAppRestart" && !evidence.RemovedSlot() &&
 		proposed == (retiredInstance{Revision: evidence.Revision, Ordinal: evidence.RestartOrdinal})
 }
 

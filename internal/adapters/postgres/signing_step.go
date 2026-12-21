@@ -49,6 +49,12 @@ type ManagedStepEvidence struct {
 	CurrentAuthority bool
 }
 
+// RemovedSlot reports whether the step retires a slot above the replica count
+// of a live scale-down. Only that Drain may address such a slot.
+func (e ManagedStepEvidence) RemovedSlot() bool {
+	return e.Action == "planAppScale" && e.Stage == StageDrain && e.Replicas > 0 && e.Slot > e.Replicas
+}
+
 type SigningStepTx struct {
 	tx           pgx.Tx
 	installation ports.ID
@@ -358,7 +364,7 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 	e.LogicalStep = work.StepNumber(unsignedStepNumber(logicalStep))
 	e.Stage, e.Routes = RolloutStage(unsignedStepNumber(stage)), unsignedStepNumber(routes)
 	e.Replicas = unsignedStepNumber(replicas)
-	if e.Slot == 0 || e.Replicas == 0 || e.Slot > e.Replicas {
+	if e.Slot == 0 || e.Replicas == 0 || (e.Slot > e.Replicas && !e.RemovedSlot()) {
 		return e, pgx.ErrNoRows
 	}
 	if e.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {
