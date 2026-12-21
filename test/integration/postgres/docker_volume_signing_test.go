@@ -107,7 +107,10 @@ VALUES ('00000000-0000-4000-8000-00000000000a','00000000-0000-4000-8000-00000000
 			`UPDATE codename.agent_progress_checkpoints SET docker_volume_capable=true WHERE agent_id='00000000-0000-4000-8000-0000000000a6'`},
 		{"agent whose enrollment was revoked",
 			`UPDATE codename.agents SET revoked_at=now() WHERE id='00000000-0000-4000-8000-0000000000a6'`,
-			`UPDATE codename.agents SET revoked_at=NULL WHERE id='00000000-0000-4000-8000-0000000000a6'`},
+			// Revocation is write-once, so only the fixture's replica role may undo it.
+			`SET session_replication_role = replica;
+UPDATE codename.agents SET revoked_at=NULL WHERE id='00000000-0000-4000-8000-0000000000a6';
+SET session_replication_role = DEFAULT`},
 		{"claim of another environment",
 			`SET session_replication_role = replica;
 UPDATE codename.volume_claims SET environment_id='00000000-0000-4000-8000-0000000003e1' WHERE id='00000000-0000-4000-8000-0000000003c1';
