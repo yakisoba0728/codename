@@ -62,7 +62,7 @@ describe("SC-14 approval inbox", () => {
   it("derives Expired for a pending request whose time has passed", async () => {
     const page = await render({
       [LIST]: json({ items: [approval({ expiresAt: PAST }, { id: ID_A, planRef: PLAN_A })] }),
-      [planRoute(PLAN_A)]: json(plan({}, "late", PLAN_A)),
+      [planRoute(PLAN_A)]: json(plan({ expiresAt: FUTURE }, "late", PLAN_A)),
     });
     expect(rows(page)[0]?.textContent).toContain("Expired");
   });
