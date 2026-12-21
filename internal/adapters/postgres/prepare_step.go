@@ -457,9 +457,25 @@ func (store *Store) insertDockerIntent(ctx context.Context, tx pgx.Tx, fence por
 	if source.Stage == StageShift {
 		role = "edge"
 	}
+	var deliveryKey []byte
+	var deliverySecret, deliveryVersion pgtype.UUID
+	var deliveryPurpose pgtype.Text
+	var delivery heldDeliveryBinding
+	if source.PullDelivery {
+		deliveryKey = source.PullKey[:]
+		deliverySecret, deliveryVersion = postgresID(source.PullSecret), postgresID(source.PullVersion)
+		deliveryPurpose = pgtype.Text{String: "registry-pull", Valid: true}
+		delivery = heldDeliveryBinding{Secret: source.PullSecret, Version: source.PullVersion, Purpose: "registry-pull", SealKey: source.PullKey}
+	}
+	if runtime := source.RuntimeDelivery; runtime != (DockerSecretBinding{}) {
+		deliveryKey = source.PullKey[:]
+		deliverySecret, deliveryVersion = postgresID(runtime.Secret), postgresID(runtime.Ref.Version)
+		deliveryPurpose = pgtype.Text{String: work.RuntimeSecretPurpose, Valid: true}
+		delivery = heldDeliveryBinding{Secret: runtime.Secret, Version: runtime.Ref.Version, Purpose: work.RuntimeSecretPurpose, SealKey: source.PullKey}
+	}
 	if handled, err := insertHeldRetryIntent(ctx, tx, fence, stepIntent{Target: source.Target, Agent: source.Agent,
 		Resource: source.Resource, Generation: source.Generation, Policy: source.Policy,
-		Enrollment: source.Enrollment, Role: role, Action: action}, raw); handled || err != nil {
+		Enrollment: source.Enrollment, Role: role, Action: action, Delivery: delivery}, raw); handled || err != nil {
 		return err
 	}
 	// A lifecycle step takes over the fence once the work that held it has ended or was never sent.
@@ -517,19 +533,6 @@ RETURNING fence_token::bigint`, postgresID(key.OrganizationID), postgresID(sourc
 	}
 	if err != nil {
 		return databaseError("could not claim resource fence", err)
-	}
-	var deliveryKey []byte
-	var deliverySecret, deliveryVersion pgtype.UUID
-	var deliveryPurpose pgtype.Text
-	if source.PullDelivery {
-		deliveryKey = source.PullKey[:]
-		deliverySecret, deliveryVersion = postgresID(source.PullSecret), postgresID(source.PullVersion)
-		deliveryPurpose = pgtype.Text{String: "registry-pull", Valid: true}
-	}
-	if delivery := source.RuntimeDelivery; delivery != (DockerSecretBinding{}) {
-		deliveryKey = source.PullKey[:]
-		deliverySecret, deliveryVersion = postgresID(delivery.Secret), postgresID(delivery.Ref.Version)
-		deliveryPurpose = pgtype.Text{String: work.RuntimeSecretPurpose, Valid: true}
 	}
 	var nonce [32]byte
 	rand.Read(nonce[:])

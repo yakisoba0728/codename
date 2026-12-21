@@ -1,0 +1,310 @@
+//go:build integration
+
+package postgres_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/codename-dev/codename/internal/adapters/postgres"
+	"github.com/codename-dev/codename/internal/domain/plans/deploy"
+	"github.com/codename-dev/codename/internal/model"
+	"github.com/codename-dev/codename/internal/platform/errcode"
+	"github.com/codename-dev/codename/internal/platform/work"
+	"github.com/codename-dev/codename/internal/ports"
+	"github.com/codename-dev/codename/internal/transport/agentwire"
+	"github.com/jackc/pgx/v5"
+)
+
+type heldDeliveryFixture struct {
+	ctx      context.Context
+	admin    *pgx.Conn
+	worker   *postgres.Store
+	signer   *postgres.Store
+	install  work.ID
+	scope    model.TenantScope
+	ensure   ports.StepKey
+	delivery ports.StepKey
+	input    func(postgres.DockerStep) ([]byte, work.Digest, error)
+	binding  postgres.DockerSecretBinding
+	seal     work.Digest
+	version  work.ID
+	api      string
+}
+
+// newHeldDeliveryFixture signs one runtime delivery and holds it: its envelope
+// expired without an acknowledgement.
+func newHeldDeliveryFixture(t *testing.T, digest string) *heldDeliveryFixture {
+	t.Helper()
+	ctx, admin, dsns := releasedOCIFixture(t, digest)
+	installation := work.ID{6: 0x40, 8: 0x80, 15: 1}
+	org := work.ID{6: 0x40, 8: 0x80, 15: 0x0a}
+	ensure := ports.StepKey{OrganizationID: org, OperationID: ports.OperationID(work.ID{6: 0x40, 8: 0x80, 15: 0xf2}),
+		TrustGeneration: 1, HolderID: newFixtureID(t)}
+	worker, err := postgres.OpenWorker(ctx, dsns["worker"], installation, 2, time.Minute)
+	require(t, err)
+	t.Cleanup(worker.Close)
+	signer, err := postgres.Open(ctx, dsns["signer"], postgres.Signer, 1)
+	require(t, err)
+	t.Cleanup(signer.Close)
+	source, err := worker.DockerStepSource(ctx, ensure)
+	require(t, err)
+	f := &heldDeliveryFixture{api: dsns["api"], ctx: ctx, admin: admin, worker: worker, signer: signer, install: installation, ensure: ensure,
+		binding: postgres.DockerSecretBinding{Secret: newFixtureID(t), Ref: work.RuntimeSecret{Key: "APP_TOKEN", Version: newFixtureID(t)}}}
+	public := sha256.Sum256([]byte("runtime delivery public key fixture"))
+	f.seal = sha256.Sum256(public[:])
+	payload := sha256.Sum256([]byte("runtime storage ciphertext fixture"))
+	f.version = newFixtureID(t)
+	seedDockerRuntimeSecret(t, ctx, admin, org, source, f.binding, f.version, f.seal, public, payload)
+	f.input = func(source postgres.DockerStep) ([]byte, work.Digest, error) {
+		raw, err := agentwire.EncodeDockerSecretDelivery(source.Target, f.binding.Ref, agentwire.BuildDeliveryInput{
+			Secret: f.binding.Secret, Version: f.binding.Ref.Version, KeyID: f.seal, Sealed: []byte("sealed for a held delivery"),
+		})
+		return raw, sha256.Sum256(raw), err
+	}
+	f.delivery = ensure
+	f.delivery.Step, _ = work.DockerSecretStep(ensure.Step, 0)
+	_, err = worker.PrepareDockerStep(ctx, f.delivery, f.input)
+	require(t, err)
+	require(t, signer.InSigningStep(ctx, installation, f.delivery, func(tx *postgres.SigningStepTx) error {
+		return tx.StoreSignature(ctx, 1, "fixture", make([]byte, 64))
+	}))
+	_, err = admin.Exec(ctx, `UPDATE codename.step_signing_intents
+SET issued_at=statement_timestamp()-interval '200 seconds',expires_at=statement_timestamp()-interval '150 seconds'
+WHERE (org_id,operation_id,step_no)=($1,$2,$3)`, org, f.delivery.OperationID, f.delivery.Step)
+	require(t, err)
+	_, err = admin.Exec(ctx, `UPDATE codename.signed_envelopes SET signed_at=statement_timestamp()-interval '190 seconds'
+WHERE (org_id,operation_id,step_no)=($1,$2,$3)`, org, f.delivery.OperationID, f.delivery.Step)
+	require(t, err)
+	require(t, worker.HoldUnacknowledged(ctx, org))
+	if phase := operationPhase(t, ctx, admin, f.delivery); phase != "Held" {
+		t.Fatalf("만료된 전달이 보류되지 않았습니다: %s", phase)
+	}
+	principal, err := model.NewSubject(model.SubjectID(installation), model.SubjectSystem)
+	require(t, err)
+	f.scope, err = model.NewTenantScope(principal, work.ScopeOrganization, model.ScopeRef{InstallationID: installation, OrganizationID: org})
+	require(t, err)
+	return f
+}
+
+// receipt records an Accepted receipt whose report names the given session.
+func (f *heldDeliveryFixture) receipt(t *testing.T, session string) {
+	t.Helper()
+	_, err := f.admin.Exec(f.ctx, `DELETE FROM codename.work_receipts WHERE (org_id,operation_id,step_no)=($1,$2,$3)`,
+		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step)
+	require(t, err)
+	_, err = f.admin.Exec(f.ctx, `INSERT INTO codename.work_receipts
+    (org_id,operation_id,step_no,work_digest,sequence_no,attempt,agent_id,target_id,phase,observed_generation,report_counter,
+    report_content_digest,report_digest,report_signing_bytes,report_key_id,report_signature)
+SELECT org_id,operation_id,step_no,work_digest,sequence_no,attempt,agent_id,target_id,'Accepted',0,1,
+    sha256(convert_to($4,'UTF8')),sha256(convert_to($4,'UTF8')),convert_to($4,'UTF8'),'fixture',decode(repeat('00',64),'hex')
+FROM codename.step_signing_intents WHERE (org_id,operation_id,step_no)=($1,$2,$3)`,
+		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step, "session "+session)
+	require(t, err)
+}
+
+func (f *heldDeliveryFixture) currentSession(t *testing.T) string {
+	t.Helper()
+	var session string
+	require(t, f.admin.QueryRow(f.ctx, `SELECT c.active_session_id::text FROM codename.agent_progress_checkpoints c
+JOIN codename.step_signing_intents i ON (c.org_id,c.agent_id)=(i.org_id,i.agent_id)
+WHERE (i.org_id,i.operation_id,i.step_no)=($1,$2,$3)`, f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step).Scan(&session))
+	return session
+}
+
+// N3 R-1: a held delivery whose only receipt belongs to an ended session had no
+// lasting effect. It leaves the hold without a human resolution. A receipt of
+// the current session proves nothing, since a replay re-signs older
+// acceptances, so that delivery stays held for a human retry.
+func TestDockerRuntimeSecretEndedSessionReceiptLeavesHold(t *testing.T) {
+	const digest = "6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f"
+	f := newHeldDeliveryFixture(t, digest)
+	current := f.currentSession(t)
+
+	f.receipt(t, current)
+	require(t, f.worker.ReconcileHeldReceipts(f.ctx, f.scope))
+	if phase := operationPhase(t, f.ctx, f.admin, f.delivery); phase != "Held" {
+		t.Fatalf("현재 세션의 영수증으로 보류를 해소했습니다: %s", phase)
+	}
+
+	f.receipt(t, "00000000-0000-4000-8000-0000000000e1")
+	require(t, f.worker.ReconcileHeldReceipts(f.ctx, f.scope))
+	if phase := operationPhase(t, f.ctx, f.admin, f.delivery); phase == "Held" {
+		t.Fatal("끝난 세션의 영수증만 있는데도 보류가 남았습니다")
+	}
+	next := f.delivery
+	next.Step, _ = work.NextDockerSecretStep(f.delivery.Step)
+	fence, err := f.worker.PrepareDockerStep(f.ctx, next, f.input)
+	require(t, err)
+	if fence.Attempt != 1 {
+		t.Fatalf("다음 라운드가 새 단계 키의 첫 시도가 아닙니다: %+v", fence)
+	}
+}
+
+// N3 R-2: a human retry release of a delivery taken in the current session
+// issues a new attempt on the same step key. The reviewed binding carries the
+// secret, version, purpose and sealing key, and the resource fence is kept.
+func TestDockerRuntimeSecretHeldRetryReissuesTheSameStepKey(t *testing.T) {
+	const digest = "7070707070707070707070707070707070707070707070707070707070707070"
+	f := newHeldDeliveryFixture(t, digest)
+	f.receipt(t, f.currentSession(t))
+
+	stages, _, err := f.worker.DockerSecretStages(f.ctx, f.ensure, 1)
+	require(t, err)
+	if stages[0].Phase != "pending" || stages[0].RetryApproved {
+		t.Fatalf("해제 전에 재시도가 승인된 것으로 읽혔습니다: %+v", stages[0])
+	}
+	f.applyRetry(t, f.binding.Secret, f.binding.Ref.Version, f.seal)
+	stages, _, err = f.worker.DockerSecretStages(f.ctx, f.ensure, 1)
+	require(t, err)
+	if stages[0].Step != f.delivery.Step || !stages[0].RetryApproved {
+		t.Fatalf("적용된 해제를 읽지 못했습니다: %+v", stages[0])
+	}
+	second, err := f.worker.PrepareDockerStep(f.ctx, f.delivery, f.input)
+	require(t, err)
+	if second.Attempt != 2 {
+		t.Fatalf("같은 단계 키의 다음 시도가 아닙니다: %+v", second)
+	}
+	var same bool
+	require(t, f.admin.QueryRow(f.ctx, `SELECT count(*)=2 AND count(DISTINCT resource_fence)=1 AND count(DISTINCT delivery_key_id)=1
+    AND count(DISTINCT delivery_secret_version_id)=1 AND bool_and(delivery_purpose='runtime') AND bool_and(authorized_action='DeliverSecret')
+FROM codename.step_signing_intents WHERE (org_id,operation_id,step_no)=($1,$2,$3)`,
+		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step).Scan(&same))
+	if !same {
+		t.Fatal("재시도 의도가 원래 전달의 펜스·봉인 키·시크릿 버전·용도를 보존하지 않았습니다")
+	}
+	require(t, f.signer.InSigningStep(f.ctx, f.install, f.delivery, func(tx *postgres.SigningStepTx) error {
+		return tx.StoreSignature(f.ctx, 2, "fixture", make([]byte, 64))
+	}))
+	stages, _, err = f.worker.DockerSecretStages(f.ctx, f.ensure, 1)
+	require(t, err)
+	if stages[0].Attempt != 2 || stages[0].RetryApproved {
+		t.Fatalf("한 번의 해제가 두 번째 시도에도 이어졌습니다: %+v", stages[0])
+	}
+}
+
+// A release reviewed for another sealing key or secret version cannot carry
+// the delivery: the retry fails with the plan-changed code.
+func TestDockerRuntimeSecretHeldRetryBindingMismatchIsRejected(t *testing.T) {
+	const digest = "7171717171717171717171717171717171717171717171717171717171717171"
+	f := newHeldDeliveryFixture(t, digest)
+	f.receipt(t, f.currentSession(t))
+	rotated := f.seal
+	rotated[0] ^= 1
+	f.applyRetry(t, f.binding.Secret, f.binding.Ref.Version, rotated)
+	_, err := f.worker.PrepareDockerStep(f.ctx, f.delivery, f.input)
+	expectCode(t, err, errcode.PLAN003)
+}
+
+// applyRetry records an applied human retry review for the held delivery, the
+// way the resolve-held plan leaves it.
+func (f *heldDeliveryFixture) applyRetry(t *testing.T, secret, version work.ID, seal work.Digest) {
+	t.Helper()
+	var agent, target work.ID
+	var digest []byte
+	var enrollment, trust int64
+	require(t, f.admin.QueryRow(f.ctx, `SELECT agent_id,target_id,work_digest::bytea,enrollment_generation::bigint,trust_generation::bigint
+FROM codename.step_signing_intents WHERE (org_id,operation_id,step_no,attempt)=($1,$2,$3,1)`,
+		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step).Scan(&agent, &target, &digest, &enrollment, &trust))
+	type delivery struct {
+		Secret, Version work.ID
+		Purpose         string
+		SealKey         work.Digest
+	}
+	type binding struct {
+		Attempt           int32
+		WorkDigest        work.Digest
+		Agent, Target     work.ID
+		Trust, Enrollment int64
+		Action            work.ActionKind
+		Delivery          delivery
+	}
+	type hold struct {
+		Parent model.OperationID
+		Step   work.StepNumber
+		Reason model.OperationReason
+		Retry  binding
+	}
+	reviewed, err := json.Marshal([]hold{{Parent: f.delivery.OperationID, Step: f.delivery.Step, Reason: model.ReasonResultUnknown,
+		Retry: binding{Attempt: 1, WorkDigest: work.Digest(digest), Agent: agent, Target: target, Trust: trust, Enrollment: enrollment,
+			Action: work.ActionDeliverSecret, Delivery: delivery{Secret: secret, Version: version, Purpose: work.RuntimeSecretPurpose, SealKey: seal}}}})
+	require(t, err)
+	_, err = f.admin.Exec(f.ctx, `WITH reviewed AS (
+  INSERT INTO codename.change_plans (org_id,id,project_id,environment_id,actor_id,actor_kind,action,subject_kind,subject_id,
+    input_digest,diff_digest,plan_digest,typed_input,sanitized_diff,base_generation,base_policy_generation,trust_generation,
+    risk_level,impact,change_count,phase,expires_at)
+  SELECT org_id,gen_random_uuid(),project_id,environment_id,actor_id,'human','planResolveHeldOperation','Operation',id,
+    sha256('input'),sha256('diff'),sha256('plan'),'{"resolution":"retry"}',$3::jsonb,1,1,1,'sensitive','instant',1,'Applied',now()+interval '1 minute'
+  FROM codename.operations WHERE (org_id,id)=($1,$2) RETURNING *
+), resolution AS (
+  INSERT INTO codename.operations (org_id,id,project_id,environment_id,plan_id,plan_digest,actor_id,subject_kind,subject_id,
+    action,scope_kind,authority,authority_ref,trust_generation,policy_generation,phase,finished_at)
+  SELECT org_id,gen_random_uuid(),project_id,environment_id,id,plan_digest,actor_id,subject_kind,subject_id,action,
+    'environment','managed',actor_id,1,1,'Succeeded',now() FROM reviewed
+  RETURNING org_id,id,project_id,environment_id
+)
+INSERT INTO codename.domain_events (org_id,id,project_id,environment_id,event_type,source,occurred_at,payload)
+SELECT org_id,gen_random_uuid(),project_id,environment_id,'example.codename.deployment.retry','operations/'||$2::text,now(),
+  jsonb_build_object('OperationRef',id) FROM resolution`, f.delivery.OrganizationID, f.delivery.OperationID, string(reviewed))
+	require(t, err)
+	// Applying the release resumes the held parent; the envelope's lease has long expired.
+	_, err = f.admin.Exec(f.ctx, `UPDATE codename.operations SET phase='Queued',reason=NULL WHERE (org_id,id)=($1,$2)`,
+		f.delivery.OrganizationID, f.delivery.OperationID)
+	require(t, err)
+	_, err = f.admin.Exec(f.ctx, `UPDATE codename.operation_steps SET lease_holder=NULL,lease_expires_at=NULL WHERE (org_id,operation_id,step_no)=($1,$2,$3)`,
+		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step)
+	require(t, err)
+}
+
+// reviewRetry runs the resolve-held review for the held delivery as the API
+// would when it plans or applies a retry.
+func (f *heldDeliveryFixture) reviewRetry(t *testing.T, resolution deploy.Resolution) error {
+	t.Helper()
+	api, err := postgres.Open(f.ctx, f.api, postgres.API, 2)
+	require(t, err)
+	defer api.Close()
+	// The shared fixture names its subject kind in lower case, which the scoped
+	// held-deployment lookup does not match.
+	_, err = f.admin.Exec(f.ctx, `UPDATE codename.operations SET subject_kind='Application' WHERE (org_id,id)=($1,$2)`,
+		f.delivery.OrganizationID, f.delivery.OperationID)
+	require(t, err)
+	var installation, project, environment work.ID
+	require(t, f.admin.QueryRow(f.ctx, `SELECT o.installation_id,op.project_id,op.environment_id FROM codename.operations op
+JOIN codename.organizations o ON o.id=op.org_id WHERE (op.org_id,op.id)=($1,$2)`,
+		f.delivery.OrganizationID, f.delivery.OperationID).Scan(&installation, &project, &environment))
+	ref := model.ScopeRef{InstallationID: installation, OrganizationID: f.delivery.OrganizationID,
+		ProjectID: project, EnvironmentID: environment}
+	subject, err := model.NewSubject(model.SubjectID(newFixtureID(t)), model.SubjectHuman)
+	require(t, err)
+	scope, err := model.NewTenantScope(subject, work.ScopeEnvironment, ref)
+	require(t, err)
+	holds := postgres.DeploymentHolds{CheckRetryAgent: func(context.Context, ports.HeldRetryAgentRequest) (bool, error) { return true, nil }}
+	return api.InTenantTx(f.ctx, scope, ports.ReadOnly, func(ctx context.Context, tx ports.TenantTx) error {
+		_, err := holds.ResolveHeld(ctx, tx, ports.ScopedResource{Scope: ref, Resource: work.ResourceRef{ID: work.ID(f.delivery.OperationID)}},
+			deploy.ResolveRequest{Resolution: resolution, Reason: "reviewed delivery"})
+		return err
+	})
+}
+
+// N3 R-2/R-8: the resolve-held review offers a retry only for a delivery whose
+// result is unknown in the node's current session, and keeps the secret
+// version and sealing key checks. Deliveries confirmed without effect are
+// skipped or rolled back, never retried.
+func TestDockerRuntimeSecretHeldRetryReview(t *testing.T) {
+	const digest = "7272727272727272727272727272727272727272727272727272727272727272"
+	f := newHeldDeliveryFixture(t, digest)
+	expectCode(t, f.reviewRetry(t, deploy.Retry), errcode.REQ006) // no receipt: nothing shows the delivery was taken
+	f.receipt(t, "00000000-0000-4000-8000-0000000000e1")
+	expectCode(t, f.reviewRetry(t, deploy.Retry), errcode.REQ006) // ended session: the next round continues instead
+	f.receipt(t, f.currentSession(t))
+	if err := f.reviewRetry(t, deploy.Retry); err != nil {
+		p, _ := errcode.ToProblem(err, "00000000-0000-4000-8000-000000000001")
+		t.Fatalf("%s", p.Detail)
+	}
+	_, err := f.admin.Exec(f.ctx, `UPDATE codename.secret_versions SET revoked_at=now() WHERE id=$1`, f.binding.Ref.Version)
+	require(t, err)
+	expectCode(t, f.reviewRetry(t, deploy.Retry), errcode.REQ006) // revoked secret version
+}

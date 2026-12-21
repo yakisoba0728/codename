@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/codename-dev/codename/internal/adapters/postgres"
+	"github.com/codename-dev/codename/internal/domain/releases"
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/transport/agentwire"
 )
@@ -205,5 +207,92 @@ func TestSupersededRuntimeDeliveryContinuesWithNextRound(t *testing.T) {
 	copy(key[:], public)
 	if signerConfirmsSuperseded(pending(false, true, forged), key) {
 		t.Error("서명자가 검증되지 않은 영수증의 세션으로 전달을 확정했습니다")
+	}
+}
+
+// N3 R-2: a human retry release issues a new attempt on the same step key, but
+// only where no automatic confirmation applies.
+func TestApprovedDeliveryRetryReissuesTheSameStepKey(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key [32]byte
+	copy(key[:], public)
+	ensure := work.StepNumber(4)
+	first, _ := work.DockerSecretStep(ensure, 0)
+	next, _ := work.NextDockerSecretStep(first)
+	ended, current := work.ID{1}, work.ID{2}
+	pending := func(approved, unaccepted bool, accepted postgres.RestartReceipt) postgres.DockerSecretStage {
+		s := postgres.DockerSecretStage{Step: first, Attempt: 1, Accepted: accepted, Unaccepted: unaccepted, RetryApproved: approved}
+		s.Phase, s.Expired, s.Session = "pending", true, current
+		return s
+	}
+	unknown := func(approved bool, proof postgres.RestartReceipt) postgres.DockerSecretStage {
+		s := postgres.DockerSecretStage{Step: first, Attempt: 1, RetryApproved: approved}
+		s.Phase, s.Session = "ResultUnknown", current
+		s.Proof.SigningBytes, s.Proof.Signature = proof.SigningBytes, proof.Signature
+		return s
+	}
+	liveAccepted := sessionReceipt(t, private, false, current)
+	for _, tc := range []struct {
+		name     string
+		stage    postgres.DockerSecretStage
+		decision runtimeDeliveryDecision
+		step     work.StepNumber
+		allowed  bool
+	}{
+		{"현재 세션 수락만 있고 해제됨", pending(true, false, liveAccepted), runtimeSend, first, true},
+		{"현재 세션 결과 불명이고 해제됨", unknown(true, sessionReceipt(t, private, true, current)), runtimeSend, first, true},
+		{"해제 없으면 보류", pending(false, false, liveAccepted), runtimeUnknown, 0, true},
+		{"끝난 세션 수락은 해제되어도 다음 단계", pending(true, false, sessionReceipt(t, private, false, ended)), runtimeSend, next, false},
+		{"미수락 입증은 해제되어도 다음 단계", pending(true, true, postgres.RestartReceipt{}), runtimeSend, next, false},
+		{"영수증 없는 만료는 재시도 후보 아님", pending(true, false, postgres.RestartReceipt{}), runtimeSend, first, false},
+	} {
+		decision, _, step := nextRuntimeDelivery(ensure, work.Digest{1}, []postgres.DockerSecretStage{tc.stage})
+		if decision != tc.decision || step != tc.step {
+			t.Errorf("%s: 결정 %d 단계 %d, 기대 %d 단계 %d", tc.name, decision, step, tc.decision, tc.step)
+		}
+		if got := signerAllowsDeliveryRetry(tc.stage, key); got != tc.allowed {
+			t.Errorf("%s: 서명자 재시도 후보 %v, 기대 %v", tc.name, got, tc.allowed)
+		}
+	}
+	forged := liveAccepted
+	forged.Signature = make([]byte, ed25519.SignatureSize)
+	if signerAllowsDeliveryRetry(pending(true, false, forged), key) {
+		t.Error("서명자가 검증되지 않은 영수증으로 재시도를 허용했습니다")
+	}
+	done := postgres.DockerSecretStage{Step: first, Attempt: 1, RetryApproved: true}
+	done.Phase, done.Session = "Completed", current
+	if signerAllowsDeliveryRetry(done, key) || approvedDeliveryRetry(done) {
+		t.Error("완료된 전달에 재시도를 허용했습니다")
+	}
+}
+
+// N3 R-3/R-8: a failed recheck of the sealing key or secret version ends a
+// rejected delivery as Failed, and returns a released retry to the hold.
+func TestFailedDeliveryRecheckSettlement(t *testing.T) {
+	rejected := postgres.DockerSecretStage{Attempt: 1}
+	rejected.Phase = "Rejected"
+	retry := postgres.DockerSecretStage{Attempt: 1, RetryApproved: true}
+	retry.Phase = "ResultUnknown"
+	plain := postgres.DockerSecretStage{Attempt: 1}
+	plain.Phase = "pending"
+	for _, tc := range []struct {
+		name    string
+		stage   postgres.DockerSecretStage
+		err     error
+		effect  releases.Effect
+		settled bool
+	}{
+		{"거부된 전달의 재확인 실패는 Failed", rejected, errcode.SECRET001, releases.Failed, true},
+		{"해제된 재시도의 재확인 실패는 보류로 복귀", retry, errcode.SECRET001, releases.Unknown, true},
+		{"다른 오류는 정산하지 않음", rejected, errors.New("transient"), 0, false},
+		{"해제 없는 미완료 전달은 정산하지 않음", plain, errcode.SECRET001, 0, false},
+	} {
+		effect, settled := failedDeliveryRecheck(tc.stage, tc.err)
+		if effect != tc.effect || settled != tc.settled {
+			t.Errorf("%s: 결과 %d %v, 기대 %d %v", tc.name, effect, settled, tc.effect, tc.settled)
+		}
 	}
 }

@@ -85,8 +85,8 @@ ORDER BY parent.id,s.step_no,r.phase LIMIT 32`, db.org(), postgresID(db.store.in
 }
 
 // releaseUnacceptedRuntimeDeliveries confirms, after a hold, the session-bound
-// deliveries that the node journal proved it never accepted. Such a delivery
-// had no effect; when nothing else is unconfirmed the work leaves the hold
+// deliveries that the node journal proved it never accepted, or whose receipt
+// belongs to a session that has ended. Such a delivery had no effect; when nothing else is unconfirmed the work leaves the hold
 // without a human resolution and the next delivery round follows.
 func (store *Store) releaseUnacceptedRuntimeDeliveries(ctx context.Context, org work.ID) error {
 	var keys []ports.StepKey
@@ -102,7 +102,7 @@ WHERE o.org_id=$1 AND inst.id=$2 AND o.phase='Held' AND o.reason='result-unknown
   AND NOT (inst.issuance_locked OR inst.restore_locked OR inst.upgrade_failed_locked)
   AND NOT EXISTS (SELECT FROM recovery_states recovery WHERE recovery.installation_id=inst.id AND recovery.stage<>'unlocked')
   AND s.completed_at IS NULL AND i.authorized_action='DeliverSecret' AND i.delivery_purpose IN ('runtime','registry-pull')
-  AND (`+provedUnacceptedIntent+`)
+  AND (`+provedUnacceptedIntent+` OR `+endedSessionIntent+`)
 ORDER BY o.id,s.step_no LIMIT 16`, postgresID(org), postgresID(store.installation))
 		if err != nil {
 			return databaseError("could not find unaccepted runtime deliveries", err)

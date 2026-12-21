@@ -70,6 +70,72 @@ func TestHeldRetryProofOnlyAuthorizesItsSuccessor(t *testing.T) {
 	verify(t, second, next, proof, now, trust.ErrDenied)
 }
 
+func deliveryInput(t *testing.T, sealed string) workcodec.SignerInput {
+	t.Helper()
+	ref := work.RuntimeSecret{Key: "APP_TOKEN", Version: work.ID{20}}
+	raw, err := workcodec.EncodeDockerSecretDelivery(work.ID{8}, ref, workcodec.BuildDeliveryInput{
+		Secret: work.ID{21}, Version: ref.Version, KeyID: work.Digest{22}, Sealed: []byte(sealed),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := workcodec.DecodeSignerInput(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return input
+}
+
+// N3 R-2/R-8: a delivery takes a new attempt on its step key only with a
+// Rejected receipt or an applied human retry. An unaccepted delivery without
+// either gets no signature, and a retry may carry a resealed value.
+func TestDeliveryRetryNeedsRejectionOrAppliedRelease(t *testing.T) {
+	now := time.Unix(10_000, 0)
+	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	var public [32]byte
+	copy(public[:], key.Public().(ed25519.PublicKey))
+	sign := func(input workcodec.SignerInput, attempt uint32) workcodec.SignerEnvelope {
+		envelope, err := workcodec.PrepareSignerEnvelope(workcodec.SignerEnvelope{
+			InstallationID: work.ID{1}, OrganizationID: work.ID{2}, ProjectID: work.ID{3},
+			EnvironmentID: work.ID{4}, ResourceID: work.ID{5}, Role: work.RoleWorkload,
+			Scope: work.ScopeEnvironment, IssuedAt: now.Add(-time.Minute), Input: input,
+			WorkAuthorization: workcodec.WorkAuthorization{
+				WorkAttempt: workcodec.WorkAttempt{
+					OperationID: work.ID{6}, AgentID: work.ID{7}, TargetID: work.ID{8},
+					Step: 1, Attempt: attempt, Sequence: uint64(attempt), TrustGeneration: 1, EnrollmentGeneration: 1,
+					ResourceGeneration: 1, ResourceFence: 1, LeaseFence: work.ResourceFence(attempt),
+				},
+				InputDigest: input.Digest, PolicyGeneration: 1, KeyID: "work-key", ExpiresAt: now.Add(-35 * time.Second),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return envelope
+	}
+	first := sign(deliveryInput(t, "sealed once"), 1)
+	retry := sign(deliveryInput(t, "sealed again"), 2)
+	retry.IssuedAt, retry.ExpiresAt = now, now.Add(20*time.Second)
+	latest := signedAttempt(t, &first, key)
+	proof := HeldRetryProof{
+		Plan: work.ID{10}, Resolution: work.ID{11}, Org: first.OrganizationID, Parent: first.OperationID,
+		Step: first.Step, Digest: first.WorkDigest, PriorAttempt: 1, Applied: true, Human: true, Retry: true,
+	}
+	for _, tc := range []struct {
+		name  string
+		proof HeldRetryProof
+		want  error
+	}{
+		{"해제도 Rejected 증명도 없음", HeldRetryProof{}, trust.ErrDenied},
+		{"적용된 재시도 해제", proof, nil},
+	} {
+		cached, err := checkAttempts(&retry, Attempts{Latest: latest, HeldRetry: tc.proof}, trust.Identity{}, public, now)
+		if cached || !errors.Is(err, tc.want) {
+			t.Errorf("%s: cached=%t, error=%v, want %v", tc.name, cached, err, tc.want)
+		}
+	}
+}
+
 func signedAttempt(t *testing.T, envelope *workcodec.SignerEnvelope, key ed25519.PrivateKey) ports.SignedEnvelope {
 	t.Helper()
 	nonce := [32]byte{42}
