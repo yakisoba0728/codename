@@ -96,7 +96,7 @@ func TestAwaitedTransitionConfirmKeepsItsAnswers(t *testing.T) {
 				t.Fatalf("got %v after %d confirmations, want %v", err, calls, test.want)
 			}
 			// Only the never-stored case may tell the caller to apply again.
-			if retryable := test.last == ports.ErrTransitionObservationPending; errcode.Retryable(err) != retryable {
+			if retryable := errors.Is(test.last, ports.ErrTransitionObservationPending); errcode.Retryable(err) != retryable {
 				t.Fatalf("retryable = %t for %v, want %t", errcode.Retryable(err), err, retryable)
 			}
 		})
