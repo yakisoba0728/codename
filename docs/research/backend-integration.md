@@ -8,7 +8,7 @@
 2. [첫 관리자 등록](../first-admin.md)은 로컬 관리 소켓에서 `codename-server init --first-admin`으로 진행한다. 중단된 경우 `--status`를 확인한 뒤 `--resume`을 사용한다. 서버의 등록 완료와 로컬 복구 코드 파일 저장 여부를 각각 확인한다. 완료 응답을 잃어버리면 발급된 복구 코드를 다시 받을 수 없다.
 3. [노드 설치](../node-install.md)는 등록 전 `install --prepare-only`로 설정을 준비한다. 설치 도중 중단되면 같은 상태 디렉터리로 `status --json`을 확인한다. 등록 후 환경 파일만 없을 때도 `install --prepare-only`로 복구할 수 있다. 토큰이 소비된 직후 접수증을 저장하지 못했다면 운영자가 등록 상태를 먼저 대조한다.
 4. 승인 후 [연결 상태와 자원](../fleet-observability.md)을 확인한다. 하트비트 도착 여부와 표본 유무는 별개다. 구버전 에이전트나 재접속 직후에는 연결돼도 사용률이 없을 수 있다. Linux CPU·메모리·디스크는 에이전트가 볼 수 있는 범위의 최신값이다.
-5. Docker 앱의 [표준 출력·오류 수집](../workload-logs.md)은 기본적으로 꺼져 있다. 처음부터 로그가 필요하면 설치 JSON에 `"WorkloadLogBytes": 4194304`처럼 앱·서비스별 용량을 지정한다. 지원 범위는 64 KiB~64 MiB다. 스풀은 노드의 모든 앱에 걸친 총량을 제한하지 않는다. TTY, 컨테이너 파일, Kubernetes 앱 로그는 이 수집 경로에 포함되지 않는다.
+5. Docker 앱의 [표준 출력·오류 수집](../workload-logs.md)은 기본으로 앱·서비스별 4 MiB까지 켜져 있다. 끄려면 설치 JSON에 `"WorkloadLogBytes": -1`을, 상한을 바꾸려면 용량을 지정한다. 지원 범위는 64 KiB~64 MiB다. 스풀은 노드의 모든 앱에 걸친 총량을 제한하지 않는다. TTY, 컨테이너 파일, Kubernetes 앱 로그는 이 수집 경로에 포함되지 않는다.
 6. [첫 OCI 앱 배포](../first-deployment.md)에서 배치 그룹과 앱을 연결하고 이미지 등록, 배포, 리비전 확인과 롤백을 진행한다. 신규 설치용 [로컬 후보](../../scripts/release/README.md)는 고정된 goose를 포함한다.
 
 ## 중단과 복구

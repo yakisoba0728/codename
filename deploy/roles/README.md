@@ -389,8 +389,9 @@ root로 `codename-server install rotate-db-logins --db-logins-file <file>`을 �
 0개이거나 64개를 넘으면 응답 없이 닫고 그 요청은 스풀에 남기지 않습니다. 줄 끝 뒤에 늦게 도착한 바이트는 읽지
 않으므로 수집기는 요청 한 줄 뒤에 아무것도 보내지 않습니다. 수집기는 `ok`를 받지 못한 요청을 기록되지 않은 것으로 보고 다시 보냅니다.
 
-Docker 워크로드 노드는 `workloadLogBytes`(세션 파일에서는 `WorkloadLogBytes`)를 64 KiB~64 MiB로 설정하면
-자기가 만든 컨테이너의 stdout·stderr를 자동으로 수집합니다. 기본값 0은 수집을 끕니다.
+Docker 워크로드 노드는 자기가 만든 컨테이너의 stdout·stderr를 기본으로 앱·서비스별 4 MiB까지 자동 수집합니다.
+`workloadLogBytes`(세션 파일에서는 `WorkloadLogBytes`)로 64 KiB~64 MiB를 지정하고, `-1`로 끕니다.
+값이 없거나 0이면 기본값입니다. 출하 drop-in이 수신 소켓을 켜므로 CP 쪽 추가 설정은 필요 없습니다.
 에이전트는 `EnsureRevision`과 `RetireRevision`이 완료될 때 저널의 `docker_log_scope` 테이블을 갱신합니다.
 스풀은 저널 옆 `workload-logs/`에 앱·서비스마다 하나씩 둡니다.
 [Docker 앱 로그 사용법과 한계](../../docs/workload-logs.md)를 참고하세요.

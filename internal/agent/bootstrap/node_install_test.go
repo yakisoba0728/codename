@@ -231,7 +231,7 @@ func (f *installFixture) assertRerun() {
 }
 
 func TestNodeInstallConfiguresDockerLogSpool(t *testing.T) {
-	for _, limit := range []int{0, 65536, 67108864} {
+	for _, limit := range []int{0, WorkloadLogsOff, 65536, 67108864} {
 		f := newInstallFixture(t)
 		f.spec["WorkloadLogBytes"] = limit
 		f.authority.phase = "issued"
@@ -427,7 +427,7 @@ func TestNodeInstallStopsBeforeUseOfInvalidInputs(t *testing.T) {
 			delete(f.spec, field)
 		}
 	}
-	for _, limit := range []int{-1, 65535, 67108865} {
+	for _, limit := range []int{-2, 65535, 67108865} {
 		f.spec["WorkloadLogBytes"] = limit
 		f.expect(f.args(), f.token(), 2, errNodeConfig.Error())
 	}
