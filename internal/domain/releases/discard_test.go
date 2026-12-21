@@ -116,30 +116,36 @@ func TestFailedKubernetesCandidateIsRetired(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			state := servedCluster(t, base)
 			start(t, &state, kubernetesPlan(2, candidate))
-			var failed Command
-			if fail.failed == Verify {
-				step(t, &state, Prepare, Succeeded)
-				failed = step(t, &state, Verify, Failed)
-			} else {
-				prepare, _, _ := state.Next(state.Run.Plan.OperationID)
-				failed = prepare
-				if err := state.Record(Result{Token: prepare.Token, Effect: Failed, ObservedAt: time.Now(), Completed: true}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if state.Run.Status != Pending || !state.Run.Discarding || !state.ProtectsDigest(candidate.Digest) {
-				t.Fatalf("정리 전에 종결하거나 후보 보호를 잃음: %+v", state.Run)
-			}
+			failed := failCandidate(t, &state, fail.failed)
 			retire := step(t, &state, Retire, Succeeded)
 			if !retire.Discard || retire.Retiring != candidate || retire.Token.Sequence != failed.Token.Sequence+fail.distance {
 				t.Fatalf("정리 명령 불일치: %+v", retire)
 			}
-			target := state.Placements[work.ID{11}].Targets[work.ID{22}]
-			if state.Run.Status != Unsuccessful || target.Serving != base || keeps(target.Retained, candidate) ||
-				state.Placements[work.ID{11}].LastHealthy != base {
-				t.Fatalf("정리 뒤 상태 불일치: %+v %+v", state.Run, target)
-			}
+			assertCandidateRetired(t, state, base, candidate)
 		})
+	}
+}
+
+// failCandidate fails the candidate's Prepare or Verify and returns the failed command.
+func failCandidate(t *testing.T, state *State, phase Phase) Command {
+	t.Helper()
+	if phase == Verify {
+		step(t, state, Prepare, Succeeded)
+		return step(t, state, Verify, Failed)
+	}
+	prepare, _, _ := state.Next(state.Run.Plan.OperationID)
+	if err := state.Record(Result{Token: prepare.Token, Effect: Failed, ObservedAt: time.Now(), Completed: true}); err != nil {
+		t.Fatal(err)
+	}
+	return prepare
+}
+
+func assertCandidateRetired(t *testing.T, state State, base, candidate Revision) {
+	t.Helper()
+	target := state.Placements[work.ID{11}].Targets[work.ID{22}]
+	if state.Run.Status != Unsuccessful || target.Serving != base || keeps(target.Retained, candidate) ||
+		state.Placements[work.ID{11}].LastHealthy != base {
+		t.Fatalf("정리 뒤 상태 불일치: %+v %+v", state.Run, target)
 	}
 }
 

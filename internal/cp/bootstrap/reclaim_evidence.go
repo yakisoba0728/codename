@@ -110,6 +110,10 @@ func reclaimEvidence(step postgres.ManagedStepEvidence, candidate retiredInstanc
 		if !routed {
 			return retiredInstance{}, false
 		}
+	case model.OperationQueued, model.OperationResolve, model.OperationBuild, model.OperationPublish,
+		model.OperationPrepare, model.OperationVerify, model.OperationShift, model.OperationDrain,
+		model.OperationRetryWait, model.OperationCancelling, model.OperationSucceeded, model.OperationHeld:
+		return retiredInstance{}, false
 	default:
 		return retiredInstance{}, false
 	}

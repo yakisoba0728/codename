@@ -321,6 +321,10 @@ func (h connectorHistory) approvedReclaim() (agentwire.SignerInput, []byte, erro
 	}
 	switch model.OperationPhase(phase) {
 	case model.OperationFailed, model.OperationCancelled, model.OperationPartiallyApplied:
+	case model.OperationQueued, model.OperationResolve, model.OperationBuild, model.OperationPublish,
+		model.OperationPrepare, model.OperationVerify, model.OperationShift, model.OperationDrain,
+		model.OperationRetryWait, model.OperationCancelling, model.OperationSucceeded, model.OperationHeld:
+		return agentwire.SignerInput{}, nil, trust.ErrDenied
 	default:
 		return agentwire.SignerInput{}, nil, trust.ErrDenied
 	}
@@ -435,36 +439,41 @@ func (h connectorHistory) ownWork() (operationWork, error) {
 	key := h.step.Lease.Key
 	current := connectorStep{work.ID(key.OperationID), uint32(key.Step)}
 	err := h.each(current.operation, func(row postgres.ConnectorIntent, revision agentwire.ConnectorRevision) (bool, error) {
-		report := h.report(row)
-		succeeded := report == reportSucceeded
-		if revision.Stage == runtime.KubernetesShift && revision.Revision == h.step.Revision {
-			own.shifted = true
-		}
-		switch {
-		case revision.Stage == runtime.KubernetesPrepare:
-			if revision.Revision == h.step.Revision && (succeeded || report == reportFailed) {
-				own.attempted = true
-			}
-			if own.prepared.Operation == (work.ID{}) && succeeded && revision.Revision == h.step.Revision {
-				own.prepared = row
-			}
-		case revision.Stage != runtime.KubernetesShift:
-		case revision.Revision != h.step.Revision:
-			if succeeded && revision.Expected == h.step.Revision {
-				returned[revision.Revision] = max(returned[revision.Revision], row.Fence)
-			}
-		case revision.Expected != revision.Revision:
-			if succeeded && own.shiftFence == 0 {
-				own.selected, own.shiftFence, own.replaced = true, row.Fence, revision.Expected
-			}
-		case (connectorStep{row.Operation, row.Step}) != current:
-			own.recordServingCheck(row.Fence, report)
-		}
+		own.record(h.step.Revision, current, row, revision, h.report(row), returned)
 		return false, nil
 	})
 	own.unverified = own.failureFence > own.shiftFence && own.servingFence <= own.shiftFence
 	own.restored = own.shiftFence > 0 && returned[own.replaced] > max(own.shiftFence, own.failureFence)
 	return own, err
+}
+
+// record folds one connector row of the operation into what it completed.
+func (o *operationWork) record(approved work.ID, current connectorStep, row postgres.ConnectorIntent,
+	revision agentwire.ConnectorRevision, report connectorReport, returned map[work.ID]uint64) {
+	succeeded := report == reportSucceeded
+	if revision.Stage == runtime.KubernetesShift && revision.Revision == approved {
+		o.shifted = true
+	}
+	switch {
+	case revision.Stage == runtime.KubernetesPrepare:
+		if revision.Revision == approved && (succeeded || report == reportFailed) {
+			o.attempted = true
+		}
+		if o.prepared.Operation == (work.ID{}) && succeeded && revision.Revision == approved {
+			o.prepared = row
+		}
+	case revision.Stage != runtime.KubernetesShift:
+	case revision.Revision != approved:
+		if succeeded && revision.Expected == approved {
+			returned[revision.Revision] = max(returned[revision.Revision], row.Fence)
+		}
+	case revision.Expected != revision.Revision:
+		if succeeded && o.shiftFence == 0 {
+			o.selected, o.shiftFence, o.replaced = true, row.Fence, revision.Expected
+		}
+	case (connectorStep{row.Operation, row.Step}) != current:
+		o.recordServingCheck(row.Fence, report)
+	}
 }
 
 func (o *operationWork) recordServingCheck(fence uint64, report connectorReport) {
