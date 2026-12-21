@@ -308,3 +308,84 @@ func TestDockerRuntimeSecretHeldRetryReview(t *testing.T) {
 	require(t, err)
 	expectCode(t, f.reviewRetry(t, deploy.Retry), errcode.REQ006) // revoked secret version
 }
+
+// agent returns the node that holds the delivery.
+func (f *heldDeliveryFixture) agent(t *testing.T) work.ID {
+	t.Helper()
+	var agent work.ID
+	require(t, f.admin.QueryRow(f.ctx, `SELECT agent_id FROM codename.step_signing_intents WHERE (org_id,operation_id,step_no,attempt)=($1,$2,$3,1)`,
+		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step).Scan(&agent))
+	return agent
+}
+
+// rotateSealKey retires the node's sealing key. With replace set, a new key
+// takes its place, the way a node replacement binds one.
+func (f *heldDeliveryFixture) rotateSealKey(t *testing.T, replace bool) work.Digest {
+	t.Helper()
+	agent := f.agent(t)
+	_, err := f.admin.Exec(f.ctx, `UPDATE codename.agent_sealing_keys SET retired_at=clock_timestamp() WHERE (org_id,agent_id,key_id)=($1,$2,$3)`,
+		f.delivery.OrganizationID, agent, f.seal[:])
+	require(t, err)
+	if !replace {
+		return work.Digest{}
+	}
+	public := sha256.Sum256([]byte("rotated runtime delivery public key fixture"))
+	next := sha256.Sum256(public[:])
+	_, err = f.admin.Exec(f.ctx, `INSERT INTO codename.agent_sealing_keys(org_id,agent_id,enrollment_generation,key_id,public_key)
+VALUES ($1,$2,1,$3,$4)`, f.delivery.OrganizationID, agent, next[:], public[:])
+	require(t, err)
+	return next
+}
+
+func (f *heldDeliveryFixture) intents(t *testing.T) int {
+	t.Helper()
+	var count int
+	require(t, f.admin.QueryRow(f.ctx, `SELECT count(*) FROM codename.step_signing_intents WHERE (org_id,operation_id,step_no)=($1,$2,$3)`,
+		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step).Scan(&count))
+	return count
+}
+
+// N3 R-8: a retry reviewed against one sealing key cannot carry the delivery
+// once the node's key has been rotated. The recheck refuses it with the
+// plan-changed code and signs no second attempt, so the review is planned
+// again against the current key.
+func TestDockerRuntimeSecretHeldRetryRefusedAfterSealKeyRotation(t *testing.T) {
+	const digest = "7373737373737373737373737373737373737373737373737373737373737373"
+	f := newHeldDeliveryFixture(t, digest)
+	f.receipt(t, f.currentSession(t))
+	f.applyRetry(t, f.binding.Secret, f.binding.Ref.Version, f.seal)
+	next := f.rotateSealKey(t, true)
+	source, err := f.worker.DockerStepSource(f.ctx, f.ensure)
+	require(t, err)
+	if source.PullKey != next {
+		t.Fatalf("노드의 현재 봉인 키가 교체된 키가 아닙니다: %x", source.PullKey)
+	}
+	_, err = f.worker.PrepareDockerStep(f.ctx, f.delivery, f.input)
+	expectCode(t, err, errcode.PLAN003)
+	if count := f.intents(t); count != 1 {
+		t.Fatalf("교체된 키로 두 번째 시도를 서명 의도로 남겼습니다: %d", count)
+	}
+}
+
+// N3 R-3/R-8: when the sealing key is rotated away and no key replaces it, the
+// recheck of the delivery fails with the secret code. The worker settles that
+// code by the stage it reads: a released retry returns to the hold and a
+// rejected delivery fails the release (TestFailedDeliveryRecheckSettlement).
+// Here the store side: neither stage gets a new attempt.
+func TestDockerRuntimeSecretRecheckFailsAfterSealKeyRetired(t *testing.T) {
+	const digest = "7474747474747474747474747474747474747474747474747474747474747474"
+	f := newHeldDeliveryFixture(t, digest)
+	f.receipt(t, f.currentSession(t))
+	f.applyRetry(t, f.binding.Secret, f.binding.Ref.Version, f.seal)
+	f.rotateSealKey(t, false)
+	stages, _, err := f.worker.DockerSecretStages(f.ctx, f.ensure, 1)
+	require(t, err)
+	if !stages[0].RetryApproved || stages[0].Phase != "pending" {
+		t.Fatalf("해제된 재시도가 보류 상태로 읽히지 않았습니다: %+v", stages[0])
+	}
+	_, err = f.worker.PrepareDockerStep(f.ctx, f.delivery, f.input)
+	expectCode(t, err, errcode.SECRET001)
+	if count := f.intents(t); count != 1 {
+		t.Fatalf("봉인 키가 없는데 두 번째 시도를 남겼습니다: %d", count)
+	}
+}
