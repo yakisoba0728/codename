@@ -24,13 +24,21 @@ type DockerRouteShift struct {
 // or six Kubernetes steps. Docker slots run in slot order, so slot n of a
 // placement owns steps first_step+4(n-1) through first_step+4n-1. A Kubernetes
 // restoration terminates the rollout at that placement.
-const rolloutPlacementWidth = "CASE WHEN g.runtime='kubernetes' THEN 6 ELSE 4 * p.desired_replicas END"
+//
+// A live scale-down appends one Drain step per active slot above the replica
+// count, in slot order, after the kept slots' steps. A removed slot's step is
+// first_step+4*replicas plus its distance above the replica count, so a slot
+// keeps its step number while the lower removed slots retire.
+const rolloutPlacementWidth = `CASE WHEN g.runtime='kubernetes' THEN 6 ELSE 4 * p.desired_replicas + greatest(coalesce((
+        SELECT max(removable.slot) FROM assignments removable
+        WHERE (removable.org_id,removable.placement_id)=(p.org_id,p.id) AND removable.retired_at IS NULL),0) - p.desired_replicas, 0) END`
 
 const rolloutPlacementRanges = `
     SELECT p.id, row_number() OVER (ORDER BY p.id) - 1 AS target_index,
            coalesce(sum(` + rolloutPlacementWidth + `) OVER (
                ORDER BY p.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS first_step,
-           ` + rolloutPlacementWidth + ` AS width, g.runtime='docker' AS docker, NULL::integer AS restart_slot
+           ` + rolloutPlacementWidth + ` AS width, g.runtime='docker' AS docker, NULL::integer AS restart_slot,
+           p.desired_replicas AS replicas
     FROM placements p
     JOIN placement_groups g ON (g.org_id,g.id)=(p.org_id,p.group_id)
 `
@@ -48,7 +56,8 @@ func restartTargetRanges(targets string) string {
                ORDER BY review.target_index ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS first_step,
            ` + restartTargetWidth + ` AS width, g.runtime='docker' AS docker,
            CASE WHEN count(*) OVER (PARTITION BY placement.id) = placement.desired_replicas
-                THEN coalesce(assigned.slot,0) ELSE 0 END AS restart_slot
+                THEN coalesce(assigned.slot,0) ELSE 0 END AS restart_slot,
+           placement.desired_replicas AS replicas
     FROM LATERAL (` + targets + `) AS review
     JOIN placements placement ON (placement.org_id,placement.application_id,placement.id::text)
         =(o.org_id,o.subject_id,review.placement_id)
@@ -96,17 +105,24 @@ CROSS JOIN LATERAL (
 ) AS kind
 LEFT JOIN LATERAL (
     SELECT selected.target_index,
-           CASE WHEN extra_shift.placement_id IS NULL THEN kind.logical_step ELSE (selected.first_step + 2)::integer END AS logical_step,
-           CASE WHEN extra_shift.placement_id IS NULL THEN ((kind.logical_step - selected.first_step) % 4)::integer ELSE 2 END AS phase,
+           CASE WHEN extra_shift.placement_id IS NOT NULL THEN (selected.first_step + 2)::integer
+                -- A removed slot's Drain addresses the last kept slot's Shift as its route evidence.
+                WHEN removal.step THEN (selected.first_step + 4 * selected.replicas - 1)::integer
+                ELSE kind.logical_step END AS logical_step,
+           CASE WHEN extra_shift.placement_id IS NOT NULL THEN 2 WHEN removal.step THEN 3
+                ELSE ((kind.logical_step - selected.first_step) % 4)::integer END AS phase,
            CASE WHEN selected.restart_slot IS NOT NULL THEN selected.restart_slot
-                WHEN extra_shift.placement_id IS NULL THEN ((kind.logical_step - selected.first_step) / 4 + 1)::integer
-                ELSE 1 END AS slot
+                WHEN extra_shift.placement_id IS NOT NULL THEN 1
+                WHEN removal.step THEN (selected.replicas + 1 + kind.logical_step - selected.first_step - 4 * selected.replicas)::integer
+                ELSE ((kind.logical_step - selected.first_step) / 4 + 1)::integer END AS slot
     FROM (` + rolloutPlacementRanges + `
         JOIN release_placements rp ON (rp.org_id,rp.placement_id)=(p.org_id,p.id)
         WHERE (rp.org_id,rp.release_id)=(o.org_id,o.release_id)
         UNION ALL
         ` + restartTargetRanges(restartTargets) + `
     ) selected
+    CROSS JOIN LATERAL (SELECT selected.restart_slot IS NULL AND extra_shift.placement_id IS NULL
+        AND kind.logical_step - selected.first_step >= 4 * selected.replicas AS step) removal
     WHERE selected.docker AND (extra_shift.placement_id=selected.id OR (
         extra_shift.placement_id IS NULL
         AND kind.logical_step >= selected.first_step AND kind.logical_step < selected.first_step + selected.width
@@ -273,7 +289,8 @@ func DockerPreparedSteps(step work.StepNumber, pullVersion work.ID) []int32 {
 // placement has no extra route work, because that work names no slot.
 func approvedDockerSlot(assignment string) string {
 	return `(CASE WHEN stage.slot IS NOT NULL THEN ` + assignment + `.slot = stage.slot
-        AND stage.slot BETWEEN 1 AND placement.desired_replicas
+        AND (stage.slot BETWEEN 1 AND placement.desired_replicas OR (o.action='planAppScale' AND stage.phase=3
+            AND stage.slot > placement.desired_replicas))
         AND (placement.desired_replicas = 1 OR (placement.server_pin IS NULL AND NOT EXISTS (
             SELECT FROM approved_docker_route_shifts extra
             WHERE (extra.org_id,extra.operation_id,extra.placement_id)=(o.org_id,o.id,placement.id)
