@@ -625,10 +625,9 @@ func TestConnectorRetirementNeedsOwnShift(t *testing.T) {
 	unrestored := restored
 	unrestored.phase, unrestored.code = rejected, string(errcode.RUN002)
 	for name, works := range map[string][]connectorWork{
-		"no shift by this operation": {bound, prepared},
-		"the shift failed":           {bound, prepared, failed},
-		"no serving verification":    {bound, prepared, shifted},
-		"nothing was replaced":       {prepared, firstBinding},
+		"the shift failed":        {bound, prepared, failed},
+		"no serving verification": {bound, prepared, shifted},
+		"nothing was replaced":    {prepared, firstBinding},
 		"the selector moved on": {bound, prepared, shifted,
 			{operation: restartEvidenceID(0x30), step: 2, stage: runtime.KubernetesShift, revision: first, expected: second, phase: completed}},
 		"a failed check before the selector went back": {bound, prepared, shifted, unchecked},
@@ -643,6 +642,68 @@ func TestConnectorRetirementNeedsOwnShift(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A candidate this operation prepared and never shifted may be retired once no
+// shift is open and no completed shift selected it (failed-candidate ruling R-5).
+func TestConnectorDiscardsAnUnshiftedCandidate(t *testing.T) {
+	first, second := restartEvidenceID(0x70), restartEvidenceID(0x72)
+	operation := restartEvidenceID(0x20)
+	build := func(t *testing.T, works ...connectorWork) *connectorLab {
+		lab := newConnectorLab(t)
+		lab.step.Retire = true
+		lab.step.Lease.Key.Step = 5
+		for _, w := range works {
+			lab.add(w)
+		}
+		return lab
+	}
+	bound := connectorWork{operation: restartEvidenceID(0x11), step: 2, stage: runtime.KubernetesShift, revision: first, phase: completed}
+	prepared := connectorWork{operation: operation, step: 0, stage: runtime.KubernetesPrepare, revision: second, phase: completed}
+	failedPrepare := prepared
+	failedPrepare.code = string(errcode.RUN002)
+	rejectedPrepare := prepared
+	rejectedPrepare.phase, rejectedPrepare.code = rejected, string(errcode.RUN002)
+	shifted := connectorWork{operation: operation, step: 2, stage: runtime.KubernetesShift, revision: second, expected: first}
+
+	want, _, _ := agentwire.PrepareKubernetesRetirement(newConnectorLab(t).step.Service, second, connectorNamespace, 4*time.Second)
+	for name, works := range map[string][]connectorWork{
+		"a prepared candidate":         {bound, prepared},
+		"a failed prepare":             {bound, failedPrepare},
+		"a candidate on a fresh claim": {prepared},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input, _, err := build(t, works...).history().approvedInput()
+			if err != nil || input.Digest != want.Digest {
+				t.Fatalf("discard of the candidate: %+v, %v", input, err)
+			}
+		})
+	}
+	other := connectorWork{operation: restartEvidenceID(0x30), step: 2, stage: runtime.KubernetesShift, revision: second, expected: first, phase: completed}
+	open := other
+	open.phase = unanswered
+	for name, works := range map[string][]connectorWork{
+		"no prepare":                     {bound},
+		"a rejected prepare":             {bound, rejectedPrepare},
+		"an unanswered shift of its own": {bound, prepared, withPhase(shifted, unanswered)},
+		"a failed shift of its own":      {bound, prepared, withPhase(shifted, rejected)},
+		"the selector holds it":          {bound, prepared, other},
+		"another shift is open":          {bound, prepared, open},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := build(t, works...).history().approvedInput(); err == nil {
+				t.Fatal("the candidate was discarded")
+			}
+		})
+	}
+}
+
+func withPhase(w connectorWork, phase string) connectorWork {
+	w.phase = phase
+	if phase == rejected {
+		w.code = string(errcode.RUN002)
+	}
+	return w
 }
 
 // A failed check of this operation's shift returns the selector to the
