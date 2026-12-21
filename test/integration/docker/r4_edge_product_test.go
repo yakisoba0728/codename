@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/adapters/pki"
 	agentv1 "github.com/codename-dev/codename/internal/gen/agent/v1"
+	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/platform/execargv"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
@@ -453,5 +455,40 @@ WHERE i.operation_id=$1 AND i.resource_id=$2 AND i.authorized_action='ApplyRoute
 		backends[0].GetPrivateAddress() != endpoints[0].GetPrivateAddress() || backends[0].GetPort() != endpoints[0].GetPort() ||
 		backends[0].GetRevisionId() != revision || backends[0].GetPlacementId() != placement || backends[0].GetWorkloadTargetId() != r2Target {
 		f.t.Fatal("the edge report does not match the bound backend loaded by Traefik")
+	}
+}
+
+// servedLeaf returns the leaf the edge's public listener serves for host, verified against the fixture CA.
+func (edge r4Edge) servedLeaf(ctx context.Context, host string) (*x509.Certificate, error) {
+	dialer := &tls.Dialer{Config: &tls.Config{RootCAs: edge.ca, ServerName: host, MinVersion: tls.VersionTLS12}}
+	dialer.NetDialer = &net.Dialer{Timeout: 2 * time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp", edge.listener.String())
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	state := conn.(*tls.Conn).ConnectionState()
+	if len(state.PeerCertificates) == 0 || len(state.VerifiedChains) == 0 {
+		return nil, errors.New("the edge served no verified leaf")
+	}
+	return state.PeerCertificates[0], nil
+}
+
+// assertR4RouteCertificateExpiry is the Docker side of E2E-04 R-3: once the edge applied the route through the
+// product path, the route's status.certificateExpiresAt reported by the API equals the NotAfter of the leaf the
+// edge actually serves for the route host. The node's next signed probe reports the leaf, so this waits on the
+// condition instead of sleeping.
+func (a r4REST) assertR4RouteCertificateExpiry(f *r2Fixture, edge r4Edge, route, host string) {
+	f.t.Helper()
+	leaf := must(edge.servedLeaf(f.ctx, host))
+	var last server.Route
+	f.waitWithin(90*time.Second, "the API route reports the served leaf expiry "+leaf.NotAfter.Format(time.RFC3339), func() bool {
+		a.call(http.MethodGet, r4RESTEnv+"/routes/"+route, nil, "", http.StatusOK, &last)
+		status := last.Status
+		return status != nil && status.Phase == server.CommonPhaseReconciled && status.LastProbeAt != nil &&
+			status.CertificateExpiresAt != nil && status.CertificateExpiresAt.Equal(leaf.NotAfter)
+	})
+	if status := last.Status; status.TlsTermination == nil || *status.TlsTermination != server.RouteStatusTlsTerminationEdge {
+		f.t.Fatalf("the Docker route's expiry must come from edge termination: %+v", status)
 	}
 }
