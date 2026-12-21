@@ -438,6 +438,9 @@ func (s *session) table(data []byte) error {
 			delete(object, "items")
 		}
 		if err == nil {
+			err = s.routeSummary(tw, object)
+		}
+		if err == nil {
 			err = s.fields(tw, object)
 		}
 	case []any:
