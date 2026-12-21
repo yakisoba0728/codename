@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -99,5 +100,50 @@ func TestInvalidProblemFields(t *testing.T) {
 	data, _ = json.Marshal(plain)
 	if err != nil || plain.Errors != nil || strings.Contains(string(data), `"errors"`) {
 		t.Fatalf("a problem without fields carries %s", data)
+	}
+}
+
+func TestCaseProblem(t *testing.T) {
+	const request = "00000000-0000-4000-8000-000000000001"
+	pending := Case{Code: RUN002, ID: ObservationPending}
+	if !errors.Is(pending, RUN002) || Of(pending) != RUN002 || !Retryable(pending) {
+		t.Fatalf("case lost its code or retry hint: %v", pending)
+	}
+	problem, err := ToProblem(fmt.Errorf("wrapped: %w", pending), request)
+	entry, _ := LookupCase(RUN002, ObservationPending)
+	if err != nil || problem.Code != RUN002 || problem.Status != 422 || !problem.Retryable || problem.Detail != entry.Detail {
+		t.Fatalf("case problem = %+v, %v", problem, err)
+	}
+	if strings.ContainsAny(entry.Detail, "%{}$") {
+		t.Errorf("case detail carries a runtime placeholder: %q", entry.Detail)
+	}
+	for name, err := range map[string]error{"plain code": RUN002, "coded": New(RUN002, nil),
+		"unregistered case": Case{Code: RUN002, ID: "no-such-case"}, "case of another code": Case{Code: PLAN003, ID: ObservationPending}} {
+		other, perr := ToProblem(err, request)
+		base, _ := Lookup(Of(err))
+		if perr != nil || other.Retryable || Retryable(err) || other.Detail != base.Title {
+			t.Errorf("%s: problem = %+v, %v", name, other, perr)
+		}
+	}
+	body, _ := json.Marshal(problem)
+	if !strings.Contains(string(body), `"retryable":true`) {
+		t.Errorf("wire body = %s", body)
+	}
+}
+
+func TestCasesAreClosed(t *testing.T) {
+	for code, byID := range cases {
+		entry, ok := Lookup(code)
+		if !ok || entry.Retryable {
+			t.Errorf("%s: a case only raises retryable from false to true", code)
+		}
+		for id, c := range byID {
+			if id == "" || c.Detail == "" {
+				t.Errorf("%s/%s is incomplete", code, id)
+			}
+			if guide, _ := os.ReadFile("../../../docs/problems.md"); !strings.Contains(string(guide), "`"+string(code)+"` / `"+string(id)+"`") {
+				t.Errorf("%s/%s is missing in problems.md", code, id)
+			}
+		}
 	}
 }

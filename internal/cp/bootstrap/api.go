@@ -419,13 +419,7 @@ func configureReleaseAPI(deps *APIDependencies, releases *ReleaseDependencies) e
 			return nil
 		}
 		releases.TransitionConfirm, releases.TransitionAwait = awaitedTransitionConfirm(confirm), awaitedTransitionReview(review)
-		releases.TransitionReview = func(ctx context.Context, request ports.TransitionAdoptionRequest) (ports.TransitionAdoptionEvidence, error) {
-			evidence, err := review(ctx, request)
-			if err != nil {
-				return ports.TransitionAdoptionEvidence{}, errcode.RUN002
-			}
-			return evidence, nil
-		}
+		releases.TransitionReview = planTransitionReview(review)
 	}
 	return configureEdgeChecks(deps, releases)
 }
@@ -646,7 +640,7 @@ func awaitedTransitionConfirm(confirm ports.TransitionAdoptionConfirmer) ports.T
 			return confirm(ctx, request)
 		})
 		if errors.Is(err, ports.ErrTransitionObservationPending) {
-			return errcode.RUN002
+			return errcode.Case{Code: errcode.RUN002, ID: errcode.ObservationPending}
 		}
 		if err != nil {
 			return errcode.PLAN003
@@ -665,5 +659,21 @@ func awaitedTransitionReview(review ports.TransitionAdoptionReviewer) func(conte
 			return err
 		})
 		return nil
+	}
+}
+
+// planTransitionReview answers every failed review as E-RUN-002. A review that
+// still waits for the stored observation after the wait is the retryable case,
+// so the same plan can be applied again.
+func planTransitionReview(review ports.TransitionAdoptionReviewer) ports.TransitionAdoptionReviewer {
+	return func(ctx context.Context, request ports.TransitionAdoptionRequest) (ports.TransitionAdoptionEvidence, error) {
+		evidence, err := review(ctx, request)
+		if errors.Is(err, ports.ErrTransitionObservationPending) {
+			return ports.TransitionAdoptionEvidence{}, errcode.Case{Code: errcode.RUN002, ID: errcode.ObservationPending}
+		}
+		if err != nil {
+			return ports.TransitionAdoptionEvidence{}, errcode.RUN002
+		}
+		return evidence, nil
 	}
 }
