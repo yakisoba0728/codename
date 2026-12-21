@@ -71,7 +71,8 @@ func (f *fixture) reclaimLocal(t *testing.T) {
 	if completed, _ := f.state(t, n); !completed {
 		t.Fatal("reclaiming holder could not commit")
 	}
-	expect(t, f.worker.Complete(f.ctx, stale, result(stale, runtime.OutcomeObserved)), postgres.ErrFenceLost)
+	// Once the step is committed the stale holder learns it is done, not that it may retry.
+	expect(t, f.worker.Complete(f.ctx, stale, result(stale, runtime.OutcomeObserved)), postgres.ErrAlreadyDone)
 }
 
 func (f *fixture) reclaimIssued(t *testing.T) {
