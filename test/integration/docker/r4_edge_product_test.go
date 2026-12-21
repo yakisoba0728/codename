@@ -13,7 +13,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -460,15 +459,28 @@ WHERE i.operation_id=$1 AND i.resource_id=$2 AND i.authorized_action='ApplyRoute
 
 // servedLeaf returns the leaf the edge's public listener serves for host, verified against the fixture CA.
 func (edge r4Edge) servedLeaf(ctx context.Context, host string) (*x509.Certificate, error) {
-	dialer := &tls.Dialer{Config: &tls.Config{RootCAs: edge.ca, ServerName: host, MinVersion: tls.VersionTLS12}}
-	dialer.NetDialer = &net.Dialer{Timeout: 2 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", edge.listener.String())
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+edge.listener.String()+"/", nil)
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	state := conn.(*tls.Conn).ConnectionState()
-	if len(state.PeerCertificates) == 0 || len(state.VerifiedChains) == 0 {
+	request.Host = host
+	client := &http.Client{
+		Transport: &http.Transport{
+			DisableKeepAlives: true,
+			TLSClientConfig:   &tls.Config{RootCAs: edge.ca, ServerName: host, MinVersion: tls.VersionTLS12},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Timeout:       2 * time.Second,
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	state := response.TLS
+	if err := response.Body.Close(); err != nil {
+		return nil, err
+	}
+	if state == nil || len(state.PeerCertificates) == 0 || len(state.VerifiedChains) == 0 {
 		return nil, errors.New("the edge served no verified leaf")
 	}
 	return state.PeerCertificates[0], nil
