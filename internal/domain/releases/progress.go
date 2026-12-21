@@ -274,6 +274,13 @@ func (s *State) Record(result Result) error {
 func (s *State) recordCurrent(result Result) {
 	r := s.Run
 	command := *r.Current
+	if reissuable(command, result) {
+		// The node refused the envelope without running it, such as for a
+		// policy generation that moved on. Nothing is settled: the same step
+		// is issued once more, bound to a new receipt.
+		r.Current.Reissued, r.Current.Receipt = true, nil
+		return
+	}
 	if command.Reclaim {
 		s.recordReclaim(command, result)
 		return
@@ -333,6 +340,21 @@ func (s *State) recordCurrent(result Result) {
 	}
 	r.Status = Pending
 	s.advance(command)
+}
+
+// reissuable reports a first rejection of a Docker discard or reclaim. A
+// rejected command had no effect, unlike one the node completed with a failure
+// code, and it is reissued only once.
+func reissuable(command Command, result Result) bool {
+	return command.Discard && !command.Reissued && command.Token.Target.Kind == work.RuntimeDocker &&
+		result.Effect == Failed && !result.Completed && !result.PreviousStopped
+}
+
+// Reissuing reports that the command last recorded is open again for its single
+// reissue: a rejected discard or reclaim that no result settled.
+func (s *State) Reissuing(token Token) bool {
+	r := s.Run
+	return r != nil && r.Status == Pending && r.Current != nil && r.Current.Token == token && r.Current.Reissued
 }
 
 // recordReclaim settles the retirement of a retained instance of an earlier

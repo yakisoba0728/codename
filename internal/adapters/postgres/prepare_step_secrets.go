@@ -192,8 +192,8 @@ func (tx *SigningStepTx) RuntimeSecretBindings(ctx context.Context, e ManagedSte
 
 // acquireDockerStep leases a Docker step, admitting the single reissue of a
 // rejected runtime delivery.
-func (store *Store) acquireDockerStep(ctx context.Context, tx pgx.Tx, q *sqlgen.Queries, key ports.StepKey) (ports.LeaseFence, error) {
-	rejected, err := rejectedRuntimeDelivery(ctx, tx, key)
+func (store *Store) acquireDockerStep(ctx context.Context, tx pgx.Tx, q *sqlgen.Queries, key ports.StepKey, discard bool) (ports.LeaseFence, error) {
+	rejected, err := rejectedRuntimeDelivery(ctx, tx, key, discard)
 	if err != nil {
 		return ports.LeaseFence{}, err
 	}
@@ -202,9 +202,10 @@ func (store *Store) acquireDockerStep(ctx context.Context, tx pgx.Tx, q *sqlgen.
 
 // rejectedRuntimeDelivery reports whether the first attempt of a runtime
 // delivery ended in a Rejected receipt. Such a delivery had no effect, so the
-// same step key may be issued once more.
-func rejectedRuntimeDelivery(ctx context.Context, tx pgx.Tx, key ports.StepKey) (bool, error) {
-	if !isDockerSecretDelivery(key.Step) {
+// same step key may be issued once more. So may a discard or reclaim whose
+// first attempt the node rejected (failed-candidate follow-up ruling R-1).
+func rejectedRuntimeDelivery(ctx context.Context, tx pgx.Tx, key ports.StepKey, discard bool) (bool, error) {
+	if !discard && !isDockerSecretDelivery(key.Step) {
 		return false, nil
 	}
 	var rejected bool
