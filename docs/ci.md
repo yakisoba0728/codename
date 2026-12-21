@@ -7,6 +7,7 @@ CI는 세 단계로 나뉜다. PR마다 도는 검사는 빠르게 끝나는 것
 | PR 검사 | 모든 PR, main push | gofmt·golangci-lint·vet, 아키텍처 의존 검사, 빌드, 생성물 일치, 단위 시험(`-race`, 2샤드), 실제 브라우저 스모크(러너의 Chrome). `web/`이나 내장 번들이 바뀌면 웹 검사(생성 타입·라이선스·소스 규칙·tsc·vitest·출하 번들 검사·커밋된 내장 번들과 바이트 대조) | `.github/workflows/ci.yml` |
 | 실환경 시험 | 수동 실행, `v*` 태그 | `scripts/lab/suite.py`의 suite를 잡 하나씩 병렬 실행 | `.github/workflows/integration.yml` |
 | 보안 스캔 | 매주 월요일, 수동 | govulncheck. PR을 막지 않는다. 의존성 갱신은 Dependabot이 PR로 연다 | `.github/workflows/security.yml`, `.github/dependabot.yml` |
+| 서명 출시 | `main`의 수동 실행(`workflow_dispatch`), nightly만 매일 예약 | 한 번 빌드한 CLI·컨트롤 플레인·에이전트·커넥터 이미지의 SBOM·SLSA 출처 증명·keyless cosign 서명, 서명 뒤 보호 태그. 아래 「서명 출시」 | `.github/workflows/release.yml` |
 
 브랜치 보호에는 `ci.yml`의 `ci-ok` 잡 하나만 필수로 등록한다. 문서(`*.md`, `docs/`)나 `web/`만 바뀐 PR은 Go 검사를 건너뛴다. 웹 검사(`web` 잡)는 `web/`, `ci.yml`, `api/openapi/openapi.yaml`, 내장 번들(`internal/cp/webui/dist/`, `dist.sha256`)이 바뀔 때만 돈다. 로컬에서는 `web/`에서 `npm run check`와 `npm run build`로 같은 검사를 한다(`web/README.md`). Go 빌드·모듈·golangci-lint 캐시는 잡별 키로 main push에서만 저장하고 PR은 복원만 한다.
 
@@ -30,6 +31,19 @@ CI는 세 단계로 나뉜다. PR마다 도는 검사는 빠르게 끝나는 것
 - `web/src`나 `web/package-lock.json`을 바꾼 커밋은 같은 커밋에서 `make web-dist`로 번들을 갱신한다. 번들만 고치거나 소스만 고쳐도 `web` 잡이 실패한다.
 - `internal/cp/webui/dist/`와 `dist.sha256`은 생성물이다. 손으로 고치지 않는다.
 - Go 시험(`internal/cp/webui`)이 내장 파일이 `dist.sha256`과 같은지 본다. Node 없이 돈다.
+
+### 서명 출시
+
+`release.yml`은 D-058의 출시 신원 `https://github.com/codename-dev/codename/.github/workflows/release.yml@refs/heads/main`으로 서명한다. 발급자는 `https://token.actions.githubusercontent.com`이다. 이 신원을 지키려고 `workflow_call`과 다른 트리거를 두지 않고, `main`이 아니거나 저장소가 `codename-dev/codename`이 아니면 시작하지 않는다(조직·저장소는 D-001 임시값이라 첫 공개 태그 전에 `scripts/release/ci-plan.sh`와 함께 바꾼다).
+
+| 잡 | 권한 | 하는 일 |
+| --- | --- | --- |
+| `plan` | `contents: read` | `ci-plan.sh`가 채널·버전·소스를 판정한다. 소스 커밋은 이 저장소의 보호 브랜치에 이미 있는 것만 받는다(N-1 백포트). 태그가 이미 있으면 멈춘다 |
+| `build` | `contents: read` | `ci-build.sh`가 소스 커밋을 한 번 빌드한다: 바이너리 셋과 goose, 바이너리별 SPDX SBOM, 커넥터 OCI 이미지, `BOM.tsv`. 서명 자격이 없고 결과 tar의 SHA-256을 출력으로 고정한다 |
+| `sign` | `id-token: write`, `packages: write` | 빌드 결과의 SHA-256을 확인한 뒤 `ci-sign.sh`가 커넥터 이미지를 `ghcr.io`에 게시하고 keyless로 서명·증명한다(SLSA 출처 증명, SPDX SBOM). 바이너리별 증명과 서명한 `SHA256SUMS`, 설치 패키지 OCI blob의 서명, 정확한 신원·발급자로 검증까지 한다 |
+| `tag` | `contents: write` | 서명이 모두 끝난 뒤 소스 커밋에 태그를 만든다. 사람이 할 단계를 실행 요약에 남긴다 |
+
+입력은 `channel`(`rc` 또는 `nightly`), `version`(`vX.Y.Z-rc.N`), `source`(비우면 `main`의 이 실행 커밋)다. nightly는 `nightly-<날짜>-<SHA 앞 7자리>` 태그를 쓴다. stable·beta는 RC의 같은 서명 digest를 승격한 것이라 이 워크플로로 다시 빌드하지 않는다. 실제 VM 검사, 48시간 관찰, 승격, 하드웨어 키의 오프라인 TUF root·targets 서명은 워크플로 밖의 수동 단계다(`scripts/release/README.md`). 저장소 쪽에서는 `main`의 브랜치 보호, 태그 보호(워크플로의 `GITHUB_TOKEN`만 태그를 만들 수 있게)와 `release.yml` 변경 경보가 필요하다.
 
 ## 로컬에서
 
