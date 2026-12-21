@@ -191,6 +191,18 @@ func (tx *SigningStepTx) DockerRouteShifts(ctx context.Context, e ManagedStepEvi
 	return loadApprovedRouteShifts(ctx, tx.tx, key, e.Placement)
 }
 
+// LiveRouteCount counts the routes that currently select the placement's
+// service and group. It reads only columns the signer role is granted, inside
+// the signing transaction, so a route attached after approval is seen.
+func (tx *SigningStepTx) LiveRouteCount(ctx context.Context, e ManagedStepEvidence) (int, error) {
+	var count int
+	err := tx.tx.QueryRow(ctx, `
+SELECT count(*) FROM placements p
+JOIN routes r ON (r.org_id,r.application_id,r.service_id,r.selected_group_id)=(p.org_id,p.application_id,p.service_id,p.group_id)
+WHERE (p.org_id,p.id)=($1,$2)`, postgresID(tx.key.OrganizationID), postgresID(e.Placement)).Scan(&count)
+	return count, databaseError("could not count live routes for the removed slot", err)
+}
+
 func loadApprovedRouteShifts(ctx context.Context, tx pgx.Tx, key ports.StepKey, placement work.ID) ([]DockerRouteShift, error) {
 	rows, err := tx.Query(ctx, `
 SELECT shift.id,shift.selected_group_id,shift.target,shift.agent,shift.route_generation,shift.enrollment_generation,

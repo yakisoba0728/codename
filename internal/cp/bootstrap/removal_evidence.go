@@ -26,8 +26,16 @@ func (s workEvidenceStore) removing(ctx context.Context, tx *postgres.SigningSte
 		return retiredInstance{}, trust.ErrDenied
 	}
 	if len(shifts) == 0 {
-		// approvedRouteSet matched the plan's route count, so an empty set means
-		// the service has no route at all: no edge backend can name the slot.
+		// The approval recorded no route, but a route may have been attached
+		// since: re-read the live routes in this transaction and sign only if
+		// there is still none that could name the slot.
+		live, err := tx.LiveRouteCount(ctx, evidence)
+		if err != nil {
+			return retiredInstance{}, err
+		}
+		if !emptyRouteSetSigns(len(shifts), live) {
+			return retiredInstance{}, trust.ErrDenied
+		}
 		return removed, nil
 	}
 	if err := tx.LockDiscardRoutes(ctx, shifts); err != nil {
@@ -76,4 +84,11 @@ func routesClearOfRemovedSlot(routes postgres.DiscardRouteRecord, step postgres.
 		}
 	}
 	return true
+}
+
+// emptyRouteSetSigns decides whether an empty approved route set may sign: only
+// while the service still has no live route, which closes the gap between
+// approval and signing.
+func emptyRouteSetSigns(approved, live int) bool {
+	return approved == 0 && live == 0
 }

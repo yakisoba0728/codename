@@ -69,3 +69,20 @@ func TestRemovalNeedsTheRouteToDropTheSlot(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyRouteSetSignsOnlyWithoutLiveRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		approved, live int
+		want           bool
+	}{
+		{"no route at approval or now", 0, 0, true},
+		{"route attached after approval", 0, 1, false},
+		{"several routes attached after approval", 0, 3, false},
+		{"approved routes are not an empty set", 1, 0, false},
+	} {
+		if got := emptyRouteSetSigns(tc.approved, tc.live); got != tc.want {
+			t.Errorf("%s: signs %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
