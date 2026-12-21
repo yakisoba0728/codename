@@ -347,8 +347,14 @@ func (e *workEvidence) Attempts(ctx context.Context) (signer.Attempts, error) {
 		return signer.Attempts{Latest: ports.SignedEnvelope(ports.NewWirePayload(raw))}, err
 	}
 	prior, err := e.readHeldRetry(ctx)
-	if err != nil || prior.PriorAttempt == 0 {
-		return signer.Attempts{UnsignedPredecessors: e.evidence.UnsignedPredecessors}, err
+	if err != nil {
+		return signer.Attempts{}, err
+	}
+	if prior.PriorAttempt == 0 {
+		if e.evidence.Lease.Attempt > 1 && !e.evidence.UnsignedPredecessors && e.action != work.ActionRunBuild {
+			return e.rejectedAttempt(ctx)
+		}
+		return signer.Attempts{UnsignedPredecessors: e.evidence.UnsignedPredecessors}, nil
 	}
 	request := ports.HeldRetryAgentRequest{Scope: e.scope, Target: e.evidence.Target, Agent: e.evidence.Agent,
 		Trust: e.node.TrustGeneration, Enrollment: e.node.EnrollmentGeneration, Action: e.action}
