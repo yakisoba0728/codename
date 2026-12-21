@@ -92,6 +92,24 @@ spec:
 2. CP 작업 생성이 볼륨을 싣지 않는다. 실행기의 볼륨 코드(`ensureVolume`·`ValidDockerVolumes`)는 시험 도구(`internal/testkit/docker_advisory.go`)에서만 채워진다.
 3. 실행기에 쓰기 가능한 임시 경로가 없다. DB 프로필은 tmpfs 두 경로가 필요하다. protobuf는 `VolumeMount`·`availability`가 이미 있다. 그러나 tmpfs를 알릴 필드는 없어서 계약 변경이 필요하다(사용자 확인 필요: 서비스 단위 tmpfs 필드를 열지, `DataService` 펼침에만 실행기 프로필을 둘지).
 
+### 추가 확인(2026-12-22)
+
+12-15 이후 #75(와이어)·#79(tmpfs 실행기)·#81(CP 서명)이 합쳐졌다. 위 세 공백의 현재 상태는 다음과 같다. 상태 저장 Docker 서비스는 v0.1 범위다(01-prd F-PLC-009·F-APP-006: Alpha, v0.1, Docker preview).
+
+| 공백 | 상태 | 근거 |
+|---|---|---|
+| 1. 바인더 | 부분 해소 | `bindDockerVolumes`는 `pinned_target_id`가 에이전트 대상과 같고 `availability`가 `singleton`·`stateful`일 때만 `EnsureRevision.volumes`를 받는다(`internal/agent/executor/docker.go`). `availability`는 네 값을 받는다(`validDockerAvailability`). 일반 환경 항목(`settings.environment`)은 여전히 거부한다(`unsupportedDockerSettings`). 비밀은 `secretRef` 파일 경로로 가므로 DataService 펼침에는 필요 없다. |
+| 2. CP 작업 생성 | 코드 해소, 운영 미해소 | worker와 signer가 `readDockerVolumes`(`internal/adapters/postgres/docker_volumes.go`)로 마운트를 읽어 서명 입력에 싣는다(`dockerVolumeInputs`, `internal/cp/bootstrap/work_evidence_secrets.go`). 그러나 이 읽기는 `targets.capabilities['docker-volume-revisions']`가 참일 때만 통과한다. 이 값을 쓰는 비시험 코드가 없고(에이전트 hello는 세션별 `agent_progress_checkpoints` 플래그만 기록한다) 앱 역할에는 `targets` 쓰기 권한이 없다(`db/migrations/0001_init.sql`, signer는 컬럼 SELECT만). 그래서 마운트가 있는 서비스는 모두 `E-WORK-001`로 거부된다. |
+| 3. tmpfs | 부분 해소 | 필드(`WorkloadSettings.tmpfs_paths`), 에이전트 바인더, 실행기 마운트, `docker-workload-tmpfs` 능력은 있다(`internal/agent/executor/docker.go`, `internal/adapters/docker/revision.go`). CP 쪽에는 `tmpfs_paths`를 채우는 코드가 없다. 누가 어떤 경로를 선언하는가(`DataService` 펼침 전용인지 서비스 단위 필드인지)는 여전히 사용자 확인 필요다. |
+
+이 브랜치가 닫은 것: 상태 저장 Docker 서비스의 실행기 단위 보증. 실제 Docker에서 볼륨과 tmpfs를 함께 가진 읽기 전용 루트 워크로드가 선언한 tmpfs 경로만 얻고, 같은 선언의 재적용이 컨테이너를 바꾸지 않음을 통합 시험으로 고정했다(`test/integration/docker/tmpfs_test.go`). 계약(OpenAPI·proto·DDL)은 바꾸지 않았다.
+
+이 브랜치가 닫지 않은 것(계약 또는 DDL 결정이 필요하다):
+
+- `docker-volume-revisions` 능력을 기록할 곳. `targets.capabilities`에 쓸 권한(DDL)을 열지, 마운트 읽기가 세션 플래그를 쓰도록 바꿀지 정해야 한다.
+- CP가 `tmpfs_paths`를 서명하는 정책(위 사용자 확인 필요 항목).
+- 일반 환경 항목. DataService 펼침이 쓰지 않으므로 보류한다.
+
 ## 범위 밖
 
 - 백업·복원·리허설(F-BAK-001·006·008·009). 다음 단위에서 `backupPolicyRef`를 연다.
