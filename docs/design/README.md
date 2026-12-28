@@ -91,7 +91,7 @@ PR #11~#86 가운데 같은 날 병합한 73개다(#13·#24·#61은 닫음). 비
 - **Docker 런타임.**
   - [#94](https://github.com/yakisoba0728/codename/pull/94): tmpfs 통합 시험과 상태 저장 공백 기록.
   - [#97](https://github.com/yakisoba0728/codename/pull/97): 실서비스 코드가 `docker-volume-revisions` 기능을 기록하지 않아 볼륨을 쓰는 서비스가 모두 `E-WORK-001`로 막히던 문제를 고쳤다. 검증된 hello 세션 기준으로 바꿨고, 이관 `0174`가 함께 온다.
-  - [#101](https://github.com/yakisoba0728/codename/pull/101): 복제 배치의 실행 중 축소. 판정은 새로 썼다([docker-scale-down](rulings/docker-scale-down.md)). 축소 뒤 같은 호스트에 같은 리비전으로 다시 증설하는 것은 `E-AGENT-003`으로 안전하게 실패한다(알려진 제약).
+  - [#101](https://github.com/yakisoba0728/codename/pull/101): 복제 배치의 실행 중 축소. 축소 판정 초안은 이 PR에 포함했다. 축소 뒤 같은 호스트에 같은 리비전으로 다시 증설하는 것은 `E-AGENT-003`으로 안전하게 실패한다(알려진 제약).
 - **릴리스와 판정.**
   - [#96](https://github.com/yakisoba0728/codename/pull/96): 태그·야간 릴리스 워크플로(plan → build → sign → tag).
   - [#91](https://github.com/yakisoba0728/codename/pull/91): D-065 로컬 이미지 배포 판정 초안. 구현은 없고 열린 질문 Q-1~Q-7이 있다.
