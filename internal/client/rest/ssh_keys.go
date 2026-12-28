@@ -40,8 +40,7 @@ func verifySSHHost(ctx context.Context, settings SSHOptions, address, fingerprin
 		return ErrSSHHostKey
 	}
 	defer func() { _ = root.Close() }()
-	info, err := root.Stat(".")
-	if err != nil || info.Mode().Perm()&0o022 != 0 || !validate.OwnedByRootOrUser(info) {
+	if !validate.AllowsDirectory(root, validate.IntegrityDir) {
 		return ErrSSHHostKey
 	}
 	name := fmt.Sprintf("ssh-host-%x", sha256.Sum256([]byte(address)))
@@ -72,19 +71,15 @@ func approveSSHHost(ctx context.Context, settings SSHOptions, address, fingerpri
 }
 
 func readHostPin(root *os.Root, name string) (string, error) {
-	info, err := root.Lstat(name)
-	if err != nil {
+	file, _, err := validate.OpenRegular(root, name)
+	if errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	if !privateSSHFile(info) {
-		return "", ErrSSHHostKey
-	}
-	file, err := root.Open(name)
 	if err != nil {
 		return "", ErrSSHHostKey
 	}
 	defer func() { _ = file.Close() }()
-	data, err := readVerifiedSSHFile(file, info, 64)
+	data, err := readVerifiedSSHFile(file, 64)
 	if err != nil {
 		return "", ErrSSHHostKey
 	}
@@ -100,6 +95,11 @@ func storeHostPin(root *os.Root, name, fingerprint string) error {
 		return ErrSSHHostKey
 	}
 	if err != nil {
+		return ErrSSHHostKey
+	}
+	if !validate.AllowsFile(file, validate.PrivateFile) {
+		_ = file.Close()
+		_ = root.Remove(name)
 		return ErrSSHHostKey
 	}
 	_, writeErr := io.WriteString(file, fingerprint+"\n")
@@ -121,16 +121,12 @@ func sshIdentity(path string) (ssh.Signer, error) {
 	}
 	defer func() { _ = root.Close() }()
 	name := filepath.Base(path)
-	info, err := root.Lstat(name)
-	if err != nil || !privateSSHFile(info) {
-		return nil, ErrSSHOptions
-	}
-	file, err := root.Open(name)
+	file, _, err := validate.OpenRegular(root, name)
 	if err != nil {
 		return nil, ErrSSHOptions
 	}
 	defer func() { _ = file.Close() }()
-	data, err := readVerifiedSSHFile(file, info, 64<<10)
+	data, err := readVerifiedSSHFile(file, 64<<10)
 	defer clear(data)
 	if err != nil {
 		return nil, ErrSSHOptions
@@ -142,13 +138,8 @@ func sshIdentity(path string) (ssh.Signer, error) {
 	return signer, nil
 }
 
-func privateSSHFile(info os.FileInfo) bool {
-	return info.Mode().IsRegular() && info.Mode().Perm()&0o077 == 0 && validate.OwnedByRootOrUser(info)
-}
-
-func readVerifiedSSHFile(file *os.File, before os.FileInfo, limit int64) ([]byte, error) {
-	info, err := file.Stat()
-	if err != nil || !privateSSHFile(info) || !os.SameFile(before, info) {
+func readVerifiedSSHFile(file *os.File, limit int64) ([]byte, error) {
+	if !validate.AllowsFile(file, validate.PrivateFile) {
 		return nil, ErrSSHOptions
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))

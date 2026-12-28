@@ -13,6 +13,7 @@ import (
 	"github.com/codename-dev/codename/internal/client/cli"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
+	"github.com/codename-dev/codename/internal/platform/validate"
 )
 
 func TestLoginAliasStoresSessionWithoutDisclosingCredentials(t *testing.T) {
@@ -116,9 +117,15 @@ func TestTokenCreateUsesPrivateFiles(t *testing.T) {
 	if !strings.Contains(got.out, appID) || strings.Contains(got.out+got.errout, token) || strings.Contains(got.out+got.errout, proof) {
 		t.Errorf("unsafe token result: %+v", got)
 	}
-	info, err := os.Stat(credentialPath)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("invalid credential file: %+v, %v", info, err)
+	credential, err := os.Open(credentialPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !validate.AllowsFile(credential, validate.UserConfigFile) {
+		t.Error("credential file is not private to its owner")
+	}
+	if err := credential.Close(); err != nil {
+		t.Fatal(err)
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {

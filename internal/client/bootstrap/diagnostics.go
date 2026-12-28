@@ -289,6 +289,11 @@ func (r diagnosticReport) write(out io.Writer, opts diagnosticOptions) error {
 	if err != nil {
 		return err
 	}
+	if !validate.AllowsFile(file, validate.PrivateFile) {
+		_ = file.Close()
+		_ = os.Remove(opts.file)
+		return os.ErrPermission
+	}
 	if err := errors.Join(json.NewEncoder(file).Encode(r), file.Close()); err != nil {
 		_ = os.Remove(opts.file)
 		return err

@@ -46,8 +46,7 @@ func Origin(raw string) (string, error) {
 	}
 	switch server.Scheme {
 	case "unix":
-		if server.Host != "" || !filepath.IsAbs(server.Path) || server.Path == "/" ||
-			filepath.Clean(server.Path) != server.Path || strings.ContainsRune(server.Path, 0) {
+		if server.Host != "" || socketPath(server.Path) == "" {
 			return "", ErrOrigin
 		}
 		server.RawPath = ""
@@ -61,6 +60,30 @@ func Origin(raw string) (string, error) {
 	default:
 		return "", ErrOrigin
 	}
+}
+
+// socketPath maps a local unix URL to a native socket address. On Windows
+// require an absolute drive path (unix:///C:/...); never accept a UNC host.
+func socketPath(path string) string {
+	if strings.ContainsRune(path, 0) || !strings.HasPrefix(path, "/") {
+		return ""
+	}
+	if filepath.Separator == '\\' {
+		path = path[1:]
+		if len(path) <= 3 || path[1:3] != ":/" || strings.ContainsAny(path[2:], "\\:") ||
+			!isDriveLetter(path[0]) {
+			return ""
+		}
+	}
+	native := filepath.FromSlash(path)
+	if path == "/" || !filepath.IsAbs(native) || filepath.Clean(native) != native {
+		return ""
+	}
+	return native
+}
+
+func isDriveLetter(c byte) bool {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
 }
 
 func httpsOrigin(server *url.URL) (string, error) {
@@ -126,7 +149,10 @@ func newTransport(dest *url.URL, ca []byte, forward func(context.Context, string
 		if ca != nil {
 			return nil, ErrCA
 		}
-		socket := dest.Path
+		socket := socketPath(dest.Path)
+		if socket == "" {
+			return nil, ErrOrigin
+		}
 		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
 		}

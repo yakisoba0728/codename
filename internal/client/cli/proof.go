@@ -37,21 +37,19 @@ func privateInput(cmd *cobra.Command, flag string, limit int64) (string, error) 
 	}
 	defer func() { _ = root.Close() }()
 	name := filepath.Base(path)
-	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || !validate.OwnedByRootOrUser(info) {
-		return "", invalid
-	}
-	file, err := root.Open(name)
+	file, opened, err := validate.OpenRegular(root, name)
 	if err != nil {
 		return "", invalid
 	}
-	defer func() { _ = file.Close() }()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) || opened.Mode().Perm()&0o077 != 0 {
+	if !validate.AllowsFile(file, validate.PrivateFile) {
+		_ = file.Close()
 		return "", invalid
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	defer clear(data)
+	if file.Close() != nil {
+		return "", invalid
+	}
 	value := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
 	if err != nil || int64(len(data)) > limit {
 		return "", invalid
@@ -97,7 +95,12 @@ func newSecretOutput(cmd *cobra.Command, flag string) (*secretOutput, error) {
 		_ = root.Close()
 		return nil, issue(errcode.PLATFORM001, "credential-output", "")
 	}
-	return &secretOutput{file: file, root: root, name: name, identity: info}, nil
+	output := &secretOutput{file: file, root: root, name: name, identity: info}
+	if !validate.AllowsFile(file, validate.PrivateFile) {
+		output.close()
+		return nil, invalidOption(flag)
+	}
+	return output, nil
 }
 
 func (output *secretOutput) write(value string) error {

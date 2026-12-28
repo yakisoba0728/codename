@@ -206,7 +206,11 @@ func TestUnixSocketUsesBootstrapOrigin(t *testing.T) {
 	server.Listener = listener
 	server.Start()
 	defer server.Close()
-	client, closeIdle, err := New(Options{Server: "unix://" + socket})
+	address := filepath.ToSlash(socket)
+	if !strings.HasPrefix(address, "/") {
+		address = "/" + address
+	}
+	client, closeIdle, err := New(Options{Server: "unix://" + address})
 	if err != nil {
 		t.Fatal(err)
 	}

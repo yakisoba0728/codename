@@ -124,7 +124,7 @@ func readSigningPublicKey(file string) (string, error) {
 		return "", invalid
 	}
 	defer func() { _ = raw.Close() }()
-	if info.Size() != ed25519.PublicKeySize || info.Mode().Perm()&0o022 != 0 || !validate.OwnedByRootOrUser(info) {
+	if info.Size() != ed25519.PublicKeySize || !validate.AllowsFile(raw, validate.IntegrityFile) {
 		return "", invalid
 	}
 	var key [ed25519.PublicKeySize]byte

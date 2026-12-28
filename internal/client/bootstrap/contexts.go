@@ -164,8 +164,7 @@ func (store *contextStore) open() (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := root.Stat(".")
-	if err != nil || !owned(info) || info.Mode().Perm()&0o022 != 0 {
+	if !validate.AllowsDirectory(root, validate.UserConfigDir) {
 		_ = root.Close()
 		return nil, errContext
 	}
@@ -231,7 +230,7 @@ func readFile(root *os.Root, name string, limit int64, mode os.FileMode) ([]byte
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, os.ErrNotExist
 	}
-	if err != nil || !fileAllowed(info, mode, limit) {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
 		return nil, errContext
 	}
 	file, err := root.OpenFile(name, readFlags, 0)
@@ -239,8 +238,12 @@ func readFile(root *os.Root, name string, limit int64, mode os.FileMode) ([]byte
 		return nil, errContext
 	}
 	defer func() { _ = file.Close() }()
+	access := validate.IntegrityFile
+	if mode == 0o600 {
+		access = validate.UserConfigFile
+	}
 	opened, err := file.Stat()
-	if err != nil || !fileAllowed(opened, mode, limit) || !os.SameFile(info, opened) {
+	if err != nil || opened.Size() > limit || !os.SameFile(info, opened) || !validate.AllowsFile(file, access) {
 		return nil, errContext
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
@@ -248,16 +251,6 @@ func readFile(root *os.Root, name string, limit int64, mode os.FileMode) ([]byte
 		return nil, errContext
 	}
 	return data, nil
-}
-
-func fileAllowed(info os.FileInfo, mode os.FileMode, limit int64) bool {
-	if !info.Mode().IsRegular() || info.Size() > limit {
-		return false
-	}
-	if mode == 0o600 {
-		return info.Mode() == mode && owned(info)
-	}
-	return info.Mode().Perm()&0o022 == 0 && trustedCA(info)
 }
 
 func writeContexts(ctx context.Context, root *os.Root, data []byte) error {
@@ -273,6 +266,9 @@ func writePrivate(ctx context.Context, root *os.Root, data []byte, publish func(
 	}
 	defer func() { _ = root.Remove(name) }()
 	writeErr := file.Chmod(0o600)
+	if writeErr == nil && !validate.AllowsFile(file, validate.UserConfigFile) {
+		writeErr = errContext
+	}
 	if writeErr == nil {
 		_, writeErr = file.Write(data)
 	}
