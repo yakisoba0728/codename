@@ -130,6 +130,9 @@ func (lab *scaleWorker) connect(t *testing.T, target work.TargetRef) {
 	_, err = lab.admin.Exec(lab.ctx, `INSERT INTO codename.agent_certificates (org_id,agent_id,serial,trust_generation,enrollment_generation,certificate_chain_der,issued_at,expires_at,activated_at)
 VALUES ($1,$2,$3,1,1,$4,$5,$6,now())`, lab.orgID(), target.AgentID, certs[0].SerialNumber.Bytes(), issued.ChainDER, certs[0].NotBefore, certs[0].NotAfter)
 	require(t, err)
+	if target.Kind == work.RuntimeKubernetes {
+		lab.replaceInventoryCertificate(t, target, certs[0].SerialNumber.Bytes())
+	}
 	_, err = lab.admin.Exec(lab.ctx, `INSERT INTO codename.agent_sealing_keys(org_id,agent_id,enrollment_generation,key_id,public_key)
 SELECT org_id,id,enrollment_generation,sha256(delivery_public_key),delivery_public_key FROM codename.agents WHERE id=$1`, target.AgentID)
 	require(t, err)
@@ -137,6 +140,28 @@ SELECT org_id,id,enrollment_generation,sha256(delivery_public_key),delivery_publ
 (org_id,agent_id,enrollment_generation,trust_generation,journal_instance,counter,journal_digest,active_session_id,observed_at,docker_workload_capable,kubernetes_replicas_capable,docker_workload_lease_until)
 VALUES ($1,$2,1,1,$3,1,sha256('scale-journal'::bytea),$4,now(),$5,$6,now()+interval '5 minutes')`, lab.orgID(), target.AgentID, newFixtureID(t), node.session, target.Kind == work.RuntimeDocker, target.Kind == work.RuntimeKubernetes)
 	require(t, err)
+}
+
+// The API fixture seeds the inventory with a placeholder chain. Its SQL
+// timestamp can sort after the live certificate's whole-second NotBefore.
+// Retire that one placeholder and keep the synthetic inventory bound to the
+// connector the worker will actually use, independent of issuance order.
+func (lab *scaleWorker) replaceInventoryCertificate(t *testing.T, target work.TargetRef, serial []byte) {
+	t.Helper()
+	tag, err := lab.admin.Exec(lab.ctx, `WITH retired AS (
+    UPDATE codename.agent_certificates SET revoked_at=now()
+    WHERE org_id=$1 AND agent_id=$2 AND serial='k-cert'::bytea
+      AND certificate_chain_der='k-chain'::bytea AND revoked_at IS NULL
+    RETURNING org_id,agent_id,serial
+)
+UPDATE codename.kubernetes_node_inventory AS i SET certificate_serial=$4
+FROM retired AS r
+WHERE (i.org_id,i.agent_id,i.certificate_serial)=(r.org_id,r.agent_id,r.serial) AND i.target_id=$3`,
+		lab.orgID(), target.AgentID, target.TargetID, serial)
+	require(t, err)
+	if tag.RowsAffected() != 1 {
+		t.Fatal("expected to replace exactly one connector inventory certificate")
+	}
 }
 
 func (lab *scaleWorker) connectorSupport(t *testing.T, enabled bool) {
