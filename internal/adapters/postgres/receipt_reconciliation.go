@@ -156,7 +156,14 @@ WHERE (parent.org_id,parent.id)=($1,$2) AND parent.phase='Held' AND parent.reaso
 		if err != nil || !confirmed {
 			return databaseError("could not confirm the held work", err)
 		}
-		return settleStep(ctx, q, key, sqlgen.OperationPhasePrepare, "")
+		if err := settleStep(ctx, q, key, sqlgen.OperationPhasePrepare, ""); err != nil {
+			return err
+		}
+		// A held operation consumes any outstanding notices. Resume the
+		// logical Prepare in this transaction, even after a long outage.
+		// Apply's notice 1 opens the first logical step (zero).
+		logical, _ := dockerSigningGroup(key.Step)
+		return store.publishRolloutStep(ctx, tx, key, max(1, logical))
 	})
 }
 

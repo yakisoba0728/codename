@@ -62,12 +62,6 @@ func newHeldDeliveryFixture(t *testing.T, digest string) *heldDeliveryFixture {
 	payload := sha256.Sum256([]byte("runtime storage ciphertext fixture"))
 	f.version = newFixtureID(t)
 	seedDockerRuntimeSecret(t, ctx, admin, org, source, f.binding, f.version, f.seal, public, payload)
-	f.input = func(source postgres.DockerStep) ([]byte, work.Digest, error) {
-		raw, err := agentwire.EncodeDockerSecretDelivery(source.Target, f.binding.Ref, agentwire.BuildDeliveryInput{
-			Secret: f.binding.Secret, Version: f.binding.Ref.Version, KeyID: f.seal, Sealed: []byte("sealed for a held delivery"),
-		})
-		return raw, sha256.Sum256(raw), err
-	}
 	f.delivery = ensure
 	f.delivery.Step, _ = work.DockerSecretStep(ensure.Step, 0)
 	return f.hold(t)
@@ -118,21 +112,56 @@ VALUES ($1,$2,1,$3,$4)`, org, agent, seal[:], public[:])
 	f := &heldDeliveryFixture{api: dsns["api"], ctx: ctx, admin: admin, worker: worker, signer: signer, install: installation, ensure: ensure,
 		purpose: "registry-pull", seal: seal,
 		binding: postgres.DockerSecretBinding{Secret: secret, Ref: work.RuntimeSecret{Key: "REGISTRY_PULL", Version: version}}}
-	f.input = func(source postgres.DockerStep) ([]byte, work.Digest, error) {
-		raw, err := agentwire.EncodeDockerSecretDelivery(source.Target, f.binding.Ref, agentwire.BuildDeliveryInput{
-			Secret: secret, Version: version, KeyID: seal, Sealed: []byte("sealed for a held pull delivery"),
-		})
-		return raw, sha256.Sum256(raw), err
-	}
 	f.delivery = ensure
 	f.delivery.Step = deliveryStep
 	return f.hold(t)
+}
+
+// The product work digest excludes the sealed bytes and key ID. A rotation
+// must be caught by the retry binding, not a hash over the sealed input.
+func (f *heldDeliveryFixture) deliveryInput(step work.StepNumber) func(postgres.DockerStep) ([]byte, work.Digest, error) {
+	return func(source postgres.DockerStep) ([]byte, work.Digest, error) {
+		raw, err := f.encodeDelivery(step, source)
+		if err != nil {
+			return nil, work.Digest{}, err
+		}
+		input, err := agentwire.DecodeSignerInput(raw)
+		if err != nil {
+			return nil, work.Digest{}, err
+		}
+		envelope, err := agentwire.PrepareSignerEnvelope(agentwire.SignerEnvelope{
+			WorkAuthorization: agentwire.WorkAuthorization{WorkAttempt: agentwire.WorkAttempt{
+				OperationID: work.ID(f.delivery.OperationID), AgentID: source.Agent, TargetID: source.Target,
+				Step: step, ResourceGeneration: work.Generation(source.Generation),
+			}, InputDigest: input.Digest},
+			InstallationID: f.install, OrganizationID: f.delivery.OrganizationID, ProjectID: source.Project, EnvironmentID: source.Environment,
+			ResourceID: source.Resource, Role: work.RoleWorkload, Scope: work.ScopeEnvironment, Input: input,
+		})
+		return raw, envelope.WorkDigest, err
+	}
+}
+
+func (f *heldDeliveryFixture) encodeDelivery(step work.StepNumber, source postgres.DockerStep) ([]byte, error) {
+	input := agentwire.BuildDeliveryInput{
+		Secret: f.binding.Secret, Version: f.binding.Ref.Version, KeyID: source.PullKey, Sealed: []byte("sealed for a held delivery"),
+	}
+	if f.purpose == work.RuntimeSecretPurpose {
+		return agentwire.EncodeDockerSecretDelivery(source.Target, f.binding.Ref, input)
+	}
+	image, err := agentwire.PullImageDigest(source.Repository, source.ImageDigest, source.PullVersion)
+	if err != nil {
+		return nil, err
+	}
+	logical, _, _ := work.DockerPullStep(step)
+	_, ensure := work.DockerPullSteps(logical, work.DockerPullRetry(step))
+	return agentwire.EncodeImagePullDelivery(ensure, image, input)
 }
 
 // hold signs the delivery in f.delivery and holds it: its envelope expired
 // without an acknowledgement.
 func (f *heldDeliveryFixture) hold(t *testing.T) *heldDeliveryFixture {
 	t.Helper()
+	f.input = f.deliveryInput(f.delivery.Step)
 	org := f.ensure.OrganizationID
 	_, err := f.worker.PrepareDockerStep(f.ctx, f.delivery, f.input)
 	require(t, err)
@@ -163,13 +192,18 @@ func (f *heldDeliveryFixture) receipt(t *testing.T, session string) {
 	_, err := f.admin.Exec(f.ctx, `DELETE FROM codename.work_receipts WHERE (org_id,operation_id,step_no)=($1,$2,$3)`,
 		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step)
 	require(t, err)
-	_, err = f.admin.Exec(f.ctx, `INSERT INTO codename.work_receipts
+	f.recordReceipt(t, session, "Accepted", 1)
+}
+
+func (f *heldDeliveryFixture) recordReceipt(t *testing.T, session, phase string, counter int) {
+	t.Helper()
+	_, err := f.admin.Exec(f.ctx, `INSERT INTO codename.work_receipts
     (org_id,operation_id,step_no,work_digest,sequence_no,attempt,agent_id,target_id,phase,observed_generation,report_counter,
     report_content_digest,report_digest,report_signing_bytes,report_key_id,report_signature)
-SELECT org_id,operation_id,step_no,work_digest,sequence_no,attempt,agent_id,target_id,'Accepted',0,1,
+SELECT org_id,operation_id,step_no,work_digest,sequence_no,attempt,agent_id,target_id,$5,0,$6,
     sha256(convert_to($4,'UTF8')),sha256(convert_to($4,'UTF8')),convert_to($4,'UTF8'),'fixture',decode(repeat('00',64),'hex')
 FROM codename.step_signing_intents WHERE (org_id,operation_id,step_no)=($1,$2,$3)`,
-		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step, "session "+session)
+		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step, phase+" session "+session, phase, counter)
 	require(t, err)
 }
 
@@ -204,7 +238,7 @@ func TestDockerRuntimeSecretEndedSessionReceiptLeavesHold(t *testing.T) {
 	}
 	next := f.delivery
 	next.Step, _ = work.NextDockerSecretStep(f.delivery.Step)
-	fence, err := f.worker.PrepareDockerStep(f.ctx, next, f.input)
+	fence, err := f.worker.PrepareDockerStep(f.ctx, next, f.deliveryInput(next.Step))
 	require(t, err)
 	if fence.Attempt != 1 {
 		t.Fatalf("다음 라운드가 새 단계 키의 첫 시도가 아닙니다: %+v", fence)
@@ -362,7 +396,16 @@ JOIN codename.organizations o ON o.id=op.org_id WHERE (op.org_id,op.id)=($1,$2)`
 // skipped or rolled back, never retried.
 func TestDockerRuntimeSecretHeldRetryReview(t *testing.T) {
 	const digest = "7272727272727272727272727272727272727272727272727272727272727272"
-	f := newHeldDeliveryFixture(t, digest)
+	newHeldDeliveryFixture(t, digest).checkRetryReview(t)
+}
+
+func TestDockerRegistryPullHeldRetryReview(t *testing.T) {
+	const digest = "7777777777777777777777777777777777777777777777777777777777777777"
+	newHeldPullFixture(t, digest).checkRetryReview(t)
+}
+
+func (f *heldDeliveryFixture) checkRetryReview(t *testing.T) {
+	t.Helper()
 	expectCode(t, f.reviewRetry(t, deploy.Retry), errcode.REQ006) // no receipt: nothing shows the delivery was taken
 	f.receipt(t, "00000000-0000-4000-8000-0000000000e1")
 	expectCode(t, f.reviewRetry(t, deploy.Retry), errcode.REQ006) // ended session: the next round continues instead
@@ -370,6 +413,12 @@ func TestDockerRuntimeSecretHeldRetryReview(t *testing.T) {
 	if err := f.reviewRetry(t, deploy.Retry); err != nil {
 		p, _ := errcode.ToProblem(err, "00000000-0000-4000-8000-000000000001")
 		t.Fatalf("%s", p.Detail)
+	}
+	f.recordReceipt(t, f.currentSession(t), "ResultUnknown", 2)
+	require(t, f.reviewRetry(t, deploy.Retry))
+	require(t, f.worker.ReconcileHeldReceipts(f.ctx, f.scope))
+	if operationPhase(t, f.ctx, f.admin, f.delivery) != "Held" || f.intents(t) != 1 {
+		t.Fatal("current-session ResultUnknown advanced without an applied human release")
 	}
 	_, err := f.admin.Exec(f.ctx, `UPDATE codename.secret_versions SET revoked_at=now() WHERE id=$1`, f.binding.Ref.Version)
 	require(t, err)
@@ -492,6 +541,8 @@ func TestDockerRegistryPullHeldRetryReissuesTheSameStepKey(t *testing.T) {
 	const digest = "7676767676767676767676767676767676767676767676767676767676767676"
 	f := newHeldPullFixture(t, digest)
 	f.receipt(t, f.currentSession(t))
+	f.recordReceipt(t, f.currentSession(t), "ResultUnknown", 2)
+	require(t, f.reviewRetry(t, deploy.Retry))
 	f.applyRetry(t, f.binding.Secret, f.binding.Ref.Version, f.seal)
 	second, err := f.worker.PrepareDockerStep(f.ctx, f.delivery, f.input)
 	require(t, err)
@@ -500,10 +551,19 @@ func TestDockerRegistryPullHeldRetryReissuesTheSameStepKey(t *testing.T) {
 	}
 	var same bool
 	require(t, f.admin.QueryRow(f.ctx, `SELECT count(*)=2 AND count(DISTINCT resource_fence)=1 AND count(DISTINCT delivery_key_id)=1
-    AND count(DISTINCT delivery_secret_version_id)=1 AND bool_and(delivery_purpose='registry-pull') AND bool_and(authorized_action='DeliverSecret')
+    AND count(DISTINCT delivery_secret_version_id)=1 AND count(DISTINCT work_digest)=1
+    AND bool_and(delivery_purpose='registry-pull') AND bool_and(authorized_action='DeliverSecret')
 FROM codename.step_signing_intents WHERE (org_id,operation_id,step_no)=($1,$2,$3)`,
 		f.delivery.OrganizationID, f.delivery.OperationID, f.delivery.Step).Scan(&same))
 	if !same {
 		t.Fatal("풀 전달의 재시도 의도가 펜스·봉인 키·시크릿 버전·용도를 보존하지 않았습니다")
+	}
+	require(t, f.signer.InSigningStep(f.ctx, f.install, f.delivery, func(tx *postgres.SigningStepTx) error {
+		return tx.StoreSignature(f.ctx, 2, "fixture", make([]byte, 64))
+	}))
+	stage, _, err := f.worker.ImagePullStages(f.ctx, f.ensure, f.delivery.Step, f.ensure.Step)
+	require(t, err)
+	if stage.Attempt != 2 || stage.RetryApproved || stage.Phase != "pending" || len(stage.Accepted.SigningBytes) != 0 {
+		t.Fatal("a release or receipt was carried over to the next pull attempt")
 	}
 }

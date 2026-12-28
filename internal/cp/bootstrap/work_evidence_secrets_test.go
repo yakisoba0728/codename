@@ -56,8 +56,8 @@ func TestSignerRequiresRuntimeSecretReceiptForExactDeployStep(t *testing.T) {
 			key.Step, key.OperationID = tc.step, tc.operation
 			proof := makeRuntimeSecretReceipt(t, installation, evidence, key, tc.session, raw, private, false)
 			accepted := makeRuntimeSecretReceipt(t, installation, evidence, key, tc.accepted, raw, private, true)
-			stage := postgres.DockerSecretStage{Step: tc.step, Seal: node.SealID, Accepted: accepted,
-				ImagePullStage: postgres.ImagePullStage{Proof: proof, Phase: "Completed", Session: session, Fresh: true}}
+			stage := postgres.DockerSecretStage{Step: tc.step, Seal: node.SealID,
+				ImagePullStage: postgres.ImagePullStage{Accepted: accepted, Proof: proof, Phase: "Completed", Session: session, Fresh: true}}
 			if ok := store.matchesRuntimeDelivery(evidence, node, stage, 0, secret); ok != tc.ok {
 				t.Fatalf("전달 영수증 승인=%v, 기대=%v", ok, tc.ok)
 			}

@@ -40,7 +40,7 @@ def tests(*names):
 
 # Whole-stack user journeys (test/e2e/README.md). The release smoke runs TestE2E05 as e2e-traffic.
 JOURNEYS = ("TestE2E02", "TestE2E03", "TestE2E06", "TestE2E08DockerPostgresRestore", "TestE2E09", "TestE2E10",
-            "TestE2E14", "TestE2E15", "TestE2E23", "TestE2E25DisablesStartedAIDeployment")
+            "TestE2E14", "TestE2E15", "TestE2E15DefaultWorkloadLogs", "TestE2E23", "TestE2E25DisablesStartedAIDeployment")
 
 # One entry per group of tests. A test belongs to exactly one suite.
 SUITES = {

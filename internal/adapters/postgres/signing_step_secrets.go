@@ -29,6 +29,27 @@ func dockerSigningGroup(step work.StepNumber) (work.StepNumber, bool) {
 	return logical, runtimeDelivery || pull
 }
 
+// MatchesPriorDelivery binds a journal or ended-session proof to the signed
+// predecessor of this proposal, including the enrollment and resource fence.
+func (tx *SigningStepTx) MatchesPriorDelivery(ctx context.Context, e ManagedStepEvidence, step work.StepNumber, attempt uint32) (bool, error) {
+	var matched bool
+	err := tx.tx.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT FROM step_signing_intents prior
+    JOIN signed_envelopes USING (org_id,operation_id,step_no,sequence_no)
+    JOIN step_signing_intents proposed ON
+        (proposed.org_id,proposed.operation_id,proposed.target_id,proposed.agent_id,proposed.enrollment_generation,proposed.trust_generation,
+         proposed.resource_id,proposed.resource_generation,proposed.delivery_secret_id,proposed.delivery_secret_version_id,proposed.delivery_purpose)
+      = (prior.org_id,prior.operation_id,prior.target_id,prior.agent_id,prior.enrollment_generation,prior.trust_generation,
+         prior.resource_id,prior.resource_generation,prior.delivery_secret_id,prior.delivery_secret_version_id,prior.delivery_purpose)
+    WHERE (proposed.org_id,proposed.operation_id,proposed.step_no,proposed.attempt)=($1,$2,$3,$4)
+      AND (prior.step_no,prior.attempt)=($5,$6) AND prior.resource_fence<proposed.resource_fence
+      AND prior.role='workload' AND prior.authorized_action='DeliverSecret'
+)`, postgresID(tx.key.OrganizationID), postgresID(work.ID(tx.key.OperationID)), signedStepNumber(uint32(tx.key.Step)),
+		signedStepNumber(e.Lease.Attempt), signedStepNumber(uint32(step)), signedStepNumber(attempt)).Scan(&matched)
+	return matched, databaseError("could not match the previous session-bound delivery", err)
+}
+
 func (tx *SigningStepTx) MatchesRuntimeSecretIntent(ctx context.Context, e ManagedStepEvidence, binding DockerSecretBinding, key work.Digest) (bool, error) {
 	var matched bool
 	err := tx.tx.QueryRow(ctx, `

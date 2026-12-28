@@ -109,9 +109,9 @@ func TestRuntimeDeliveryDecisions(t *testing.T) {
 		t.Fatal("전달 단계를 배정할 수 없습니다")
 	}
 	stage := func(phase string, attempt uint32, expired bool) postgres.DockerSecretStage {
-		s := postgres.DockerSecretStage{Step: first, Attempt: attempt}
-		s.Phase, s.Expired = phase, expired
-		return s
+		return postgres.DockerSecretStage{Step: first, ImagePullStage: postgres.ImagePullStage{
+			Attempt: attempt, Phase: phase, Expired: expired,
+		}}
 	}
 	for _, tc := range []struct {
 		name     string
@@ -164,15 +164,14 @@ func TestSupersededRuntimeDeliveryContinuesWithNextRound(t *testing.T) {
 	next, _ := work.NextDockerSecretStep(first)
 	ended, current := work.ID{1}, work.ID{2}
 	pending := func(unaccepted, expired bool, accepted postgres.RestartReceipt) postgres.DockerSecretStage {
-		s := postgres.DockerSecretStage{Step: first, Attempt: 1, Accepted: accepted, Unaccepted: unaccepted}
-		s.Phase, s.Expired, s.Session = "pending", expired, current
-		return s
+		return postgres.DockerSecretStage{Step: first, ImagePullStage: postgres.ImagePullStage{
+			Attempt: 1, Phase: "pending", Accepted: accepted, Unaccepted: unaccepted, Expired: expired, Session: current,
+		}}
 	}
 	unknown := func(proof postgres.RestartReceipt) postgres.DockerSecretStage {
-		s := postgres.DockerSecretStage{Step: first, Attempt: 1}
-		s.Phase, s.Session = "ResultUnknown", current
-		s.Proof.SigningBytes, s.Proof.Signature = proof.SigningBytes, proof.Signature
-		return s
+		return postgres.DockerSecretStage{Step: first, ImagePullStage: postgres.ImagePullStage{
+			Attempt: 1, Phase: "ResultUnknown", Session: current, Proof: proof,
+		}}
 	}
 	oldAccepted := sessionReceipt(t, private, false, ended)
 	replayed := sessionReceipt(t, private, false, current)
@@ -197,7 +196,7 @@ func TestSupersededRuntimeDeliveryContinuesWithNextRound(t *testing.T) {
 		}
 		var key [32]byte
 		copy(key[:], public)
-		if got := signerConfirmsSuperseded(tc.stage, key); got != tc.superseded {
+		if got := signerConfirmsSuperseded(tc.stage.ImagePullStage, key); got != tc.superseded {
 			t.Errorf("%s: 서명자 확인 %v, 기대 %v", tc.name, got, tc.superseded)
 		}
 	}
@@ -205,7 +204,7 @@ func TestSupersededRuntimeDeliveryContinuesWithNextRound(t *testing.T) {
 	forged.Signature = make([]byte, ed25519.SignatureSize)
 	var key [32]byte
 	copy(key[:], public)
-	if signerConfirmsSuperseded(pending(false, true, forged), key) {
+	if signerConfirmsSuperseded(pending(false, true, forged).ImagePullStage, key) {
 		t.Error("서명자가 검증되지 않은 영수증의 세션으로 전달을 확정했습니다")
 	}
 }
@@ -224,15 +223,14 @@ func TestApprovedDeliveryRetryReissuesTheSameStepKey(t *testing.T) {
 	next, _ := work.NextDockerSecretStep(first)
 	ended, current := work.ID{1}, work.ID{2}
 	pending := func(approved, unaccepted bool, accepted postgres.RestartReceipt) postgres.DockerSecretStage {
-		s := postgres.DockerSecretStage{Step: first, Attempt: 1, Accepted: accepted, Unaccepted: unaccepted, RetryApproved: approved}
-		s.Phase, s.Expired, s.Session = "pending", true, current
-		return s
+		return postgres.DockerSecretStage{Step: first, ImagePullStage: postgres.ImagePullStage{
+			Attempt: 1, Phase: "pending", Accepted: accepted, Unaccepted: unaccepted, Expired: true, Session: current, RetryApproved: approved,
+		}}
 	}
 	unknown := func(approved bool, proof postgres.RestartReceipt) postgres.DockerSecretStage {
-		s := postgres.DockerSecretStage{Step: first, Attempt: 1, RetryApproved: approved}
-		s.Phase, s.Session = "ResultUnknown", current
-		s.Proof.SigningBytes, s.Proof.Signature = proof.SigningBytes, proof.Signature
-		return s
+		return postgres.DockerSecretStage{Step: first, ImagePullStage: postgres.ImagePullStage{
+			Attempt: 1, Phase: "ResultUnknown", Session: current, Proof: proof, RetryApproved: approved,
+		}}
 	}
 	liveAccepted := sessionReceipt(t, private, false, current)
 	for _, tc := range []struct {
@@ -253,31 +251,56 @@ func TestApprovedDeliveryRetryReissuesTheSameStepKey(t *testing.T) {
 		if decision != tc.decision || step != tc.step {
 			t.Errorf("%s: 결정 %d 단계 %d, 기대 %d 단계 %d", tc.name, decision, step, tc.decision, tc.step)
 		}
-		if got := signerAllowsDeliveryRetry(tc.stage, key); got != tc.allowed {
+		if got := signerAllowsDeliveryRetry(tc.stage.ImagePullStage, key); got != tc.allowed {
 			t.Errorf("%s: 서명자 재시도 후보 %v, 기대 %v", tc.name, got, tc.allowed)
 		}
 	}
 	forged := liveAccepted
 	forged.Signature = make([]byte, ed25519.SignatureSize)
-	if signerAllowsDeliveryRetry(pending(true, false, forged), key) {
+	if signerAllowsDeliveryRetry(pending(true, false, forged).ImagePullStage, key) {
 		t.Error("서명자가 검증되지 않은 영수증으로 재시도를 허용했습니다")
 	}
-	done := postgres.DockerSecretStage{Step: first, Attempt: 1, RetryApproved: true}
-	done.Phase, done.Session = "Completed", current
-	if signerAllowsDeliveryRetry(done, key) || approvedDeliveryRetry(done) {
+	done := postgres.DockerSecretStage{Step: first, ImagePullStage: postgres.ImagePullStage{
+		Attempt: 1, RetryApproved: true, Phase: "Completed", Session: current,
+	}}
+	if signerAllowsDeliveryRetry(done.ImagePullStage, key) || approvedDeliveryRetry(done) {
 		t.Error("완료된 전달에 재시도를 허용했습니다")
+	}
+}
+
+func TestDeliveryRetryRequiresTheSignedAttempt(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := work.ID{1}
+	valid := postgres.ImagePullStage{Attempt: 1, Phase: "pending", Session: session,
+		Accepted: sessionReceipt(t, private, false, session)}
+	otherAttempt, otherWork, otherPhase := valid, valid, valid
+	otherAttempt.Attempt++
+	otherWork.WorkDigest[0] = 1
+	otherPhase.Accepted = sessionReceipt(t, private, true, session)
+	for name, stage := range map[string]postgres.ImagePullStage{
+		"attempt": otherAttempt, "work": otherWork, "phase": otherPhase,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if signerAllowsDeliveryRetry(stage, [32]byte(public)) {
+				t.Error("an unrelated receipt authorized a new attempt")
+			}
+			stage.Session = work.ID{2}
+			if signerConfirmsSuperseded(stage, [32]byte(public)) {
+				t.Error("an unrelated receipt authorized a new delivery")
+			}
+		})
 	}
 }
 
 // N3 R-3/R-8: a failed recheck of the sealing key or secret version ends a
 // rejected delivery as Failed, and returns a released retry to the hold.
 func TestFailedDeliveryRecheckSettlement(t *testing.T) {
-	rejected := postgres.DockerSecretStage{Attempt: 1}
-	rejected.Phase = "Rejected"
-	retry := postgres.DockerSecretStage{Attempt: 1, RetryApproved: true}
-	retry.Phase = "ResultUnknown"
-	plain := postgres.DockerSecretStage{Attempt: 1}
-	plain.Phase = "pending"
+	rejected := postgres.DockerSecretStage{ImagePullStage: postgres.ImagePullStage{Attempt: 1, Phase: "Rejected"}}
+	retry := postgres.DockerSecretStage{ImagePullStage: postgres.ImagePullStage{Attempt: 1, RetryApproved: true, Phase: "ResultUnknown"}}
+	plain := postgres.DockerSecretStage{ImagePullStage: postgres.ImagePullStage{Attempt: 1, Phase: "pending"}}
 	for _, tc := range []struct {
 		name    string
 		stage   postgres.DockerSecretStage

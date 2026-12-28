@@ -68,6 +68,11 @@ func writeMarkers(ctx context.Context, variant string) {
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	host := os.Getenv("HOSTNAME")
+	// The pressure fixture pads the field separator, keeping the same six
+	// fields and cadence while filling the default spool during an outage.
+	if variant == "marker-pressure" {
+		host = strings.Repeat(" ", 3<<10) + host
+	}
 	for seq := 1; ; seq++ {
 		_, _ = fmt.Fprintf(os.Stdout, "codename-marker %s %s %d stdout\n", variant, host, seq)
 		_, _ = fmt.Fprintf(os.Stderr, "codename-marker %s %s %d stderr\n", variant, host, seq)

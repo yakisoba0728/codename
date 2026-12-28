@@ -83,6 +83,8 @@
 ```sh
 python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E09$'
 make test-suite SUITE=e2e-journeys RUN='^TestE2E10$'
+python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E15$'
+python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E15DefaultWorkloadLogs$'
 ```
 
 | 시험 | 여정 | 소요 시간 (실측) |
@@ -92,13 +94,23 @@ make test-suite SUITE=e2e-journeys RUN='^TestE2E10$'
 | `TestE2E06` | 빌더 권고와 레지스트리 GC가 서빙 중인 매니페스트를 보존 | 약 6분 |
 | `TestE2E08DockerPostgresRestore` | 격리 PostgreSQL 덤프·복원 (호스트 PostgreSQL 18 `pg_dump`·`pg_restore` 필요) | 약 7초 |
 | `TestE2E09` | 20 RPS 트래픽 중 롤아웃 10회, 실패 후보 폐기, 롤백 10회(QR-04·05) | 약 15분 |
-| `TestE2E10` | 런타임 비밀 파일·환경 변수 전달과 교체 | |
+| `TestE2E10` | 런타임 시크릿 전달 중 단절과 자동 재개, 파일·환경 변수 전달, 버전 교체와 폐기 | 약 4분 |
 | `TestE2E14` | 살아 있는 에이전트가 있는 서버 제거 거부, 폐기 뒤 제거 | |
-| `TestE2E15` | 두 조직 동시 배포 중 노드 단절, 로그 스풀 유실 표시와 재개, 보류 작업 취소 | |
+| `TestE2E15` | 두 조직 동시 배포 중 노드 단절, 64 KiB 스풀의 강제 유실과 재개, 보류 작업 취소 | 약 4분 |
+| `TestE2E15DefaultWorkloadLogs` | 설정을 생략한 두 조직의 4 MiB 기본 스풀, 게이트웨이 단절과 재접속, 순서·유실 범위·조직 분리 | 약 4분 |
 | `TestE2E23` | 만료된 노드 인증서의 복귀는 새 키 승인 필요 | |
 | `TestE2E25DisablesStartedAIDeployment` | 진행 중인 AI 배포를 조직 AI 쓰기 중지로 멈춤 | 약 9분 |
 
 E2E-09는 15분쯤 걸려 출시 스모크에서는 같은 라우트·에지 경로를 4분 안에 지나는 E2E-05를 쓴다.
+
+E2E-15의 기본값 시험은 세션과 런타임 설정에서 로그 용량을 모두 생략한다. 두 에이전트를 실행한 채 게이트웨이만 중단한다. 일반 출력은 유실 없이 보존하고, 큰 출력은 스냅샷이 2 MiB 가까이 찰 때까지 쌓는다. 재접속 뒤 두 조직의 표준 출력·표준 오류를 각각 조회해 줄 번호와 워커가 기록한 유실 구간을 대조하고 상대 조직의 로그 조회가 양방향으로 거부되는지 본다. [스풀 한도와 재개 방식](../../docs/workload-logs.md#재연결과-저장-한계)을 참고한다.
+
+E2E-10은 첫 전달이 만료돼 보류된 동안 근거 없는 재시도 계획이 거절되는지 본다. 기존 큐 작업이 끝난 뒤 같은 노드를 다시 연결한다. 저널로 미수락이 입증되면 사람의 해제 없이 새 전달 단계의 완료를 거쳐 실행해야 한다. [N3](../../docs/design/rulings/n3-secret-delivery-held.md)의 사설 이미지 pull과 두 용도의 승인 재확인은 다음 시험으로 확인한다.
+
+```sh
+python3 -I scripts/lab/suite.py docker-r4 --run '^TestR4ProductPrivateImagePull$'
+python3 -I scripts/lab/suite.py pg --run '^TestDocker(RuntimeSecret|RegistryPull)'
+```
 
 `e2e-journeys`는 PostgreSQL·DinD·BuildKit 스위치를 켜고 goose를 준비한다. E2E-03·06의 전용 빌더가 호스트 Docker의 고정 BuildKit·DinD 이미지를 복사하므로 suite가 먼저 `scripts/lab/prepare-runner images buildkit docker`로 받아 둔다. 같은 태그만 있거나 다른 Docker 컨텍스트에 있는 이미지는 쓸 수 없다. 빌더를 쓰는 스택은 이미지가 없으면 PostgreSQL을 시작하기 전에 실패한다.
 

@@ -43,6 +43,8 @@ func TestR4ProductPrivateImagePull(t *testing.T) {
 	t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" -tags=registry_pull_fixture"))
 	t.Run("registry_failure", func(t *testing.T) { testR4ProductPrivateImagePull(t, pullRegistryFailure) })
 	t.Run("registry_unavailable_once", func(t *testing.T) { testR4ProductPrivateImagePull(t, pullTransientFailure) })
+	t.Run("disconnect_before_delivery", func(t *testing.T) { testR4ProductPrivateImagePull(t, pullUnaccepted) })
+	t.Run("held_retry_after_acceptance", func(t *testing.T) { testR4ProductPrivateImagePull(t, pullHeldRetry) })
 	t.Run("agent_restart_after_delivery", func(t *testing.T) { testR4ProductPrivateImagePull(t, pullAgentRestart) })
 	t.Run("certificate_renewal_after_delivery", func(t *testing.T) { testR4ProductPrivateImagePull(t, pullCertificateRenewal) })
 }
@@ -52,6 +54,8 @@ type privatePullDisruption int
 const (
 	pullRegistryFailure privatePullDisruption = iota
 	pullTransientFailure
+	pullUnaccepted
+	pullHeldRetry
 	pullAgentRestart
 	pullCertificateRenewal
 )
@@ -108,6 +112,12 @@ func testR4ProductPrivateImagePull(t *testing.T, disruption privatePullDisruptio
 	case pullTransientFailure:
 		relay.mode.Store(unavailableOnce)
 		wantActions = "DeliverSecret:Completed,EnsureRevision:Completed"
+	case pullUnaccepted:
+		stop()
+		wantActions = "DeliverSecret:Pending,DeliverSecret:Completed,EnsureRevision:Completed"
+	case pullHeldRetry:
+		f.delayFirstPullCompletion()
+		wantActions = "DeliverSecret:Completed,DeliverSecret:Pending,DeliverSecret:Completed,EnsureRevision:Completed"
 	case pullAgentRestart, pullCertificateRenewal:
 		// Keep the initial lease for approval while delaying the first delivery.
 		stop()
@@ -115,6 +125,12 @@ func testR4ProductPrivateImagePull(t *testing.T, disruption privatePullDisruptio
 	}
 	op, revision := api.deploy(app, intake, key, digest)
 	operation := work.ID(op.Metadata.Uid).String()
+	if disruption == pullUnaccepted || disruption == pullHeldRetry {
+		// The role API takes over the fixture's single human session for
+		// the hold review, MFA and all subsequent requests.
+		api = f.heldProductREST()
+		f.resumeHeldPull(api, operation, initialSession, stop, startAgent, disruption == pullHeldRetry)
+	}
 	if disruption == pullAgentRestart || disruption == pullCertificateRenewal {
 		f.replacePullSessionAfterDelivery(operation, initialSession, startAgent, disruption)
 	}
@@ -140,6 +156,58 @@ func testR4ProductPrivateImagePull(t *testing.T, disruption privatePullDisruptio
 	if problem.Code != "E-RUN-002" {
 		t.Fatal("a private restart plan was accepted without a registry pull approval")
 	}
+}
+
+// Lose only the completion of the first delivery, after the node has
+// acknowledged it. The real gateway still commits its signed Accepted frame.
+func (f *r2Fixture) delayFirstPullCompletion() {
+	f.t.Helper()
+	f.sql(`CREATE TABLE held_fixture_missed_pull (operation_id uuid PRIMARY KEY);
+CREATE FUNCTION held_fixture_delay_pull() RETURNS trigger LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = pg_catalog, codename AS $$
+BEGIN
+    INSERT INTO held_fixture_missed_pull
+    SELECT i.operation_id FROM step_signing_intents i WHERE i.org_id=NEW.org_id AND i.attempt=1
+        AND i.authorized_action='DeliverSecret' AND i.delivery_purpose='registry-pull'
+        AND position(decode('2220','hex') || i.work_digest::bytea || decode('2802','hex') IN NEW.frame)>0
+    ON CONFLICT (operation_id) DO UPDATE SET operation_id=excluded.operation_id;
+    IF FOUND THEN
+        RETURN NULL;
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER held_fixture_delay_pull BEFORE INSERT ON receipt_inbox
+FOR EACH ROW EXECUTE FUNCTION held_fixture_delay_pull();`)
+}
+
+func (f *r2Fixture) retryAcceptedPull(api r4REST, operation, session string, first work.StepNumber, stop func()) {
+	f.t.Helper()
+	f.wait("the first pull completion was dropped", func() bool {
+		var missed bool
+		f.query(`SELECT EXISTS (SELECT FROM held_fixture_missed_pull WHERE operation_id=$1)`, &missed, operation)
+		return missed
+	})
+	stop()
+	f.waitR4Phase(operation, "Held", 90*time.Second)
+	var accepted bool
+	f.query(`SELECT count(*)=1 AND bool_and(r.phase='Accepted' AND r.step_no=$2 AND r.attempt=1 AND c.active_session_id=$3)
+FROM work_receipts r JOIN agent_progress_checkpoints c USING (org_id,agent_id)
+WHERE r.operation_id=$1`, &accepted, operation, first, session)
+	if !accepted {
+		f.t.Fatal("expected only a current-session acceptance before the human retry")
+	}
+	api.applyProductHeldRetry(operation)
+	f.waitWithin(45*time.Second, "one approved retry of the same signed pull delivery", func() bool {
+		var signed bool
+		f.query(`SELECT count(*)=2 AND min(i.attempt)=1 AND max(i.attempt)=2 AND bool_and(i.step_no=$2)
+    AND count(DISTINCT i.work_digest)=1 AND count(DISTINCT i.resource_fence)=1
+    AND count(DISTINCT i.delivery_secret_version_id)=1 AND count(DISTINCT i.delivery_key_id)=1
+FROM step_signing_intents i JOIN signed_envelopes USING (org_id,operation_id,step_no,sequence_no)
+WHERE i.operation_id=$1 AND i.authorized_action='DeliverSecret'`, &signed, operation, first)
+		return signed
+	})
+	f.sql(`DROP TRIGGER held_fixture_delay_pull ON receipt_inbox`)
 }
 
 func (f *r2Fixture) assertPullCredentialRedacted(values ...string) {
@@ -251,6 +319,89 @@ WHERE agent_id=$1 AND docker_workload_lease_until>statement_timestamp()),'')`, &
 	return session
 }
 
+func (f *r2Fixture) firstPullStep(operation string) work.StepNumber {
+	f.t.Helper()
+	var delivery uint32
+	f.wait("signer issued the initial private pull delivery", func() bool {
+		f.query(`SELECT coalesce(min(step_no),0) FROM step_signing_intents JOIN signed_envelopes USING (org_id,operation_id,step_no,sequence_no)
+WHERE operation_id=$1 AND authorized_action='DeliverSecret' AND delivery_purpose='registry-pull'`, &delivery, operation)
+		return delivery != 0
+	})
+	_, isDelivery, isPull := work.DockerPullStep(work.StepNumber(delivery))
+	if !isPull || !isDelivery || work.DockerPullRetry(work.StepNumber(delivery)) {
+		f.t.Fatal("the first signed work is outside the initial private pull pair")
+	}
+	return work.StepNumber(delivery)
+}
+
+// N3: keep the agent offline through the acknowledgement deadline. Only the
+// new session's journal proof permits the second pair, never another attempt
+// of the missing delivery or a human retry resolution.
+func (f *r2Fixture) checkUnacceptedPull(api r4REST, operation string, first work.StepNumber) {
+	f.t.Helper()
+	f.waitR4Phase(operation, "Held", 90*time.Second)
+	var held bool
+	f.query(`SELECT o.reason='result-unknown' AND i.attempt=1 AND i.expires_at < statement_timestamp()
+    AND NOT EXISTS (SELECT FROM work_receipts WHERE operation_id=o.id)
+    AND NOT EXISTS (SELECT FROM step_signing_intents WHERE operation_id=o.id AND step_no<>i.step_no)
+FROM operations o JOIN step_signing_intents i ON (i.org_id,i.operation_id)=(o.org_id,o.id)
+WHERE o.id=$1 AND i.step_no=$2`, &held, operation, first)
+	if !held {
+		f.t.Fatal("offline node did not leave exactly one expired, unacknowledged pull delivery")
+	}
+	checkHeldChoice(api, operation, "retry", http.StatusUnprocessableEntity, "E-REQ-006")
+	// A prompt reconnect can race a snoozed dispatch. Let both original
+	// notices finish so resumption depends on the durable hold transition.
+	f.waitWithin(15*time.Second, "original rollout notices to finish while held", func() bool {
+		var drained bool
+		f.query(`SELECT count(*)>0 AND bool_and(finalized_at IS NOT NULL)
+FROM codename_queue.river_job WHERE kind='operation.step' AND args->>'operation_id'=$1`, &drained, operation)
+		return drained
+	})
+}
+
+func (f *r2Fixture) resumeHeldPull(api r4REST, operation, initialSession string, stop func(), startAgent func(string) func(), humanRetry bool) {
+	f.t.Helper()
+	first := f.firstPullStep(operation)
+	attempt := 1
+	if humanRetry {
+		f.retryAcceptedPull(api, operation, initialSession, first, stop)
+		attempt = 2
+	} else {
+		f.checkUnacceptedPull(api, operation, first)
+	}
+	startAgent("agent-after-hold.log")
+	successor := f.waitForPullSession(initialSession)
+	if humanRetry {
+		// The returning node replays attempt one's completion under the new
+		// session. Its old acceptance cannot authorize the original Ensure.
+		f.wait("the late first completion on the returning session", func() bool {
+			return f.acknowledgedPullSession(operation, first) == successor
+		})
+	}
+	logical, _, _ := work.DockerPullStep(first)
+	delivery, ensure := work.DockerPullSteps(logical, true)
+	f.waitWithin(45*time.Second, "the new session acknowledges the next pull pair", func() bool {
+		return f.acknowledgedPullSession(operation, delivery) == successor &&
+			f.acknowledgedPullSession(operation, ensure) == successor
+	})
+	var resumed bool
+	f.query(`SELECT c.journal_proven_at>old.expires_at+interval '5 seconds'
+    AND next.attempt=1 AND signed.signed_at>old.expires_at+interval '5 seconds'
+    AND NOT EXISTS (SELECT FROM work_receipts WHERE operation_id=$1 AND step_no=$2 AND attempt=$4)
+    AND (SELECT count(*) FROM operations WHERE subject_id=$1 AND action='planResolveHeldOperation')=$4::integer-1
+FROM step_signing_intents old JOIN step_signing_intents next
+    USING (org_id,operation_id,agent_id,target_id,enrollment_generation,trust_generation,delivery_secret_version_id,delivery_key_id)
+JOIN signed_envelopes signed ON (signed.org_id,signed.operation_id,signed.step_no,signed.sequence_no)
+    =(next.org_id,next.operation_id,next.step_no,next.sequence_no)
+JOIN agent_progress_checkpoints c ON (c.org_id,c.agent_id,c.enrollment_generation,c.trust_generation)
+    =(old.org_id,old.agent_id,old.enrollment_generation,old.trust_generation)
+WHERE old.operation_id=$1 AND old.step_no=$2 AND next.step_no=$3 AND old.attempt=$4`, &resumed, operation, first, delivery, attempt)
+	if !resumed {
+		f.t.Fatal("pull did not resume on the approved version after proof of non-acceptance")
+	}
+}
+
 func (f *r2Fixture) replacePullSessionAfterDelivery(operation, initialSession string, startAgent func(string) func(),
 	disruption privatePullDisruption) {
 	f.t.Helper()
@@ -264,16 +415,8 @@ FROM work_receipts WHERE operation_id=$1`, &receipts, operation)
 			f.t.Logf("private pull receipts (step/phase/code/counter)=%s checkpoint (session/counter/time)=%s certificate renewal=%s", receipts, progress, renewals)
 		}
 	}()
-	var delivery uint32
-	f.wait("signer issued the initial private pull delivery", func() bool {
-		f.query(`SELECT coalesce(min(step_no),0) FROM step_signing_intents JOIN signed_envelopes USING (org_id,operation_id,step_no,sequence_no)
-WHERE operation_id=$1 AND authorized_action='DeliverSecret'`, &delivery, operation)
-		return delivery != 0
-	})
-	logical, isDelivery, isPull := work.DockerPullStep(work.StepNumber(delivery))
-	if !isPull || !isDelivery || work.DockerPullRetry(work.StepNumber(delivery)) {
-		f.t.Fatal("the first signed work is outside the initial private pull pair")
-	}
+	delivery := f.firstPullStep(operation)
+	logical, _, _ := work.DockerPullStep(delivery)
 
 	// Pause rollouts while the worker continues to commit receipts from the gateway.
 	store := must(postgres.OpenWorker(f.ctx, f.dsns["worker"], r2ID(r2Installation), 2, postgres.DefaultLeaseTTL))
@@ -291,7 +434,7 @@ WHERE operation_id=$1 AND authorized_action='DeliverSecret'`, &delivery, operati
 	stop := startAgent("agent-before-restart.log")
 	original := f.waitForPullSession(initialSession)
 	f.wait("signer acknowledged delivery on the original session", func() bool {
-		actual := f.acknowledgedPullSession(operation, work.StepNumber(delivery))
+		actual := f.acknowledgedPullSession(operation, delivery)
 		if actual != "" && actual != original {
 			f.t.Fatalf("first delivery acknowledged on session %s; wanted %s", actual, original)
 		}
@@ -309,8 +452,8 @@ WHERE operation_id=$1 AND authorized_action='DeliverSecret'`, &delivery, operati
 AND safe_fields->>'event'='activated')`, &activated)
 			return activated
 		})
-	case pullRegistryFailure, pullTransientFailure:
-		f.t.Fatal("registry failure does not replace the pull session")
+	case pullRegistryFailure, pullTransientFailure, pullUnaccepted, pullHeldRetry:
+		f.t.Fatal("unexpected disruption for completed delivery")
 	}
 	successor := f.waitForPullSession(original)
 	f.assertPrivatePullReceipts(operation, "DeliverSecret:Completed")
@@ -344,7 +487,7 @@ WHERE r.operation_id=$1 AND r.step_no=$2 AND r.phase='Completed' AND r.result_co
 func (f *r2Fixture) assertPrivatePullReceipts(operation, want string) {
 	f.t.Helper()
 	var completed string
-	f.query(`SELECT coalesce(string_agg(i.authorized_action||':'||coalesce(r.phase,'Pending'), ',' ORDER BY i.step_no),'')
+	f.query(`SELECT coalesce(string_agg(i.authorized_action||':'||coalesce(r.phase,'Pending'), ',' ORDER BY i.step_no,i.attempt),'')
 FROM approved_registry_pulls p JOIN step_signing_intents i USING (org_id,operation_id)
 JOIN signed_envelopes e USING (org_id,operation_id,step_no,sequence_no)
 LEFT JOIN work_receipts r ON (r.org_id,r.operation_id,r.step_no,r.sequence_no)=(e.org_id,e.operation_id,e.step_no,e.sequence_no)

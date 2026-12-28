@@ -92,7 +92,7 @@ func (s workEvidenceStore) approveRuntimeSecretRefresh(ctx context.Context, tx *
 	if !ok || !baseOK {
 		return trust.ErrDenied
 	}
-	if base == e.Lease.Key.Step || len(e.Signature) != 0 {
+	if len(e.Signature) != 0 || base == e.Lease.Key.Step && (e.Lease.Attempt == 1 || e.UnsignedPredecessors) {
 		return nil
 	}
 	stages, err := tx.DockerSecretStages(ctx, ensure, index+1)
@@ -100,21 +100,24 @@ func (s workEvidenceStore) approveRuntimeSecretRefresh(ctx context.Context, tx *
 		return err
 	}
 	prior := stages[index]
-	if prior.Step == e.Lease.Key.Step && prior.Phase == "Rejected" && prior.Attempt == 1 {
-		// The signer's attempt rule requires the Rejected receipt itself.
-		return nil
-	}
-	if prior.Step == e.Lease.Key.Step && prior.Attempt+1 == e.Lease.Attempt && signerAllowsDeliveryRetry(prior, node.PublicKey) {
-		// The held-retry proof the signer reads for the attempt rule is still required.
-		return nil
+	if prior.Step == e.Lease.Key.Step {
+		return checkDeliveryAttempt(e.Lease.Attempt, e.Lease.WorkDigest, prior.ImagePullStage, node.PublicKey)
 	}
 	next, ok := work.NextDockerSecretStep(prior.Step)
-	if ok && next == e.Lease.Key.Step && signerConfirmsSuperseded(prior, node.PublicKey) {
-		return nil
+	if ok && next == e.Lease.Key.Step && signerConfirmsSuperseded(prior.ImagePullStage, node.PublicKey) {
+		return matchPriorDelivery(ctx, tx, e, prior.Step, prior.Attempt)
 	}
 	accepted, completed, verified := s.verifiedRuntimeDelivery(e, node, prior, binding)
 	if !ok || next != e.Lease.Key.Step || !verified || prior.Session == (work.ID{}) ||
 		currentRuntimeDelivery(prior, node.SealID, accepted, completed) {
+		return trust.ErrDenied
+	}
+	return nil
+}
+
+func matchPriorDelivery(ctx context.Context, tx *postgres.SigningStepTx, e postgres.ManagedStepEvidence, step work.StepNumber, attempt uint32) error {
+	matched, err := tx.MatchesPriorDelivery(ctx, e, step, attempt)
+	if err != nil || !matched {
 		return trust.ErrDenied
 	}
 	return nil
@@ -135,9 +138,8 @@ func (s workEvidenceStore) verifiedRuntimeDelivery(e postgres.ManagedStepEvidenc
 	if stage.Phase != "Completed" {
 		return nil, nil, false
 	}
-	accepted, completed, valid := runtimeDeliveryReceipts(stage)
-	if !valid || !sameRuntimeDeliveryAttempt(accepted, completed) ||
-		!ed25519.Verify(node.PublicKey[:], stage.Accepted.SigningBytes, stage.Accepted.Signature) {
+	accepted, completed, valid := deliveryReceipts(stage.ImagePullStage)
+	if !valid || !ed25519.Verify(node.PublicKey[:], stage.Accepted.SigningBytes, stage.Accepted.Signature) {
 		return nil, nil, false
 	}
 	if _, ok := s.pullStageReport(e, node.PublicKey, stage.ImagePullStage, stage.Step); !ok {
@@ -193,39 +195,48 @@ func runtimeDeliveryInput(target work.ID, seal work.Digest, binding postgres.Doc
 // signerConfirmsSuperseded recomputes from the signer's own records that an
 // unfinished delivery had no effect: the journal proof read in this
 // transaction, or a node-signed receipt from a session other than the current.
-func signerConfirmsSuperseded(prior postgres.DockerSecretStage, public [32]byte) bool {
-	var signing, signature []byte
-	switch prior.Phase {
-	case "pending":
-		if prior.Unaccepted {
-			return true
-		}
-		signing, signature = prior.Accepted.SigningBytes, prior.Accepted.Signature
-	case "ResultUnknown":
-		signing, signature = prior.Proof.SigningBytes, prior.Proof.Signature
-	default:
-		return false
+func signerConfirmsSuperseded(prior postgres.ImagePullStage, public [32]byte) bool {
+	if prior.Phase == "pending" && prior.Unaccepted {
+		return len(prior.Accepted.SigningBytes) == 0
 	}
-	return len(signing) != 0 && ed25519.Verify(public[:], signing, signature) && endedSessionReceipt(signing, signature, prior.Session)
+	session := signedDeliverySession(prior, public)
+	return session != "" && session != prior.Session.String()
+}
+
+// The signer's attempt rule separately requires the Rejected receipt or
+// the applied human release. Neither proof can carry a different effect.
+func checkDeliveryAttempt(attempt uint32, digest work.Digest, prior postgres.ImagePullStage, public [32]byte) error {
+	if prior.Attempt == 0 || prior.Attempt+1 != attempt || prior.WorkDigest != digest {
+		return trust.ErrDenied
+	}
+	if prior.Phase == "Rejected" && prior.Attempt == 1 || signerAllowsDeliveryRetry(prior, public) {
+		return nil
+	}
+	return trust.ErrDenied
 }
 
 // signerAllowsDeliveryRetry recomputes that an unfinished delivery is a
 // candidate for a human retry release: a node-signed receipt of the current
 // session shows an acceptance or an unknown result. A delivery confirmed to
 // have no effect continues with the next round instead, never a new attempt.
-func signerAllowsDeliveryRetry(prior postgres.DockerSecretStage, public [32]byte) bool {
-	var signing, signature []byte
-	switch prior.Phase {
-	case "pending":
-		signing, signature = prior.Accepted.SigningBytes, prior.Accepted.Signature
-	case "ResultUnknown":
-		signing, signature = prior.Proof.SigningBytes, prior.Proof.Signature
-	default:
-		return false
+func signerAllowsDeliveryRetry(prior postgres.ImagePullStage, public [32]byte) bool {
+	return !prior.Unaccepted && signedDeliverySession(prior, public) == prior.Session.String()
+}
+
+func signedDeliverySession(prior postgres.ImagePullStage, public [32]byte) string {
+	proof, phase := prior.Accepted, agentwire.Accepted
+	if prior.Phase == "ResultUnknown" {
+		proof, phase = prior.Proof, agentwire.ResultUnknown
+	} else if prior.Phase != "pending" {
+		return ""
 	}
-	if len(signing) == 0 || prior.Session == (work.ID{}) || !ed25519.Verify(public[:], signing, signature) {
-		return false
+	if prior.Session == (work.ID{}) || !ed25519.Verify(public[:], proof.SigningBytes, proof.Signature) {
+		return ""
 	}
-	receipt, err := agentwire.DecodeCommittedReceipt(signing, signature)
-	return err == nil && receipt.GetReportProof().GetSessionId() == prior.Session.String()
+	receipt, err := agentwire.DecodeCommittedReceipt(proof.SigningBytes, proof.Signature)
+	if err != nil || receipt.ReceiptPhase != phase || receipt.Attempt != prior.Attempt ||
+		receipt.Sequence != uint64(prior.Attempt) || !bytes.Equal(receipt.WorkDigest, prior.WorkDigest[:]) {
+		return ""
+	}
+	return receipt.GetReportProof().GetSessionId()
 }
