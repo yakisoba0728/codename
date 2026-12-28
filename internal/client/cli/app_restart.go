@@ -29,19 +29,9 @@ func (s *session) appServices(w io.Writer, object map[string]any) error {
 	for _, item := range services {
 		service, _ := item.(map[string]any)
 		name := textField(service, "name")
-		exit, reason := "-", "-"
-		if code, ok := service["lastExitCode"].(json.Number); ok {
-			exit = code.String()
-			reason = s.message("Non-zero exit", "비정상 종료")
-			if exit == "0" {
-				reason = s.message("Normal exit", "정상 종료")
-			}
-			if service["oomKilled"] == true {
-				reason = s.message("Out of memory (OOM)", "메모리 부족 (OOM)")
-			}
-			if validate.UUID(uid) == nil && resourceName.MatchString(name) && base > 0 {
-				recoveries = append(recoveries, name)
-			}
+		exit, reason := s.appExit(service)
+		if exit != "-" && validate.UUID(uid) == nil && resourceName.MatchString(name) && base > 0 {
+			recoveries = append(recoveries, name)
 		}
 		if _, err := fmt.Fprintln(w, cell(name)+"\t"+cell(service["readyReplicas"])+"\t"+exit+"\t"+reason+
 			"\t"+first(cell(service["restarts"]), "-")+"\t"+cell(service["observedAt"])); err != nil {
@@ -56,4 +46,19 @@ func (s *session) appServices(w io.Writer, object map[string]any) error {
 	}
 	_, err := fmt.Fprintln(w)
 	return err
+}
+
+func (s *session) appExit(service map[string]any) (string, string) {
+	code, ok := service["lastExitCode"].(json.Number)
+	if !ok {
+		return "-", "-"
+	}
+	switch {
+	case service["oomKilled"] == true:
+		return code.String(), s.message("Out of memory (OOM)", "메모리 부족 (OOM)")
+	case code.String() == "0":
+		return "0", s.message("Normal exit", "정상 종료")
+	default:
+		return code.String(), s.message("Non-zero exit", "비정상 종료")
+	}
 }
