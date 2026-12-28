@@ -91,6 +91,8 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
 	flags := cmd.Flags()
 	switch id {
+	case "planNotificationTest":
+		flags.Int("base-generation", 0, s.message("Channel generation from notification show", "notification show에서 확인한 채널 세대"))
 	case "approveEnrollment":
 		flags.String("fingerprint", "", s.t("enrollment.fingerprint"))
 		flags.String("return-request-file", "", s.t("enrollment.return-file"))
@@ -424,6 +426,11 @@ func setRequestHeaders(cmd *cobra.Command, op operation, input *request, params 
 }
 
 func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
+	if op.ID == "planNotificationTest" && cmd.Flags().Changed("base-generation") {
+		body, err := notificationTestBody(cmd)
+		input.body = body
+		return err
+	}
 	if op.form != nil && op.form.active() {
 		if cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin") {
 			return usageIssue(cmd)

@@ -1141,6 +1141,27 @@ func (e MFAInputSessionTransport) Valid() bool {
 	}
 }
 
+// Defines values for NotificationDeliveryAttemptStatus.
+const (
+	NotificationDeliveryAttemptStatusDelivered NotificationDeliveryAttemptStatus = "delivered"
+	NotificationDeliveryAttemptStatusFailed    NotificationDeliveryAttemptStatus = "failed"
+	NotificationDeliveryAttemptStatusPending   NotificationDeliveryAttemptStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the NotificationDeliveryAttemptStatus enum.
+func (e NotificationDeliveryAttemptStatus) Valid() bool {
+	switch e {
+	case NotificationDeliveryAttemptStatusDelivered:
+		return true
+	case NotificationDeliveryAttemptStatusFailed:
+		return true
+	case NotificationDeliveryAttemptStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotificationSummaryLastDeliveryStatus.
 const (
 	NotificationSummaryLastDeliveryStatusDelivered NotificationSummaryLastDeliveryStatus = "delivered"
@@ -4074,6 +4095,24 @@ type NamedPlan struct {
 	Name           Name `json:"name"`
 }
 
+// NotificationDeliveryAttempt defines model for NotificationDeliveryAttempt.
+type NotificationDeliveryAttempt struct {
+	Attempt     int       `json:"attempt"`
+	AttemptedAt Timestamp `json:"attemptedAt"`
+	EventId     UID       `json:"eventId"`
+	EventType   string    `json:"eventType"`
+
+	// FailureCode HTTP 응답 코드 또는 전송 실패 분류. 오류 원문이나 수신기 응답 본문은 포함하지 않는다.
+	FailureCode *string `json:"failureCode,omitempty"`
+
+	// NextRetryAt 자동 재시도가 남은 사건의 다음 시도가 가능한 가장 이른 시각. 전송 중인 요청의 임대 만료 시각은 제외한다.
+	NextRetryAt *time.Time                        `json:"nextRetryAt,omitempty"`
+	Status      NotificationDeliveryAttemptStatus `json:"status"`
+}
+
+// NotificationDeliveryAttemptStatus defines model for NotificationDeliveryAttempt.Status.
+type NotificationDeliveryAttemptStatus string
+
 // NotificationPlan defines model for NotificationPlan.
 type NotificationPlan struct {
 	BaseGeneration int  `json:"baseGeneration"`
@@ -4094,7 +4133,10 @@ type NotificationSummary struct {
 	LastDeliveryAt     *Timestamp                             `json:"lastDeliveryAt,omitempty"`
 	LastDeliveryStatus *NotificationSummaryLastDeliveryStatus `json:"lastDeliveryStatus,omitempty"`
 	Name               Name                                   `json:"name"`
-	Uid                UID                                    `json:"uid"`
+
+	// RecentDeliveries 채널 상세 조회에서 최근 전송 시도를 시작 시각 내림차순으로 최대 10건 제공한다. 같은 사건을 다시 보낼 때 eventId는 유지된다.
+	RecentDeliveries *[]NotificationDeliveryAttempt `json:"recentDeliveries,omitempty"`
+	Uid              UID                            `json:"uid"`
 }
 
 // NotificationSummaryLastDeliveryStatus defines model for NotificationSummary.LastDeliveryStatus.

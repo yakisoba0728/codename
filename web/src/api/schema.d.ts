@@ -4225,6 +4225,23 @@ export interface components {
             lastDeliveryAt?: components["schemas"]["Timestamp"];
             /** @enum {string} */
             lastDeliveryStatus?: "pending" | "delivered" | "failed";
+            /** @description 채널 상세 조회에서 최근 전송 시도를 시작 시각 내림차순으로 최대 10건 제공한다. 같은 사건을 다시 보낼 때 eventId는 유지된다. */
+            recentDeliveries?: components["schemas"]["NotificationDeliveryAttempt"][];
+        };
+        NotificationDeliveryAttempt: {
+            eventId: components["schemas"]["UID"];
+            eventType: string;
+            attempt: number;
+            attemptedAt: components["schemas"]["Timestamp"];
+            /** @enum {string} */
+            status: "pending" | "delivered" | "failed";
+            /** @description HTTP 응답 코드 또는 전송 실패 분류. 오류 원문이나 수신기 응답 본문은 포함하지 않는다. */
+            failureCode?: string;
+            /**
+             * Format: date-time
+             * @description 자동 재시도가 남은 사건의 다음 시도가 가능한 가장 이른 시각. 전송 중인 요청의 임대 만료 시각은 제외한다.
+             */
+            nextRetryAt?: string;
         };
         AuditEntry: {
             uid: components["schemas"]["UID"];

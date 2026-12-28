@@ -32,18 +32,24 @@ func (q *Queries) BeginNotificationTestDelivery(ctx context.Context, arg BeginNo
 }
 
 const finishNotificationTestDelivery = `-- name: FinishNotificationTestDelivery :execrows
-UPDATE notification_deliveries SET outcome=$1
-WHERE org_id=$2 AND test_operation_id=$3 AND attempt=1 AND outcome='pending'
+UPDATE notification_deliveries SET outcome=$1, failure_code=nullif($2::text,'')
+WHERE org_id=$3 AND test_operation_id=$4 AND attempt=1 AND outcome='pending'
 `
 
 type FinishNotificationTestDeliveryParams struct {
 	Outcome     string
+	FailureCode string
 	OrgID       pgtype.UUID
 	OperationID pgtype.UUID
 }
 
 func (q *Queries) FinishNotificationTestDelivery(ctx context.Context, arg FinishNotificationTestDeliveryParams) (int64, error) {
-	result, err := q.db.Exec(ctx, finishNotificationTestDelivery, arg.Outcome, arg.OrgID, arg.OperationID)
+	result, err := q.db.Exec(ctx, finishNotificationTestDelivery,
+		arg.Outcome,
+		arg.FailureCode,
+		arg.OrgID,
+		arg.OperationID,
+	)
 	if err != nil {
 		return 0, err
 	}

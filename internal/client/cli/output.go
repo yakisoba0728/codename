@@ -444,6 +444,10 @@ func (s *session) table(data []byte) error {
 	var err error
 	switch object := value.(type) {
 	case map[string]any:
+		history, _ := object["recentDeliveries"].([]any)
+		if len(history) != 0 {
+			delete(object, "recentDeliveries")
+		}
 		if items, ok := object["items"].([]any); ok {
 			err = s.rows(tw, items)
 			delete(object, "items")
@@ -459,6 +463,9 @@ func (s *session) table(data []byte) error {
 		}
 		if err == nil {
 			err = s.fields(tw, object)
+		}
+		if err == nil && len(history) != 0 {
+			err = s.notificationHistory(tw, history)
 		}
 	case []any:
 		err = s.rows(tw, object)
@@ -514,7 +521,11 @@ func (s *session) rows(w io.Writer, items []any) error {
 		metadata, _ := object["metadata"].(map[string]any)
 		status, _ := object["status"].(map[string]any)
 		name := first(textField(metadata, "name"), textField(object, "name"), cell(item))
-		if _, err := fmt.Fprintln(w, cell(name)+"\t"+cell(metadata["uid"])+"\t"+cell(status["phase"])); err != nil {
+		uid, phase := cell(metadata["uid"]), cell(status["phase"])
+		if metadata == nil && object["eventTypes"] != nil {
+			uid, phase = cell(object["uid"]), cell(object["lastDeliveryStatus"])
+		}
+		if _, err := fmt.Fprintln(w, cell(name)+"\t"+uid+"\t"+phase); err != nil {
 			return err
 		}
 	}

@@ -40,12 +40,32 @@
 3. 목록의 채널 `uid`와 `generation`을 각각 `CHANNEL_ID`, `GENERATION`으로 지정한다. 아래 시험 계획을 검토해 2단계와 같이 새 계획 ID와 digest로 적용하면 `example.codename.notification.test`를 한 번 보낸다. 시험 전송에는 자동 재시도가 없다.
 
    ```sh
-   printf '{"baseGeneration":%s}\n' "$GENERATION" |
-     codename notification test --org-id "$ORG_ID" --notification-id "$CHANNEL_ID" --dry-run --from-stdin -o json
+   codename notification test --org-id "$ORG_ID" "$CHANNEL_ID" --base-generation "$GENERATION" --dry-run -o json
    codename notification show --org-id "$ORG_ID" --notification-id "$CHANNEL_ID" -o json
    ```
 
 목록과 상세의 `lastDeliveryAt`과 `lastDeliveryStatus`는 시험과 자동 전송을 합쳐 가장 최근에 시작한 시각과 해당 시도의 결과를 표시한다. `pending`은 결과 미확정, `delivered`는 HTTP 성공, `failed`는 시도 실패다. 실패한 시도에 후속 재시도가 남아 있을 수 있다.
+
+### 실패 원인과 다음 시도 확인
+
+```sh
+codename notification list --org-id "$ORG_ID"
+codename notification show --org-id "$ORG_ID" "$CHANNEL_ID"
+codename notification show --org-id "$ORG_ID" "$CHANNEL_ID" -o json
+```
+
+목록에서 채널 ID와 최근 상태를 확인한다. 상세 응답의 선택 필드 `recentDeliveries`에는 채널별로 시험과 자동 전송을 합쳐 최근 10건까지 시작 시각 역순으로 표시한다. `eventId`가 같은 행을 모으면 같은 사건의 시도 번호(`attempt`)와 결과(`status`)를 추적할 수 있다. 이전 설치에서 원인 기록을 시작하기 전의 행에는 원인과 재시도 시각이 없을 수 있다.
+
+| `failureCode` | 확인할 항목 |
+| --- | --- |
+| `http-503`, `http-429` 등 | 수신기가 돌려준 HTTP 상태 코드. 서버 장애와 요청 한도, 인증 설정을 확인한다. |
+| `network`, `timeout` | 연결 오류 또는 시간 초과. 수신기에 같은 사건 ID의 처리 기록이 있는지 살핀다. |
+| `credential`, `destination`, `invalid-request` | 채널의 자격 버전, 허용된 HTTPS 목적지, 요청 형식을 확인한다. |
+| `lease-expired`, `result-unknown` | 전송 임대가 만료됐거나 결과를 확정할 수 없다. 수신 기록과 워커 상태를 확인한다. |
+
+`nextRetryAt`은 해당 사건에 남은 자동 재시도를 시작할 수 있는 가장 이른 시각이다. 워커 대기나 복구 잠금으로 실제 전송은 늦어질 수 있다. 후속 시도가 이미 시작됐거나 채널이 비활성·변경됐으면 이전 행에 재시도 시각을 표시하지 않는다. 시험 알림과 진행 중인 전송에도 시각을 표시하지 않는다. 응답을 받지 못한 시험은 `pending`과 전송 오류 코드가 함께 남을 수 있다. 채널을 수정한 뒤에는 새 세대로 시험 전송을 승인해 연결을 확인한다. 기존 사건은 재생되지 않는다.
+
+### 채널 수정
 
 같은 이름으로 수정할 때는 현재 `generation`을 `baseGeneration`으로 넣고 전체 설정을 다시 제출한다. `enabled: false`로 끄면 시험 계획도 만들 수 없다. 이 필드를 생략하면 새 채널은 활성화되고 기존 채널은 현재 상태를 유지한다. 인증이 필요하면 조직 범위에서 용도가 `notification`인 비밀 **버전 UUID**를 `credentialRef`에 넣는다([환경 변수와 시크릿](secrets.md)). 이를 생략한 변경은 기존 자격 참조를 제거한다. 워커는 해당 버전의 값을 전송 중에만 `Authorization: Bearer …`로 사용한다. 목록과 상세에서 주소와 자격은 노출되지 않으므로 원래 설정은 따로 보관한다.
 
@@ -91,6 +111,6 @@ HTTP 요청은 10초로 제한하고 리디렉션을 따르지 않는다. 대기
 
 ## 설치와 되돌리기
 
-기존 설치는 `0162_operation_notifications.sql`을 먼저 적용하고 API와 일반 워커를 함께 갱신한다. 기존 채널은 기본 활성 상태이므로 갱신 전에 수신기와 구독 유형을 검토한다. 기존 River 스키마와 디스패처를 사용하며 별도 스케줄러는 필요 없다. 신규 설치용 스키마에도 같은 변경이 들어 있다.
+기존 설치는 `0162_operation_notifications.sql`과 `0175_notification_delivery_history.sql`을 포함한 이관을 적용하고 API와 일반 워커를 함께 갱신한다. 기존 채널은 기본 활성 상태이므로 갱신 전에 수신기와 구독 유형을 검토한다. 기존 River 스키마와 디스패처를 사용하며 별도 스케줄러는 필요 없다. 신규 설치용 스키마에도 같은 변경이 들어 있다.
 
-되돌리기 전 워커를 중지하고 대기 건과 비활성 채널을 기록한다. Down은 트리거, 관련 권한·정책과 활성 여부 열을 제거한다. 기존 outbox, River 작업, 사건과 전송 기록은 보존한다. 재적용하면 비활성 설정이 기본 활성 상태로 돌아가므로 워커를 재개하기 전에 채널 설정을 다시 확인한다.
+되돌리기 전 워커를 중지하고 대기 건과 비활성 채널을 기록한다. 0175를 되돌리면 기존 전송 기록은 유지되지만 실패 코드와 당시 채널·신뢰 세대는 사라진다. 0162의 Down은 트리거, 관련 권한·정책과 활성 여부 열을 제거한다. 기존 outbox, River 작업, 사건과 전송 기록은 보존한다. 0162를 재적용하면 비활성 설정이 기본 활성 상태로 돌아가므로 워커를 재개하기 전에 채널 설정을 다시 확인한다.

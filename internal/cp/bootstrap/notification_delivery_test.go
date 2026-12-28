@@ -8,6 +8,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/adapters/postgres"
 	"github.com/codename-dev/codename/internal/domain/observability"
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/codename-dev/codename/internal/ports/runtime"
@@ -28,20 +29,25 @@ func TestNotificationResponse(t *testing.T) {
 		err    error
 		want   runtime.Outcome
 		retry  bool
+		code   string
 	}{
-		{204, nil, runtime.OutcomeObserved, false},
-		{302, nil, runtime.OutcomeRejected, false},
-		{400, nil, runtime.OutcomeRejected, false},
-		{408, nil, runtime.OutcomeRejected, true},
-		{429, nil, runtime.OutcomeRejected, true},
-		{502, nil, runtime.OutcomeRejected, true},
-		{0, errors.New("connection lost"), runtime.OutcomeUnknown, true},
-		{0, ports.ErrDestination, runtime.OutcomeUnknown, false},
+		{204, nil, runtime.OutcomeObserved, false, ""},
+		{302, nil, runtime.OutcomeRejected, false, "http-302"},
+		{400, nil, runtime.OutcomeRejected, false, "http-400"},
+		{408, nil, runtime.OutcomeRejected, true, "http-408"},
+		{429, nil, runtime.OutcomeRejected, true, "http-429"},
+		{502, nil, runtime.OutcomeRejected, true, "http-502"},
+		{503, errors.New("sensitive receiver body"), runtime.OutcomeRejected, true, "http-503"},
+		{0, errors.New("connection lost to https://private.example.test/?token=secret"), runtime.OutcomeUnknown, true, "network"},
+		{0, context.DeadlineExceeded, runtime.OutcomeUnknown, true, "timeout"},
+		{0, ports.ErrDestination, runtime.OutcomeUnknown, false, "destination"},
+		{0, errcode.REQ006, runtime.OutcomeUnknown, false, "invalid-request"},
+		{999, nil, runtime.OutcomeRejected, false, "invalid-request"},
 	} {
 		target := postgres.NotificationTarget{Endpoint: "https://receiver.example.test/events"}
-		got, retry := sendNotification(t.Context(), notificationResponse{tc.status, tc.err}, target, observability.CloudEvent{}, nil)
-		if got != tc.want || retry != tc.retry {
-			t.Errorf("status=%d err=%v result=%v retry=%t", tc.status, tc.err, got, retry)
+		got := sendNotification(t.Context(), notificationResponse{tc.status, tc.err}, target, observability.CloudEvent{}, nil)
+		if got.Outcome != tc.want || got.Retry != tc.retry || got.FailureCode != tc.code {
+			t.Errorf("status=%d err=%v result=%+v", tc.status, tc.err, got)
 		}
 	}
 }
@@ -49,9 +55,9 @@ func TestNotificationResponse(t *testing.T) {
 func TestNotificationCredential(t *testing.T) {
 	target := postgres.NotificationTarget{Endpoint: "https://receiver.example.test/events",
 		Credential: ports.SecretVersionRef{SecretID: ports.ID{1}, VersionID: ports.ID{2}, Purpose: "notification"}}
-	outcome, retry := sendNotification(t.Context(), notificationResponse{status: 204}, target, observability.CloudEvent{},
+	result := sendNotification(t.Context(), notificationResponse{status: 204}, target, observability.CloudEvent{},
 		channelCredential(nil, ports.ID{3}, ports.ID{4}, target))
-	if outcome != runtime.OutcomeRejected || retry {
+	if result.Outcome != runtime.OutcomeRejected || result.Retry || result.FailureCode != "credential" {
 		t.Fatal("sent an uncredentialed request")
 	}
 	credential := secretvalue.New([]byte("synthetic-token"))
@@ -67,13 +73,23 @@ func TestNotificationCredential(t *testing.T) {
 		}
 		return ports.BoundedResponse{Status: 202}, nil
 	})
-	outcome, retry = sendNotification(t.Context(), record, target, observability.CloudEvent{}, func(use func(secretvalue.Value) error) error {
+	result = sendNotification(t.Context(), record, target, observability.CloudEvent{}, func(use func(secretvalue.Value) error) error {
 		if err := use(credential); err != nil {
 			return err
 		}
 		return use(credential)
 	})
-	if outcome != runtime.OutcomeObserved || retry || sent != 1 || headers["Authorization"] != nil {
+	if result.Outcome != runtime.OutcomeObserved || result.Retry || result.FailureCode != "" || sent != 1 || headers["Authorization"] != nil {
 		t.Fatal("expected one delivery and a cleared authorization header")
+	}
+}
+
+func TestNotificationTestRemainsOneShotAfterTransientFailure(t *testing.T) {
+	tests := NotificationTests{Egress: notificationResponse{status: 503}}
+	got := tests.deliver(t.Context(), ports.LeaseFence{}, postgres.NotificationTestDelivery{
+		NotificationTarget: postgres.NotificationTarget{Endpoint: "https://receiver.example.test/events"},
+	})
+	if got.Outcome != runtime.OutcomeRejected || got.Retry || got.FailureCode != "http-503" {
+		t.Fatalf("one-shot test = %+v", got)
 	}
 }

@@ -114,22 +114,30 @@ func notificationTestPrincipal(ctx context.Context, q *sqlgen.Queries, key ports
 	return active, databaseError("could not verify test notification principal", err)
 }
 
-func (store *Store) FinishNotificationTest(ctx context.Context, lease ports.LeaseFence, outcome runtime.Outcome) error {
+func (store *Store) FinishNotificationTest(ctx context.Context, lease ports.LeaseFence, result NotificationResult) error {
 	return store.inWorkerTx(ctx, lease.Key.OrganizationID, func(_ pgx.Tx, q *sqlgen.Queries) error {
+		outcome := result.Outcome
 		receipt := ports.StepReceipt{WorkDigest: lease.WorkDigest, Result: runtime.Receipt{Outcome: outcome}}
 		if err := store.completeLocalStep(ctx, q, lease, receipt); err != nil {
 			return err
 		}
-		if outcome == runtime.OutcomeUnknown {
-			return nil
-		}
-		status := "failed"
-		if outcome == runtime.OutcomeObserved {
+		var status string
+		switch outcome {
+		case runtime.OutcomeObserved:
 			status = "delivered"
+		case runtime.OutcomeUnknown:
+			// The receiver may have processed it. Keep the one-shot claim
+			// unresolved and record only the transport failure.
+			status = "pending"
+		case runtime.OutcomeRejected:
+			status = "failed"
+		default:
+			return errcode.PLATFORM001
 		}
 		key := lease.Key
 		if err := requireWrite(q.FinishNotificationTestDelivery(ctx, sqlgen.FinishNotificationTestDeliveryParams{
 			OrgID: postgresID(key.OrganizationID), OperationID: postgresID(ports.ID(key.OperationID)), Outcome: status,
+			FailureCode: result.FailureCode,
 		})); err != nil {
 			return err
 		}

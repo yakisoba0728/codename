@@ -67,10 +67,22 @@ type EdgeProviderAccount struct {
 
 type EdgeNotification struct {
 	EdgeMetadata
-	EventTypes   []string
-	Enabled      bool
-	LastDelivery *time.Time
-	Outcome      string
+	EventTypes       []string
+	Enabled          bool
+	LastDelivery     *time.Time
+	Outcome          string
+	RecentDeliveries []NotificationDeliveryAttempt
+}
+
+const NotificationDeliveryHistoryLimit = 10
+
+type NotificationDeliveryAttempt struct {
+	EventID             ID
+	EventType           string
+	Attempt             int
+	AttemptedAt         time.Time
+	Status, FailureCode string
+	NextRetryAt         *time.Time
 }
 
 type EdgeInventory interface {

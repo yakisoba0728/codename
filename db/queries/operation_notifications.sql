@@ -5,7 +5,8 @@ SELECT o.id AS operation_id, o.project_id, o.environment_id, o.action, o.phase,
        b.created_at AS occurred_at, (b.payload->>'type')::text AS event_type,
        md5(o.org_id::text || '/' || o.id::text || '/' ||
            regexp_replace(b.payload->>'type', '^example[.]codename[.](operation[.])?', ''))::uuid AS event_id,
-       c.id AS channel_id, c.endpoint, c.event_types, c.credential_version_id, r.id AS secret_id,
+       c.id AS channel_id, c.generation::bigint AS channel_generation, i.trust_generation::bigint AS trust_generation,
+       c.endpoint, c.event_types, c.credential_version_id, r.id AS secret_id,
        sp.key_id, sp.ciphertext,
        (c.enabled AND c.generation::text=b.payload->>'generation'
          AND i.trust_generation=b.trust_generation AND o.trust_generation=b.trust_generation
@@ -38,17 +39,20 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
 ON CONFLICT (org_id,id) DO NOTHING;
 
 -- name: ClaimOperationNotification :one
-INSERT INTO notification_deliveries (org_id,id,channel_id,event_id,attempt,outcome,created_at,retry_at)
-VALUES ($1,gen_random_uuid(),$2,$3,$4,'pending',clock_timestamp(),clock_timestamp()+interval '30 seconds')
+INSERT INTO notification_deliveries (org_id,id,channel_id,event_id,attempt,outcome,created_at,retry_at,channel_generation,trust_generation)
+VALUES (sqlc.arg(org_id),gen_random_uuid(),sqlc.arg(channel_id),sqlc.arg(event_id),sqlc.arg(attempt),
+    'pending',clock_timestamp(),clock_timestamp()+interval '30 seconds',
+    sqlc.arg(channel_generation)::bigint,sqlc.arg(trust_generation)::bigint)
 ON CONFLICT DO NOTHING RETURNING id, retry_at;
 
 -- name: ExpireOperationNotification :execrows
-UPDATE notification_deliveries SET outcome='failed',retry_at=NULL
+UPDATE notification_deliveries SET outcome='failed',retry_at=NULL,failure_code='lease-expired'
 WHERE org_id=$1 AND id=$2 AND event_id IS NOT NULL AND outcome='pending' AND retry_at<=clock_timestamp();
 
 -- name: FinishOperationNotification :execrows
 UPDATE notification_deliveries
-SET outcome=sqlc.arg(outcome), retry_at=CASE WHEN sqlc.arg(delay_seconds)::integer > 0
+SET outcome=sqlc.arg(outcome), failure_code=nullif(sqlc.arg(failure_code)::text,''),
+    retry_at=CASE WHEN sqlc.arg(delay_seconds)::integer > 0
     THEN clock_timestamp()+make_interval(secs => sqlc.arg(delay_seconds)::integer) END
 WHERE org_id=sqlc.arg(org_id) AND id=sqlc.arg(id) AND event_id IS NOT NULL
   AND outcome='pending' AND retry_at>clock_timestamp();

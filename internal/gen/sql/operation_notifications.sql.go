@@ -12,16 +12,20 @@ import (
 )
 
 const claimOperationNotification = `-- name: ClaimOperationNotification :one
-INSERT INTO notification_deliveries (org_id,id,channel_id,event_id,attempt,outcome,created_at,retry_at)
-VALUES ($1,gen_random_uuid(),$2,$3,$4,'pending',clock_timestamp(),clock_timestamp()+interval '30 seconds')
+INSERT INTO notification_deliveries (org_id,id,channel_id,event_id,attempt,outcome,created_at,retry_at,channel_generation,trust_generation)
+VALUES ($1,gen_random_uuid(),$2,$3,$4,
+    'pending',clock_timestamp(),clock_timestamp()+interval '30 seconds',
+    $5::bigint,$6::bigint)
 ON CONFLICT DO NOTHING RETURNING id, retry_at
 `
 
 type ClaimOperationNotificationParams struct {
-	OrgID     pgtype.UUID
-	ChannelID pgtype.UUID
-	EventID   pgtype.UUID
-	Attempt   int32
+	OrgID             pgtype.UUID
+	ChannelID         pgtype.UUID
+	EventID           pgtype.UUID
+	Attempt           int32
+	ChannelGeneration int64
+	TrustGeneration   int64
 }
 
 type ClaimOperationNotificationRow struct {
@@ -35,6 +39,8 @@ func (q *Queries) ClaimOperationNotification(ctx context.Context, arg ClaimOpera
 		arg.ChannelID,
 		arg.EventID,
 		arg.Attempt,
+		arg.ChannelGeneration,
+		arg.TrustGeneration,
 	)
 	var i ClaimOperationNotificationRow
 	err := row.Scan(&i.ID, &i.RetryAt)
@@ -42,7 +48,7 @@ func (q *Queries) ClaimOperationNotification(ctx context.Context, arg ClaimOpera
 }
 
 const expireOperationNotification = `-- name: ExpireOperationNotification :execrows
-UPDATE notification_deliveries SET outcome='failed',retry_at=NULL
+UPDATE notification_deliveries SET outcome='failed',retry_at=NULL,failure_code='lease-expired'
 WHERE org_id=$1 AND id=$2 AND event_id IS NOT NULL AND outcome='pending' AND retry_at<=clock_timestamp()
 `
 
@@ -61,14 +67,16 @@ func (q *Queries) ExpireOperationNotification(ctx context.Context, arg ExpireOpe
 
 const finishOperationNotification = `-- name: FinishOperationNotification :execrows
 UPDATE notification_deliveries
-SET outcome=$1, retry_at=CASE WHEN $2::integer > 0
-    THEN clock_timestamp()+make_interval(secs => $2::integer) END
-WHERE org_id=$3 AND id=$4 AND event_id IS NOT NULL
+SET outcome=$1, failure_code=nullif($2::text,''),
+    retry_at=CASE WHEN $3::integer > 0
+    THEN clock_timestamp()+make_interval(secs => $3::integer) END
+WHERE org_id=$4 AND id=$5 AND event_id IS NOT NULL
   AND outcome='pending' AND retry_at>clock_timestamp()
 `
 
 type FinishOperationNotificationParams struct {
 	Outcome      string
+	FailureCode  string
 	DelaySeconds int32
 	OrgID        pgtype.UUID
 	ID           pgtype.UUID
@@ -77,6 +85,7 @@ type FinishOperationNotificationParams struct {
 func (q *Queries) FinishOperationNotification(ctx context.Context, arg FinishOperationNotificationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, finishOperationNotification,
 		arg.Outcome,
+		arg.FailureCode,
 		arg.DelaySeconds,
 		arg.OrgID,
 		arg.ID,
@@ -126,7 +135,8 @@ SELECT o.id AS operation_id, o.project_id, o.environment_id, o.action, o.phase,
        b.created_at AS occurred_at, (b.payload->>'type')::text AS event_type,
        md5(o.org_id::text || '/' || o.id::text || '/' ||
            regexp_replace(b.payload->>'type', '^example[.]codename[.](operation[.])?', ''))::uuid AS event_id,
-       c.id AS channel_id, c.endpoint, c.event_types, c.credential_version_id, r.id AS secret_id,
+       c.id AS channel_id, c.generation::bigint AS channel_generation, i.trust_generation::bigint AS trust_generation,
+       c.endpoint, c.event_types, c.credential_version_id, r.id AS secret_id,
        sp.key_id, sp.ciphertext,
        (c.enabled AND c.generation::text=b.payload->>'generation'
          AND i.trust_generation=b.trust_generation AND o.trust_generation=b.trust_generation
@@ -164,6 +174,8 @@ type LockOperationNotificationRow struct {
 	EventType           string
 	EventID             pgtype.UUID
 	ChannelID           pgtype.UUID
+	ChannelGeneration   int64
+	TrustGeneration     int64
 	Endpoint            string
 	EventTypes          []string
 	CredentialVersionID pgtype.UUID
@@ -189,6 +201,8 @@ func (q *Queries) LockOperationNotification(ctx context.Context, arg LockOperati
 		&i.EventType,
 		&i.EventID,
 		&i.ChannelID,
+		&i.ChannelGeneration,
+		&i.TrustGeneration,
 		&i.Endpoint,
 		&i.EventTypes,
 		&i.CredentialVersionID,

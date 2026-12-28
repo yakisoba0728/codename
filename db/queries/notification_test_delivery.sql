@@ -32,7 +32,7 @@ VALUES ($1,$2,$3,$3,1,'pending',statement_timestamp())
 ON CONFLICT DO NOTHING;
 
 -- name: FinishNotificationTestDelivery :execrows
-UPDATE notification_deliveries SET outcome=sqlc.arg(outcome)
+UPDATE notification_deliveries SET outcome=sqlc.arg(outcome), failure_code=nullif(sqlc.arg(failure_code)::text,'')
 WHERE org_id=sqlc.arg(org_id) AND test_operation_id=sqlc.arg(operation_id) AND attempt=1 AND outcome='pending';
 
 -- name: NotificationTestPrincipalActive :one

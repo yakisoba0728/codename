@@ -215,6 +215,30 @@ func (s *PlanStore) Notifications(ctx context.Context, query ports.EdgeQuery) ([
 				EventTypes:   row.EventTypes, Enabled: row.Enabled, LastDelivery: edgeTime(row.DeliveryAt), Outcome: row.Outcome,
 			})
 		}
+		if query.ID != (ports.ID{}) && len(result) == 1 {
+			history, err := tx.queries.ReadNotificationDeliveryHistory(ctx, sqlgen.ReadNotificationDeliveryHistoryParams{
+				OrgID: tx.org(), ChannelID: postgresID(query.ID), HistoryLimit: ports.NotificationDeliveryHistoryLimit,
+				MaxAttempts: maxNotificationAttempts,
+			})
+			if err != nil {
+				return nil, databaseError("could not read notification delivery history", err)
+			}
+			setNotificationHistory(&result[0], history)
+		}
 		return result, nil
 	})
+}
+
+func setNotificationHistory(channel *ports.EdgeNotification, history []sqlgen.ReadNotificationDeliveryHistoryRow) {
+	for _, row := range history {
+		channel.RecentDeliveries = append(channel.RecentDeliveries, ports.NotificationDeliveryAttempt{
+			EventID: row.EventID.Bytes, EventType: row.EventType, Attempt: int(row.Attempt),
+			AttemptedAt: row.CreatedAt.Time, Status: row.Outcome, FailureCode: row.FailureCode,
+			NextRetryAt: edgeTime(row.NextRetryAt),
+		})
+	}
+	if len(history) != 0 {
+		// Keep the detail summary consistent if a delivery finished between reads.
+		channel.LastDelivery, channel.Outcome = edgeTime(history[0].CreatedAt), history[0].Outcome
+	}
 }
