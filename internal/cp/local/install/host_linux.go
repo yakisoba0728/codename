@@ -144,16 +144,38 @@ func CheckGoose(ctx context.Context, goose string) error {
 	return nil
 }
 
-func Preflight(ctx context.Context, isolation string, endpoints Listeners, initialized bool, output io.Writer) error {
-	for _, path := range []string{server, systemctl, sysusers, tmpfiles, disk, sockets} {
-		if err := checkProgram(path); err != nil {
-			return err
-		}
+func checkInstalledServer() error {
+	if err := checkProgram(server); err != nil {
+		return err
 	}
 	installed, err := os.Stat(server)
 	running, runErr := os.Stat("/proc/self/exe")
 	if err != nil || runErr != nil || !os.SameFile(installed, running) || installed.Mode().Perm()&0o005 != 0o005 {
 		return errors.New("run the verified server installed at " + server + " with mode 0755")
+	}
+	return nil
+}
+
+// CheckInstalledConfiguration checks the binary and both on-disk and loaded
+// service definitions without binding ports or starting any services.
+func CheckInstalledConfiguration(ctx context.Context) error {
+	if err := checkInstalledServer(); err != nil {
+		return err
+	}
+	if err := checkUnits("/etc"); err != nil {
+		return err
+	}
+	return CheckInstalled(ctx)
+}
+
+func Preflight(ctx context.Context, isolation string, endpoints Listeners, initialized bool, output io.Writer) error {
+	if err := checkInstalledServer(); err != nil {
+		return err
+	}
+	for _, path := range []string{systemctl, sysusers, tmpfiles, disk, sockets} {
+		if err := checkProgram(path); err != nil {
+			return err
+		}
 	}
 	if err := checkResources(ctx, isolation); err != nil {
 		return err

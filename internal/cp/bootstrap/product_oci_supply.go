@@ -20,7 +20,7 @@ import (
 type productOCISupply struct{ keys attestation.OCIKeys }
 
 func (c productConfig) configureOCISupply(cfg *WorkerConfig, services *productWorkerServices) error {
-	keyFile := os.Getenv("CODENAME_OCI_TRUST_KEYS_FILE")
+	keyFile := os.Getenv(ociKeyFileEnv)
 	endpoint := c.SupplyIntake
 	if endpoint == nil {
 		if keyFile == "" {
@@ -34,15 +34,12 @@ func (c productConfig) configureOCISupply(cfg *WorkerConfig, services *productWo
 	if endpoint.Validate() != nil || (c.GitHub != nil && c.GitHub.Intake != *endpoint) {
 		return errProductConfig
 	}
-	cfg.GitHubIntake = *endpoint
-	services.oci = &productOCISupply{}
-	if keyFile != "" {
-		keys, err := readOCITrustKeys(keyFile)
-		if err != nil {
-			return err
-		}
-		services.oci.keys = keys
+	keys, err := configuredOCIKeys(keyFileDirectory, "worker", keyFile, c.Installation, c.DatabaseDSNFile, os.Geteuid())
+	if err != nil {
+		return err
 	}
+	cfg.GitHubIntake = *endpoint
+	services.oci = &productOCISupply{keys: keys}
 	return nil
 }
 
