@@ -153,9 +153,9 @@ func roleProbeImage(t *testing.T) string {
 
 // prepareRoutedApp uses a fixture-owned host, like the preverified host in the product lifecycle fixture. The rollout
 // still has to publish and confirm the route over the edge session for every serving revision.
-func prepareRoutedApp(t *testing.T, count int) (*deployTenant, *roleEdge, []*stackNode, ed25519.PrivateKey) {
+func prepareRoutedApp(t *testing.T, count int, extra ...func(*fullStack)) (*deployTenant, *roleEdge, []*stackNode, ed25519.PrivateKey) {
 	t.Helper()
-	s := startStackProfile(t, "standard", prepareRoleEdge)
+	s := startStackProfile(t, "standard", append([]func(*fullStack){prepareRoleEdge}, extra...)...)
 	r := prepareDeployTenant(t, s, "e2e/role-routed")
 	key := newRoleDeploy(t, s, r)
 	daemons := s.daemons()
