@@ -16,6 +16,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/platform/work"
+	"github.com/codename-dev/codename/internal/transport/agentwire"
 )
 
 // TestRoutedNodeCLI exercises both shipped installers. The isolated stack
@@ -63,8 +64,45 @@ func TestRoutedNodeCLI(t *testing.T) {
 	if status != http.StatusOK || variant != "baseline" || instance == "" || instance != workload.Instance {
 		t.Fatal("HTTPS did not reach the installed workload revision")
 	}
+	r.checkRoutedReadiness(t, edge, op.Metadata.Uid)
 	assertRoleCanaries(t, s)
 	t.Log("Signed route completion and HTTPS 200 matched the deployed Docker instance")
+}
+
+func (r *deployTenant) checkRoutedReadiness(t *testing.T, edge *roleEdge, op server.UID) {
+	t.Helper()
+	completed := func(action string) *agentwire.WorkInput {
+		t.Helper()
+		var raw []byte
+		require(t, r.stack.admin.QueryRow(t.Context(), `SELECT i.canonical_input FROM codename.step_signing_intents i
+JOIN codename.signed_envelopes e USING (org_id,operation_id,step_no,sequence_no)
+JOIN codename.work_receipts w USING (org_id,operation_id,step_no,sequence_no)
+WHERE i.org_id=$1 AND i.operation_id=$2 AND i.authorized_action=$3
+ AND w.phase='Completed' AND coalesce(w.result_code,'')=''`, r.stack.org, op.String(), action).Scan(&raw))
+		msg, err := agentwire.DecodeEnvelopeInput(raw)
+		require(t, err)
+		return msg
+	}
+	probe := completed("EnsureRevision").GetEnsureRevision().GetSettings().GetReadiness()
+	if probe.GetHttpPath() != "/cli-ready" || probe.GetPort() != 8080 || probe.GetTimeoutSeconds() != 3 || probe.GetIntervalSeconds() != 10 {
+		t.Fatal("workload receipt does not cover the declared readiness")
+	}
+	backends := completed("ApplyRoute").GetApplyRoute().GetBackends()
+	if len(backends) != 1 || backends[0].GetHealth().GetPath() != "/cli-ready" || backends[0].GetHealth().GetHttpSuccessMax() != 399 {
+		t.Fatal("edge receipt does not cover the selected workload's readiness")
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+edge.public+"/cli-checks", nil)
+	require(t, err)
+	req.Host = roleRouteHost
+	response, err := edge.client.Do(req)
+	require(t, err)
+	defer func() { _ = response.Body.Close() }()
+	count, err := strconv.Atoi(response.Header.Get("X-Codename-Fixture-Checks"))
+	require(t, err)
+	if response.StatusCode != http.StatusNoContent || count < 2 {
+		t.Fatal("distinct workload and edge readiness requests did not reach the container")
+	}
+	t.Logf("Signed workload and edge readiness verified, %d requests reached the dedicated readiness path", count)
 }
 
 func (n *stackNode) enrollConfigured(t *testing.T, config string, env ...string) {
@@ -154,7 +192,7 @@ func (r *deployTenant) deployRoutedCLI(t *testing.T, imageName, digest string) s
 	scope = append(scope, "--environment", env)
 	s.applyRoutedCLI(t, scope, "placement-group", "apply", "--name", "primary", "--server-name", "cli-workload", "--edge-server-name", "cli-edge")
 	r.group = s.namedUID(t, r.orgPath()+"/placement-groups", "primary").String()
-	s.applyRoutedCLI(t, scope, "app", "create", "hello", "--image", imageName, "--group-name", "primary", "--port", "8080", "--health-path", "/")
+	s.applyRoutedCLI(t, scope, "app", "create", "hello", "--image", imageName, "--group-name", "primary", "--port", "8080", "--health-path", "/cli-ready")
 	r.application = s.namedUID(t, r.environment+"/applications", "hello").String()
 	r.seedApprovedRoute(t)
 	s.applyRoutedCLI(t, scope, "artifact", "submit", "hello", "--registry-name", "images", "--digest", digest)

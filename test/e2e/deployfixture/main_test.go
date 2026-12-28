@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,6 +39,17 @@ func TestServeWorkload(t *testing.T) {
 		go writeMarkers(ctx, variant)
 	}
 	mux := http.NewServeMux()
+	// A separate path lets the CLI deployment distinguish real HTTP checks
+	// from the fixture's built-in Docker health check and normal traffic.
+	var checks atomic.Uint64
+	mux.HandleFunc("GET /cli-ready", func(w http.ResponseWriter, _ *http.Request) {
+		checks.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /cli-checks", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Codename-Fixture-Checks", fmt.Sprint(checks.Load()))
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
