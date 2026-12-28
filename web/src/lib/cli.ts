@@ -336,6 +336,82 @@ export function testBody(): string {
   return '{"baseGeneration":<n>}';
 }
 
+export type NewApp = {
+  name: string;
+  repository: string;
+  registry: { id: string } | { name: string };
+  group: { id: string } | { name: string; server: string; edge?: string };
+  digest: string;
+  port: string;
+  replicas: string;
+  health: string;
+  hostname: string;
+};
+
+export type FirstStep = "register" | "group" | "create" | "submit" | "deploy" | "route";
+type FirstAppResult =
+  | { error: "scope" | "name" | "image" | "port" | "health" | "replicas" | "digest" | "hostname" | "group" | "registry" }
+  | { steps: { kind: FirstStep; command: string }[]; status: string };
+
+const portNumber = (raw: string) => /^[1-9][0-9]{0,4}$/.test(raw) && Number(raw) <= 65535;
+const dns = (raw: string) => raw.length <= 253 && raw.split(".").every((part) => NAME.test(part));
+
+/** A tag-free registry host and repository. The immutable digest is selected separately. */
+export function isRepository(value: string): boolean {
+  if (value.length > 255) return false;
+  const [authority, ...parts] = value.split("/");
+  const [host, port, ...rest] = (authority ?? "").split(":");
+  if (!host || !dns(host) || !parts.length || rest.length) return false;
+  if (port !== undefined ? !portNumber(port) || port === "443" : !host.includes(".")) return false;
+  return parts.every((part) => /^[a-z0-9]+(?:(?:[.]|_{1,2}|-+)[a-z0-9]+)*$/.test(part));
+}
+
+/** Each command previews exactly one change. The next one requires the preceding plan to have been applied. */
+export function firstAppCommands(scope: CliScope, form: NewApp): FirstAppResult {
+  if (!isUuid(scope.org) || !isUuid(scope.project) || !isUuid(scope.environment)) return { error: "scope" };
+  if (!NAME.test(form.name)) return { error: "name" };
+  if (!isRepository(form.repository)) return { error: "image" };
+  if (!portNumber(form.port)) return { error: "port" };
+  if (form.health && !/^\/[a-zA-Z0-9._\/-]{0,1023}$/.test(form.health)) return { error: "health" };
+  if (!/^(?:[1-9][0-9]?|100)$/.test(form.replicas)) return { error: "replicas" };
+  if (!DIGEST.test(form.digest) || /^sha256:0+$/.test(form.digest)) return { error: "digest" };
+  const host = form.hostname;
+  if (host && (!dns(host) || !host.includes(".") || /\.(?:[0-9]+|0x[0-9a-f]*)$/.test(host))) return { error: "hostname" };
+  const steps: { kind: FirstStep; command: string }[] = [];
+  const add = (kind: FirstStep, cmd: string, flags: string) => {
+    steps.push({ kind, command: `codename ${cmd} --dry-run ${flags}` });
+  };
+  const { registry, group, name, repository, digest } = form;
+  let registryFlag: string;
+  if ("id" in registry) {
+    if (!isUuid(registry.id)) return { error: "registry" };
+    registryFlag = `--registry-id ${registry.id}`;
+  } else {
+    if (!NAME.test(registry.name)) return { error: "registry" };
+    registryFlag = `--registry-name ${registry.name}`;
+    add("register", `registry set --name ${registry.name} --image ${repository}`, org(scope));
+  }
+  let groupFlag: string;
+  if ("id" in group) {
+    if (!isUuid(group.id)) return { error: "group" };
+    groupFlag = `--group-id ${group.id}`;
+  } else {
+    if (!NAME.test(group.name) || !isUuid(group.server) || (group.edge !== undefined && !isUuid(group.edge))) return { error: "group" };
+    if (form.replicas !== "1") return { error: "replicas" };
+    if (host && !group.edge) return { error: "group" };
+    const edge = group.edge ? ` --edge-server-id ${group.edge}` : "";
+    groupFlag = `--group-name ${group.name}`;
+    add("group", `placement-group set --name ${group.name} --server-id ${group.server}${edge}`, org(scope));
+  }
+  const flags = environment(scope);
+  const health = form.health ? ` --health-path ${form.health}` : "";
+  add("create", `app create ${name} --image ${repository} ${groupFlag} --port ${form.port} --replicas ${form.replicas}${health}`, flags);
+  add("submit", `artifact submit --app-name ${name} ${registryFlag} --digest ${digest}`, flags);
+  add("deploy", `app deploy --app-name ${name} --digest ${digest}`, flags);
+  if (host) add("route", `route set --name ${name} --host ${host} --app-name ${name} ${groupFlag}`, flags);
+  return { steps, status: `codename app status --app-name ${name} ${flags}` };
+}
+
 export type RollbackTarget = { placement: string; revision: string };
 
 /** Older servers only expose lastHealthyRevision, which is also the active revision after a healthy switch. */

@@ -28,6 +28,7 @@ import { cli, routeScope, specApplyBody } from "@/lib/cli";
 import { ProductionBadge, ProtectedBadge } from "./badges";
 import { countApps, loadEnvironment, serviceLines, type EnvironmentView, type ReleaseInfo } from "./environment";
 import { isProduction } from "./projects";
+import { NewApplication } from "./NewApplication";
 
 export function EnvironmentPage({ params }: PageProps<"environment">) {
   const { client } = useAppContext();
@@ -69,7 +70,9 @@ export function EnvironmentPage({ params }: PageProps<"environment">) {
               conditions={data.environment.status.conditions}
               title={t("environment.conditions")}
             />
-            <AppsSection org={org} project={project} env={env} view={data} />
+            {data.apps.items.length ? <AppsSection org={org} project={project} env={env} view={data} /> : null}
+            <NewApplication key={env} path={params} view={data} />
+            {data.apps.items.length ? null : <AppsSection org={org} project={project} env={env} view={data} />}
           </>
         )}
       </AsyncContent>
