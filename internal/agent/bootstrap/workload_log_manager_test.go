@@ -300,3 +300,56 @@ func checkOtherStreamResume(t *testing.T, knownStderr bool) {
 		t.Fatalf("양쪽을 수신한 재개 시각 = %v, %v", since, err)
 	}
 }
+
+func TestResolveWorkloadLogBytes(t *testing.T) {
+	for name, tc := range map[string]struct{ configured, want int }{
+		"absent":       {0, DefaultWorkloadLogBytes},
+		"explicit off": {WorkloadLogsOff, 0},
+		"any negative": {-7, 0},
+		"explicit":     {65536, 65536},
+		"maximum":      {spool.MaxBytes, spool.MaxBytes},
+	} {
+		if got := resolveWorkloadLogBytes(tc.configured); got != tc.want {
+			t.Errorf("%s: resolve(%d) = %d, want %d", name, tc.configured, got, tc.want)
+		}
+	}
+	if DefaultWorkloadLogBytes != 4194304 {
+		t.Fatalf("default bound %d", DefaultWorkloadLogBytes)
+	}
+}
+
+func TestWorkloadLogsOutOfRangeBoundStaysOffAndKeepsAccepting(t *testing.T) {
+	ctx := context.Background()
+	agent := wlID(t, "00000000-0000-4000-8000-000000000001")
+	path := filepath.Join(t.TempDir(), "journal.db")
+	local, err := journal.Open(ctx, path, agent.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = local.Close() }()
+	for _, configured := range []int{spool.MinBytes - 1, spool.MaxBytes + 1} {
+		sources := &workloadLogSources{engine: &fakeWorkloadEngine{}, agent: agent, maxBytes: resolveWorkloadLogBytes(configured)}
+		manager, stop := sources.start(ctx, local, path)
+		stop()
+		if manager != nil {
+			t.Fatalf("collection started with out-of-range bound %d", configured)
+		}
+	}
+}
+
+func TestDefaultWorkloadLogBoundStartsCollection(t *testing.T) {
+	ctx := context.Background()
+	agent := wlID(t, "00000000-0000-4000-8000-000000000001")
+	path := filepath.Join(t.TempDir(), "journal.db")
+	local, err := journal.Open(ctx, path, agent.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = local.Close() }()
+	sources := &workloadLogSources{engine: &fakeWorkloadEngine{}, agent: agent, maxBytes: resolveWorkloadLogBytes(0)}
+	manager, stop := sources.start(ctx, local, path)
+	defer stop()
+	if manager == nil {
+		t.Fatal("collection stayed off with the default bound")
+	}
+}
