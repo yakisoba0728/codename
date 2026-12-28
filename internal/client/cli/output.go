@@ -447,7 +447,7 @@ func (s *session) table(data []byte) error {
 			delete(object, "recentDeliveries")
 		}
 		if items, ok := object["items"].([]any); ok {
-			err = s.rows(tw, items)
+			err = s.pageRows(tw, items, object)
 			delete(object, "items")
 		}
 		if err == nil {
@@ -471,6 +471,13 @@ func (s *session) table(data []byte) error {
 		_, err = fmt.Fprintln(tw, cell(value))
 	}
 	return errors.Join(err, tw.Flush())
+}
+
+func (s *session) pageRows(w io.Writer, items []any, page map[string]any) error {
+	if _, logs := page["truncated"].(bool); logs {
+		return s.logRows(w, items, page)
+	}
+	return s.rows(w, items)
 }
 
 // Individual steps remain visible even when the raw status exceeds a cell.

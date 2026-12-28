@@ -16,6 +16,7 @@ import (
 type appPlanInput struct {
 	generation  int64
 	application *client.UID // referenced in the body instead of the request path
+	placements  appPlacements
 	build       func(int64, *client.Application) (any, error)
 }
 
@@ -23,24 +24,29 @@ func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) str
 	gen := f.Int64("base-generation", 0, s.message("Application generation, read automatically if omitted", "앱 세대 번호, 생략하면 현재 앱에서 조회"))
 	var example string
 	if id != "planArtifactSubmit" {
-		f.String("placement-id", "", s.message("Placement ID", "배치 ID"))
+		repeat := ""
+		if id == "planAppDeploy" {
+			repeat = s.message(" (repeat for multiple placements)", " (여러 배치는 반복 지정)")
+		}
+		f.StringArray("placement-id", nil, s.message("Placement ID", "배치 ID")+repeat)
+		f.StringArray("placement-name", nil, s.message("Exact placement name from app status", "app status에 표시된 배치 이름")+repeat)
 	}
 	switch id {
 	case "planAppDeploy", "planArtifactSubmit":
-		f.String("digest", "", s.message("Immutable image digest (sha256:…)", "고정 이미지 다이제스트 (sha256:…)"))
-		f.String("registry-id", "", s.message("Registry ID", "레지스트리 ID"))
-		f.String("registry-name", "", s.message("Exact registry name", "정확한 레지스트리 이름"))
-		f.String("source-sha", "", s.message("Full Git commit SHA", "전체 Git 커밋 SHA"))
+		f.Var(new(singleSelector), "digest", s.message("Immutable image digest (sha256:…)", "고정 이미지 다이제스트 (sha256:…)"))
+		f.Var(new(singleSelector), "registry-id", s.message("Registry ID", "레지스트리 ID"))
+		f.Var(new(singleSelector), "registry-name", s.message("Exact registry name", "정확한 레지스트리 이름"))
+		f.Var(new(singleSelector), "source-sha", s.message("Full Git commit SHA", "전체 Git 커밋 SHA"))
 		example = "<app-id> --digest sha256:" + strings.Repeat("a", 64)
 		if id == "planAppDeploy" {
-			f.String("build-pool-id", "", s.message("Approved Git build pool ID", "승인된 Git 빌드 풀 ID"))
-			f.String("revision-id", "", s.message("Existing revision ID", "기존 리비전 ID"))
+			f.Var(new(singleSelector), "build-pool-id", s.message("Approved Git build pool ID", "승인된 Git 빌드 풀 ID"))
+			f.Var(new(singleSelector), "revision-id", s.message("Existing revision ID", "기존 리비전 ID"))
 		} else {
 			example += " --registry-id <registry-id> --base-generation 1"
 		}
 	case "planAppRestart":
-		f.String("service", "", s.message("Service name", "서비스 이름"))
-		f.String("placement-ref", "", s.message("Alias for --placement-id", "--placement-id의 별칭"))
+		f.Var(new(singleSelector), "service", s.message("Service name", "서비스 이름"))
+		f.StringArray("placement-ref", nil, s.message("Alias for --placement-id", "--placement-id의 별칭"))
 		f.Bool("all", false, s.message("Restart the entire application", "앱 전체 재시작"))
 		example = "<app-id> --service web"
 	case "planAppScale":
@@ -48,7 +54,7 @@ func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) str
 		example = "<app-id> --replicas 2"
 	case "planReleaseRollback":
 		f.Bool("previous", false, s.message("Recover the last healthy revision, preferring an older success when already active", "마지막 정상 리비전으로 복구, 이미 활성 상태면 이전 성공 리비전을 우선 사용"))
-		f.String("revision-id", "", s.message("Specific rollback revision ID", "복귀할 리비전 ID"))
+		f.Var(new(singleSelector), "revision-id", s.message("Specific rollback revision ID", "복귀할 리비전 ID"))
 		example = "<app-id> --previous"
 	}
 	f.read = func(input *request) error {
@@ -57,6 +63,9 @@ func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) str
 		}
 		if cmd.Flags().Changed("idempotency-key") && *gen == 0 {
 			return issue(errcode.CLI001, "required", "--base-generation")
+		}
+		if cmd.Flags().Changed("idempotency-key") && f.Changed("placement-name") {
+			return issue(errcode.CLI001, "ref.retry", "--placement-id")
 		}
 		plan, err := f.applicationInput(input, id, *gen)
 		if err != nil {
@@ -89,7 +98,7 @@ func (s *session) resolveAppPlan(ctx context.Context, api client.ClientInterface
 	form := input.appPlan
 	generation := form.generation
 	var app *client.Application
-	if generation == 0 {
+	if generation == 0 || len(form.placements.names) != 0 {
 		ids, err := input.lookupIDs(link)
 		if err != nil {
 			return nil, err
@@ -111,7 +120,13 @@ func (s *session) resolveAppPlan(ctx context.Context, api client.ClientInterface
 			app.Metadata.Project != ids[1] || app.Metadata.Environment != ids[2] || app.Metadata.Uid != ids[3] || app.Metadata.Generation <= 0 {
 			return nil, issue(errcode.PLATFORM001, "response", "")
 		}
+		if generation != 0 && generation != app.Metadata.Generation {
+			return nil, issue(errcode.PLAN003, "", "--base-generation")
+		}
 		generation = app.Metadata.Generation
+		if err := form.placements.resolve(app); err != nil {
+			return nil, err
+		}
 	}
 	body, err := form.build(generation, app)
 	if err != nil {
@@ -121,30 +136,26 @@ func (s *session) resolveAppPlan(ctx context.Context, api client.ClientInterface
 }
 
 func (f *planForm) applicationInput(input *request, id string, gen int64) (*appPlanInput, error) {
-	placement, err := f.placement()
+	placements, err := f.appPlacements(id == "planAppDeploy")
 	if err != nil {
 		return nil, err
 	}
+	var plan *appPlanInput
 	switch id {
 	case "planAppDeploy", "planArtifactSubmit":
-		return f.sourceInput(input, id, gen, placement)
+		plan, err = f.sourceInput(input, id, gen, placements.ids)
 	case "planAppRestart":
-		return f.restartInput(gen, placement)
+		plan, err = f.restartInput(gen, placements.single())
 	case "planAppScale", "planReleaseRollback":
-		return f.placementInput(id, gen, placement)
+		plan, err = f.placementInput(id, gen, placements.single())
 	default:
 		return nil, issue(errcode.CLI001, "arguments", "")
 	}
-}
-
-func (f *planForm) placement() (*client.UID, error) {
-	if !f.Changed("placement-ref") {
-		return f.optionalUID("placement-id")
+	if err != nil {
+		return nil, err
 	}
-	if f.Changed("placement-id") {
-		return nil, issue(errcode.CLI001, "arguments", "")
-	}
-	return f.optionalUID("placement-ref")
+	plan.placements = placements
+	return plan, nil
 }
 
 func (f *planForm) restartInput(gen int64, placement *client.UID) (*appPlanInput, error) {
@@ -159,9 +170,12 @@ func (f *planForm) restartInput(gen int64, placement *client.UID) (*appPlanInput
 		service = &value
 	}
 	if all == (service != nil || placement != nil) {
-		return nil, issue(errcode.CLI001, "arguments", "")
+		return nil, issue(errcode.CLI001, "app.restart-target", "")
 	}
-	plan.build = func(g int64, _ *client.Application) (any, error) {
+	plan.build = func(g int64, app *client.Application) (any, error) {
+		if err := checkRestartService(app, placement, service); err != nil {
+			return nil, err
+		}
 		return client.RestartPlan{BaseGeneration: g, PlacementRef: placement, Service: service}, nil
 	}
 	return plan, nil
@@ -170,11 +184,12 @@ func (f *planForm) restartInput(gen int64, placement *client.UID) (*appPlanInput
 func resolvePlacement(placement *client.UID, app *client.Application) (client.UID, error) {
 	target := placement
 	if target == nil {
-		if app == nil || app.Status == nil || app.Status.Placements == nil || len(*app.Status.Placements) != 1 {
-			return client.UID{}, issue(errcode.CLI001, "required", "--placement-id")
+		if app == nil || app.Status == nil || app.Status.Placements == nil || len(*app.Status.Placements) != 1 || len(app.Spec.Placements) > 1 {
+			return client.UID{}, issue(errcode.CLI001, "app.placement-required", "")
 		}
-		target = &(*app.Status.Placements)[0].PlacementRef
-		if *target == (client.UID{}) {
+		row := (*app.Status.Placements)[0]
+		target = &row.PlacementRef
+		if !nonzeroID(*target) || len(app.Spec.Placements) == 1 && row.Name != app.Spec.Placements[0].Name {
 			return client.UID{}, issue(errcode.PLATFORM001, "response", "")
 		}
 	}
@@ -184,7 +199,7 @@ func resolvePlacement(placement *client.UID, app *client.Application) (client.UI
 func (f *planForm) placementInput(id string, gen int64, placement *client.UID) (*appPlanInput, error) {
 	plan := &appPlanInput{generation: gen}
 	if placement == nil && gen != 0 {
-		return nil, issue(errcode.CLI001, "required", "--placement-id")
+		return nil, issue(errcode.CLI001, "app.placement-required", "")
 	}
 	revision, err := f.optionalUID("revision-id")
 	if err != nil {
@@ -198,7 +213,7 @@ func (f *planForm) placementInput(id string, gen int64, placement *client.UID) (
 	} else {
 		previous, _ := f.GetBool("previous")
 		if previous == (revision != nil) {
-			return nil, issue(errcode.CLI001, "arguments", "")
+			return nil, issue(errcode.CLI001, "app.rollback-source", "")
 		}
 	}
 	plan.build = func(g int64, app *client.Application) (any, error) {
@@ -216,7 +231,7 @@ func (f *planForm) placementInput(id string, gen int64, placement *client.UID) (
 
 var sourceCommit = regexp.MustCompile(`^[0-9a-f]{40}(?:[0-9a-f]{24})?$`)
 
-func (f *planForm) sourceInput(input *request, id string, gen int64, placement *client.UID) (*appPlanInput, error) {
+func (f *planForm) sourceInput(input *request, id string, gen int64, placements []client.UID) (*appPlanInput, error) {
 	digest, _ := f.GetString("digest")
 	sha, _ := f.GetString("source-sha")
 	if f.Changed("digest") {
@@ -238,7 +253,7 @@ func (f *planForm) sourceInput(input *request, id string, gen int64, placement *
 	if id == "planArtifactSubmit" {
 		return artifactInput(gen, registry, digest, sha)
 	}
-	return f.deployInput(gen, placement, registry, digest, sha)
+	return f.deployInput(gen, placements, registry, digest, sha)
 }
 
 func artifactInput(gen int64, registry *client.UID, digest, sha string) (*appPlanInput, error) {
@@ -259,7 +274,7 @@ func artifactInput(gen int64, registry *client.UID, digest, sha string) (*appPla
 	return plan, nil
 }
 
-func (f *planForm) deployInput(gen int64, placement, registry *client.UID, digest, sha string) (*appPlanInput, error) {
+func (f *planForm) deployInput(gen int64, placements []client.UID, registry *client.UID, digest, sha string) (*appPlanInput, error) {
 	plan := &appPlanInput{generation: gen}
 	pool, err := f.optionalUID("build-pool-id")
 	if err != nil {
@@ -270,8 +285,8 @@ func (f *planForm) deployInput(gen int64, placement, registry *client.UID, diges
 		return nil, err
 	}
 	body := client.DeployPlan{}
-	if placement != nil {
-		body.PlacementRefs = &[]client.UID{*placement}
+	if len(placements) > 0 {
+		body.PlacementRefs = &placements
 	}
 	switch {
 	case digest != "" && sha == "" && pool == nil && revision == nil:
@@ -281,7 +296,7 @@ func (f *planForm) deployInput(gen int64, placement, registry *client.UID, diges
 	case revision != nil && digest == "" && sha == "" && registry == nil && pool == nil:
 		body.RevisionRef = revision
 	default:
-		return nil, issue(errcode.CLI001, "arguments", "")
+		return nil, issue(errcode.CLI001, "app.deploy-source", "")
 	}
 	plan.build = func(g int64, _ *client.Application) (any, error) { body.BaseGeneration = g; return body, nil }
 	return plan, nil

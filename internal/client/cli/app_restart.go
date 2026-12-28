@@ -5,42 +5,62 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/codename-dev/codename/internal/platform/validate"
+	"github.com/codename-dev/codename/internal/gen/openapi/client"
 )
+
+func (s *session) showApp(data []byte, guard protector, ids []client.UID) error {
+	if err := s.show(data, guard); err != nil || aiCredential(guard) || len(ids) != 4 {
+		return err
+	}
+	var app client.Application
+	if json.Unmarshal(data, &app) != nil || app.Kind != "Application" || app.Status == nil || app.Status.Services == nil {
+		return nil
+	}
+	m := app.Metadata
+	if m.Uid != ids[3] || !nonzeroID(m.Uid) || m.Generation <= 0 ||
+		nonzeroID(m.Org) && m.Org != ids[0] || nonzeroID(m.Project) && m.Project != ids[1] ||
+		nonzeroID(m.Environment) && m.Environment != ids[2] {
+		return nil
+	}
+	scope := fmt.Sprintf(" --org %s --project %s --environment %s", ids[0], ids[1], ids[2])
+	for _, service := range *app.Status.Services {
+		if !resourceName.MatchString(service.Name) || service.LastExitCode == nil ||
+			*service.LastExitCode == 0 && (service.OomKilled == nil || !*service.OomKilled) {
+			continue
+		}
+		if _, ok := app.Spec.Services[service.Name]; app.Spec.Services != nil && !ok {
+			continue
+		}
+		if _, err := fmt.Fprintf(s.Stdout, "\ncodename app logs %s --service %s --limit 100%s\ncodename app restart %s --service %s --base-generation %d --dry-run%s\n",
+			m.Uid, service.Name, scope, m.Uid, service.Name, m.Generation, scope); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func (s *session) appServices(w io.Writer, object map[string]any) error {
 	if object["kind"] != "Application" {
 		return nil
 	}
 	status, _ := object["status"].(map[string]any)
+	if err := s.appPlacementRows(w, object, status); err != nil {
+		return err
+	}
 	services, _ := status["services"].([]any)
 	if len(services) == 0 {
 		return nil
 	}
-	metadata, _ := object["metadata"].(map[string]any)
-	uid := textField(metadata, "uid")
-	generation, _ := metadata["generation"].(json.Number)
-	base, _ := generation.Int64()
 	if _, err := fmt.Fprintln(w, s.message("SERVICE\tREADY\tLAST EXIT\tREASON\tRESTARTS\tOBSERVED AT",
 		"서비스\t준비됨\t종료 코드\t종료 원인\t재시작 횟수\t관측 시각")); err != nil {
 		return err
 	}
-	var recoveries []string
 	for _, item := range services {
 		service, _ := item.(map[string]any)
 		name := textField(service, "name")
 		exit, reason := s.appExit(service)
-		if exit != "-" && validate.UUID(uid) == nil && resourceName.MatchString(name) && base > 0 {
-			recoveries = append(recoveries, name)
-		}
 		if _, err := fmt.Fprintln(w, cell(name)+"\t"+cell(service["readyReplicas"])+"\t"+exit+"\t"+reason+
 			"\t"+first(cell(service["restarts"]), "-")+"\t"+cell(service["observedAt"])); err != nil {
-			return err
-		}
-	}
-	for _, name := range recoveries {
-		if _, err := fmt.Fprintf(w, "\ncodename app logs %s --service %s --limit 100\ncodename app restart %s --service %s --base-generation %d --dry-run\n",
-			uid, name, uid, name, base); err != nil {
 			return err
 		}
 	}

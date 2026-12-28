@@ -32,6 +32,16 @@ func (s *session) planOptions(cmd *cobra.Command, id string) *planForm {
 	switch id {
 	case "planAppDeploy", "planArtifactSubmit", "planAppScale", "planAppRestart", "planReleaseRollback":
 		example = s.appPlanOptions(cmd, f, id)
+	case "planAppDelete":
+		// Archiving is destructive. Require the generation the user reviewed.
+		gen := f.Int("base-generation", 0, s.message("Reviewed generation from app status", "app status에서 검토한 앱 세대 번호"))
+		f.read = func(input *request) error {
+			if *gen < 1 {
+				return invalidOption("base-generation")
+			}
+			return input.encodePlan(client.BaseGeneration{BaseGeneration: *gen})
+		}
+		example = "<app-id> --base-generation 7"
 	case "planResolveHeldOperation":
 		example = s.heldPlanOptions(f)
 	case "planNotificationSet":

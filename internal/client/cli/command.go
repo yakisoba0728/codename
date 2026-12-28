@@ -119,6 +119,7 @@ type request struct {
 	auditAction  string
 	appPlan      *appPlanInput
 	names        []namedReference
+	namedQuery   map[string]any
 	prepare      func() (any, error)
 	params, body []byte
 }

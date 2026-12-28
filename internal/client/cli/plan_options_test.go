@@ -32,6 +32,7 @@ type formAPI struct {
 	readResult, postedPath, postResult string
 	postedKey                          string
 	serverPages                        []string
+	readOverride                       func(*http.Request) string
 }
 
 func (f *formAPI) Do(r *http.Request) (*http.Response, error) {
@@ -172,6 +173,9 @@ func TestPlanOptionsRejectAmbiguousTargets(t *testing.T) {
 
 func (f *formAPI) read(r *http.Request) string {
 	f.t.Helper()
+	if f.readOverride != nil {
+		return f.readOverride(r)
+	}
 	if f.serverPages != nil {
 		return f.readServerPage(r)
 	}

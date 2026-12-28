@@ -78,6 +78,9 @@ func (t tool) result(response apiResponse, args object, problem *jsonschema.Reso
 		if !validSchema(t.output, payload) || !sanitize(payload) {
 			return nil, internalError()
 		}
+		if token, ok := args["pageToken"].(string); ok && payload["nextPageToken"] == token {
+			return nil, internalError()
+		}
 		limit := t.textLimit
 		if limit == 0 {
 			limit = untrustedTextBudget

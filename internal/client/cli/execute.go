@@ -35,22 +35,16 @@ func validCursor(value string) bool {
 func (s *session) addOperationFlags(cmd *cobra.Command, op operation) {
 	flags := cmd.Flags()
 	for _, name := range op.paths {
-		flags.String(name, "", s.t("ui.required-resource-id"))
+		flags.Var(new(singleSelector), name, s.t("ui.required-resource-id"))
 	}
-	if len(op.paths) == 4 && op.paths[3] == "app-id" {
-		flags.String("app-name", "", s.message("Exact application name in the selected environment, also accepted as a positional argument", "선택한 환경의 앱 이름, 위치 인자로도 지정 가능"))
-	}
-	for _, query := range op.query {
-		label := s.t("ui.filter") + " (" + query.wire + ")"
-		if op.ID == "listAudit" && query.wire == "action" {
-			label = s.t("audit.action")
+	if slices.Contains(op.paths, "app-id") || slices.ContainsFunc(op.query, func(q queryFlag) bool { return q.wire == "applicationRef" }) {
+		label := s.message("Exact application name in the selected environment", "선택한 환경의 앱 이름")
+		if len(op.paths) == 4 && op.paths[3] == "app-id" {
+			label += s.message(", also accepted as a positional argument", ", 위치 인자로도 지정 가능")
 		}
-		if query.kind == "bool" {
-			flags.Bool(query.flag, false, label)
-		} else {
-			flags.String(query.flag, "", label)
-		}
+		flags.Var(new(singleSelector), "app-name", label)
 	}
+	s.addQueryFlags(cmd, op)
 	s.addRequestInputFlags(cmd, op)
 	if network := networkFlag(op); network != "" {
 		flags.String(network, "", s.t("ui.network-provider"))
@@ -60,6 +54,43 @@ func (s *session) addOperationFlags(cmd *cobra.Command, op operation) {
 		s.addConfirmationFlags(cmd)
 	}
 	s.addOperationSpecificFlags(cmd, op.ID)
+}
+
+func (s *session) addQueryFlags(cmd *cobra.Command, op operation) {
+	flags := cmd.Flags()
+	for _, q := range op.query {
+		label := s.t("ui.filter") + " (" + q.wire + ")"
+		switch q.wire {
+		case "action":
+			if op.ID == "listAudit" {
+				label = s.t("audit.action")
+			}
+		case "pageSize":
+			label = s.t("query.page-size")
+		case "limit":
+			label = s.t("query.log-limit")
+		case "pageToken":
+			label = s.message("Use nextPageToken from the previous page with the same filters", "이전 페이지의 nextPageToken을 같은 조건으로 사용")
+		case "cursor":
+			label = s.message("Resume after the last complete record with the same filters", "같은 조회 조건으로 마지막 온전한 레코드 다음부터 재개")
+		case "from":
+			label = s.message("Inclusive start time (RFC 3339)", "시작 시각 포함 (RFC 3339)")
+		case "until":
+			label = s.message("Exclusive end time (RFC 3339)", "종료 시각 제외 (RFC 3339)")
+		case "follow":
+			label = s.message("Follow logs as NDJSON, resuming from the last complete record", "마지막 온전한 레코드부터 이어서 NDJSON 로그 추적")
+		}
+		switch q.kind {
+		case "bool":
+			flags.Bool(q.flag, false, label)
+		case "strings":
+			flags.StringArray(q.flag, nil, label+s.message(" (repeat or separate with commas)", " (반복하거나 쉼표로 구분)"))
+		case "uid":
+			flags.Var(new(singleSelector), q.flag, label)
+		default:
+			flags.String(q.flag, "", label)
+		}
+	}
 }
 
 // addRequestInputFlags registers the flags that supply request input: stdin
@@ -206,7 +237,7 @@ func (s *session) checkTokenCredentialRef(cmd *cobra.Command, op operation, body
 func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface,
 	link Connection, saved SavedContext, input request, guard protector) error {
 	if len(input.names) > 0 {
-		if err := s.resolveNames(ctx, api, link, input, guard); err != nil {
+		if err := s.resolveNames(ctx, api, link, &input, guard); err != nil {
 			return err
 		}
 	}
@@ -272,12 +303,20 @@ func (s *session) parameters(cmd *cobra.Command, op operation, scopes map[string
 			return nil, err
 		}
 	}
+	from, start := params["from"].(time.Time)
+	until, end := params["until"].(time.Time)
+	if start && end && !from.Before(until) {
+		return nil, issue(errcode.CLI001, "query.time-range", "--from / --until")
+	}
+	if start && end && op.Flow == "stream" && until.Sub(from) > 24*time.Hour {
+		return nil, issue(errcode.CLI001, "query.stream-window", "--from / --until")
+	}
 	return params, validateScopes(scopes)
 }
 
 func validateScopes(scopes map[string]string) error {
 	for _, scope := range []string{"org-id", "project-id", "environment-id"} {
-		if value := scopes[scope]; value != "" && validate.UUID(value) != nil {
+		if value := scopes[scope]; value != "" && (validate.UUID(value) != nil || value == (client.UID{}).String()) {
 			return issue(errcode.CLI001, "invalid", "--"+scope)
 		}
 	}
@@ -293,7 +332,10 @@ func queryParameter(cmd *cobra.Command, query queryFlag, scopes map[string]strin
 	scope := queryScope(query.wire)
 	value := scopes[scope]
 	changed := cmd.Flags().Changed(query.flag)
-	if changed {
+	if changed && query.kind == "strings" {
+		values, _ := cmd.Flags().GetStringArray(query.flag)
+		value = strings.Join(values, ",")
+	} else if changed {
 		value = cmd.Flags().Lookup(query.flag).Value.String()
 	}
 	if query.wire == "If-Match" && !validPlanETag(value) {
@@ -333,25 +375,51 @@ func parseFlag(flag queryFlag, value string) (any, error) {
 	}
 	switch flag.kind {
 	case "int":
-		number, err := strconv.Atoi(value)
-		if err != nil || number < 1 || flag.wire == "limit" && number > 1000 {
-			return nil, invalid
-		}
-		return number, nil
+		return parseCount(flag, value)
 	case "bool":
 		return value == "true", nil
 	case "uid":
-		if validate.UUID(value) != nil {
+		if validate.UUID(value) != nil || value == (client.UID{}).String() {
 			return nil, invalid
 		}
 	case "timestamp":
-		if _, err := time.Parse(time.RFC3339, value); err != nil {
+		at, err := time.Parse(time.RFC3339, value)
+		if err != nil || at.IsZero() || at.UTC().Year() < 1 || at.UTC().Year() > 9999 {
 			return nil, invalid
 		}
+		return at, nil
 	case "strings":
-		return strings.Split(value, ","), nil
+		values := strings.Split(value, ",")
+		if flag.wire == "phase" && !validPhases(values) {
+			return nil, invalid
+		}
+		return values, nil
+	case "string":
+		if flag.wire == "service" && !resourceName.MatchString(value) {
+			return nil, invalid
+		}
 	}
 	return value, nil
+}
+
+func parseCount(flag queryFlag, value string) (int, error) {
+	number, err := strconv.Atoi(value)
+	if flag.wire == "pageSize" && (err != nil || number < 1 || number > 100) {
+		return 0, issue(errcode.CLI001, "query.page-size", "--"+flag.flag)
+	}
+	if flag.wire == "limit" && (err != nil || number < 1 || number > 1000) {
+		return 0, issue(errcode.CLI001, "query.log-limit", "--"+flag.flag)
+	}
+	if err != nil || number < 1 {
+		return 0, invalidOption(flag.flag)
+	}
+	return number, nil
+}
+
+func validPhases(values []string) bool {
+	return len(values) <= 16 && !slices.ContainsFunc(values, func(phase string) bool {
+		return !client.OperationPhase(phase).Valid()
+	})
 }
 
 func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes map[string]string, params map[string]any) (request, error) {
@@ -377,6 +445,12 @@ func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes 
 	if err := fillRequest(cmd, op, &input, params); err != nil {
 		clear(input.body)
 		return request{}, err
+	}
+	if cmd.Flags().Lookup("application-ref") != nil && cmd.Flags().Changed("app-name") {
+		if err := input.filterByAppName(cmd, scopes, params); err != nil {
+			return request{}, err
+		}
+		return input, nil
 	}
 	input.params, err = json.Marshal(params)
 	return input, err
@@ -443,8 +517,9 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 		input.body = body
 		return err
 	}
-	if op.form != nil && op.form.active() {
-		if cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin") {
+	raw := cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin")
+	if op.form != nil && (op.form.active() || !raw && slices.Contains(op.paths, "app-id")) {
+		if raw {
 			return usageIssue(cmd)
 		}
 		return op.form.read(input)
@@ -519,7 +594,14 @@ func serverNetworkInput(cmd *cobra.Command, op operation, input *request) error 
 	return nil
 }
 
-func applicationPathName(cmd *cobra.Command, args []string) (string, error) {
+func applicationPathName(cmd *cobra.Command, args, paths []string) (string, error) {
+	if !slices.Contains(paths, "app-id") || cmd.Flags().Lookup("app-name") == nil {
+		return "", nil
+	}
+	// For release/revision show the positional argument is the child ID.
+	if paths[len(paths)-1] != "app-id" {
+		args = nil
+	}
 	appName, _ := cmd.Flags().GetString("app-name")
 	explicit := cmd.Flags().Changed("app-name")
 	if explicit && (len(args) != 0 || !resourceName.MatchString(appName)) {
@@ -536,17 +618,15 @@ func applicationPathName(cmd *cobra.Command, args []string) (string, error) {
 
 func pathInputs(cmd *cobra.Command, args, paths []string, scopes map[string]string) (request, error) {
 	input := request{ids: make([]client.UID, len(paths))}
+	appName, err := applicationPathName(cmd, args, paths)
+	if err != nil {
+		return request{}, err
+	}
 	for i, name := range paths {
 		value, _ := cmd.Flags().GetString(name)
-		if name == "app-id" && cmd.Flags().Lookup("app-name") != nil {
-			appName, err := applicationPathName(cmd, args)
-			if err != nil {
-				return request{}, err
-			}
-			if appName != "" {
-				input.names = append(input.names, namedReference{"app", appName, &input.ids[i]})
-				continue
-			}
+		if name == "app-id" && appName != "" {
+			input.names = append(input.names, namedReference{"app", appName, &input.ids[i]})
+			continue
 		}
 		if i == len(paths)-1 && len(args) == 1 {
 			if value != "" {
@@ -583,7 +663,7 @@ func requiredID(value, label string) (client.UID, error) {
 		}
 		return id, missing
 	}
-	if validate.UUID(value) != nil || id.UnmarshalText([]byte(value)) != nil {
+	if validate.UUID(value) != nil || id.UnmarshalText([]byte(value)) != nil || !nonzeroID(id) {
 		return id, issue(errcode.CLI001, "invalid", label)
 	}
 	return id, nil
@@ -643,6 +723,10 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 	if op.ID == "createToken" {
 		return s.tokenIssued(ctx, cmd, link, response, guard)
 	}
+	if op.ID == "getAppLogs" && response.status == 410 {
+		defer func() { _ = response.body.Close() }()
+		return readProblemWithGone(response, guard, errcode.STREAM001)
+	}
 	data, err := readJSON(response, guard)
 	if err != nil {
 		return err
@@ -663,17 +747,19 @@ func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, 
 	if op.ID == "getChangePlan" {
 		return s.showPlan(data, guard, link, &input.ids[0])
 	}
-	if (op.ID == "getApproval" || op.ID == "approveApproval") && s.output == "table" {
-		return s.showApproval(data, guard, input)
-	}
-	if op.ID == "getOperation" && s.output == "table" {
-		return s.showOperation(data, guard, link, input.ids[0])
-	}
-	if op.ID == "getSecret" && s.output == "table" {
-		return s.showSecret(data, guard, input.ids)
-	}
-	if op.ID == "getRelease" && s.output == "table" {
-		return s.showRelease(data, guard, input.ids)
+	if s.output == "table" {
+		switch op.ID {
+		case "getApproval", "approveApproval":
+			return s.showApproval(data, guard, input)
+		case "getOperation":
+			return s.showOperation(data, guard, link, input.ids[0])
+		case "getApp":
+			return s.showApp(data, guard, input.ids)
+		case "getSecret":
+			return s.showSecret(data, guard, input.ids)
+		case "getRelease":
+			return s.showRelease(data, guard, input.ids)
+		}
 	}
 	if input.auditAction != "" {
 		data, err = filterAuditPage(data, input.auditAction)

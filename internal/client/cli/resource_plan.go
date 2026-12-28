@@ -93,16 +93,16 @@ func (f *planForm) readRegistry(input *request, name string, g int) error {
 		PullCredentialRef: pull, PushCredentialRef: push})
 }
 
-// A group has only one edge. A repeated selector must not silently replace it.
-type edgeSelector string
+// Repeating a single-target flag must not silently replace the first selection.
+type singleSelector string
 
-func (v *edgeSelector) String() string { return string(*v) }
-func (*edgeSelector) Type() string     { return "string" }
-func (v *edgeSelector) Set(value string) error {
+func (v *singleSelector) String() string { return string(*v) }
+func (*singleSelector) Type() string     { return "string" }
+func (v *singleSelector) Set(value string) error {
 	if *v != "" || value == "" {
 		return errcode.CLI001
 	}
-	*v = edgeSelector(value)
+	*v = singleSelector(value)
 	return nil
 }
 
@@ -110,8 +110,8 @@ func (s *session) placementOptions(f *planForm) {
 	f.StringArray("server-id", nil, s.message("Docker workload server ID, repeat for multiple servers", "Docker 워크로드 서버 ID, 여러 서버는 반복 지정"))
 	f.StringArray("server-name", nil, s.message("Exact Docker workload server name, repeat for multiple servers instead of using --server-id", "Docker 워크로드 서버 이름과 정확히 일치, --server-id 대신 여러 번 지정 가능"))
 	f.StringArray("cluster-id", nil, s.message("Kubernetes cluster ID, incompatible with Docker server and edge options", "Kubernetes 클러스터 ID, Docker 서버 및 에지 옵션과 함께 사용할 수 없음"))
-	f.Var(new(edgeSelector), "edge-server-id", s.message("Docker edge server ID instead of --edge-server-name", "--edge-server-name 대신 사용할 Docker 에지 서버 ID"))
-	f.Var(new(edgeSelector), "edge-server-name", s.message("Exact edge server name for a Docker group", "Docker 그룹에 연결할 에지 서버 이름과 정확히 일치"))
+	f.Var(new(singleSelector), "edge-server-id", s.message("Docker edge server ID instead of --edge-server-name", "--edge-server-name 대신 사용할 Docker 에지 서버 ID"))
+	f.Var(new(singleSelector), "edge-server-name", s.message("Exact edge server name for a Docker group", "Docker 그룹에 연결할 에지 서버 이름과 정확히 일치"))
 	f.String("region", "", s.message("Region name", "리전 이름"))
 }
 

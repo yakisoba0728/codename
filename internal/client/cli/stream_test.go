@@ -61,3 +61,29 @@ func TestStreamRecordSizeIncludesLF(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowRejectsReplayedCursorsBeforeWriting(t *testing.T) {
+	const at = `"at":"2026-12-03T00:00:00Z"`
+	const end = `{"kind":"end","reason":"limit",` + at + `}` + "\n"
+	for _, cursors := range [][]string{{"start"}, {"a", "a"}, {"a", "b", "a"}} {
+		var out bytes.Buffer
+		s := session{Options: Options{Stdout: &out}}
+		calls, expected := 0, "start"
+		result, err := s.streamPages(t.Context(), new("start"), nil, streamMode{follow: true}, func(cursor *string) (reply, error) {
+			if calls >= len(cursors) || cursor == nil || *cursor != expected {
+				t.Fatalf("unexpected request %d (expected cursor %q)", calls, expected)
+			}
+			expected = cursors[calls]
+			calls++
+			line := `{"kind":"gap","reason":"retention","cursor":"` + expected + `",` + at + `}` + "\n"
+			return reply{200, ndjsonType, io.NopCloser(strings.NewReader(line + end))}, nil
+		})
+		last := "start"
+		if len(cursors) > 1 {
+			last = cursors[len(cursors)-2]
+		}
+		if !errors.Is(err, errcode.PLATFORM002) || result.cursor != last || calls != len(cursors) || strings.Count(out.String(), "\n") != len(cursors)-1 {
+			t.Fatalf("replay %v: %d requests, cursor %q, err %v, output %q", cursors, calls, result.cursor, err, out.String())
+		}
+	}
+}

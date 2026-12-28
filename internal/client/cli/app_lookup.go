@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
+	"github.com/spf13/cobra"
 )
 
 // Named references are resolved after local validation but before encoding
@@ -12,6 +14,33 @@ import (
 type namedReference struct {
 	kind, name string
 	target     *client.UID
+}
+
+// Events and operations carry their scope in query parameters. Other lists
+// already have these IDs in the path. Resolve the name in that exact scope
+// and encode applicationRef only once the full lookup has succeeded.
+func (input *request) filterByAppName(cmd *cobra.Command, scopes map[string]string, params map[string]any) error {
+	if cmd.Flags().Changed("application-ref") {
+		return issue(errcode.CLI001, "ref.choice", "--app-name / --application-ref")
+	}
+	name, _ := cmd.Flags().GetString("app-name")
+	if !resourceName.MatchString(name) {
+		return invalidOption("app-name")
+	}
+	if len(input.ids) == 0 {
+		for _, field := range []string{"org-id", "project-id", "environment-id"} {
+			id, err := requiredID(scopes[field], "--"+field)
+			if err != nil {
+				return err
+			}
+			input.ids = append(input.ids, id)
+		}
+	}
+	id := new(client.UID)
+	input.names = append(input.names, namedReference{"app", name, id})
+	params["applicationRef"] = id
+	input.namedQuery = params
+	return nil
 }
 
 func (f *planForm) reference(input *request, kind string, target *client.UID) error {
@@ -32,7 +61,7 @@ func (f *planForm) reference(input *request, kind string, target *client.UID) er
 	return err
 }
 
-func (s *session) resolveNames(ctx context.Context, api client.ClientInterface, link Connection, input request, guard protector) error {
+func (s *session) resolveNames(ctx context.Context, api client.ClientInterface, link Connection, input *request, guard protector) error {
 	if link.Accept != jsonType {
 		link.Accept = jsonType
 		var err error
@@ -58,6 +87,10 @@ func (s *session) resolveNames(ctx context.Context, api client.ClientInterface, 
 	if len(servers) > 0 {
 		return resolvePlacementServers(ctx, api, ids[0], servers, s.language, guard)
 	}
+	if input.namedQuery != nil {
+		input.params, err = json.Marshal(input.namedQuery)
+		return err
+	}
 	return nil
 }
 
@@ -66,6 +99,9 @@ func (ref namedReference) list(ctx context.Context, api client.ClientInterface, 
 	case "org", "project", "environment":
 		return ref.listScope(ctx, api, ids, token, lang)
 	case "app":
+		if len(ids) < 3 {
+			return reply{}, issue(errcode.CLI001, "arguments", "")
+		}
 		response, err := api.ListApp(ctx, ids[0], ids[1], ids[2], &client.ListAppParams{
 			PageSize: new(100), PageToken: token, AcceptLanguage: &lang,
 		})
