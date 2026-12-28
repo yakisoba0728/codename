@@ -117,6 +117,7 @@ codename placement-group apply --name primary --server-name node-2 --dry-run
 
 ## 앱 선언
 
+이미지가 없다면 [Hello 예제](examples/hello/README.md)로 두 버전을 만들어 배포와 복귀를 확인할 수 있습니다.
 이 예제는 노드에서 가져올 수 있는 사전 빌드 OCI 이미지와 인증 없이 읽을 수 있는 HTTPS 저장소를 사용합니다.
 컨테이너는 HTTP 8080에서 수신하고 `/`에 성공 응답을 보내야 합니다. 이미지 이름은
 `registry.example.test/team/hello:v1`처럼 호스트와 저장소를 포함해 실제 값으로 입력하세요.
@@ -130,9 +131,9 @@ codename registry set --name images --image "$IMAGE" --dry-run
 저장소를 등록한 뒤 `codename registry list -o json`에서 `origin`과 `repository`를 대조하세요.
 이미 등록했다면 생성 명령은 생략하고 이후 `images`를 해당 이름으로 바꿉니다.
 
-**첫 리비전을 만들려면 OCI 승인 서명이 필요합니다.** 설치기가 조직별 신뢰 키를 설정하지는 않습니다.
-[외부 CI의 OCI 서명 절차](oci-approval.md)에 따라 API와 worker의
-`CODENAME_OCI_TRUST_KEYS_FILE`에 같은 조직·레지스트리·세대의 공개 키를 설정하세요. CI에서 배포할
+**첫 리비전을 만들려면 OCI 승인 서명이 필요합니다.** [외부 CI의 OCI 서명 절차](oci-approval.md)를 따릅니다.
+단일 호스트 설치에서는 [공개 키 등록 명령](oci-trust-install.md)으로 API와 worker에 같은 조직·레지스트리·세대의 키를 설정합니다.
+직접 관리하는 서비스는 [역할별 설정](../deploy/systemd/README.md#외부-ci의-oci-digest-배포)을 따릅니다. CI에서 배포할
 다이제스트와 플랫폼 정보에 서명하고 승인 산출물을 같은 저장소에 게시해야 합니다. `artifact submit`은 이 서명을 만들지 않습니다.
 
 이제 같은 이미지로 새 앱을 만듭니다.

@@ -121,6 +121,7 @@ codename placement-group apply --name primary --server-name node-2 --dry-run
 
 ## Declaring the app
 
+The [Hello example](../examples/hello/README.md) (Korean) includes two versions for deployment and rollback.
 Prepare a prebuilt OCI image that the node can pull from an anonymously readable HTTPS repository.
 The container should listen on HTTP port 8080 and return success at `/`. Enter a real, fully qualified
 image name such as `registry.example.test/team/hello:v1`, replacing the example host and repository.
@@ -135,10 +136,10 @@ codename registry set --name images --image "$IMAGE" --dry-run
 Apply the plan and compare `origin` and `repository` in `codename registry list -o json`.
 If the repository is already registered, skip `registry set` and replace `images` below with its existing name.
 
-**The first revision requires a signed OCI approval.** The installer leaves per-organization trust keys
-to the operator. Follow the [external CI signing procedure](../oci-approval.md)
-(Korean) to configure `CODENAME_OCI_TRUST_KEYS_FILE` on both the API and worker with the same public key for
-this organization, registry and registry generation. Have CI sign the digest and platforms and publish the
+**The first revision requires a signed OCI approval.** Follow the [CI signing procedure](../oci-approval.md) (Korean).
+For a managed single-host installation, [register the trust file](../oci-trust-install.md) for the
+organization, registry and generation. For manually configured services, set `CODENAME_OCI_TRUST_KEYS_FILE`
+on both the API and worker. Have CI sign the digest and platforms and publish the
 approval artifact in the same repository. The `artifact submit` command does not create that signature.
 
 Create a new app using the same image.
