@@ -24,10 +24,42 @@ import (
 // Neither agent gets a hand-written session or a runtime registration.
 func TestRoutedNodeCLI(t *testing.T) {
 	s := startStackProfile(t, "standard", prepareRoleEdge)
+	layout, digest := s.deployImageVariant(t, "baseline")
+	image := routedCLIImage{tag: "baseline", layout: layout, digest: digest}
+	r, edge := s.installRoutedCLI(t, image)
+	scope := r.declareRoutedCLI(t, image, "/cli-ready")
+	op := r.deployRoutedCLI(t, scope, digest)
+	route := r.checkRouteGeneration(t, op.Metadata.Uid)
+	backends, err := edge.servingBackends(t.Context(), route)
+	require(t, err)
+	if len(backends) != 1 {
+		t.Fatal("expected the installed node to be the only routed backend")
+	}
+	s.nodeBackend(t, r.node, backends)
+	workload := r.servingWorkload(t, r.node, digest)
+	variant, instance, status, err := edge.request(t.Context())
+	require(t, err)
+	if status != http.StatusOK || variant != "baseline" || instance == "" || instance != workload.Instance {
+		t.Fatal("HTTPS did not reach the installed workload revision")
+	}
+	r.checkRoutedReadiness(t, edge, op.Metadata.Uid)
+	assertRoleCanaries(t, s)
+	t.Log("Signed route completion and HTTPS 200 matched the deployed Docker instance")
+}
+
+type routedCLIImage struct {
+	tag, layout, digest string
+}
+
+func (r *deployTenant) imageRef(image routedCLIImage) string {
+	return strings.TrimPrefix(r.stack.registryOrigin(), "https://") + "/" + r.repository + ":" + image.tag
+}
+
+func (s *fullStack) installRoutedCLI(t *testing.T, first routedCLIImage, others ...routedCLIImage) (*deployTenant, *roleEdge) {
+	t.Helper()
 	r := &deployTenant{stack: s, repository: "e2e/cli-routed"}
-	imageName := strings.TrimPrefix(s.registryOrigin(), "https://") + "/" + r.repository + ":baseline"
-	s.applyRoutedCLI(t, nil, "registry", "set", "--name", "images", "--image", imageName)
-	digest := r.publishCLIImage(t, imageName)
+	s.applyRoutedCLI(t, nil, "registry", "set", "--name", "images", "--image", r.imageRef(first))
+	r.publishCLIImages(t, append([]routedCLIImage{first}, others...))
 	t.Log("CLI registry, CI signing and external approval publication passed")
 	daemon := s.daemons()[0]
 	r.connectRegistry(t, daemon)
@@ -50,23 +82,7 @@ func TestRoutedNodeCLI(t *testing.T) {
 	n.enrollConfigured(t, workloadConfig)
 	t.Log("CLI workload registration and installed Docker uplink passed")
 	r.node = n
-	op := r.deployRoutedCLI(t, imageName, digest)
-	route := r.checkRouteGeneration(t, op.Metadata.Uid)
-	backends, err := edge.servingBackends(t.Context(), route)
-	require(t, err)
-	if len(backends) != 1 {
-		t.Fatal("expected the installed node to be the only routed backend")
-	}
-	s.nodeBackend(t, n, backends)
-	workload := r.servingWorkload(t, n, digest)
-	variant, instance, status, err := edge.request(t.Context())
-	require(t, err)
-	if status != http.StatusOK || variant != "baseline" || instance == "" || instance != workload.Instance {
-		t.Fatal("HTTPS did not reach the installed workload revision")
-	}
-	r.checkRoutedReadiness(t, edge, op.Metadata.Uid)
-	assertRoleCanaries(t, s)
-	t.Log("Signed route completion and HTTPS 200 matched the deployed Docker instance")
+	return r, edge
 }
 
 func (r *deployTenant) checkRoutedReadiness(t *testing.T, edge *roleEdge, op server.UID) {
@@ -136,38 +152,46 @@ func (r *deployTenant) cliRegistry(t *testing.T) server.Generation {
 	return *reg.Generation
 }
 
-func (r *deployTenant) publishCLIImage(t *testing.T, imageName string) string {
+func (r *deployTenant) publishCLIImages(t *testing.T, images []routedCLIImage) {
 	t.Helper()
-	s := r.stack
 	generation := r.cliRegistry(t)
-	layout, digest := s.deployImageVariant(t, "baseline")
-	dir := t.TempDir()
-	key := filepath.Join(dir, "ci.pem")
-	annotation, trust := filepath.Join(dir, "approval.json"), filepath.Join(dir, "trust.json")
+	key := filepath.Join(t.TempDir(), "ci.pem")
 	var created struct{ Created bool }
-	s.reviewCLI([]string{"artifact", "keygen", "--ci-key-file", key}, "", &created)
+	r.stack.reviewCLI([]string{"artifact", "keygen", "--ci-key-file", key}, "", &created)
 	if !created.Created {
 		t.Fatal("missing CI key result")
 	}
+	for i, image := range images {
+		r.publishCLIImage(t, image, generation, key, i == 0)
+	}
+	require(t, os.Remove(key))
+}
+
+func (r *deployTenant) publishCLIImage(t *testing.T, image routedCLIImage, generation server.Generation, key string, register bool) {
+	t.Helper()
+	s := r.stack
+	dir := t.TempDir()
+	annotation, trust := filepath.Join(dir, "approval.json"), filepath.Join(dir, "trust.json")
 	var signed struct{ Subject, ArtifactType string }
 	s.reviewCLI([]string{"artifact", "sign", "--org", s.org, "--registry-id", r.registry.String(), "--registry-generation", strconv.FormatInt(generation, 10),
-		"--image", imageName, "--digest", digest, "--platform", "linux/" + runtime.GOARCH, "--ci-key-file", key,
+		"--image", r.imageRef(image), "--digest", image.digest, "--platform", "linux/" + runtime.GOARCH, "--ci-key-file", key,
 		"--annotation-file", annotation, "--trust-file", trust}, "", &signed)
-	require(t, os.Remove(key))
 	host := strings.TrimPrefix(s.registryOrigin(), "https://")
-	if signed.Subject != host+"/"+r.repository+"@"+digest || signed.ArtifactType != approvalType {
+	if signed.Subject != host+"/"+r.repository+"@"+image.digest || signed.ArtifactType != approvalType {
 		t.Fatal("approval does not name the fixture image")
 	}
-	data, err := os.ReadFile(trust)
-	require(t, err)
-	var keys []deployRegistryTrust
-	require(t, json.Unmarshal(data, &keys))
-	if len(keys) != 1 || keys[0].Registry != r.registry || keys[0].Organization.String() != s.org || int64(keys[0].Generation) != generation {
-		t.Fatal("incorrect CI trust binding")
+	if register {
+		data, err := os.ReadFile(trust)
+		require(t, err)
+		var keys []deployRegistryTrust
+		require(t, json.Unmarshal(data, &keys))
+		if len(keys) != 1 || keys[0].Registry != r.registry || keys[0].Organization.String() != s.org || int64(keys[0].Generation) != generation {
+			t.Fatal("incorrect CI trust binding")
+		}
+		s.configureDeployIntake(t, keys)
+		r.owner = caller{"owner", s.owner.session, s.api}
 	}
-	s.configureDeployIntake(t, keys)
-	r.owner = caller{"owner", s.owner.session, s.api}
-	data, err = os.ReadFile(annotation)
+	data, err := os.ReadFile(annotation)
 	require(t, err)
 	var annotations map[string]map[string]string
 	require(t, json.Unmarshal(data, &annotations))
@@ -175,11 +199,10 @@ func (r *deployTenant) publishCLIImage(t *testing.T, imageName string) string {
 	if proof == "" {
 		t.Fatal("missing OCI manifest annotation")
 	}
-	s.publish(layout, publishJob{Registry: host, Repository: r.repository, Tag: "baseline", Image: digest, Approval: proof}, nil)
-	return digest
+	s.publish(image.layout, publishJob{Registry: host, Repository: r.repository, Tag: image.tag, Image: image.digest, Approval: proof}, nil)
 }
 
-func (r *deployTenant) deployRoutedCLI(t *testing.T, imageName, digest string) server.Operation {
+func (r *deployTenant) declareRoutedCLI(t *testing.T, image routedCLIImage, path string) []string {
 	t.Helper()
 	s := r.stack
 	s.applyRoutedCLI(t, nil, "project", "create", "--name", "storefront")
@@ -192,11 +215,17 @@ func (r *deployTenant) deployRoutedCLI(t *testing.T, imageName, digest string) s
 	scope = append(scope, "--environment", env)
 	s.applyRoutedCLI(t, scope, "placement-group", "apply", "--name", "primary", "--server-name", "cli-workload", "--edge-server-name", "cli-edge")
 	r.group = s.namedUID(t, r.orgPath()+"/placement-groups", "primary").String()
-	s.applyRoutedCLI(t, scope, "app", "create", "hello", "--image", imageName, "--group-name", "primary", "--port", "8080", "--health-path", "/cli-ready")
+	s.applyRoutedCLI(t, scope, "app", "create", "hello", "--image", r.imageRef(image), "--group-name", "primary", "--port", "8080", "--health-path", path)
 	r.application = s.namedUID(t, r.environment+"/applications", "hello").String()
 	r.seedApprovedRoute(t)
+	return scope
+}
+
+func (r *deployTenant) deployRoutedCLI(t *testing.T, scope []string, digest string) server.Operation {
+	t.Helper()
+	s := r.stack
 	s.applyRoutedCLI(t, scope, "artifact", "submit", "hello", "--registry-name", "images", "--digest", digest)
-	t.Log("CLI project, environment, placement names, application and artifact submission passed")
+	t.Log("CLI artifact submission passed")
 	return s.applyRoutedCLI(t, scope, "app", "deploy", "hello", "--registry-name", "images", "--digest", digest)
 }
 

@@ -32,7 +32,7 @@ done
 1. [첫 앱 배포](../../first-deployment.md#앱-선언)의 `IMAGE`에 `$REPOSITORY:v1`을 사용해 저장소를 등록한다.
 2. [OCI 승인](../../oci-approval.md)의 `--platform linux/amd64`와 방금 기록한 다이제스트로 서명한다. 처음이라면 [제어면에 공개 키를 등록](../../oci-trust-install.md)하고 승인 객체를 게시한다.
 3. 앱 포트는 `8080`, 준비 경로는 `/ready`를 지정한다. `artifact submit`과 `app deploy`에 같은 이미지 다이제스트를 전달하고 각각의 계획을 검토해 적용한다.
-4. `codename app status hello -o json`에서 현재 리비전을 기록한다. HTTPS를 연결했다면 아래 명령도 실행한다.
+4. `codename app status hello -o json`에서 준비 상태를 확인하고 `codename release list hello -o json`의 최신 항목에서 `status.placements[0].activeRevision`을 기록한다. HTTPS를 연결했다면 아래 명령도 실행한다.
 
 ```bash
 read -r -p '앱 도메인 입력 ' HOST

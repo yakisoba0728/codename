@@ -123,6 +123,19 @@ python3 -I scripts/lab/suite.py e2e-traffic --run '^TestRoutedNodeCLI$'
 
 관리 CLI로 두 서버를 등록하고 설치 명령이 출력한 지문을 승인한다. 설치된 에이전트의 첫 체크포인트를 기다린 뒤 환경별 배치 그룹, 레지스트리와 앱을 만들고 실제 레지스트리 세대를 사용해 이미지 승인을 준비한다. 이미지 제출과 배포 후 서명된 리비전·라우트의 실행 기록, 전용 HTTP 준비 경로 `/cli-ready`, 라우트 세대와 백엔드, TLS 응답의 인스턴스 이름을 실제 컨테이너와 대조한다. 랩은 호스트 이름, 인증서와 라우트 권한을 미리 준비한다. 공개 DNS와 ACME 발급은 별도로 검증한다. 기본 E2E-05는 그대로 유지한다.
 
+### Hello 예제 교체와 CLI 복귀
+
+[Hello 예제](../../docs/examples/hello/README.md)로 amd64 이미지 두 개를 준비한다. 아래 예시는 현재 Docker 엔진에서 검증한 `codename-demo/hello:v1`과 `:v2`를 사용한다. 이미지 저장소가 OCI 레이아웃(`index.json`과 `blobs/sha256`)을 출력해야 한다. 외부에서 받은 평가 패키지는 서명과 체크섬을 먼저 확인한 다음 압축된 Hello 아카이브를 새 전용 디렉터리에 풀어 같은 레이아웃을 쓸 수 있다.
+
+```bash
+set -euo pipefail
+layout=$(mktemp -d)
+docker image save codename-demo/hello:v1 codename-demo/hello:v2 | tar -xf - -C "$layout"
+CN_E2E_HELLO_LAYOUT="$layout" python3 -I scripts/lab/suite.py e2e-traffic --run '^TestRoutedHelloCLI$'
+```
+
+두 매니페스트를 원래 다이제스트 그대로 랩 레지스트리에 게시하고 한 세대의 CI 키로 각각 승인한다. 동일한 설치형 에이전트와 라우트에서 첫 배포, 두 번째 배포, `release rollback hello --previous`를 수행한다. 각 단계에서 실제 Docker 컨테이너의 다이제스트와 리비전, CLI의 활성 리비전, HTTPS `/ready`와 `/version.txt`를 대조한다. 시험이 끝나면 직접 만든 임시 레이아웃을 정리한다.
+
 ### 두 Docker 호스트의 같은 URL과 단절 복구 (E2E-05)
 
 ```sh
