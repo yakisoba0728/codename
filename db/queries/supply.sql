@@ -190,9 +190,15 @@ ON CONFLICT (org_id, project_id, environment_id, secret_key) DO NOTHING;
 UPDATE secret_refs SET generation = generation + 1
 WHERE org_id = $1 AND id = $2 AND generation = $3;
 
+-- The approved revoke is the review decision for a restored reference.
+-- Never release the hold while retaining a usable pre-restore version.
 -- name: RevokeSupplyVersions :exec
-UPDATE secret_versions SET revoked_at = now()
-WHERE org_id = $1 AND secret_id = $2 AND revoked_at IS NULL;
+WITH revoked AS (
+    UPDATE secret_versions SET revoked_at = now()
+    WHERE secret_versions.org_id = sqlc.arg(org_id) AND secret_id = sqlc.arg(secret_id) AND revoked_at IS NULL
+)
+UPDATE secret_refs SET needs_review = false
+WHERE secret_refs.org_id = sqlc.arg(org_id) AND secret_refs.id = sqlc.arg(secret_id) AND needs_review AND NOT platform_generated;
 
 -- name: ReadSupplyVersionPurpose :one
 SELECT purpose FROM secret_versions

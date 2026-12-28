@@ -23,6 +23,7 @@ FROM approved_registry_pulls approval
 JOIN registry_accounts r ON (r.org_id,r.id,r.generation,r.pull_version_id)
     =(approval.org_id,approval.registry_id,approval.registry_generation,approval.version_id)
 JOIN secret_versions v ON (v.org_id,v.id)=(approval.org_id,approval.version_id)
+JOIN secret_refs ref ON (ref.org_id,ref.id)=(v.org_id,v.secret_id) AND ref.archived_at IS NULL AND NOT ref.needs_review
 JOIN secret_payloads payload ON (payload.org_id,payload.version_id)=(v.org_id,v.id)
 JOIN agent_sealing_keys s ON s.org_id=v.org_id AND s.agent_id=$4 AND s.enrollment_generation=$5 AND s.key_id=$6
 JOIN agents a ON (a.org_id,a.id,a.enrollment_generation,a.trust_generation)=(s.org_id,s.agent_id,s.enrollment_generation,$7)
