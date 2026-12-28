@@ -14,7 +14,10 @@ import (
 	"github.com/codename-dev/codename/internal/workcodec"
 )
 
-const DockerServingCapability = workcodec.DockerServingCapability
+const (
+	DockerServingCapability = workcodec.DockerServingCapability
+	DockerVolumeCapability  = workcodec.DockerVolumeCapability
+)
 
 type DockerServingRevision = agentv1.DockerServingRevision
 

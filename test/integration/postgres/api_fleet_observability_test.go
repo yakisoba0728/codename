@@ -90,7 +90,7 @@ func TestPostgresFleetServerObservability(t *testing.T) {
 		t.Fatalf("unobserved fields were filled: %+v", state)
 	}
 	require(t, update(func(tx *postgres.AgentTx) error {
-		return tx.ConfirmWorkloadCapabilities(ctx, cp.Session, false, true, false, false)
+		return tx.ConfirmWorkloadCapabilities(ctx, cp.Session, false, true, false, false, false)
 	}))
 	confirmed := map[string]server.Capability{"rollout.restart": {Supported: true}}
 	if state := check(server.CommonPhaseReady, want); state.Capabilities == nil || !reflect.DeepEqual(*state.Capabilities, confirmed) {

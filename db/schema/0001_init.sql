@@ -4312,6 +4312,10 @@ GRANT SELECT (delivery_purpose) ON step_signing_intents TO codename_api;
 GRANT SELECT (active_session_id) ON agent_progress_checkpoints TO codename_api;
 GRANT SELECT (report_signing_bytes) ON work_receipts TO codename_api;
 
+-- 0174 · 검증된 hello 세션이 광고한 Docker 볼륨 능력
+ALTER TABLE agent_progress_checkpoints
+    ADD COLUMN docker_volume_capable boolean NOT NULL DEFAULT false;
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;
