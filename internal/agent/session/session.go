@@ -218,6 +218,7 @@ func (l *live) run(ctx context.Context) error {
 		if err := l.flushPending(ctx); err != nil {
 			return err
 		}
+		var err error
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -226,25 +227,20 @@ func (l *live) run(ctx context.Context) error {
 				return errClockRefresh
 			}
 		case <-ticker.C:
-			if err := l.onTick(ctx); err != nil {
-				return err
-			}
+			err = l.onTick(ctx)
 		case frame, open := <-l.frames:
 			if !open {
 				return framesClosed(ctx)
 			}
-			if err := l.handle(ctx, frame); err != nil {
-				return err
-			}
+			err = l.handle(ctx, frame)
 		case observation, open := <-reports:
-			if err := l.handleObservation(ctx, observation, open, &reports); err != nil {
-				return err
-			}
+			err = l.handleObservation(ctx, observation, open, &reports)
 		case request, open := <-renewals:
 			renewals = nil
-			if err := l.handleRenewal(ctx, request, open); err != nil {
-				return err
-			}
+			err = l.handleRenewal(ctx, request, open)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return ctx.Err()
