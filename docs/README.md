@@ -46,7 +46,7 @@ English: [docs/en](en/README.md)
 
 | 기능 | 예정 버전 |
 | --- | --- |
-| 웹에서의 변경 작업(승인함, 도메인·시크릿·백업 화면 포함 웹 2차) | v0.2~v0.3(웹 1차는 조회 전용) |
+| 웹에서의 변경 작업 | v0.2~v0.3(현재는 조회와 CLI 명령 안내) |
 | 관리형 PostgreSQL 카드, 예약 DB·볼륨 백업과 새 DB 복원 | v0.2 |
 | Compose 부분집합 | v0.3 |
 | 공식 템플릿 3~5개, GitHub PR 프리뷰 | v0.4 |
@@ -82,6 +82,7 @@ English: [docs/en](en/README.md)
 | [컨트롤 플레인 설치](control-plane-install.md) | 단일 호스트 설치, 중단 후 재실행, 제거 |
 | [첫 관리자 등록](first-admin.md) | 설정 토큰, 비밀번호, TOTP, 복구 코드 |
 | [노드 설치](node-install.md) | 등록 토큰, 에이전트 설치, 지문 승인, 재접속 |
+| [Docker HTTPS 에지 설치](edge-install.md) | Traefik 준비, 워크로드와 에지 각각의 등록 설정, 배치 그룹과 앱 응답 확인 |
 | [첫 앱 배포](first-deployment.md) | 선언, 이미지 등록, 배포, 확인, 롤백 |
 | [사설 접속과 터널 선택](private-networking.md) | 공인 IP 없이 쓰는 접속 프로필, 노출 범위, 보안 trade-off |
 | [Cloudflare Tunnel](cloudflare-tunnel.md) | 최소 권한 토큰, 터널·라우트·DNS, 토큰 회전, 문제 해결 |

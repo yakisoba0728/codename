@@ -115,6 +115,14 @@ python3 -I scripts/lab/suite.py docker-r4 --run '^TestR4ProductPrivateImagePull$
 python3 -I scripts/lab/suite.py pg --run '^TestDocker(RuntimeSecret|RegistryPull)'
 ```
 
+### CLI로 등록한 에지와 워크로드의 HTTPS 응답
+
+```sh
+python3 -I scripts/lab/suite.py e2e-traffic --run '^TestRoutedNodeCLI$'
+```
+
+관리 CLI로 서버 두 대와 각 등록 설정을 만들고 설치 명령이 출력한 지문을 승인한다. 설치된 두 에이전트의 첫 체크포인트를 기다린 뒤 Docker 앱을 배포하고 라우트 세대, 백엔드, TLS 응답의 인스턴스 이름을 실제 컨테이너와 대조한다. 랩의 호스트 이름과 인증서를 미리 준비하므로 공개 DNS와 ACME 발급은 별도로 검증한다. 기본 E2E-05는 그대로 유지한다.
+
 ### 두 Docker 호스트의 같은 URL과 단절 복구 (E2E-05)
 
 ```sh

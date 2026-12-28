@@ -71,7 +71,7 @@ codename context set-scope --org-name default
 `codename plan apply <계획 ID> --plan-digest <검토한 계획 다이제스트>` 한 줄을 그대로 실행합니다.
 계획 ID나 다이제스트를 따로 옮겨 적을 필요가 없습니다. 확인 요청에 답하고 필요하면 새 TOTP를 입력하세요.
 
-- `AwaitingApproval`이면 승인 후 안내된 `codename plan show`로 같은 계획을 다시 검토합니다.
+- `AwaitingApproval`이면 [다른 사람의 승인](automation.md#승인이-필요한-자동화)을 받은 뒤 같은 계획을 다시 검토합니다. `codename approval show`에 표시된 `--approval-ref`를 포함해 적용합니다.
 - 적용은 기본으로 작업을 기다립니다. 연결이 끊기면 출력된 `codename operation wait <작업 ID>`로 이어 봅니다.
   `Succeeded`를 확인하기 전에 같은 변경을 다시 요청하지 마세요.
 
@@ -101,6 +101,8 @@ codename context show
 ## 5. Docker 노드 준비
 
 ### 서버와 배치 그룹 만들기
+
+**외부 HTTPS를 쓰려면 첫 등록 토큰을 만들기 전에 [에지 설치](edge-install.md)로 이동하세요.** 워크로드 노드의 릴레이와 허용할 에지 IP를 처음부터 설정합니다. 에지 설치에서 두 노드와 `primary` 그룹을 만들었다면 이 절의 생성 명령은 건너뛰고 `codename context show`로 `storefront`와 `staging`을 확인한 뒤 6단계로 진행하세요. 공개하지 않을 때는 아래 워크로드만 등록하면 됩니다.
 
 [노드 설치](node-install.md)에 따라 Linux Docker 노드(Engine API 1.57 이상)를 `node-2`라는 이름으로
 등록하고 지문 대조, 승인, 에이전트 기동을 마치세요. 실제 서버 이름이 다르면 아래 명령에도 그 이름을 사용합니다.
@@ -171,7 +173,7 @@ codename app logs hello --service web --limit 100 -o json
 ## 7. 도메인과 HTTPS
 
 **공개 전에 별도 [Traefik 에지 등록](edge-install.md)을 완료하세요.** 워크로드 등록만으로는 HTTPS를 제공할 수 없습니다.
-그룹에 에지를 이미 지정했다면 아래 변경은 건너뜁니다. 나중에 추가할 때는 `codename placement-group list -o json`에서
+워크로드에 릴레이가 설정돼 있고 그룹에 에지를 이미 지정했다면 아래 변경은 건너뜁니다. 나중에 추가할 때는 `codename placement-group list -o json`에서
 `primary`의 `metadata.generation`과 현재 구성을 확인하세요. 이 예제는 멤버가 `node-2` 하나인 그룹입니다.
 기존 멤버와 리전도 모두 포함해 변경 계획을 검토하고 적용합니다.
 

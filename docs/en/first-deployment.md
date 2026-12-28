@@ -91,6 +91,8 @@ Subsequent commands use the saved scope.
 
 ## Prepare the node and placement group
 
+**For public HTTPS, follow [Docker edge setup](../edge-install.md) (Korean) before issuing the first token.** The workload must be configured with a relay and allowed edge addresses from the start. If both nodes and the group are already registered, verify your scope and group membership and skip creation.
+
 Follow [node installation](node-install.md) to enroll `node-2`, compare its fingerprint, approve it and
 start its agent. Check that `spec.roles` includes `workload` and that the server is `Ready`.
 

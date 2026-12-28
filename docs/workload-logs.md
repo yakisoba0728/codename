@@ -13,7 +13,8 @@ Docker 워크로드 에이전트는 배포한 컨테이너의 표준 출력과 �
 | 65,536~67,108,864 | 앱·서비스별 상한 |
 | 그 밖의 양수 | 스풀을 열지 못해 수집만 꺼지고 작업 수신은 계속한다. 설치기는 등록 전에 거절한다 |
 
-- 끄려면 설치 JSON의 `"WorkloadLogBytes": -1`, 또는 `CODENAME_AGENT_RUNTIME_CONFIG_JSON`의 `"workloadLogBytes": -1`을 쓴다.
+- [노드 설정 발급](node-install.md#1-관리-호스트에서-발급) 시 `--node-log-bytes`로 선택한다. 예를 들어 `--node-log-bytes 65536`은 앱·서비스마다 64 KiB를 보관하며, `--node-log-bytes -1`은 수집을 끈다.
+- 직접 설정할 때는 설치 JSON의 `"WorkloadLogBytes": -1`, 또는 `CODENAME_AGENT_RUNTIME_CONFIG_JSON`의 `"workloadLogBytes": -1`로 끌 수 있다.
 - 세션 파일의 `WorkloadLogBytes`가 0이 아니면 런타임 설정을 덮어쓴다. 세션의 0은 런타임 설정을 유지하고, 세션의 `-1`은 끈다.
 - **업그레이드.** 이 기본값이 없던 버전의 에이전트를 올리면 `workloadLogBytes`가 없던 기존 노드도 에이전트를 다시 시작한 뒤부터 수집한다. 이전 동작을 유지하려면 업그레이드 전에 `-1`을 설정한다. 수집량은 앱·서비스마다 4 MiB 스풀로 제한되지만 노드 전체 총량은 제한하지 않는다.
 - 이 기본값은 CP가 로그 수신 소켓을 켜 둔 설치(출하 drop-in)를 전제로 한다. 소켓이 없으면 노드가 수집해도 조회되지 않는다.

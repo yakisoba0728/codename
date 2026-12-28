@@ -43,6 +43,14 @@ $ export LANG=ko_KR.UTF-8
 
 관리 API에 연결하기 전에 설정을 확인하려면 [로컬 진단과 지원 번들](local-diagnostics.md)의 `codename doctor`와 `codename support-bundle`을 사용한다.
 
+### 자주 쓰는 범위 저장
+
+키링에 사람 세션을 저장한 후 `codename context set-scope --org-name default --project-name storefront --environment-name production`으로 기본 범위를 정한다. `codename context show`로 결과를 확인한다. 단계마다 정확한 이름 또는 `--org`, `--project`, `--environment`의 UUID 중 하나만 쓴다. CLI가 각 상위 범위에서 대상을 하나로 확인해야 저장한다.
+
+- `--environment-name staging`만 주면 저장된 조직과 프로젝트를 다시 확인한다. `--project-name storefront`만 주면 이전 환경이 지워지고, `--org-name default`만 주면 프로젝트와 환경이 모두 지워진다.
+- `CODENAME_TOKEN`과 선택에 충돌하는 범위 환경 변수는 해제한다. 이미 선택한 조직을 바꾸려면 별도 컨텍스트로 로그인한다.
+- 조직 없이 로그인한 경우 새 조직 UUID를 `defaultOrganization`에 기록해 기존 키링 계정을 유지한다. 이 필드를 모르는 예전 CLI와 같은 설정 파일을 공유하지 않는다.
+
 ## 관리 접속 확인
 
 `codename status`는 `GET /api/v1/access`로 관리 접속 프로필, 공개 여부, 수신 주소·포트, 관리 TLS 종단, 관리자 MFA와 로그인 속도 제한 상태를 조회한다.
@@ -88,7 +96,7 @@ $ codename org list -o json
 
 ## 계획 검토와 적용
 
-변경 명령은 먼저 `ChangePlan`을 만든다. `codename plan show`로 차이·위험·digest를 검토하고, 검토한 digest를 큰따옴표째 `--if-match`에 넣어 `codename plan apply`로 적용한다.
+변경 명령은 먼저 `ChangePlan`을 만든다. `codename plan show`로 차이·위험·digest를 검토하고, `status.digest`를 복사해 `codename plan apply "$PLAN" --plan-digest "$DIGEST"`로 적용한다. CLI가 요청에 필요한 큰따옴표를 붙인다. 기존 `--if-match`에는 큰따옴표를 포함한 값을 넘기며 두 옵션은 함께 쓸 수 없다.
 적용 직전에 계획을 다시 조회해 digest가 다르면 적용 요청 없이 `E-PLAN-001`(종료 5)로 끝난다.
 
 ```console
@@ -99,7 +107,7 @@ kind        ChangePlan
 metadata    {"createdAt":"2026-12-03T00:00:00Z","environment":"00000000-0000-4000-8000-000000000003","generation":1,"name":"deploy-web","org":"00000000-0000-4000-8000-000000000001","project":"00000000-0000-4000-8000-000000000002","resourceVersion":"rv-1","uid":"00000000-0000-4000-8000-000000000041","updatedAt":"2026-12-03T00:00:00Z"}
 spec        {"subjectRef":{"kind":"Application","uid":"00000000-0000-4000-8000-000000000042"}}
 status      {"baseGeneration":7,"conditions":[],"diff":[],"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expiresAt":"2026-12-03T00:15:00Z","impact":"rolling","irreversible":false,"observedGeneration":1,"phase":"Ready","requiredApprovals":[],"risk":"change"}
-$ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' --yes --no-wait 2>&1
+$ codename plan apply 00000000-0000-4000-8000-000000000041 --plan-digest sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --yes --no-wait 2>&1
 변경 계획 검토 00000000-0000-4000-8000-000000000041 sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 관리 출처 https://manage.codename.example
 조직 00000000-0000-4000-8000-000000000001
@@ -120,7 +128,13 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 - `operation wait -o ndjson`은 진행 기록을 한 줄씩 출력한다. `-o json`과 `-o yaml`은 성공 시 최종 작업 한 건을 출력한다. 보류 이벤트가 오면 작업을 다시 조회해 현재 상태를 확인한다.
 - `Failed`에 등록된 오류 코드가 있으면 그 코드의 종료 값을 사용한다. 예를 들어 `E-BUILD-001`·`E-RUN-002`는 종료 1이다. 코드가 없거나 알 수 없으면 종료 8이며 JSON·YAML은 받은 작업을 그대로 출력한다.
 - `PartiallyApplied`·`Held`는 `E-WORK-002`, `Cancelled`는 `E-WORK-003`으로 종료한다(종료 8).
-- 다른 사람의 승인이 필요한 계획은 `status.phase`가 `AwaitingApproval`이고 `requiredApprovals`에 `person`이 있다. 사람이 만든 보류 해소의 `skip`·`rollback`도 여기에 해당한다. 이 계획에는 MFA를 묻지 않고 적용 요청도 보내지 않는다. 계획을 만드는 명령은 계획을 출력하고 `plan apply`는 `E-APPROVAL-001`을 출력한다. 두 경우 모두 종료 7이며, stderr에 계획 ID·필요한 승인 인원·재개 명령을 남긴다. 승인 뒤에는 같은 계획을 `codename plan apply <계획 ID> --if-match '"<digest>"'`로 적용한다.
+- 다른 사람의 승인이 필요한 계획은 `status.phase`가 `AwaitingApproval`이고 `requiredApprovals`에 `person`이 있다. 사람이 만든 보류 해소의 `skip`·`rollback`도 여기에 해당한다. 이 계획에는 MFA를 묻지 않고 적용 요청도 보내지 않는다. 계획을 만드는 명령은 계획을 출력하고 `plan apply`는 `E-APPROVAL-001`을 출력한다. 두 경우 모두 종료 7이며, stderr에 계획 ID·필요한 승인 인원·재개 명령을 남긴다. 요청자는 계획 ID와 차이·위험을 공유하고, 승인자는 `codename approval list`와 `codename approval show "$APPROVAL"`에서 ID와 계획 다이제스트를 대조한다. 승인 뒤에는 원래 요청자가 다시 확인하고 `codename plan apply "$PLAN" --plan-digest "$DIGEST" --approval-ref "$APPROVAL"`로 같은 계획을 적용한다. [승인 절차](automation.md#승인이-필요한-자동화)를 참고한다.
+
+### 보류된 배포 복구
+
+사람 세션에서 `codename operation show "$OP"`로 보류 이유와 이미 적용된 결과, 현재 `metadata.generation`을 확인한다. 화면에 제시된 선택지에서 `RESOLUTION`을 고르고, 기밀을 제외한 판단 근거를 `REASON`에 지정한다. `GEN`에 조회한 세대를 넣어 `codename operation resolve-held "$OP" --base-generation "$GEN" --resolution "$RESOLUTION" --reason "$REASON" --dry-run`으로 계획을 만든다.
+
+정책 변경으로 보류됐으면 `retry`를 쓸 수 없다. `rollback`에는 대상 릴리스가 필요하다. `skip`과 `rollback`은 다른 사람의 승인이 필요하며 모든 복구 계획은 적용 시 MFA를 요구한다. `cp-history-regressed`는 설치 호스트에서 이력을 복구해야 한다. 상태가 바뀌면 먼저 다시 조회한다.
 
 ### 잔여 후보 회수 이력
 
@@ -161,7 +175,7 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 - 스크립트에는 `--non-interactive` 또는 `CODENAME_NONINTERACTIVE=1`을 붙이고 `-o json`으로 결과를 읽는다.
 
 ```console
-$ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' --non-interactive -o json; echo $?
+$ codename plan apply 00000000-0000-4000-8000-000000000041 --plan-digest sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --non-interactive -o json; echo $?
 {"code":"E-CLI-001","detail":"필수 입력이 누락되었습니다 (--yes / --confirm)","retryable":false,"title":"잘못된 플래그·충돌 컨텍스트·필수 확인 누락","type":"https://docs.codename.example/problems/E-CLI-001"}
 2
 ```
@@ -236,7 +250,7 @@ E-RES-001 존재하지 않거나 숨겨진 자원
 ## 사람 세션과 동작별 MFA
 
 - `auth login --from-stdin`은 `account`, `password`, `totp`를 담은 JSON을 읽는다. 로그인 세션은 선택한 컨텍스트의 키링에 보관한다.
-- `approval approve`와 `approval deny`에는 검토한 `--if-match`를 넘긴다. CLI는 승인 ID와 계획 digest에 결속한 MFA를 요청한다.
+- `approval approve`와 `approval deny`에는 검토한 계획의 `--plan-digest "$DIGEST"` 또는 큰따옴표를 포함한 `--if-match`를 넘긴다. CLI는 승인 ID와 계획 digest에 결속한 MFA를 요청한다.
 - `token create`와 `token revoke`는 보낼 JSON 본문의 digest에 MFA를 결속한다. 발급한 토큰은 `--credential-file`로 새 비공개 파일에 저장한다.
 - 등록 토큰은 `token create --kind enrollment --target-kind Server --target-id <서버 UUID> --roles workload --ttl 2m --credential-file <새 파일>`로 발급한다. 클러스터는 `--target-kind Cluster --roles cluster-connector`를 사용한다. 기본 유효 기간은 10분이며 1분부터 10분까지 지정할 수 있다. 발급 응답의 등록 URL과 CA 지문을 에이전트 설치에 사용한다.
 - 비대화식 MFA는 JSON 본문을 `--request-file`로 지정하고 `--totp-stdin`으로 코드 한 줄을 넘긴다. 대화식에서는 CLI가 TTY로 코드를 묻는다.

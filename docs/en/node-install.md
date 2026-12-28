@@ -2,6 +2,8 @@
 
 `codename-agent install` prepares the initial configuration on one Linux node and connects to an existing enrollment receiver. When the operator verifies the fingerprint and approves, the agent receives a certificate and generates the runtime `agent.env` in the same directory. `codename-agent status` reads the local state without any network connection.
 
+**For public HTTPS, read the [Docker edge setup](../edge-install.md) (Korean) before issuing the first token.** Choose the relay image and allowed edge addresses when you generate the workload configuration. You cannot overwrite an enrolled node with a different installation configuration.
+
 ## Preparation
 
 - To enroll a second server, choose a private IPv4 address with `--gateway-ip` during [control plane installation](control-plane-install.md). The node needs access to ports 7444 and 7443 on that address. Keep management on `127.0.0.1:7400`. Use a new server UUID and a fresh persistent state directory for each new node.
@@ -92,7 +94,7 @@ the SHA-256 of the DER certificate with an optional `sha256:` prefix. The public
 }
 ```
 
-To collect [Docker application logs](../workload-logs.md) (Korean), collection is on by default at 4 MiB (4194304 bytes) per app or service. To turn it off, add `"WorkloadLogBytes": -1` to the JSON above before the first installation. To change the bound, specify 65,536 to 67,108,864 bytes; an absent value or 0 means the default. The installer rejects out-of-range values, and non-zero values for the Kubernetes connector, before enrollment. The generated `agent.env` is used to verify the installation state, so do not edit it by hand.
+To collect [Docker application logs](../workload-logs.md) (Korean), collection is on by default at 4 MiB (4194304 bytes) per app or service. To turn it off, add `--node-log-bytes -1` when generating the file, or set `"WorkloadLogBytes": -1` in the JSON before the first installation. To change the bound, specify 65,536 to 67,108,864 bytes; an absent value or 0 means the default. The installer rejects out-of-range values, and non-zero values for the Kubernetes connector, before enrollment. The generated `agent.env` is used to verify the installation state, so do not edit it by hand.
 
 ```sh
 state=/var/lib/codename-node
@@ -134,6 +136,8 @@ If you lose the response, check `enrollment show` first. At `Approved`, avoid ap
 If the node stopped in `awaiting-result`, [resume with the same key and receipt](#judging-the-state-after-an-interruption).
 
 ## 4. Running and reconnecting
+
+When a previously established session loses its clock reference after a large wall-clock adjustment or prolonged drift, the agent stops accepting new work and reconnects. A fresh handshake and a new lease are required to resume. Check clock synchronization if `clock-refresh` recurs. Check the operation status before resubmitting any change.
 
 When the install command on the node succeeds, `agent.env` is created. Run the following in a fresh shell of the dedicated account. It reads only the file generated on that node. The environment file holds no token or private key.
 

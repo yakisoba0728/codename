@@ -32,14 +32,17 @@
 | --- | --- | --- |
 | **개요·인벤토리** | 연결된 서버·클러스터 수, Ready 비율, 배포 가능한 workload 서버 수, 마지막 관측 시각, 「확인이 필요한 항목」(Unknown·Degraded·Diverged·Lost) 목록과 다음 조치. 관리 접속 상태(프로필, 출처, TLS 종단, 격리 프로필)와 업그레이드·복구 중 알림 띠 | 서버 연결은 [노드 설치](node-install.md) |
 | **프로젝트·환경** | 조직의 프로젝트와 환경, 앱·서비스 목록. 이름이 `production`인 환경을 운영 환경으로 추정해 먼저 보여 주며, AI 정책으로 보호된 환경을 표시 | `codename project create`, `codename env create` |
+| **첫 앱 배포 안내** | 선택한 환경의 배치 그룹과 레지스트리, 앱 이름·이미지·포트 등을 바탕으로 단계별 명령을 준비 | [첫 앱 배포](first-deployment.md) |
 | **앱·서비스 상세** | 현재 리비전·릴리스, 복제본(준비/목표)과 헬스, 재시작 횟수와 마지막 종료 사유(예: `OOMKilled`), 지원되는 선언, 배치 검토. 명시 readiness가 없으면 「약한 헬스체크」로 표시 | `codename app deploy`, `codename spec apply` |
 | **릴리스** | 한 릴리스의 입력과 배치별 결과 | `codename release rollback` |
 | **서버·클러스터 / 서버 상세 / 클러스터 상세** | 역할(workload·edge·builder·cluster-connector), 자원(CPU·메모리·디스크 표본), 연결과 데이터 경로, 지원 등급(preview·beta·ga), 새 배치 후보에서 제외된 이유, 사용 중인 포트 | `codename server add` |
-| **배포 진행 / 작업 진행** | 접수·단계·대상별 진행, 실패 증거, 현재 상태. 진행 중인 작업은 열린 채 줄이 이어집니다 | `codename operation wait`, `codename release rollback` |
+| **배포 진행 / 작업 진행** | 접수·단계·대상별 진행, 실패 증거, 보류 사유와 가능한 복구 방법. 진행 중인 작업은 열린 채 줄이 이어집니다 | `codename operation wait`, [보류된 배포 복구](cli.md#보류된-배포-복구) |
 | **로그** | 서비스와 시간 범위로 좁혀 보는 앱 로그, 이어 보기(follow), 잘림과 관측 공백 표시 | [앱 로그](workload-logs.md) |
 | **변경 차이 검토** | 계획의 대상, 변경 전후, 영향·위험, 만료, digest | `codename plan apply` |
 | **승인함** | 승인 요청의 상태·만료, 계획 ID와 digest, 승인·거부 또는 적용 명령 | [승인과 적용 절차](automation.md#승인이-필요한-자동화) |
-| **시크릿·알림** | 시크릿 버전과 검토 보류, 채널별 전송 이력과 다음 재시도 | [시크릿](secrets.md), [운영 알림](operation-notifications.md) |
+| **도메인과 백업** | 라우트와 인증서, 백업 상태 | [도메인 연결](domains.md), 백업 명령 |
+| **시크릿** | 시크릿 참조와 버전, 바인딩 대상. 실제 값은 표시하지 않습니다 | [시크릿 관리](secrets.md) |
+| **운영 알림** | 채널별 최근 전송 결과와 실패 사유, 다음 재시도 시각 | [운영 알림](operation-notifications.md) |
 | **설치 안내** | 설치와 첫 관리자 등록 순서, 복구 키트 보관, 비공개 접속 안내 | 설치 호스트의 [CLI](quickstart.md) |
 
 화면에서 복사한 명령의 범위와 대상을 먼저 확인합니다. 배포·롤백 등은 `--dry-run`으로 계획을 만들고, 검토한 계획은 `codename plan apply <계획 ID> --plan-digest <digest>`로 적용합니다.
