@@ -115,6 +115,8 @@ type request struct {
 	retirement   *retirementReview
 	auditAction  string
 	appPlan      *appPlanInput
+	appName      string
+	routeByName  *client.RoutePlan
 	params, body []byte
 }
 

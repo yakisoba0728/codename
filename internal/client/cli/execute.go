@@ -37,6 +37,9 @@ func (s *session) addOperationFlags(cmd *cobra.Command, op operation) {
 	for _, name := range op.paths {
 		flags.String(name, "", s.t("ui.required-resource-id"))
 	}
+	if len(op.paths) == 4 && op.paths[3] == "app-id" {
+		flags.String("app-name", "", s.message("Exact application name in the selected environment, also accepted as a positional argument", "선택한 환경의 앱 이름, 위치 인자로도 지정 가능"))
+	}
 	for _, query := range op.query {
 		label := s.t("ui.filter") + " (" + query.wire + ")"
 		if op.ID == "listAudit" && query.wire == "action" {
@@ -196,6 +199,21 @@ func (s *session) checkTokenCredentialRef(cmd *cobra.Command, op operation, body
 
 func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface,
 	link Connection, saved SavedContext, input request, guard protector) error {
+	if input.appName != "" {
+		id, err := s.findApp(ctx, api, link, input.ids, input.appName, guard)
+		if err != nil {
+			return err
+		}
+		if input.routeByName != nil {
+			input.routeByName.Spec.ApplicationRef = id
+			if err := input.encodePlan(input.routeByName); err != nil {
+				return err
+			}
+			defer clear(input.body)
+		} else {
+			input.ids[3] = id
+		}
+	}
 	if input.appPlan != nil {
 		data, err := s.resolveAppPlan(ctx, api, input, guard)
 		if err != nil {
@@ -367,6 +385,9 @@ func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes 
 			return request{}, err
 		}
 	}
+	if input.appName != "" && cmd.Flags().Changed("idempotency-key") {
+		return request{}, issue(errcode.CLI001, "app.name-conflict", "--app-id")
+	}
 	input.params, err = json.Marshal(params)
 	return input, err
 }
@@ -475,6 +496,23 @@ func pathInputs(cmd *cobra.Command, args, paths []string, scopes map[string]stri
 	input := request{ids: make([]client.UID, len(paths))}
 	for i, name := range paths {
 		value, _ := cmd.Flags().GetString(name)
+		if name == "app-id" && cmd.Flags().Lookup("app-name") != nil {
+			appName, _ := cmd.Flags().GetString("app-name")
+			explicit := cmd.Flags().Changed("app-name")
+			if explicit && (len(args) != 0 || !resourceName.MatchString(appName)) {
+				return request{}, invalidOption("app-name")
+			}
+			if !explicit && len(args) == 1 && validate.UUID(args[0]) != nil && resourceName.MatchString(args[0]) {
+				appName = args[0]
+			}
+			if appName != "" {
+				if cmd.Flags().Changed("app-id") {
+					return request{}, issue(errcode.CLI001, "app.name-conflict", "--app-id")
+				}
+				input.appName = appName
+				continue
+			}
+		}
 		if i == len(paths)-1 && len(args) == 1 {
 			if value != "" {
 				return request{}, issue(errcode.CLI001, "arguments", "")

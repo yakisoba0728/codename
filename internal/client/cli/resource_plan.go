@@ -67,6 +67,7 @@ func (s *session) resourcePlanOptions(f *planForm, id string) string {
 		example = "--name primary --server-id <server-id>"
 	case "planRouteSet":
 		f.String("app-id", "", s.message("Application ID", "앱 ID"))
+		f.String("app-name", "", s.message("Exact application name in the selected environment", "선택한 환경의 앱 이름"))
 		f.String("group-id", "", s.message("Placement group ID", "배치 그룹 ID"))
 		f.String("host", "", s.message("Application hostname without a scheme", "스킴을 제외한 앱 호스트 이름"))
 		f.String("service", "web", s.message("Application service name", "앱 서비스 이름"))
@@ -86,6 +87,11 @@ func (s *session) resourcePlanOptions(f *planForm, id string) string {
 		}
 		body, err := build(name, *gen)
 		if err != nil {
+			return err
+		}
+		if route, ok := body.(client.RoutePlan); ok && f.Changed("app-name") {
+			input.appName, err = f.name("app-name")
+			input.routeByName = &route
 			return err
 		}
 		return input.encodePlan(body)
@@ -135,9 +141,16 @@ func (f *planForm) groupBody(name string, g int) (any, error) {
 }
 
 func (f *planForm) routeBody(name string, g int) (any, error) {
-	app, err := f.uid("app-id")
-	if err != nil {
-		return nil, err
+	if f.Changed("app-id") == f.Changed("app-name") {
+		return nil, issue(errcode.CLI001, "app.name-conflict", "--app-id / --app-name")
+	}
+	var app client.UID
+	if f.Changed("app-id") {
+		id, err := f.uid("app-id")
+		if err != nil {
+			return nil, err
+		}
+		app = id
 	}
 	group, err := f.uid("group-id")
 	if err != nil {

@@ -38,6 +38,18 @@ func (f *formAPI) Do(r *http.Request) (*http.Response, error) {
 	switch r.Method {
 	case "GET":
 		f.reads++
+		if strings.HasSuffix(r.URL.Path, "/applications") {
+			status = http.StatusOK
+			switch r.URL.Query().Get("pageToken") {
+			case "":
+				data = `{"items":[],"nextPageToken":"page2"}`
+			case "page2":
+				data = fmt.Sprintf(`{"items":[{"kind":"Application","metadata":{"name":"hello","org":"%s","project":"%s","environment":"%s","uid":"%s","generation":7}}]}`, formOrg, formProject, formEnv, formApp)
+			default:
+				f.t.Fatal("wrong continuation cursor")
+			}
+			break
+		}
 		if r.URL.Path != "/api/v1/organizations/"+formOrg+"/projects/"+formProject+"/environments/"+formEnv+"/applications/"+formApp {
 			f.t.Fatal(r.URL.Path)
 		}
@@ -91,6 +103,9 @@ func TestPlanOptions(t *testing.T) {
 		{"app create hello --group-id " + formGroup + " --image registry.example.test/team/hello:release --port 3000", 0,
 			`{"baseGenerations":{"Application/hello":0},"documents":[{"apiVersion":"codename.example/v1alpha1","kind":"Application","metadata":{"name":"hello"},"spec":{"source":{"image":"registry.example.test/team/hello:release"},"services":{"web":{"type":"web","availability":"replicated","ports":[{"name":"http","protocol":"http","port":3000}]}},"placements":[{"name":"default","groupRef":"` + formGroup + `","replicas":1,"service":"web"}]}}]}`},
 		{"app deploy " + formApp + " --digest " + digest, 1, `{"baseGeneration":7,"oci":{"digest":"` + digest + `"}}`},
+		{"app deploy hello --digest " + digest, 3, `{"baseGeneration":7,"oci":{"digest":"` + digest + `"}}`},
+		{"route set --name edge --host app.example.test --app-name hello --group-id " + formGroup, 2,
+			`{"baseGeneration":0,"name":"edge","spec":{"applicationRef":"` + formApp + `","host":"app.example.test","service":"web","port":"http","routing":{"mode":"single","groupRefs":["` + formGroup + `"]},"exposure":{"mode":"edge"},"dns":{"mode":"manual"}}}`},
 		{"deploy " + formApp + " --source-sha " + sha + " --build-pool-id " + formGroup, 1, `{"baseGeneration":7,"git":{"sourceSha":"` + sha + `","buildPoolRef":"` + formGroup + `"}}`},
 		{"artifact submit " + formApp + " --registry-id " + formGroup + " --source-sha " + sha + " --digest " + digest + " --base-generation 2", 0, `{"baseGeneration":2,"registryRef":"` + formGroup + `","sourceSha":"` + sha + `","digest":"` + digest + `"}`},
 		{"app scale " + formApp + " --replicas 0", 1, `{"baseGeneration":7,"replicas":0,"placementRef":"` + formTarget + `"}`},
