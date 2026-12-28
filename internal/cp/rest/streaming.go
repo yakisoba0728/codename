@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -191,6 +192,9 @@ func (s *strictServer) getAppLogs(ctx context.Context, req server.GetAppLogsRequ
 		return nil, errcode.REQ005
 	}
 	p := req.Params
+	if hasZeroRef(p.ReleaseRef) || !validTimeFilters(p.From, p.Until) {
+		return nil, errcode.REQ001
+	}
 	follow := deref(p.Follow)
 	if follow && contentType != observability.NDJSONContentType {
 		return nil, errcode.REQ001
@@ -228,12 +232,15 @@ func (s *strictServer) streamOperation(ctx context.Context, req server.StreamOpe
 	if preferredStreamType(r.Header.Values("Accept"), false) == "" {
 		return nil, errcode.REQ005
 	}
+	p := req.Params
+	if !validTimeFilters(p.From, p.Until) {
+		return nil, errcode.REQ001
+	}
 	credential := hierarchyCredential(ctx)
 	view, err := s.deps.ReadOperation(ctx, credential.Principal, credential.Scope, credential.Application, work.ID(req.OperationId))
 	if err != nil {
 		return nil, err
 	}
-	p := req.Params
 	target := observability.Target{Scope: view.Operation.Scope, Operation: work.ID(req.OperationId), Application: view.Application}
 	if deref(p.IncludeLogs) && target.Application == (work.ID{}) {
 		return nil, errcode.RES001
@@ -241,7 +248,10 @@ func (s *strictServer) streamOperation(ctx context.Context, req server.StreamOpe
 	stream, release, err := s.openStream(ctx, target, observability.Request{
 		IncludeLogs: deref(p.IncludeLogs), Follow: true, From: deref(p.From), Until: deref(p.Until), Limit: deref(p.Limit), Cursor: deref(p.Cursor),
 	}, nil)
-	return streamResponse{ctx: ctx, stream: stream, release: release}, err
+	if err != nil {
+		return nil, err
+	}
+	return streamResponse{ctx: ctx, stream: stream, release: release}, nil
 }
 
 func preferredStreamType(values []string, jsonAllowed bool) string {
@@ -262,53 +272,77 @@ func (s streamResponse) VisitStreamOperationResponse(w http.ResponseWriter) erro
 
 func (s streamResponse) write(w http.ResponseWriter) error {
 	defer s.release()
-	controller := http.NewResponseController(w)
 	w.Header().Set("Content-Type", observability.NDJSONContentType)
 	w.WriteHeader(http.StatusOK)
-	_ = controller.Flush()
-	// The stream closes on write failure after committing headers.
-	_ = s.stream.WriteNDJSON(s.ctx, func(ctx context.Context, line []byte) error {
-		deadline, _ := ctx.Deadline()
-		if err := controller.SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+	// Headers are committed. Stop on transport errors without a second response.
+	headerCtx, cancel := context.WithTimeout(s.ctx, observability.Heartbeat)
+	err := flushStream(headerCtx, w, nil)
+	cancel()
+	if err == nil {
+		_ = s.stream.WriteNDJSON(s.ctx, func(ctx context.Context, line []byte) error {
+			return flushStream(ctx, w, line)
+		})
+	}
+	return nil
+}
+
+func flushStream(ctx context.Context, w http.ResponseWriter, line []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	controller := http.NewResponseController(w)
+	deadline, _ := ctx.Deadline()
+	deadlineErr := controller.SetWriteDeadline(deadline)
+	if deadlineErr != nil && !errors.Is(deadlineErr, http.ErrNotSupported) {
+		return deadlineErr
+	}
+	if len(line) > 0 {
+		n, err := w.Write(line)
+		if err != nil {
 			return err
 		}
-		if _, err := w.Write(line); err != nil {
-			return err
+		if n != len(line) {
+			return io.ErrShortWrite
 		}
-		return controller.Flush()
-	})
+	}
+	if err := controller.Flush(); err != nil {
+		return err
+	}
+	// An idle stream waits a full heartbeat after a successful flush.
+	// A deadline left armed during that wait can expire before the next write.
+	if deadlineErr == nil {
+		return controller.SetWriteDeadline(time.Time{})
+	}
 	return nil
 }
 
 func readLogPage(ctx context.Context, stream *observability.Stream) (server.GetAppLogsResponseObject, error) {
 	page := server.GetAppLogs200JSONResponse{Items: []server.LogRecord{}}
 	var gaps []server.GapRecord
+	var cursor string
 	pageFull := errors.New("log page full")
 	deadline, bounded := ctx.Deadline()
 	err := stream.WriteNDJSON(ctx, func(_ context.Context, line []byte) error {
-		var header struct{ Kind, Cursor, Reason string }
-		if err := json.Unmarshal(line, &header); err != nil {
+		// Gap and end records share the log record's kind, cursor and time.
+		// Decode the potentially large entry text only once.
+		var row struct {
+			server.LogRecord
+			Reason string `json:"reason"`
+		}
+		if err := json.Unmarshal(line, &row); err != nil {
 			return err
 		}
-		if header.Cursor != "" {
-			page.Cursor = &header.Cursor
-		}
-		switch header.Kind {
+		switch row.Kind {
 		case "log":
-			var row server.LogRecord
-			if err := json.Unmarshal(line, &row); err != nil {
-				return err
-			}
-			page.Items = append(page.Items, row)
+			page.Items = append(page.Items, row.LogRecord)
 		case "gap":
-			var row server.GapRecord
-			if err := json.Unmarshal(line, &row); err != nil {
-				return err
-			}
-			gaps = append(gaps, row)
+			gaps = append(gaps, server.GapRecord{Kind: "gap", At: row.At, Cursor: row.Cursor, Reason: server.GapRecordReason(row.Reason)})
 		case "end":
-			return finishLogPage(&page, header.Reason)
+			return finishLogPage(&page, row.Reason)
+		default:
+			return errcode.PLATFORM002
 		}
+		cursor = row.Cursor
 		// Reserve time for the final authorization and JSON response. Return
 		// a resumable prefix instead of dropping gaps or losing the whole page.
 		if len(gaps) == 64 || bounded && time.Until(deadline) < 3*time.Second {
@@ -319,10 +353,16 @@ func readLogPage(ctx context.Context, stream *observability.Stream) (server.GetA
 	if errors.Is(err, pageFull) {
 		page.Truncated, err = true, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	if cursor != "" {
+		page.Cursor = &cursor
+	}
 	if len(gaps) != 0 {
 		page.Gaps = &gaps
 	}
-	return page, err
+	return page, nil
 }
 
 func finishLogPage(page *server.GetAppLogs200JSONResponse, reason string) error {

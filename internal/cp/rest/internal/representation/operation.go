@@ -6,6 +6,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/model"
+	"github.com/codename-dev/codename/internal/platform/clock"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
@@ -24,7 +25,7 @@ func ReleaseOperation(row ports.ReleaseOperation, requestID model.RequestID) (se
 	view := OperationView{Operation: row.Operation, Subject: row.Subject, SubjectKind: row.SubjectKind,
 		Release: row.Release, CreatedAt: row.CreatedAt, UpdatedAt: row.CreatedAt, FailureCode: errcode.Code(row.FailureCode)}
 	if row.FinishedAt != nil {
-		view.UpdatedAt = *row.FinishedAt
+		view.UpdatedAt = clock.Latest(row.CreatedAt, *row.FinishedAt)
 	}
 	if row.Failure != nil {
 		view.FailureClass = *row.Failure
@@ -37,6 +38,47 @@ func optionalUID(value work.ID) *server.UID {
 		return nil
 	}
 	return new(server.UID(value))
+}
+
+func setOperationFailure(status *server.OperationStatus, view *OperationView, requestID model.RequestID) error {
+	op := view.Operation
+	// Cancellation can move a waiting operation directly out of RetryWait
+	// without an executor acquiring the step and clearing the wait marker.
+	if view.FailureClass == model.FailureExecutorUnavailable &&
+		op.Status.Phase != model.OperationRetryWait && op.Status.Phase != model.OperationFailed {
+		return nil
+	}
+	if view.FailureClass != "" {
+		status.FailureClass = new(view.FailureClass)
+	}
+	if op.Status.Phase == model.OperationFailed && (view.FailureCode == errcode.BUILD001 || view.FailureCode == errcode.BUILD002) {
+		problem, err := errcode.BuildProblem(view.FailureCode, work.ID(requestID).String())
+		if err != nil {
+			return err
+		}
+		operation := server.UID(op.ID)
+		status.Problem = &server.Problem{Type: problem.Type, Code: string(problem.Code), Status: problem.Status,
+			Title: problem.Title, Detail: problem.Detail, OperationRef: &operation, RequestId: server.UID(requestID),
+			Retryable: problem.Retryable, Instance: problem.Instance, Remedies: &[]server.Remedy{{Action: "fixInput"}}}
+		return nil
+	}
+	switch view.FailureClass {
+	case model.FailureResourceUnavailable:
+		problem, err := errcode.ToProblem(resourceUnavailableCode(view.FailureCode), work.ID(requestID).String())
+		if err != nil {
+			return err
+		}
+		operation := server.UID(op.ID)
+		status.Problem = &server.Problem{Type: problem.Type, Code: string(problem.Code), Status: problem.Status,
+			Title: problem.Title, Detail: problem.Detail, OperationRef: &operation, RequestId: server.UID(requestID), Retryable: problem.Retryable, Instance: problem.Instance}
+	case model.FailureExecutorUnavailable:
+		status.Conditions = append(status.Conditions, server.Condition{Type: "ExecutorAvailable", Status: server.ConditionStatusFalse,
+			Reason: "ExecutorUnavailable", LastTransitionTime: view.UpdatedAt})
+	case model.FailureProviderUnavailable:
+		status.Conditions = append(status.Conditions, server.Condition{Type: "ProviderAvailable", Status: server.ConditionStatusFalse,
+			Reason: "ProviderUnavailable", LastTransitionTime: view.UpdatedAt})
+	}
+	return nil
 }
 
 func Operation(view OperationView, requestID model.RequestID) (server.Operation, error) {
@@ -54,34 +96,8 @@ func Operation(view OperationView, requestID model.RequestID) (server.Operation,
 		reason := server.OperationStatusReason(op.Status.Reason)
 		status.Reason = &reason
 	}
-	if view.FailureClass != "" {
-		status.FailureClass = &view.FailureClass
-	}
-	switch view.FailureClass {
-	case model.FailureResourceUnavailable:
-		problem, err := errcode.ToProblem(resourceUnavailableCode(view.FailureCode), work.ID(requestID).String())
-		if err != nil {
-			return server.Operation{}, err
-		}
-		operation := server.UID(op.ID)
-		status.Problem = &server.Problem{Type: problem.Type, Code: string(problem.Code), Status: problem.Status,
-			Title: problem.Title, Detail: problem.Detail, OperationRef: &operation, RequestId: server.UID(requestID), Retryable: problem.Retryable, Instance: problem.Instance}
-	case model.FailureExecutorUnavailable:
-		status.Conditions = append(status.Conditions, server.Condition{Type: "ExecutorAvailable", Status: server.ConditionStatusFalse,
-			Reason: "ExecutorUnavailable", LastTransitionTime: view.UpdatedAt})
-	case model.FailureProviderUnavailable:
-		status.Conditions = append(status.Conditions, server.Condition{Type: "ProviderAvailable", Status: server.ConditionStatusFalse,
-			Reason: "ProviderUnavailable", LastTransitionTime: view.UpdatedAt})
-	}
-	if op.Status.Phase == model.OperationFailed && (view.FailureCode == errcode.BUILD001 || view.FailureCode == errcode.BUILD002) {
-		problem, err := errcode.BuildProblem(view.FailureCode, work.ID(requestID).String())
-		if err != nil {
-			return server.Operation{}, err
-		}
-		operation := server.UID(op.ID)
-		status.Problem = &server.Problem{Type: problem.Type, Code: string(problem.Code), Status: problem.Status,
-			Title: problem.Title, Detail: problem.Detail, OperationRef: &operation, RequestId: server.UID(requestID),
-			Retryable: problem.Retryable, Instance: problem.Instance, Remedies: &[]server.Remedy{{Action: "fixInput"}}}
+	if err := setOperationFailure(status, &view, requestID); err != nil {
+		return server.Operation{}, err
 	}
 	if op.Status.Reason == model.ReasonRiskEscalated {
 		problem, err := errcode.ToProblem(errcode.PLAN003, work.ID(requestID).String())

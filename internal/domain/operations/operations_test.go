@@ -22,11 +22,17 @@ type handlerCase struct {
 type leasesFixture struct {
 	acquireErr error
 	renewErr   error
+	acquired   bool
+	onAcquire  func()
 	renewed    bool
 	completed  ports.LeaseFence
 }
 
 func (f *leasesFixture) Acquire(_ context.Context, key ports.StepKey) (ports.LeaseFence, error) {
+	f.acquired = true
+	if f.onAcquire != nil {
+		f.onAcquire()
+	}
 	return ports.LeaseFence{Key: key, Token: 1, Attempt: 1, ExpiresAt: time.Now().Add(time.Minute)}, f.acquireErr
 }
 
@@ -55,6 +61,62 @@ func TestStepHandlerUsesRefreshedFence(t *testing.T) {
 	if err := (StepHandler{}).Handle(t.Context(), ports.DispatchNotice{}); !errors.Is(err, errcode.REQ006) {
 		t.Fatalf("invalid handler: %v", err)
 	}
+}
+
+func TestStepHandlerStopsAtWorkerCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		stage              string
+		acquired, executed bool
+	}{
+		{stage: "before acquire"},
+		{stage: "during acquire", acquired: true},
+		{stage: "during execute", acquired: true, executed: true},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			leases := new(leasesFixture)
+			switch tc.stage {
+			case "before acquire":
+				cancel()
+			case "during acquire":
+				leases.onAcquire = cancel
+			}
+			executed := false
+			h := StepHandler{Leases: leases, HolderID: ports.ID{1}, RenewEvery: time.Minute,
+				Execute: func(context.Context, ports.LeaseFence) (ports.StepReceipt, error) {
+					executed = true
+					cancel()
+					return ports.StepReceipt{}, nil
+				}}
+			err := h.Handle(ctx, ports.DispatchNotice{})
+			if !errors.Is(err, context.Canceled) || leases.acquired != tc.acquired || executed != tc.executed || leases.completed != (ports.LeaseFence{}) {
+				t.Fatalf("acquired=%v executed=%v completed=%v err=%v", leases.acquired, executed, leases.completed, err)
+			}
+		})
+	}
+}
+
+func TestStepHandlerReconcilesOnlyMatchingReceiptOnOperationCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, matches := range []bool{true, false} {
+			leases := &leasesFixture{renewErr: errcode.WORK003}
+			h := StepHandler{Leases: leases, HolderID: ports.ID{1}, RenewEvery: time.Second,
+				Execute: func(ctx context.Context, fence ports.LeaseFence) (ports.StepReceipt, error) {
+					<-ctx.Done()
+					receipt := ports.StepReceipt{WorkDigest: fence.WorkDigest}
+					if !matches {
+						receipt.WorkDigest[0]++
+					}
+					return receipt, nil
+				}}
+			err := h.Handle(t.Context(), ports.DispatchNotice{})
+			if matches && (err != nil || leases.completed.Token != 1) ||
+				!matches && (!errors.Is(err, errcode.WORK003) || leases.completed != (ports.LeaseFence{})) {
+				t.Fatalf("matching=%v completed=%v err=%v", matches, leases.completed, err)
+			}
+		}
+	})
 }
 
 func ensureHandlerOutcome(t *testing.T, tc handlerCase) {
@@ -119,6 +181,23 @@ type verifierFixture struct{ err error }
 
 func (f verifierFixture) VerifyReceipt(context.Context, ports.ID, []byte) (VerifiedReceipt, error) {
 	return VerifiedReceipt{}, f.err
+}
+
+func TestReceiptProcessorKeepsFramePendingWhenVerificationIsCancelled(t *testing.T) {
+	for _, outcome := range []error{nil, errcode.AGENT003} {
+		ctx, cancel := context.WithCancel(t.Context())
+		tx := new(receiptTx)
+		processor := ReceiptProcessor{Inbox: receiptFixture{tx: tx},
+			VerifyInTx: func(context.Context, ports.TenantTx, ports.ID, []byte) (VerifiedReceipt, error) {
+				cancel()
+				return VerifiedReceipt{}, outcome
+			}}
+		processed, err := processor.Process(ctx, ports.TenantScope{})
+		cancel()
+		if processed || !errors.Is(err, context.Canceled) || tx.calls != 0 {
+			t.Fatalf("verification %v: processed=%v writes=%d err=%v", outcome, processed, tx.calls, err)
+		}
+	}
 }
 
 func TestReceiptProcessorFailsClosed(t *testing.T) {

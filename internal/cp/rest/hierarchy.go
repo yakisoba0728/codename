@@ -155,6 +155,10 @@ func (s *strictServer) memberOrganizations(ctx context.Context) ([]work.ID, erro
 
 func (s *strictServer) readHierarchy(ctx context.Context, action model.Action, input ports.HierarchyQuery,
 	size *int, token *string) ([]ports.HierarchyRecord, *string, error) {
+	// Only listOrg may expand an omitted organization into memberships.
+	if input.Scope.OrganizationID == (work.ID{}) && action != "listOrg" {
+		return nil, nil, errcode.REQ001
+	}
 	page, err := s.page(ctx, string(action), input, size, token)
 	if err != nil {
 		return nil, nil, err
@@ -360,6 +364,9 @@ func hierarchyItems[T any](scope model.ScopeRef, rows []ports.HierarchyRecord, v
 
 func hierarchyItem[T any](ctx context.Context, s *strictServer, action model.Action, ref model.ScopeRef, id work.ID, kind string,
 	view func(model.ScopeRef, ports.HierarchyRecord) (T, error)) (item T, err error) {
+	if id == (work.ID{}) {
+		return item, errcode.REQ001
+	}
 	rows, _, err := s.readHierarchy(ctx, action, ports.HierarchyQuery{Scope: ref, ID: id, Kind: kind}, nil, nil)
 	if err != nil {
 		return item, err

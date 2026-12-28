@@ -37,8 +37,17 @@ func (p ReceiptProcessor) Process(ctx context.Context, scope ports.TenantScope) 
 	if p.Inbox == nil || (p.Verifier == nil && p.VerifyInTx == nil) {
 		return false, errcode.REQ006
 	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	return p.Inbox.WithReceipt(ctx, scope, func(ctx context.Context, tx ports.TenantTx, frame []byte) error {
-		return p.record(ctx, scope, tx, frame)
+		err := p.record(ctx, scope, tx, frame)
+		// Only the inbox can commit the frame. A cancelled callback must
+		// leave it pending, even if a verifier reported invalid evidence.
+		if stopped := ctx.Err(); stopped != nil {
+			return stopped
+		}
+		return err
 	})
 }
 
@@ -53,6 +62,9 @@ func (p ReceiptProcessor) record(ctx context.Context, scope ports.TenantScope, t
 	}
 	verified, err := p.verify(ctx, scope, tx, frame)
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	rows, ok := tx.(receiptRows)
