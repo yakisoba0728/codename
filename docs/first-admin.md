@@ -63,9 +63,18 @@ codename org list -o json
   `export CODENAME_ORG='<조직 UUID>'`로 지정하세요. 이어서 [두 번째 서버 등록과 자원 조회](node-install.md)를 진행합니다.
   기존 노드의 인증서가 만료됐다면 [같은 신원으로 복귀](node-install.md#인증서-만료-후-복귀)하세요.
   영구 퇴역 시에는 [에이전트 폐기와 서버 해제](node-install.md#에이전트-폐기와-서버-해제)를 따르세요.
-- 자동화에서는 `codename auth login --local --context team --non-interactive --from-stdin < /보호된/경로/login.json`을
-  사용합니다. 신뢰하는 도구로 `account`, `password`, 새 `totp` 문자열을 담은 사용자 전용 `0600` JSON 파일을
-  만들고 사용 직후 지우세요. 자격 값을 명령줄·환경 변수·기록에 남기지 마세요. 키링은 이때도 필요합니다.
+- 자동화에서는 로그인 계정 소유의 별도 `0600` 파일 두 개를 준비합니다. 하나에는 비밀번호 한 줄을,
+  다른 하나에는 등록 때 사용하지 않은 새 TOTP 6자리를 둡니다. 같은 운영체제 키링이 필요합니다.
+
+```sh
+codename auth login --local --context team --account owner --non-interactive \
+  --password-file /private/password --totp-file /private/login-code
+```
+
+입력 파일은 호출자가 관리하고 사용 직후 지우세요. 표준 입력을 쓰는 기존 연동은
+`--account owner --from-stdin`으로 비밀번호와 새 번호를 두 줄로 전달하거나, `--account` 없이
+`--from-stdin`으로 `account`, `password`, `totp` JSON을 전달할 수 있습니다. 파일 옵션과 섞지 마세요.
+자격 값을 명령줄·환경 변수·기록에 남기지 마세요.
 
 **서버에 키링이 없다면** 키링을 사용할 수 있는 관리 PC에서 로그인하세요. 설치 호스트의 공개 관리 CA만
 신뢰할 수 있는 경로로 가져오고 SSH 에이전트 또는 `--ssh-identity`를 준비합니다. 예시의 SSH 호스트를 바꾸고

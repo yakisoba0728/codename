@@ -18,6 +18,7 @@ func (s *session) commandHelp(cmd *cobra.Command, group []operation) {
 		description = append(description, s.t("help.operation")+" "+op.ID)
 		if op.ID == "startLogin" {
 			examples = append(examples, "  "+cmd.CommandPath()+" --local --context team --account owner")
+			examples = append(examples, "  "+cmd.CommandPath()+" --local --context team --account owner --password-file /private/password --totp-file /private/login-code --non-interactive")
 			examples = append(examples, "  "+cmd.CommandPath()+" --context team --ssh ops@server.example --from-stdin < login.json")
 		}
 		if op.ID == "approveEnrollment" {

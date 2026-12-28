@@ -109,6 +109,67 @@ func checkLoginInput(t *testing.T, r *http.Request, want map[string]string) {
 	}
 }
 
+func TestFirstLoginFromTwoPrivateFiles(t *testing.T) {
+	f := newFirstLogin(t, loginResponse)
+	dir := configDirectory(t)
+	password := putFile(t, dir, "password", loginPassword+"\r\n", 0o600)
+	code := putFile(t, dir, "code", loginCode+"\n", 0o600)
+	args := []string{"auth", "login", "--account", "owner", "--context", "team", "--non-interactive",
+		"--password-file", password, "--totp-file", code}
+	if result := f.run(0, "", args...); !strings.Contains(result, "mfaVerified") || len(f.config().Contexts) != 1 {
+		t.Fatal("file login did not save the first session")
+	}
+	for _, path := range []string{password, code} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatal("login modified or consumed caller-owned input")
+		}
+	}
+	clear(f.env)
+	if !strings.Contains(f.run(0, "", "auth", "status"), "mfaVerified") {
+		t.Fatal("the saved profile was not usable")
+	}
+}
+
+func TestFirstLoginFileInputFailsBeforeChallenge(t *testing.T) {
+	f := newFirstLogin(t, loginResponse)
+	dir := configDirectory(t)
+	password := putFile(t, dir, "password", loginPassword, 0o600)
+	code := putFile(t, dir, "code", loginCode, 0o600)
+	both := []string{"--password-file", password, "--totp-file", code}
+	bad := putFile(t, dir, "multiline", loginPassword+"\n"+canary, 0o600)
+	public := putFile(t, dir, "public", loginCode, 0o644)
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(code, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range [][]string{
+		{"--password-file", password}, {"--totp-file", code}, {"--password-file", password, "--totp-file", password},
+		{"--password-file", bad, "--totp-file", code}, {"--password-file", password, "--totp-file", public},
+		{"--password-file", password, "--totp-file", link}, {"--password-file", password, "--totp-file", bad},
+		append(both, "--from-stdin"), append(both, "--recovery-code"),
+	} {
+		f.run(2, loginJSON, append([]string{"login", "--context", "team", "--account", "owner"}, flags...)...)
+	}
+	f.run(2, "", append([]string{"login", "--context", "team"}, both...)...)
+	if f.requests.Load() != 0 || len(f.keys) != 0 || len(f.config().Contexts) != 0 {
+		t.Fatal("invalid files started a login or published a profile")
+	}
+}
+
+func TestFirstLoginFileRejectionAndTwoLineCompatibility(t *testing.T) {
+	f := newFirstLogin(t, "")
+	dir := configDirectory(t)
+	args := []string{"login", "--context", "team", "--non-interactive", "--account", "owner",
+		"--password-file", putFile(t, dir, "password", loginPassword, 0o600),
+		"--totp-file", putFile(t, dir, "code", loginCode, 0o600)}
+	f.run(3, "", args...)
+	if len(f.keys) != 0 || len(f.config().Contexts) != 0 {
+		t.Fatal("a denied MFA attempt published a credential")
+	}
+	retry := newFirstLogin(t, loginResponse)
+	retry.run(0, loginPassword+"\n"+loginCode+"\n", "login", "--context", "team", "--account", "owner", "--from-stdin", "--non-interactive")
+}
+
 func (f *firstLogin) assertSafe(content string) {
 	f.t.Helper()
 	for _, secret := range []string{loginPassword, loginCode, loginToken, loginChallenge, "fixture-csrf", canary, nodeOTP, approveOTP, nodeToken, issueProof, approveProof} {

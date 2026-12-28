@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -29,6 +30,8 @@ func (s *session) addHumanCommands(ctx context.Context, root *cobra.Command) {
 		if login {
 			cmd.Flags().String("account", "", s.message("Account name", "계정 이름"))
 			cmd.Flags().Bool("recovery-code", false, s.message("Use a recovery code", "복구 코드 사용"))
+			cmd.Flags().String("password-file", "", s.t("auth.password-file"))
+			cmd.Flags().String("totp-file", "", s.t("auth.totp-file"))
 		} else {
 			cmd.Flags().String("step-up", "", s.message("JSON file containing the action intent", "동작 의도가 담긴 JSON 파일"))
 			if cmd.Flags().Lookup("proof-file") == nil {
@@ -37,12 +40,46 @@ func (s *session) addHumanCommands(ctx context.Context, root *cobra.Command) {
 		}
 		existing := cmd.RunE
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			if existing != nil && !cmd.Flags().Changed("account") && !cmd.Flags().Changed("step-up") {
+			if existing != nil && !cmd.Flags().Changed("account") && !cmd.Flags().Changed("step-up") && !loginFileFlags(cmd) {
 				return existing(cmd, args)
 			}
 			return s.human(ctx, cmd, login)
 		}
 	}
+}
+
+func loginFileFlags(cmd *cobra.Command) bool {
+	return cmd.Flags().Changed("password-file") || cmd.Flags().Changed("totp-file")
+}
+
+// Read both files before starting a challenge. These are administrator-owned
+// inputs. Never remove them or treat the setup code list as a single factor.
+func readLoginFiles(cmd *cobra.Command) (string, string, error) {
+	if !loginFileFlags(cmd) {
+		return "", "", nil
+	}
+	flags := cmd.Flags()
+	passwordPath, _ := flags.GetString("password-file")
+	codePath, _ := flags.GetString("totp-file")
+	if !flags.Changed("account") || flags.Changed("from-stdin") || flags.Changed("recovery-code") ||
+		passwordPath == "" || codePath == "" || filepath.Clean(passwordPath) == filepath.Clean(codePath) {
+		return "", "", issue(errcode.CLI001, "auth.file-pair", "")
+	}
+	password, err := privateInput(cmd, "password-file", 4098)
+	if err != nil {
+		return "", "", err
+	}
+	if password == "" || len(password) > 4096 || !utf8.ValidString(password) || strings.ContainsAny(password, "\x00\r\n") {
+		return "", "", issue(errcode.CLI001, "invalid", "--password-file")
+	}
+	code, err := privateInput(cmd, "totp-file", 8)
+	if err != nil {
+		return "", "", err
+	}
+	if !totpPattern.MatchString(code) {
+		return "", "", issue(errcode.CLI001, "invalid", "--totp-file")
+	}
+	return password, code, nil
 }
 
 func (s *session) human(ctx context.Context, cmd *cobra.Command, login bool) error {
@@ -61,6 +98,10 @@ func (s *session) human(ctx context.Context, cmd *cobra.Command, login bool) err
 	}
 	if intent == "" && s.SaveSession == nil {
 		return issue(errcode.AUTH001, "credential", "")
+	}
+	filePassword, fileCode, err := readLoginFiles(cmd)
+	if err != nil {
+		return err
 	}
 	scopes := s.scopes(saved)
 	if err := validateScopes(scopes); err != nil {
@@ -87,6 +128,10 @@ func (s *session) human(ctx context.Context, cmd *cobra.Command, login bool) err
 	guard := guardFor(link)
 	if intent != "" {
 		return s.issueProofFromFile(ctx, api, intent, proofFile, read, guard)
+	}
+	if filePassword != "" {
+		code := func(string) (string, error) { return fileCode, nil }
+		return s.login(ctx, cmd, api, saved, link, account, filePassword, code, append(guard, filePassword, fileCode))
 	}
 	password, err := read(s.message("Password", "비밀번호"))
 	if err != nil {

@@ -64,10 +64,18 @@ codename org list -o json
   `export CODENAME_ORG='<organization UUID>'` and continue to [enrolling a second server and checking resources](node-install.md).
   For an existing node with an expired certificate, [return with the same identity](node-install.md#returning-after-certificate-expiry).
   For permanent retirement, [revoke the agent and decommission the server](node-install.md#revoking-an-agent-and-decommissioning-a-server).
-- For automation use `codename auth login --local --context team --non-interactive --from-stdin < /private/path/login.json`.
-  Have a trusted tool prepare an owner-only `0600` JSON file with string fields `account`, `password` and a fresh
-  `totp`. Remove it immediately after use. Keep credentials out of shell history, command arguments and environment
-  variables. This path still requires the keyring.
+- For automation prepare two separate `0600` files owned by the CLI user. Put one password line in the first
+  and a fresh six-digit TOTP in the second. Do not reuse the enrollment code. The OS keyring is still required.
+
+```sh
+codename auth login --local --context team --account owner --non-interactive \
+  --password-file /private/password --totp-file /private/login-code
+```
+
+Remove the caller-owned input files immediately after use. Existing integrations can use
+`--account owner --from-stdin` for two lines containing the password and a fresh code, or omit `--account`
+and use `--from-stdin` for JSON containing `account`, `password` and `totp`. Keep the file and stdin modes
+separate. Keep credentials out of shell history, arguments and environment variables.
 
 **If the server has no keyring**, sign in from a management workstation with one. Obtain only the public
 management CA from the installation host through a trusted channel and prepare your SSH agent or `--ssh-identity`.
