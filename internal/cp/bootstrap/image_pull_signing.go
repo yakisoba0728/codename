@@ -42,6 +42,10 @@ func (s workEvidenceStore) approvePrivatePrepare(ctx context.Context, tx *postgr
 	switch {
 	case e.PullVersion == (work.ID{}) || len(e.Signature) != 0:
 		return nil
+	case e.PullDelivery && e.Lease.Attempt > 1:
+		// A new attempt on a delivery step needs the signer's attempt rule: a
+		// Rejected receipt or an applied human retry release it recomputes.
+		return nil
 	case !e.PullDelivery:
 		return s.verifyPullDelivery(ctx, tx, e, node)
 	case work.DockerPullRetry(e.Lease.Key.Step):

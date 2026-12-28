@@ -81,6 +81,10 @@ func nextPrivatePull(delivered, consumed postgres.ImagePullStage, retry bool) pr
 	case "", "pending":
 		return pullDeliver
 	case "ResultUnknown":
+		if delivered.RetryApproved {
+			// A human released the held delivery; the step key takes a new attempt.
+			return pullDeliver
+		}
 		return pullUnknown
 	case "Rejected":
 		if !retry && delivered.Code == string(errcode.RUN002) {

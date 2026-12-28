@@ -98,6 +98,9 @@ func (d productReleaseDispatch) stageRuntimeSecret(ctx context.Context, app roll
 		delivery := ensure
 		delivery.Step = step
 		if err := d.issueRuntimeSecretDelivery(ctx, app.Scope.Ref(), delivery, source, bindings[index]); err != nil {
+			if effect, settled := failedDeliveryRecheck(stages[index], err); settled {
+				return false, d.settle(ctx, app, cmd, logical, effect)
+			}
 			return false, err
 		}
 		return false, stagePending(time.Second)
@@ -119,7 +122,7 @@ func nextRuntimeDelivery(ensure work.StepNumber, seal work.Digest, stages []post
 	// A pending delivery owns the resource fence even when an earlier receipt
 	// belongs to a closed session. Wait for its terminal evidence first.
 	for _, stage := range stages {
-		if supersededRuntimeDelivery(stage) {
+		if supersededRuntimeDelivery(stage) || approvedDeliveryRetry(stage) {
 			continue
 		}
 		switch stage.Phase {
@@ -148,6 +151,11 @@ func nextRuntimeSecretStage(ensure work.StepNumber, index int, seal work.Digest,
 	case "":
 		step, ok = work.DockerSecretStep(ensure, index)
 	case "pending", "ResultUnknown":
+		if approvedDeliveryRetry(stage) {
+			// A human released the held delivery: a new attempt on the same step key.
+			step, ok = stage.Step, true
+			break
+		}
 		// Only a delivery confirmed to have no effect reaches this point.
 		step, ok = work.NextDockerSecretStep(stage.Step)
 	case "Rejected":
@@ -244,6 +252,24 @@ func (d productReleaseDispatch) sealedRuntimeSecret(ctx context.Context, key por
 	return raw, err
 }
 
+// failedDeliveryRecheck settles a delivery that cannot be reissued because the
+// recheck of its sealing key or secret version failed. A rejected delivery
+// had no effect, so the release fails. A retry the human released has an
+// unconfirmed prior attempt: it returns to the hold, where skipping or
+// rolling back remain the exits.
+func failedDeliveryRecheck(prior postgres.DockerSecretStage, err error) (releases.Effect, bool) {
+	if !errors.Is(err, errcode.SECRET001) {
+		return 0, false
+	}
+	switch {
+	case prior.Phase == "Rejected":
+		return releases.Failed, true
+	case approvedDeliveryRetry(prior):
+		return releases.Unknown, true
+	}
+	return 0, false
+}
+
 // supersededRuntimeDelivery reports an unfinished session-bound delivery whose
 // effect is confirmed absent. The node journal may have proved after expiry
 // that it never accepted the envelope. Or its receipt was published in a
@@ -258,6 +284,15 @@ func supersededRuntimeDelivery(stage postgres.DockerSecretStage) bool {
 		return endedSessionReceipt(stage.Proof.SigningBytes, stage.Proof.Signature, stage.Session)
 	}
 	return false
+}
+
+// approvedDeliveryRetry reports an unfinished delivery whose human retry release
+// is applied. A delivery confirmed to have no effect never takes this path:
+// it continues with the next delivery round, and issuing both would deliver the
+// secret twice.
+func approvedDeliveryRetry(stage postgres.DockerSecretStage) bool {
+	return stage.RetryApproved && !supersededRuntimeDelivery(stage) &&
+		(stage.Phase == "pending" || stage.Phase == "ResultUnknown")
 }
 
 func endedSessionReceipt(signing, signature []byte, current work.ID) bool {
