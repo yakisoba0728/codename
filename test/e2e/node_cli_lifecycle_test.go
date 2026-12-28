@@ -1,0 +1,245 @@
+//go:build linux && deploy && integration
+
+package e2e
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/codename-dev/codename/internal/gen/openapi/server"
+	"github.com/codename-dev/codename/internal/platform/execargv"
+	"github.com/codename-dev/codename/internal/platform/work"
+)
+
+// TestNodeCLILifecycle follows the operator guide. The second server is created,
+// reviewed and approved by the CLI; its identity comes from the shipped installer.
+func TestNodeCLILifecycle(t *testing.T) {
+	s := startFullStack(t)
+	first := s.enrollNode(t, "node-1", s.daemons()[0])
+	n := s.addCLINode(t, "node-2")
+	n.installCLI(t)
+	n.startInstalled(t)
+	n.waitFirstCheckpoint(t)
+	n.checkResourcesCLI(t)
+	if !first.session.running() || first.server == n.server || first.target == n.target {
+		t.Fatal("the second installation did not keep a distinct live first node")
+	}
+	assertRoleCanaries(t, s)
+}
+
+func (s *fullStack) nodePlanCLI(t *testing.T, args []string, body any) server.ChangePlan {
+	t.Helper()
+	data, err := json.Marshal(body)
+	require(t, err)
+	var plan server.ChangePlan
+	s.reviewCLI(append(args, "--org-id", s.org, "--from-stdin", "--dry-run"), string(data), &plan)
+	if plan.Status == nil || plan.Metadata.Org == nil || plan.Metadata.Org.String() != s.org {
+		t.Fatal("missing scoped node plan")
+	}
+	return plan
+}
+
+func (s *fullStack) applyNodeCLI(t *testing.T, plan server.ChangePlan, confirm string, stepUp bool) {
+	t.Helper()
+	if plan.Status.Phase != "Ready" || len(plan.Status.RequiredApprovals) != 0 {
+		t.Fatal("the reviewed node plan is not ready")
+	}
+	args := []string{"plan", "apply", plan.Metadata.Uid.String(), "--org", s.org,
+		"--if-match", strconv.Quote(plan.Status.Digest), "--non-interactive", "--no-wait"}
+	if confirm == "" {
+		args = append(args, "--yes")
+	} else {
+		if plan.Status.SubjectName == nil || *plan.Status.SubjectName != confirm {
+			t.Fatal("the reviewed plan did not name the intended subject")
+		}
+		args = append(args, "--confirm", confirm)
+	}
+	var otp string
+	if stepUp {
+		args = append(args, "--totp-stdin")
+		otp = s.owner.totp.code(t) + "\n"
+	}
+	var result server.Operation
+	s.reviewCLI(args, otp, &result)
+	if result.Status == nil || result.Status.Phase != server.OperationPhaseSucceeded {
+		t.Fatal("the node plan did not finish in its apply transaction")
+	}
+}
+
+func (s *fullStack) addCLINode(t *testing.T, name string) *stackNode {
+	t.Helper()
+	s.applyNodeCLI(t, s.nodePlanCLI(t, []string{"server", "add"}, newServerPlan(name)), "", false)
+	var hosts server.ServerPage
+	s.reviewCLI([]string{"server", "list", "--org-id", s.org}, "", &hosts)
+	n := &stackNode{s: s, name: name, daemon: s.daemons()[1], org: s.org, dir: filepath.Join(s.dir, name)}
+	for _, host := range hosts.Items {
+		if host.Metadata.Name == name {
+			n.server = work.ID(host.Metadata.Uid)
+		}
+	}
+	var targets server.TargetPage
+	s.reviewCLI([]string{"target", "list", "--org-id", s.org}, "", &targets)
+	for _, target := range targets.Items {
+		if target.Spec.ServerRef != nil && work.ID(*target.Spec.ServerRef) == n.server {
+			if n.target != (work.ID{}) || target.Spec.Runtime != "docker" {
+				t.Fatal("ambiguous workload target")
+			}
+			n.target = work.ID(target.Metadata.Uid)
+		}
+	}
+	if n.server == (work.ID{}) || n.target == (work.ID{}) || n.target == n.server {
+		t.Fatal("server list and target list did not expose distinct bound IDs")
+	}
+	return n
+}
+
+func (n *stackNode) issueTokenCLI(t *testing.T) server.TokenIssued {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "token")
+	var issued server.TokenIssued
+	n.s.reviewCLI([]string{"token", "create", "--org-id", n.org, "--kind", "enrollment",
+		"--target-kind", "Server", "--target-id", n.server.String(), "--roles", "workload", "--ttl", "10m",
+		"--credential-file", path, "--non-interactive", "--totp-stdin"}, n.s.owner.totp.code(t)+"\n", &issued)
+	if issued.Token != "" || issued.Metadata.Kind != "enrollment" || !issued.Metadata.ExpiresAt.After(time.Now()) ||
+		issued.CaFingerprint == nil || *issued.CaFingerprint != "sha256:"+n.s.nodeCAFingerprint().String() || issued.EnrollmentURL == nil {
+		t.Fatal("the CLI did not return safe, usable enrollment metadata")
+	}
+	info, err := os.Lstat(path)
+	require(t, err)
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Fatal("the enrollment credential file is not private")
+	}
+	data, err := os.ReadFile(path)
+	require(t, err)
+	require(t, os.Remove(path))
+	if len(data) < 2 || data[len(data)-1] != '\n' || bytes.Count(data, []byte{'\n'}) != 1 {
+		t.Fatal("expected one enrollment credential")
+	}
+	n.agent, n.token = work.ID(issued.Metadata.Uid), data[:len(data)-1]
+	n.s.canary("enrollment token", n.token)
+	t.Cleanup(func() { clear(data) })
+	return issued
+}
+
+func (n *stackNode) nodeCommand(t *testing.T, config string, status bool, input []byte) *agentProcess {
+	t.Helper()
+	return n.s.startAgent(t, n.name+" installer", func(output io.Writer) (*os.Process, func() error, error) {
+		return execargv.StartProductFixtureNode(n.s.ctx, n.s.binary("codename-agent"), n.dir, config, status,
+			bytes.NewReader(input), output)
+	})
+}
+
+func (n *stackNode) expectNodePhase(t *testing.T, phase string) {
+	t.Helper()
+	probe := n.nodeCommand(t, "", true, nil)
+	if probe.exit(t) != 0 || !bytes.Contains(probe.text(), []byte("local status "+phase+" ")) {
+		t.Fatalf("expected %s to be %s", n.name, phase)
+	}
+}
+
+func (n *stackNode) installCLI(t *testing.T) {
+	t.Helper()
+	issued := n.issueTokenCLI(t)
+	source := t.TempDir()
+	ca, config := filepath.Join(source, "node-ca.pem"), filepath.Join(source, "node.json")
+	require(t, os.WriteFile(ca, pemBlock("CERTIFICATE", n.s.nodeCA), 0o600))
+	data, err := json.Marshal(map[string]any{
+		"InstallationID": n.s.installation.String(), "OrganizationID": n.org, "TargetID": n.target.String(),
+		"SigningKeyID": stackSigningKey, "SigningPublicKey": hex.EncodeToString(n.s.workKey), "TrustGeneration": 1,
+		"CA": ca, "CAFingerprint": *issued.CaFingerprint, "EnrollmentAddress": *issued.EnrollmentURL,
+		"Gateway": "https://" + n.s.gateway(), "DockerSocket": n.workloadConfig(t)["dockerSocket"],
+	})
+	require(t, err)
+	require(t, os.WriteFile(config, data, 0o600))
+	first := n.nodeCommand(t, config, false, append(bytes.Clone(n.token), '\n'))
+	first.waitFor(t, "is waiting for approval")
+	for _, file := range []string{"cmdline", "environ"} {
+		raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(first.process.Pid), file))
+		require(t, err)
+		if bytes.Contains(raw, n.token) {
+			t.Fatalf("installer exposed the enrollment credential in %s", file)
+		}
+	}
+	fingerprint := first.fingerprint(t)
+	first.stop()
+	n.expectNodePhase(t, "awaiting-result")
+	other := &stackNode{s: n.s, name: "spent", dir: filepath.Join(n.s.dir, "spent")}
+	retry := other.nodeCommand(t, config, false, append(bytes.Clone(n.token), '\n'))
+	if retry.exit(t) != 2 || !bytes.Contains(retry.text(), []byte("enrollment was refused")) {
+		t.Fatal("another installation was not refused after the grant was consumed")
+	}
+	other.expectNodePhase(t, "prepared")
+	resumed := n.nodeCommand(t, "", false, nil)
+	resumed.waitFor(t, "is waiting for approval")
+	if resumed.fingerprint(t) != fingerprint {
+		t.Fatal("the installer changed the CSR on resume")
+	}
+	n.approveCLI(t, n.agent, fingerprint)
+	if resumed.exit(t) != 0 || !bytes.Contains(resumed.text(), []byte("local status enrolled ")) {
+		t.Fatal("the approved installer did not publish an enrolled node")
+	}
+	if n.nodeCommand(t, "", false, nil).exit(t) != 0 {
+		t.Fatal("a completed node could not be reopened without another token")
+	}
+	n.expectNodePhase(t, "enrolled")
+}
+
+func (n *stackNode) approveCLI(t *testing.T, id work.ID, csr work.Digest) {
+	t.Helper()
+	scope := []string{"--org-id", n.org, "--enrollment-id", id.String()}
+	var pending, approved server.EnrollmentStatus
+	n.s.reviewCLI(append([]string{"enrollment", "show"}, scope...), "", &pending)
+	fingerprint := "sha256:" + csr.String()
+	if pending.Phase != "Pending" || pending.Fingerprint != fingerprint || pending.TargetRef.Kind != "Server" ||
+		work.ID(pending.TargetRef.Uid) != n.server || pending.IdentityQuarantine != nil {
+		t.Fatal("the pending request did not match the node")
+	}
+	args := append([]string{"enrollment", "approve"}, scope...)
+	args = append(args, "--target-kind", "Server", "--target-id", n.server.String(), "--fingerprint", fingerprint,
+		"--non-interactive", "--totp-stdin")
+	n.s.reviewCLI(args, n.s.owner.totp.code(t)+"\n", &approved)
+	if approved.Phase != "Approved" || approved.Uid != pending.Uid || approved.Fingerprint != fingerprint {
+		t.Fatal("the approved enrollment did not match the operator review")
+	}
+}
+
+func (n *stackNode) startInstalled(t *testing.T) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(n.dir, "agent.env"))
+	require(t, err)
+	var env []string
+	for line := range strings.Lines(string(data)) {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || len(value) < 2 || value[0] != '\'' || value[len(value)-1] != '\'' {
+			t.Fatal("malformed installed EnvironmentFile")
+		}
+		env = append(env, key+"="+value[1:len(value)-1])
+	}
+	n.session = n.s.startAgent(t, n.name+" installed session", func(output io.Writer) (*os.Process, func() error, error) {
+		return execargv.StartProductFixtureAgent(n.s.ctx, n.s.binary("codename-agent"), "https://"+n.s.gateway(), env, output)
+	})
+}
+
+func (n *stackNode) checkResourcesCLI(t *testing.T) {
+	t.Helper()
+	n.session.until(t, "the CLI to report a fresh workload sample", func() bool {
+		var host server.Server
+		n.s.reviewCLI([]string{"server", "show", n.server.String(), "--org-id", n.org}, "", &host)
+		if work.ID(host.Metadata.Uid) != n.server || host.Status == nil || host.Status.Phase != server.CommonPhaseReady ||
+			host.Status.LastSeenAt == nil || host.Status.Metrics == nil {
+			return false
+		}
+		m := host.Status.Metrics
+		return time.Since(m.ObservedAt) < 30*time.Second && m.CpuMillicores != nil && *m.CpuMillicores >= 0 &&
+			m.MemoryBytes != nil && *m.MemoryBytes > 0 && m.DiskBytes != nil && *m.DiskBytes > 0
+	})
+	t.Log("두 번째 노드 설치 재개, 토큰 재사용 거부, 지문 승인과 mTLS 연결 후 CPU·메모리·디스크 조회 확인")
+}
