@@ -57,6 +57,16 @@ func knownPath(ref runtime.ResourceRef) string {
 	return stageDir + "/" + routeName(ref) + ".json"
 }
 
+// PrepareDirectory checks the same route store as the renderer before the
+// installer starts enrollment. It never loads routes or opens a listener.
+func PrepareDirectory(directory string) error {
+	root, err := openStore(directory)
+	if err != nil {
+		return err
+	}
+	return root.Close()
+}
+
 func openStore(directory string) (*os.Root, error) {
 	if !filepath.IsAbs(directory) || directory != filepath.Clean(directory) {
 		return nil, fmt.Errorf("%w: invalid route directory", ErrRoute)

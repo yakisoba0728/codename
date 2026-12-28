@@ -247,3 +247,81 @@ func TestNodeConfigKeepsConnectorGrantSeparate(t *testing.T) {
 		t.Fatal("connector grant wrote a workload configuration")
 	}
 }
+
+func TestNodeConfigEdgeEnrollment(t *testing.T) {
+	a := newEnrollmentAPI(t)
+	a.grantRole = "edge"
+	f := a.nodeConfigLogin(nodePlacement, nil)
+	dir := configDirectory(t)
+	args := append(nodeConfigArgs(t, dir),
+		"--roles", "edge", "--edge-directory", "/var/lib/codename-routes",
+		"--edge-acme-resolver", "public", "--edge-api", "127.0.0.1:8081",
+		"--edge-peer", "10.8.0.23:35000-35999", "--edge-peer", "[fd00::12]:4400",
+		"--edge-reserved-host", "management.example.test")
+	f.run(0, nodeOTP+"\n", args...)
+	a.counts(1, 1, 0)
+	data, err := os.ReadFile(filepath.Join(dir, "node.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.assertSafe(string(data))
+	var got struct {
+		TargetID, Role string
+		Edge           struct {
+			Directory, Listener, TraefikAPI, EntryPoint, ACMEResolver string
+			ReservedHosts                                             []string
+			PeerRanges                                                []struct {
+				Address     string
+				First, Last int
+			}
+		}
+	}
+	if json.Unmarshal(data, &got) != nil || got.Role != "edge" || got.TargetID != placementID ||
+		strings.Contains(string(data), "DockerSocket") || strings.Contains(string(data), "WorkloadLogBytes") {
+		t.Fatal("unexpected edge installation identity or unrelated runtime settings")
+	}
+	edge := got.Edge
+	if edge.Directory != "/var/lib/codename-routes" || edge.Listener != "127.0.0.1:443" || edge.TraefikAPI != "127.0.0.1:8081" ||
+		edge.EntryPoint != "websecure" || edge.ACMEResolver != "public" || !reflect.DeepEqual(edge.ReservedHosts, []string{"management.example.test"}) ||
+		len(edge.PeerRanges) != 2 || edge.PeerRanges[0].Address != "10.8.0.23" || edge.PeerRanges[0].First != 35000 || edge.PeerRanges[0].Last != 35999 ||
+		edge.PeerRanges[1].Address != "fd00::12" || edge.PeerRanges[1].First != 4400 || edge.PeerRanges[1].Last != 4400 {
+		t.Fatal("edge listener, resolver or granted target range changed")
+	}
+}
+
+func TestNodeConfigRejectsRoleMixingAndInvalidPeersBeforeMFA(t *testing.T) {
+	a := newEnrollmentAPI(t)
+	f := a.login()
+	dir := configDirectory(t)
+	base := nodeConfigArgs(t, dir)
+	edge := append(nodeConfigArgs(t, dir), "--roles", "edge", "--edge-directory", "/var/lib/routes", "--edge-acme-resolver", "le", "--edge-peer", "10.8.0.12:23000-23100")
+	for _, opts := range [][]string{{"--roles", "edge"}, {"--edge-listener", "127.0.0.1:80"}, {"--roles", "workload,edge"}, {"--node-log-bytes", "65535"}, {"--node-log-bytes", "67108865"}} {
+		f.run(2, "", append(base, opts...)...)
+	}
+	for _, opts := range [][]string{
+		{"--node-log-bytes", "-1"}, {"--node-docker-socket", "/run/docker.sock"}, {"--edge-api", "0.0.0.0:8080"},
+		{"--edge-listener", "127.0.0.1:8080"}, {"--edge-listener", "[::1]:0"}, {"--edge-directory", "routes"},
+		{"--edge-peer", "10.8.0.12:120-10"}, {"--edge-peer", "127.0.0.1:9090"}, {"--edge-peer", "10.8.0.12:0"},
+		{"--edge-peer", "example.test:80"}, {"--edge-peer", "10.8.0.12:200-65536"}, {"--edge-entry-point", "traefik"},
+		{"--edge-reserved-host", "not allowed"}, {"--edge-acme-resolver", "bad\nvalue"},
+	} {
+		f.run(2, "", append(edge, opts...)...)
+	}
+	checkNoNodeOutputs(t, dir)
+	a.counts(0, 0, 0)
+}
+
+func TestNodeConfigLogSettings(t *testing.T) {
+	for _, n := range []int{-1, 65536, 67108864} {
+		a := newEnrollmentAPI(t)
+		f := a.nodeConfigLogin(nodePlacement, nil)
+		dir := configDirectory(t)
+		args := append(nodeConfigArgs(t, dir), "--node-log-bytes", fmt.Sprint(n))
+		f.run(0, nodeOTP+"\n", args...)
+		data, err := os.ReadFile(filepath.Join(dir, "node.json"))
+		var cfg struct{ WorkloadLogBytes int }
+		if err != nil || json.Unmarshal(data, &cfg) != nil || cfg.WorkloadLogBytes != n {
+			t.Fatal("workload log setting did not survive node config generation")
+		}
+	}
+}

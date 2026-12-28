@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -29,7 +28,9 @@ type nodeInstallConfig struct {
 	SigningKeyID, SigningPublicKey           string
 	CA, CAFingerprint                        string
 	EnrollmentAddress, Gateway               string
-	DockerSocket                             string
+	DockerSocket                             string                `json:",omitempty"`
+	WorkloadLogBytes                         int                   `json:",omitzero"`
+	Edge                                     *validate.EdgeInstall `json:",omitempty"`
 
 	server client.UID
 }
@@ -44,15 +45,17 @@ func (s *session) addNodeConfigFlags(cmd *cobra.Command) {
 	flags.String("node-ca-file", "/etc/codename/node-ca.pem", s.t("node.ca"))
 	flags.String("node-docker-socket", "/var/run/docker.sock", s.t("node.socket"))
 	flags.String("gateway", "", s.t("node.gateway"))
+	flags.Int("node-log-bytes", 0, s.message("Workload log spool bytes (0 default, -1 off, 65536–67108864)", "워크로드 로그 스풀 바이트 (0 기본값, -1 끄기, 65536~67108864)"))
+	s.addEdgeFlags(cmd)
 }
 
 func nodeConfigSelected(cmd *cobra.Command) bool {
-	for _, key := range []string{"node-config-file", "installation-id", "trust-generation", "signing-public-key-file", "signing-key-id", "node-ca-file", "node-docker-socket", "gateway"} {
+	for _, key := range []string{"node-config-file", "installation-id", "trust-generation", "signing-public-key-file", "signing-key-id", "node-ca-file", "node-docker-socket", "node-log-bytes", "gateway"} {
 		if cmd.Flags().Changed(key) {
 			return true
 		}
 	}
-	return false
+	return edgeOptionsSelected(cmd)
 }
 
 func readNodeConfig(cmd *cobra.Command, org client.UID, body []byte) (*nodeInstallConfig, error) {
@@ -65,15 +68,15 @@ func readNodeConfig(cmd *cobra.Command, org client.UID, body []byte) (*nodeInsta
 		return nil, issue(errcode.CLI001, "invalid", "--org-id")
 	}
 	if json.Unmarshal(body, &grant) != nil || grant.TargetRef.Kind != client.TargetRefKindServer ||
-		!slices.Equal(grant.Roles, []client.AgentRole{client.AgentRoleWorkload}) {
-		return nil, issue(errcode.CLI001, "node.workload", "")
+		len(grant.Roles) != 1 {
+		return nil, issue(errcode.CLI001, "node.role", "")
 	}
 	installation, _ := flags.GetString("installation-id")
 	id, err := requiredID(installation, "--installation-id")
 	if err != nil || !nonzeroID(id) {
 		return nil, issue(errcode.CLI001, "invalid", "--installation-id")
 	}
-	config := &nodeInstallConfig{Role: "workload", OrganizationID: org, InstallationID: id, server: grant.TargetRef.Uid}
+	config := &nodeInstallConfig{Role: string(grant.Roles[0]), OrganizationID: org, InstallationID: id, server: grant.TargetRef.Uid}
 	config.TrustGeneration, _ = flags.GetUint64("trust-generation")
 	if config.TrustGeneration == 0 {
 		return nil, issue(errcode.CLI001, "invalid", "--trust-generation")
@@ -83,9 +86,8 @@ func readNodeConfig(cmd *cobra.Command, org client.UID, body []byte) (*nodeInsta
 	if !nodePath(config.CA) {
 		return nil, issue(errcode.CLI001, "invalid", "--node-ca-file")
 	}
-	config.DockerSocket, _ = flags.GetString("node-docker-socket")
-	if !nodePath(config.DockerSocket) {
-		return nil, issue(errcode.CLI001, "invalid", "--node-docker-socket")
+	if err := config.configureRole(cmd); err != nil {
+		return nil, err
 	}
 	if flags.Changed("gateway") {
 		origin, _ := flags.GetString("gateway")

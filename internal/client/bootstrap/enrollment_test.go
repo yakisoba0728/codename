@@ -47,12 +47,13 @@ type enrollmentAPI struct {
 	item                     map[string]any
 	agent, placement         map[string]any
 	action                   string
+	grantRole                string
 	proofs, issued, approved int
 	rejectMFA, loseReply     bool
 }
 
 func newEnrollmentAPI(t *testing.T) *enrollmentAPI {
-	return &enrollmentAPI{t: t, item: map[string]any{
+	return &enrollmentAPI{t: t, grantRole: "workload", item: map[string]any{
 		"uid": enrollmentID, "phase": "Pending", "fingerprint": nodeFP, "generation": 3,
 		"expiresAt": time.Now().UTC().Add(5 * time.Minute),
 		"targetRef": map[string]string{"uid": nodeID, "kind": "Server"},
@@ -112,7 +113,11 @@ func (a *enrollmentAPI) challenge(w http.ResponseWriter, r *http.Request) {
 	a.action = body["operation"]
 	switch a.action {
 	case "createToken":
-		if len(body) != 3 || body["requestDigest"] != createDigest {
+		expected := createDigest
+		if a.grantRole == "edge" {
+			expected = "sha256:f7e18f877ef51e4c1219ca9a188941d7d7a43682c63f65f3a6c3b496a8d7117c"
+		}
+		if len(body) != 3 || body["requestDigest"] != expected {
 			a.t.Error("step-up was not bound to the requested enrollment token")
 		}
 	case "approveEnrollment":
@@ -152,7 +157,7 @@ func (a *enrollmentAPI) issue(w http.ResponseWriter, r *http.Request) {
 		TTLSeconds int
 	}
 	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Kind != "enrollment" || body.TargetRef.Uid != nodeID ||
-		body.TargetRef.Kind != "Server" || !slices.Equal(body.Roles, []string{"workload"}) || body.TTLSeconds != 600 ||
+		body.TargetRef.Kind != "Server" || !slices.Equal(body.Roles, []string{a.grantRole}) || body.TTLSeconds != 600 ||
 		r.Header.Get("Codename-Step-Up") != issueProof || r.Header.Get("Idempotency-Key") == "" {
 		a.t.Error("invalid enrollment token request")
 	}
