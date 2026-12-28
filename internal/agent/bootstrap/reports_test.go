@@ -185,6 +185,47 @@ func TestEdgeWithoutACMEOffersOnlyTunnel(t *testing.T) {
 	}
 }
 
+func TestKubernetesProbeReportsOnlyVerifiedRouteLeaf(t *testing.T) {
+	const host = "app.example.test"
+	service := runtime.ExpectedService{
+		Resource: runtime.ResourceRef{ID: work.ID{1}, Generation: 2, Fence: 3}, Revision: work.ID{4}, Path: "/ready",
+	}
+	leaf := probe.ServedCertificate{LeafSHA256: [32]byte{1}, NotAfter: time.Unix(2000, 0).UTC(), ServerName: host}
+	other := leaf
+	other.ServerName = "other.example.test"
+	for _, tc := range []struct {
+		name   string
+		served *probe.ServedCertificate
+		err    error
+		want   bool
+	}{
+		{"verified", &leaf, nil, true},
+		{"missing", nil, nil, false},
+		{"wrong host", &other, nil, false},
+		{"probe failed", &leaf, errors.New("probe failed"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := NewKubernetesProbe(func(_ context.Context, name, path string) (int, *probe.ServedCertificate, error) {
+				if name != host || path != service.Path {
+					t.Fatalf("unexpected probe target %q %q", name, path)
+				}
+				return http.StatusOK, tc.served, tc.err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := p.ProbePublic(t.Context(), host, service)
+			if !errors.Is(err, tc.err) || (got.Certificate != nil) != tc.want {
+				t.Fatalf("unexpected reported leaf %+v, error %v", got.Certificate, err)
+			}
+			if tc.want && (got.Certificate.LeafSHA256 != leaf.LeafSHA256 || !got.Certificate.NotAfter.Equal(leaf.NotAfter) ||
+				got.Certificate.ServerName != host) {
+				t.Fatalf("the connector changed the verified leaf: %+v", got.Certificate)
+			}
+		})
+	}
+}
+
 func TestEdgeRouteProbeReadsSelectedTraefik(t *testing.T) {
 	const host = "app.example.test"
 	listener := netip.MustParseAddrPort("127.0.0.1:8000")

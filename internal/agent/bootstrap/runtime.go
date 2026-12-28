@@ -149,14 +149,11 @@ func (config RuntimeConfig) openKubernetes(open, agent context.Context) (Runtime
 	routing := config.Kubernetes.Routing
 	routing.Target, routing.Installation = config.Target, config.Installation
 	if routing.Probe == nil {
-		probes, err := network.New(probe.PrivateTCP, func(ctx context.Context, host runtime.ApprovedHostname, expect runtime.ExpectedService) (runtime.PublicProbe, error) {
-			status, err := probe.PublicHTTPS(ctx, string(host), expect.Path)
-			return runtime.PublicProbe{Connectivity: runtime.Connectivity{Reachable: err == nil}, TLSValid: err == nil, StatusCode: status}, err
-		})
+		probes, err := NewKubernetesProbe(probe.PublicHTTPSCertificate)
 		if err != nil {
 			return RuntimeComponents{}, err
 		}
-		routing.Probe = kubernetesConnectivity{probes}
+		routing.Probe = probes
 	}
 	executor, err := kubeexec.OpenServiceAccount(open, config.Kubernetes.ServiceAccount, routing)
 	if err != nil {
@@ -173,7 +170,16 @@ func (config RuntimeConfig) openKubernetes(open, agent context.Context) (Runtime
 	return RuntimeComponents{Planner: kubeplan.Planner{}, Executor: executor}, nil
 }
 
-// Kubernetes identifies the serving revision through the connector's Kubernetes API observations.
+// NewKubernetesProbe reports the leaf verified by the HTTPS transport, just as the Docker edge does.
+// The connector identifies the serving revision through Kubernetes API observations.
+func NewKubernetesProbe(request func(context.Context, string, string) (int, *probe.ServedCertificate, error)) (runtime.DataPlaneProbe, error) {
+	probes, err := network.New(probe.PrivateTCP, publicHTTPS(request))
+	if err != nil {
+		return nil, err
+	}
+	return kubernetesConnectivity{probes}, nil
+}
+
 type kubernetesConnectivity struct{ *network.Prober }
 
 func (p kubernetesConnectivity) ProbePublic(ctx context.Context, host runtime.ApprovedHostname, expect runtime.ExpectedService) (runtime.PublicProbe, error) {

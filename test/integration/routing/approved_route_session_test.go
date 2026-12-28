@@ -23,6 +23,7 @@ import (
 	"github.com/codename-dev/codename/internal/adapters/pki"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/codename-dev/codename/internal/testkit"
+	"github.com/codename-dev/codename/test/integration/routing/acmefixture"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/testcontainers/testcontainers-go"
@@ -107,7 +108,7 @@ func (l *lab) startEdgeAgent(address string, edge, tunnel routeAgentProxy, backe
 			"SSL_CERT_FILE": filepath.Join(dir, "acme-ca.pem"),
 		}
 		r.HostConfigModifier = func(c *container.HostConfig) {
-			c.NetworkMode = "host"
+			acmefixture.AgentNetwork(c, acmeHost)
 			c.Mounts = []mount.Mount{
 				{Type: mount.TypeBind, Source: binary, Target: "/agent", ReadOnly: true},
 				{Type: mount.TypeBind, Source: dir, Target: dir},

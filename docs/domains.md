@@ -1,13 +1,13 @@
 # 도메인·라우트·HTTPS 연결
 
-앱을 배포한 뒤 내 도메인으로 접속하게 만드는 방법을 설명합니다. 라우트(Route)를 만들면 호스트 이름이 앱 서비스의 포트에 연결되고, `edge` 경로에서는 인증서가 자동으로 발급됩니다. 이 문서는 현재 알파(v0.1)가 구현한 동작만 다룹니다.
+앱을 배포한 뒤 내 도메인으로 접속하게 만드는 방법을 설명합니다. 라우트(Route)를 만들면 호스트 이름이 앱 서비스의 포트에 연결됩니다. Docker의 `edge` 경로에서는 에지가 인증서를 자동으로 발급받습니다. 이 문서는 현재 알파(v0.1)가 구현한 동작만 다룹니다.
 
 ## 개요
 
 - **라우트**는 호스트 이름 하나를 앱의 서비스·포트 하나에 연결하는 선언입니다. `host`, `applicationRef`, `service`, `port`와 노출 방식(`exposure`), DNS 방식(`dns`), 대상 배치 그룹(`routing`)으로 구성됩니다.
 - **노출 방식**은 `exposure.mode`로 정합니다. 이 문서는 서버의 에지(Traefik)가 직접 받는 `edge`만 설명합니다. 공인 IP가 없는 호스트를 위한 `tunnel`(Cloudflare Tunnel)은 [Cloudflare Tunnel](cloudflare-tunnel.md)과 [사설 접속과 터널 선택](private-networking.md)을 보십시오.
 - **DNS 방식**은 `dns.mode`로 정합니다. `manual`은 DNS를 직접 편집하고, `managed`는 Cloudflare 공급자 계정이 레코드를 관리합니다.
-- **TLS 종단**은 경로에 따라 다릅니다. `edge`는 서버의 에지가 Let's Encrypt(HTTP-01)로 인증서를 받아 종단합니다. 따라서 발급을 위해 에지 호스트의 80/tcp가 인터넷에서 닿아야 합니다. 종단 위치는 `route show`의 `status.tlsTermination`(`edge` 또는 `cloudflare`)에 나타납니다. 자세한 비교는 [개념](concepts.md#공개-경로)을 봅니다.
+- **TLS 종단**은 경로에 따라 다릅니다. Docker의 `edge`는 서버의 에지가 Let's Encrypt(HTTP-01)로 인증서를 받아 종단합니다. 따라서 발급을 위해 에지 호스트의 80/tcp가 인터넷에서 닿아야 합니다. Kubernetes Gateway(미리 보기)에서는 운영자가 리스너와 Issuer·Certificate를 구성하고 cert-manager가 인증서를 발급·갱신합니다. 종단 위치는 `route show`의 `status.tlsTermination`(`edge` 또는 `cloudflare`)에 나타납니다. 자세한 비교는 [개념](concepts.md#공개-경로)을 봅니다.
 - **접근 프로필과의 관계**: `codename status`가 보여 주는 `accessProfile`(`local`·`tailscale`·`lan`·`public`)은 컨트롤 플레인 **관리 출처**의 수신 방식입니다. 앱 라우트의 설정이 아니며, 라우트는 `exposure`와 `dns`로 따로 정합니다. 관리 출처가 비공개여도 앱은 공개 도메인으로 연결할 수 있습니다.
 - **관리 도메인과 앱 도메인은 분리됩니다.** 관리 출처로 쓰는 호스트 이름은 라우트 호스트로 쓸 수 없고(`E-ROUTE-001`), 웹 콘솔은 앱 도메인에서 열리지 않습니다([웹 콘솔](web-console.md)). 다른 조직이 이미 연결한 호스트와 이 조직의 다른 라우트가 쓰는 호스트도 쓸 수 없습니다.
 
@@ -136,12 +136,14 @@ curl -I https://app.example.test/
 | `status.observedGeneration`, `status.routeGeneration` | 반영한 세대와 라우트의 현재 세대입니다. 두 값이 같으면 `Reconciled`입니다 |
 | `status.tlsTermination` | TLS가 끝나는 곳. `edge` 또는 `cloudflare` |
 | `status.lastProbeAt` | 마지막 탐침 시각 |
-| `status.certificateExpiresAt` | 인증서 만료일 |
+| `status.certificateExpiresAt` | 현재 라우트 세대의 HTTPS 응답에서 검증한 서버 인증서의 만료 시각(`NotAfter`) |
 | `status.dnsRecords[]` | 레코드별 `phase`(`Pending`·`Written`·`Propagating`·`Verified`·`Failed`·`Orphaned`)와 `managedValue`·`observedValue`·`approvedOriginAddress` |
 | `status.pendingChange`, `status.pendingOperationRef` | 진행 중인 `delete`·`dns-change`·`exposure-change`와 그 작업 ID |
 | `status.ownershipChallenge` | 첫 수동 DNS 결속을 기다릴 때만 있는 TXT 이름·값·만료 |
 
 **반영 직후에는 다음 탐침까지 `lastProbeAt`과 `certificateExpiresAt`이 비어 있을 수 있습니다.** 잠시 뒤 `route show`를 다시 실행합니다.
+
+Docker 에지 에이전트와 Kubernetes 커넥터는 라우트의 호스트 이름으로 HTTPS를 요청하고 인증서 체인과 호스트 이름을 검증합니다. 컨트롤 플레인은 현재 세대에 대한 서명된 탐침 결과에서 만료 시각을 읽습니다. 세대가 바뀌면 새 관측이 도착할 때까지 이 필드는 비어 있습니다. Cloudflare에서 TLS가 끝나는 `tunnel` 경로에는 이 만료 시각을 표시하지 않습니다.
 
 표 출력(`-o table`, 기본값)의 `route show`는 JSON 필드 앞에 TLS 종단, 인증서 소유자, 인증서 만료, 마지막 탐침을 먼저 보여 줍니다. 값이 없거나, 라우트의 현재 세대를 아직 반영하지 못해 이전 세대의 관측일 수 있으면 이전 값을 보여 주지 않고 `관측 없음`으로 표시합니다.
 

@@ -89,25 +89,9 @@ func (f *r2Fixture) startR4Edge(lab testkit.DinDNode, configured bool) r4Edge {
 	check(f.t, os.MkdirAll(filepath.Join(tunnelRoot, "dynamic"), 0o755))
 	tunnelAPI, tunnelListener := f.startR4Traefik(host, tunnelRoot, "tunnel")
 
-	public, private, err := ed25519.GenerateKey(nil)
-	check(f.t, err)
 	issuer := must(pki.New(ca.Bytes, rootKey))
-	cert, _, err := issuer.Issue(ports.PeerIdentity{InstallationID: r2ID(r2Installation), OrganizationID: r2ID(r2Org),
-		AgentID: r2ID(r4EdgeAgent), TargetID: r2ID(r4EdgeTarget)}, 2, 1, [32]byte(public), now.Add(-time.Minute), now.Add(time.Hour))
-	check(f.t, err)
-	leaf := must(x509.ParseCertificates(cert.ChainDER))[0]
-	f.write("r4-edge/node.pem", append(r2PEM("CERTIFICATE", leaf.Raw), r2PEM("CERTIFICATE", ca.Bytes)...), 0o600)
-	f.write("r4-edge/node.key", r2PEM("PRIVATE KEY", must(x509.MarshalPKCS8PrivateKey(private))), 0o600)
-	f.seedR4Edge(address.String(), public, leaf, cert.ChainDER)
-	key := sha256.Sum256(public)
+	public := f.issueR4EdgeSession(address.String(), issuer, ca.Bytes)
 	workKey := ed25519.NewKeyFromSeed(f.signSeed[:]).Public().(ed25519.PublicKey)
-	f.write("r4-edge/session.json", must(json.Marshal(r2Config{
-		"installationId": r2Installation, "organizationId": r2Org, "agentId": r4EdgeAgent, "targetId": r4EdgeTarget,
-		"enrollmentGeneration": 2, "trustGeneration": 1, "agentVersion": "0.3.0",
-		"certificateFile": root + "/node.pem", "privateKeyFile": root + "/node.key",
-		"gatewayCAFile": f.root + "/ca.pem", "gatewayCAFingerprint": f.caDigest.String(),
-		"nodeKeyId": hex.EncodeToString(key[:]), "workKeyId": "work-test", "workPublicKey": hex.EncodeToString(workKey),
-	})), 0o600)
 	config := r2Config{"role": "edge", "runtime": "docker", "installationId": r2Installation, "targetId": r4EdgeTarget, "agentId": r4EdgeAgent,
 		"journalPath": root + "/agent.db", "edge": r2Config{
 			"directory": root, "listener": listener, "traefikApi": api, "entryPoint": "websecure", "acmeResolver": "fixture",
@@ -116,6 +100,7 @@ func (f *r2Fixture) startR4Edge(lab testkit.DinDNode, configured bool) r4Edge {
 		}}
 	env := []string{"CODENAME_AGENT_EDGE_SESSION_FILE=" + root + "/session.json"}
 	if configured {
+		key := sha256.Sum256(public)
 		config["session"] = r2Config{
 			"organizationId": r2Org, "enrollmentGeneration": 2, "trustGeneration": 1,
 			"certificateFile": root + "/node.pem", "keyFile": root + "/node.key",
@@ -153,6 +138,31 @@ func (f *r2Fixture) startR4Edge(lab testkit.DinDNode, configured bool) r4Edge {
 		stop = f.runR4Edge(config, env, root, "reconnected.log")
 	}, workload: address.String(), peer: peer.String(), listener: netip.MustParseAddrPort(listener),
 		tunnel: netip.MustParseAddrPort(tunnelListener), key: public, ca: roots}
+}
+
+func (f *r2Fixture) issueR4EdgeSession(address string, issuer *pki.Authority, ca []byte) ed25519.PublicKey {
+	f.t.Helper()
+	root := filepath.Join(f.root, "r4-edge")
+	now := time.Now().UTC().Truncate(time.Second)
+	public, private, err := ed25519.GenerateKey(nil)
+	check(f.t, err)
+	cert, _, err := issuer.Issue(ports.PeerIdentity{InstallationID: r2ID(r2Installation), OrganizationID: r2ID(r2Org),
+		AgentID: r2ID(r4EdgeAgent), TargetID: r2ID(r4EdgeTarget)}, 2, 1, [32]byte(public), now.Add(-time.Minute), now.Add(time.Hour))
+	check(f.t, err)
+	leaf := must(x509.ParseCertificates(cert.ChainDER))[0]
+	f.write("r4-edge/node.pem", append(r2PEM("CERTIFICATE", leaf.Raw), r2PEM("CERTIFICATE", ca)...), 0o600)
+	f.write("r4-edge/node.key", r2PEM("PRIVATE KEY", must(x509.MarshalPKCS8PrivateKey(private))), 0o600)
+	f.seedR4Edge(address, public, leaf, cert.ChainDER)
+	key := sha256.Sum256(public)
+	workKey := ed25519.NewKeyFromSeed(f.signSeed[:]).Public().(ed25519.PublicKey)
+	f.write("r4-edge/session.json", must(json.Marshal(r2Config{
+		"installationId": r2Installation, "organizationId": r2Org, "agentId": r4EdgeAgent, "targetId": r4EdgeTarget,
+		"enrollmentGeneration": 2, "trustGeneration": 1, "agentVersion": "0.3.0",
+		"certificateFile": root + "/node.pem", "privateKeyFile": root + "/node.key",
+		"gatewayCAFile": f.root + "/ca.pem", "gatewayCAFingerprint": f.caDigest.String(),
+		"nodeKeyId": hex.EncodeToString(key[:]), "workKeyId": "work-test", "workPublicKey": hex.EncodeToString(workKey),
+	})), 0o600)
+	return public
 }
 
 func (f *r2Fixture) runR4Edge(config r2Config, env []string, root, logName string) func() {
@@ -413,17 +423,7 @@ func (f *r2Fixture) assertR4RouteObservation(edge r4Edge, operation, route strin
   AND (observation->>'route_generation')::bigint=$4)`, &recorded, r4EdgeAgent, route, operation, generation)
 		return recorded
 	})
-	var signed, signature []byte
-	check(f.t, f.admin.QueryRow(f.ctx, `
-SELECT report_signing_bytes,report_signature FROM codename.resource_observations
-WHERE agent_id=$1 AND target_id=$2 AND observation->>'resource_id'=$3`, r4EdgeAgent, r4EdgeTarget, route).Scan(&signed, &signature))
-	report := must(agentwire.DecodeCommittedObservation(signed, signature))
-	seen := must(agentwire.ParseResourceObservation(report, time.Now()))
-	if !ed25519.Verify(edge.key, signed, signature) || seen.Agent != r2ID(r4EdgeAgent) || seen.Route == nil ||
-		seen.Resource != r2ID(route) || seen.Generation != work.Generation(generation) || seen.Route.OperationID != r2ID(operation) {
-		f.t.Fatal("the persisted edge observation did not bind the applied work and node signature")
-	}
-	return seen.Session.String()
+	return f.signedRouteObservation(r4EdgeAgent, r4EdgeTarget, route, operation, generation, edge.key).Session.String()
 }
 
 func (f *r2Fixture) assertR4RouteTransitionBinding(edge r4Edge, operation, revision, placement string) {
