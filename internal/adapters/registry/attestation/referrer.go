@@ -8,12 +8,13 @@ import (
 	"github.com/codename-dev/codename/internal/adapters/registry"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
+	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 )
 
 const (
-	OCIArtifactType = "application/vnd.codename.oci-approval.v1+json"
-	OCIAnnotation   = "example.codename.oci-approval.v1"
+	OCIArtifactType = work.OCIApprovalArtifactType
+	OCIAnnotation   = work.OCIApprovalAnnotation
 )
 
 // ReadApproval verifies a registry referrer against the approved digest and trust key.

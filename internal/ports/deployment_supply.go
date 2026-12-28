@@ -74,10 +74,7 @@ type SupplyJob struct {
 	Ready         bool
 }
 
-type OCIApproval struct {
-	Platforms []string
-	Signature []byte
-}
+type OCIApproval = work.OCIApproval
 
 type SupplyResult struct {
 	Ref           SupplyWorkRef
