@@ -626,7 +626,7 @@ CI는 GitHub-hosted `ubuntu-24.04` 러너에서 세 단계로 돈다(D-072 개�
 | `ci.yml` (PR 검사) | 모든 PR, `main` push, 수동 실행 | `changes`(문서 `*.md`·`docs/`만 바뀌면 Go 검사를 건너뜀), `lint`(`make lint vet arch-lint`), `generated`(`make build check-generated`), `test (0/2)`·`test (1/2)`(`go test -race` 패키지 2샤드), 종합 `ci-ok`. `contents: read`, 비밀 없음 |
 | `integration.yml` (실환경 시험) | 수동 `workflow_dispatch`(입력 `group`: `all`·`postgres`·`docker`·`k3s`·`build`·`e2e`, 선택 입력 `suite`), `v*` 태그 push | `scripts/lab/suite.py`의 suite마다 잡 하나. 실제 PostgreSQL·DinD·일회용 k3s·BuildKit을 잡 안에 띄운다. 동시 최대 8잡, 잡당 75분. `all`은 이관 동등성 검사(`make test-migrations-equivalence`)를 더한다. `contents: read`, 비밀 없음 |
 | `security.yml` (보안 스캔) | 매주 월요일 00:17 UTC 예약, 수동 실행 | `govulncheck`(`make vuln`). PR을 막지 않고, 실패는 GitHub의 예약 실행 실패 알림으로 받는다. `contents: read` |
-| `release.yml` (계획, 아직 없음) | 보호 릴리스 브랜치 `main`의 운영자 실행(`workflow_dispatch`), nightly 채널만 예약 실행. 빌드·서명 뒤 보호 태그를 만든다(D-058 보강) | 신뢰 소스에서 단일 빌드, SBOM·출처 증명·서명, 고정 digest의 실제 VM 검사, 48시간 관찰, 동일 digest 승격. 첫 서명 출시 전에 이 조건과 D-058의 출시 신원으로 만든다 |
+| `release.yml` (서명 출시) | 보호 릴리스 브랜치 `main`의 운영자 실행(`workflow_dispatch`), nightly 채널만 예약 실행. 빌드·서명 뒤 보호 태그를 만든다(D-058 보강) | 신뢰 소스에서 단일 빌드, SBOM·출처 증명·서명(`plan`·`build`·`sign`·`tag` 잡, `id-token: write`는 `sign`만). 고정 digest의 실제 VM 검사, 48시간 관찰, 동일 digest 승격, 오프라인 TUF 서명은 워크플로 밖의 수동 단계다(`scripts/release/README.md`). D-058의 출시 신원으로 만들었고, 조직·저장소는 D-001 임시값이다 |
 
 `integration.yml`의 그룹별 suite는 다음과 같다(`scripts/lab/suite.py`의 `GROUPS`).
 
