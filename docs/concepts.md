@@ -71,11 +71,11 @@ Codename이 다루는 대상과 변경이 적용되는 방식을 설명합니다
 
 ## 계획에서 적용까지
 
-모든 변경 명령(`app deploy`, `route set`, `server add`, `backup create` …)은 같은 두 단계를 지납니다. 웹·CLI·MCP·API 어디에서든 같습니다.
+변경 명령(`app deploy`, `route set`, `server add`, `backup create` 등)은 계획을 만들고 검토한 뒤 적용합니다. 웹 콘솔에서는 계획과 승인 요청을 조회할 수 있습니다.
 
 1. **계획**: `--dry-run`으로 서버에 `ChangePlan`을 만듭니다. 서버는 지원 능력과 권한을 검사하고, 무엇이 바뀌는지(`diff`), 운영에 미치는 영향(`impact`), 승인이 필요한 정도(`risk`), 만료 시각(기본 15분), 그리고 digest를 돌려줍니다.
-2. **검토**: 사람이 대상과 차이를 확인합니다. `codename plan show`로 다시 조회할 수 있습니다.
-3. **적용**: 검토한 digest를 `--if-match`에 넣어 `codename plan apply`를 실행합니다. 그사이 대상의 세대나 정책이 바뀌었다면 digest가 달라져 적용이 거절됩니다(`E-PLAN-001`·`E-PLAN-003`). 접수되면 `Operation`이 만들어지고, 실제 결과는 작업에서 확인합니다.
+2. **검토** 단계에서 요청자가 `codename plan show`로 대상과 차이를 확인합니다. `AwaitingApproval`이면 [다른 사람이 검토한 뒤 CLI에서 승인하거나 거부합니다](automation.md#승인이-필요한-자동화).
+3. **적용** 단계에서 원래 요청자가 `codename plan apply`에 검토한 `--plan-digest`를 전달합니다. 승인 요청을 지정할 때는 `--approval-ref`에 그 요청의 ID를 넣습니다. digest가 다르거나 대상의 세대·정책이 바뀌면 적용이 거절됩니다(`E-PLAN-001`·`E-PLAN-003`). 접수되면 `Operation`이 만들어지고, 실제 결과는 작업에서 확인합니다.
 
 | 계획 상태 | 뜻 |
 | --- | --- |

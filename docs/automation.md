@@ -216,7 +216,7 @@ Codename이 GitHub App 웹훅을 받아 승인한 브랜치의 push마다 빌드
 ```bash
 codename source connect --request-file source.json --dry-run -o json
 codename plan show "$PLAN" -o json
-codename plan apply "$PLAN" --if-match "\"$DIGEST\""
+codename plan apply "$PLAN" --plan-digest "$DIGEST"
 codename source list -o json
 ```
 
@@ -246,15 +246,49 @@ push 직후 작업이 보이지 않으면 GitHub의 웹훅 전달 기록(응답 
 
 ## 승인이 필요한 자동화
 
-토큰으로 만든 계획에 사람 승인이 필요하면 CLI는 적용을 보내지 않고 종료 코드 7로 끝납니다. 이때 stderr에 계획 ID와 승인 인원, 재개 명령이 남습니다([계획 검토와 적용](cli.md#계획-검토와-적용)). 이 경우는 AI 토큰처럼 승인 정책을 거치는 자격에서 생깁니다. `ci`·`pat` 토큰은 승인을 기다리지 않고 `sensitive` 이상의 계획을 거부당합니다([토큰 종류](#토큰-종류와-할-수-있는-일)). 사람이 할 일은 다음과 같습니다.
+계획의 `status.phase`가 `AwaitingApproval`이면 `status.requiredApprovals`를 확인합니다. `--dry-run`이나 AI 토큰으로 계획을 만들면 계획만 출력합니다. 바로 적용하는 명령이나 `plan apply`가 승인을 기다리는 경우에는 적용 요청과 MFA 없이 종료 코드 7로 끝납니다. `ci`·`pat` 토큰으로는 `sensitive` 이상의 계획을 만들 수 없습니다. [토큰 종류](#토큰-종류와-할-수-있는-일)와 [MCP 사용법](mcp.md)도 참고하세요.
+
+### 요청자가 검토 자료 준비
+
+`PLAN_ID`는 계획의 `metadata.uid`입니다. 계획을 만든 자격으로 아래 명령을 실행합니다. 검토자에게 조직과 범위, 대상, 변경 전후, 영향·위험, 만료 시각, 계획 ID와 `status.digest`를 안전한 경로로 전달합니다. 토큰이나 MFA 코드를 공유하지 않습니다. 사람이 만든 보류 작업의 `skip`·`rollback`에도 다른 사람의 승인이 필요합니다.
 
 ```bash
-codename approval list -o json
-echo '{"reason":"검토 완료"}' > approve.json
-codename approval approve --approval-id "$APPROVAL" --if-match "\"$DIGEST\"" --request-file approve.json
+codename plan show "$PLAN_ID" -o json
 ```
 
-`approval list`의 각 승인은 `spec.planRef`와 `spec.planDigest`를 담습니다. `--if-match`에는 검토한 이 계획 digest를 넣고, `reason`은 512자 이하로 선택입니다. 승인의 MFA는 승인 ID와 계획 digest에 결속됩니다([사람 세션과 동작별 MFA](cli.md#사람-세션과-동작별-mfa)). 승인 뒤에는 자동화가 같은 계획을 `codename plan apply <계획 ID> --if-match '"<digest>"'`로 다시 적용합니다. 정책의 정의는 여기서 반복하지 않으며 AI 도구의 승인 규칙은 [MCP 사용법](mcp.md)에 있습니다.
+### 다른 사람이 승인 또는 거부
+
+권한이 있는 사람이 자신의 세션으로 승인 목록을 엽니다. `ORG_ID`는 대상 조직 UUID입니다. `spec.planRef`와 `spec.planDigest`가 검토한 계획의 ID와 digest에 모두 일치하는 요청을 찾고, 그 요청의 `metadata.uid`를 `APPROVAL_ID`에 넣습니다. 웹의 승인함에서도 확인할 수 있습니다. 다른 사람이 만든 계획을 직접 읽을 수 없으면 요청자의 검토 자료와 대조합니다.
+
+```bash
+codename approval list --org-id "$ORG_ID"
+codename approval show "$APPROVAL_ID" --org-id "$ORG_ID"
+```
+
+만료 전 `Pending`인 요청에서 **한 가지**를 선택합니다. `DIGEST`에는 검토한 `sha256:`와 소문자 16진수 64자를 넣습니다. 승인하려면 다음 명령을 실행합니다.
+
+```bash
+codename approval approve "$APPROVAL_ID" --org-id "$ORG_ID" --plan-digest "$DIGEST"
+```
+
+거부하려면 다음 명령을 실행합니다. 거부한 계획은 적용할 수 없습니다.
+
+```bash
+codename approval deny "$APPROVAL_ID" --org-id "$ORG_ID" --plan-digest "$DIGEST"
+```
+
+각 결정에는 승인 요청 ID와 digest에 결속된 [새 MFA](cli.md#사람-세션과-동작별-mfa)가 필요합니다. 선택 사항인 사유를 남기려면 `{"reason":"검토 완료"}`처럼 512자 이하의 사유를 담은 JSON 파일을 `--request-file`로 지정합니다. 기존 `--if-match`도 큰따옴표가 포함된 강한 ETag를 받습니다. `--plan-digest`와 함께 쓸 수 없습니다.
+
+### 원래 요청자가 적용
+
+승인만으로 작업이 시작되지는 않습니다. 승인 요청이 `Approved`가 되면 계획을 만든 자격으로 다시 조회합니다. 같은 ID와 digest의 계획이 `Ready`인지 확인하고 만료 전에 적용합니다. `--approval-ref`는 사용할 승인 요청의 ID를 명시합니다. 사람이 계획한 보류 해제는 적용할 때 요청자의 새 MFA도 필요합니다. 파괴적 변경은 대상 확인 절차를 따릅니다.
+
+```bash
+codename plan show "$PLAN_ID"
+codename plan apply "$PLAN_ID" --plan-digest "$DIGEST" --approval-ref "$APPROVAL_ID"
+```
+
+비대화식 적용의 확인 옵션과 작업 추적은 [계획 검토와 적용](cli.md#계획-검토와-적용)을 따릅니다. 거부·만료되거나 대상이 바뀌면 같은 승인 ID를 다른 계획에 재사용할 수 없습니다.
 
 ## 토큰 관리
 

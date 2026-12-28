@@ -4,7 +4,7 @@
 // ChangePlan it points at. Both are read-only here: approving and denying are
 // CLI actions (human, fresh MFA, D-046).
 import type { ApiClient } from "@/api/client";
-import { isAbortError } from "@/api/errors";
+import { ApiError, isAbortError } from "@/api/errors";
 import { collectPages, type Collected } from "@/api/paging";
 import type { Approval, ChangePlan } from "@/api/types";
 import type { RouteRef } from "@/router/routes";
@@ -186,5 +186,12 @@ export async function loadApproval(client: ApiClient, orgId: string, approvalId:
     path: { orgId, approvalId },
     signal,
   });
-  return { approval, plan: await readPlan(client, approval.spec.planRef, signal) };
+  if (approval.metadata.uid !== approvalId || approval.metadata.org !== orgId) {
+    throw new ApiError("protocol", 200, "Unexpected approval ID or organization");
+  }
+  const plan = await readPlan(client, approval.spec.planRef, signal);
+  if (plan && (plan.metadata.uid !== approval.spec.planRef || plan.metadata.org !== orgId)) {
+    throw new ApiError("protocol", 200, "Unexpected approval plan ID or organization");
+  }
+  return { approval, plan };
 }

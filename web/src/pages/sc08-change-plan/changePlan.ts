@@ -127,7 +127,7 @@ export function roughDuration(seconds: number): { unit: DurationUnit; count: num
 }
 
 export type NextAction =
-  | { kind: "approve"; applyCommand: string | undefined; approvalCommand: string }
+  | { kind: "approve"; reviewCommand: string | undefined; approvalCommand: string }
   | { kind: "apply"; command: string | undefined }
   | { kind: "applied" }
   | { kind: "replan" };
@@ -143,13 +143,12 @@ export function nextAction(
   expired: boolean,
   { digest, org }: { digest?: string | undefined; org?: string | undefined } = {},
 ): NextAction {
-  const apply = isUuid(uid) ? cli.planApply(uid, digest) : undefined;
   if (phase === "Applied") return { kind: "applied" };
   if (expired || phase === "Expired" || phase === "Stale" || phase === "Denied" || phase === "Superseded") {
     return { kind: "replan" };
   }
   if (phase === "AwaitingApproval") {
-    return { kind: "approve", applyCommand: apply, approvalCommand: cli.approvalList(org) };
+    return { kind: "approve", reviewCommand: isUuid(uid) ? cli.planShow(uid) : undefined, approvalCommand: cli.approvalList(org) };
   }
-  return { kind: "apply", command: apply };
+  return { kind: "apply", command: isUuid(uid) ? cli.planApply(uid, digest) : undefined };
 }

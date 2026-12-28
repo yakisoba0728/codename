@@ -512,8 +512,12 @@ func (s *session) fields(w io.Writer, fields map[string]any) error {
 
 func (s *session) rows(w io.Writer, items []any) error {
 	if len(items) != 0 {
-		if entry, ok := items[0].(map[string]any); ok && entry["kind"] == "SecretRef" {
+		entry, _ := items[0].(map[string]any)
+		switch entry["kind"] {
+		case "SecretRef":
 			return s.secretRows(w, items)
+		case "Approval":
+			return s.approvalRows(w, items)
 		}
 	}
 	if _, err := fmt.Fprintln(w, s.t("ui.name-tid-tstatus")); err != nil {

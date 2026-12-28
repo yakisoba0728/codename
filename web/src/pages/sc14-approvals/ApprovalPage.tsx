@@ -174,7 +174,8 @@ function Summary({ detail, state, now }: { detail: ApprovalDetail; state: Approv
           [
             t("approval.plan"),
             <span key="plan" className="flex flex-col items-start gap-1">
-              {plan ? <UntrustedText text={plan.metadata.name} source="change-plan" /> : <Ident value={approval.spec.planRef} />}
+              {plan && plan.metadata.name !== approval.spec.planRef ? <UntrustedText text={plan.metadata.name} source="change-plan" /> : null}
+              <Code className="[overflow-wrap:anywhere] select-all">{approval.spec.planRef}</Code>
               <TextLink to={{ name: "changePlan", params: { plan: approval.spec.planRef } }}>{t("approval.openPlan")}</TextLink>
             </span>,
           ],

@@ -244,11 +244,13 @@ describe("SC-14 approvals", () => {
   const DIGEST = `sha256:${"ab".repeat(32)}`;
 
   describe("approval CLI commands", () => {
-    it("builds approve and deny with the reviewed digest as a strong ETag", () => {
+    it("uses the same unquoted reviewed digest for both decisions and the approved apply", () => {
       expect(approvalCli.approve(APPROVAL_ID, ORG_ID, DIGEST)).toBe(
-        `codename approval approve ${APPROVAL_ID} --org-id ${ORG_ID} --if-match '"${DIGEST}"'`,
+        `codename approval approve ${APPROVAL_ID} --org-id ${ORG_ID} --plan-digest ${DIGEST}`,
       );
-      expect(approvalCli.deny(APPROVAL_ID, ORG_ID, DIGEST)).toContain("codename approval deny ");
+      expect(approvalCli.deny(APPROVAL_ID, ORG_ID, DIGEST)).toBe(
+        `codename approval deny ${APPROVAL_ID} --org-id ${ORG_ID} --plan-digest ${DIGEST}`,
+      );
       expect(approvalCli.show(APPROVAL_ID, ORG_ID)).toBe(`codename approval show ${APPROVAL_ID} --org-id ${ORG_ID} -o json`);
       expect(approvalCli.applyWithApproval("00000000-0000-4000-8000-000000000902", APPROVAL_ID, DIGEST)).toBe(
         `codename plan apply 00000000-0000-4000-8000-000000000902 --plan-digest ${DIGEST} --approval-ref ${APPROVAL_ID}`,
@@ -259,8 +261,13 @@ describe("SC-14 approvals", () => {
     it("replaces anything that is not a UUID or digest with a placeholder", () => {
       const hostile = "x'; rm -rf / #";
       const command = approvalCli.approve(hostile, hostile, hostile);
-      expect(command).toBe(`codename approval approve <approval-id> --org-id <org-id> --if-match '"<digest>"'`);
-      expect(approvalCli.applyWithApproval(hostile, hostile, "sha256:short")).toContain("<plan-id>");
+      expect(command).toBe("codename approval approve <approval-id> --org-id <org-id> --plan-digest <digest>");
+      expect(approvalCli.deny(hostile, hostile, `"${DIGEST}"`)).toBe("codename approval deny <approval-id> --org-id <org-id> --plan-digest <digest>");
+      expect(approvalCli.approve(APPROVAL_ID, ORG_ID, `sha256:${"0".repeat(64)}`)).toContain("--plan-digest <digest>");
+      expect(approvalCli.applyWithApproval(hostile, hostile, "sha256:short")).toBe(
+        "codename plan apply <plan-id> --plan-digest <digest> --approval-ref <approval-id>",
+      );
+      expect(cli.planShow(hostile)).toBe("codename plan show <plan-id> -o json");
     });
   });
 });

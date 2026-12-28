@@ -59,14 +59,14 @@ func exampleCommand(path string, op operation) string {
 		path += " --" + flag + " " + exampleID
 	}
 	if slices.Contains(op.headers, "If-Match") {
-		path += " --if-match '\"sha256:" + strings.Repeat("a", 64) + "\"'"
+		return path + " --plan-digest sha256:" + strings.Repeat("a", 64)
 	}
 	if slices.Contains(op.headers, "Codename-Step-Up") {
 		path += " --step-up-file proof.txt"
 	}
 	switch op.ID {
 	case "applyChangePlan":
-		return path + " --plan-id " + exampleID + " --if-match '\"sha256:" + strings.Repeat("a", 64) + "\"' --yes"
+		return path + " --plan-id " + exampleID + " --plan-digest sha256:" + strings.Repeat("a", 64)
 	case "createToken":
 		return path + " --kind ai --credential-file token.txt --from-stdin < request.json"
 	case "startStepUp", "finishStepUp":

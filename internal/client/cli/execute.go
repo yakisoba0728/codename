@@ -73,7 +73,7 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 		flags.String("idempotency-key", "", s.t("ui.reuse-a-request-key"))
 	}
 	if slices.Contains(op.headers, "If-Match") {
-		flags.String("if-match", "", s.t("ui.strong-digest-of-the-reviewed-plan"))
+		s.addPlanDigestFlags(cmd)
 	}
 	if op.body && (automaticMFA(op.ID) || op.Flow == "plan-apply" || slices.Contains(op.headers, "Codename-Step-Up")) {
 		flags.String("request-file", "", s.t("ui.read-request-input-from-file"))
@@ -296,7 +296,7 @@ func queryParameter(cmd *cobra.Command, query queryFlag, scopes map[string]strin
 	if changed {
 		value = cmd.Flags().Lookup(query.flag).Value.String()
 	}
-	if query.wire == "If-Match" && !digestPattern.MatchString(value) {
+	if query.wire == "If-Match" && !validPlanETag(value) {
 		return issue(errcode.CLI001, "invalid", "--if-match")
 	}
 	if value == "" && !changed {
@@ -416,10 +416,11 @@ func setRequestHeaders(cmd *cobra.Command, op operation, input *request, params 
 		params["Idempotency-Key"] = key
 	}
 	if slices.Contains(op.headers, "If-Match") {
-		match, _ := cmd.Flags().GetString("if-match")
-		if !digestPattern.MatchString(match) {
-			return issue(errcode.CLI001, "invalid", "--if-match")
+		match, err := reviewedPlanMatch(cmd)
+		if err != nil {
+			return err
 		}
+		input.planMatch = match
 		params["If-Match"] = match
 	}
 	if slices.Contains(op.headers, "Codename-Step-Up") && (!automaticMFA(op.ID) || cmd.Flags().Changed("step-up-file") || cmd.Flags().Changed("step-up-stdin")) {
@@ -661,6 +662,9 @@ func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, 
 	var err error
 	if op.ID == "getChangePlan" {
 		return s.showPlan(data, guard, link, &input.ids[0])
+	}
+	if (op.ID == "getApproval" || op.ID == "approveApproval") && s.output == "table" {
+		return s.showApproval(data, guard, input)
 	}
 	if op.ID == "getOperation" && s.output == "table" {
 		return s.showOperation(data, guard, link, input.ids[0])

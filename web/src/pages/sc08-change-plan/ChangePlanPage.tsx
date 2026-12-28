@@ -336,10 +336,10 @@ function NextSteps({ plan }: { plan: ChangePlan }) {
     case "approve":
       return (
         <NextStepList label={t("changePlan.nextTitle")}>
+          <NextStep command={action.reviewCommand}>{t("changePlan.nextReview")}</NextStep>
           <NextStep icon={KeyRound} command={action.approvalCommand}>
             {t("changePlan.nextApprove")}
           </NextStep>
-          <NextStep command={action.applyCommand}>{t("changePlan.nextApplyAfter")}</NextStep>
         </NextStepList>
       );
     case "apply":

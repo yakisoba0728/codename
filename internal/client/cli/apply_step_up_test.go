@@ -150,9 +150,11 @@ func TestReviewedPlanPreviewAndApply(t *testing.T) {
 	for _, flags := range [][]string{
 		{"--plan-digest", "sha256:" + strings.Repeat("e", 64)}, {"--plan-digest", "short"},
 		{"--plan-digest", digest, "--if-match", `"` + digest + `"`},
+		{"--plan-digest", digest, "--approval-ref="},
+		{"--plan-digest", digest, "--approval-ref", "00000000-0000-0000-0000-000000000000"},
 	} {
 		if exit, _ := run(append([]string{"plan", "apply", id, "--yes", "--no-wait"}, flags...)...); exit == 0 || len(server.applied) != 0 {
-			t.Fatal("accepted a different or ambiguous digest")
+			t.Fatal("accepted a different or ambiguous digest or invalid approval reference")
 		}
 	}
 	if exit, out := run("plan", "apply", id, "--plan-digest", digest, "--yes", "--no-wait"); exit != 0 || len(server.applied) != 1 {

@@ -6,43 +6,60 @@
 
 [CLI 연결 설정](cli.md#연결-설정)을 마친 뒤 대상 조직의 관리자로 실행한다. 조회에는 `notifications:read`, 변경과 시험에는 `notifications:write` 권한이 필요하다. 두 변경 모두 `sensitive` 계획이므로 자동화 주체의 경우 승인이 필요할 수 있다.
 
-예시를 `channel.json`으로 저장하고 `endpoint`는 직접 관리하는 허용된 HTTPS 수신기로 바꾼다. 아래 예시 주소는 시험용이다.
+### 수신 주소 준비와 등록
 
-```json
-{
-  "name": "operations",
-  "endpoint": "https://receiver.example.test/events",
-  "eventTypes": [
-    "example.codename.deployment.failed",
-    "example.codename.deployment.recovered",
-    "example.codename.backup.failed",
-    "example.codename.backup.recovered"
-  ],
-  "enabled": true,
-  "baseGeneration": 0
-}
+`ORG_ID`를 조직 UUID로 설정한다. `--endpoint-file`은 수신 주소 한 줄만 담은 비공개 일반 파일을 읽는다. HTTPS 주소는 2,048바이트 이내로 쓰고 사용자 정보, 쿼리, 프래그먼트, `..` 같은 경로 요소를 넣지 않는다. 서버가 허용하는 외부 수신 주소를 사용한다. 인증이 필요하면 아래의 `--credential-id`를 사용한다.
+
+다음 Bash 예제는 주소를 명령행이나 셸 이력에 적지 않고 임시 파일을 만든다. 다른 사용자에게 읽기 권한이 없는 단일 링크 파일을 사용한다(Unix는 `0600`, Windows는 비공개 ACL). CLI는 이 파일을 읽은 뒤 보관하므로 작업을 마치면 임시 사본을 지운다. 원본은 별도로 안전하게 보관한다.
+
+```bash
+(
+  umask 077
+  endpoint_file=$(mktemp) || exit 1
+  trap 'rm -f -- "$endpoint_file"' EXIT
+  IFS= read -rs -p 'HTTPS 수신 주소 입력 > ' endpoint || exit 1
+  printf '\n' >&2
+  printf '%s\n' "$endpoint" > "$endpoint_file" || exit 1
+  unset endpoint
+  codename notification set --org-id "$ORG_ID" --name operations \
+    --endpoint-file "$endpoint_file" --base-generation 0 \
+    --event-type example.codename.deployment.failed \
+    --event-type example.codename.deployment.recovered \
+    --event-type example.codename.backup.failed \
+    --event-type example.codename.backup.recovered \
+    --dry-run -o json
+)
 ```
 
-1. `ORG_ID`를 조직 UUID로 설정하고 계획을 만든다. 이 단계에서는 아직 채널이 바뀌지 않는다.
+`--event-type`은 구독할 유형마다 한 번씩 쓴다. 새 채널의 `--base-generation`은 `0`이며 생략할 수 있다. `--dry-run`은 서버에 계획을 만들고 여기서 멈춘다. JSON을 쓸 때는 설정 옵션 대신 `--request-file channel.json` 또는 `--from-stdin < channel.json`을 선택한다. 이 파일에는 `endpoint`를 포함한 전체 설정이 있으므로 별도로 보호한다.
 
-   ```sh
-   codename notification set --org-id "$ORG_ID" --dry-run --from-stdin -o json < channel.json
-   ```
+등록 계획의 `metadata.uid`를 `PLAN_ID`로 두고 대상 조직, 채널, 변경 내용, 만료 시각을 확인한다. `DIGEST`에는 검토한 `status.digest` 전체를 넣는다. `AwaitingApproval`이면 [사람의 결정](automation.md#승인이-필요한-자동화)을 먼저 받고, 원래 요청자가 적용할 때 `--approval-ref "$APPROVAL_ID"`를 추가한다. 승인 ID는 같은 계획 ID와 digest에 결속된 `Approved` 요청의 `metadata.uid`다.
 
-2. 응답의 `metadata.uid`를 `PLAN_ID`로 지정한다. 계획을 검토하고 `status.digest` 전체를 `DIGEST`로 설정한 뒤 적용한다. `--if-match`에는 큰따옴표까지 포함한다.
+```sh
+codename plan show "$PLAN_ID" -o json
+codename plan apply "$PLAN_ID" --plan-digest "$DIGEST"
+codename notification list --org-id "$ORG_ID" -o json
+```
 
-   ```sh
-   codename plan show "$PLAN_ID" -o json
-   codename plan apply "$PLAN_ID" --if-match "\"$DIGEST\"" --yes
-   codename notification list --org-id "$ORG_ID" -o json
-   ```
+### 확인한 채널 세대로 시험 전송
 
-3. 목록의 채널 `uid`와 `generation`을 각각 `CHANNEL_ID`, `GENERATION`으로 지정한다. 아래 시험 계획을 검토해 2단계와 같이 새 계획 ID와 digest로 적용하면 `example.codename.notification.test`를 한 번 보낸다. 시험 전송에는 자동 재시도가 없다.
+목록에서 대상 채널의 `uid`를 `CHANNEL_ID`에 넣는다. 상세에서 `enabled`가 참인지 확인하고 **채널의 `generation`**을 `GENERATION`에 넣는다. 계획 ID나 시크릿 버전과 구분한다.
 
-   ```sh
-   codename notification test --org-id "$ORG_ID" "$CHANNEL_ID" --base-generation "$GENERATION" --dry-run -o json
-   codename notification show --org-id "$ORG_ID" --notification-id "$CHANNEL_ID" -o json
-   ```
+```sh
+codename notification show "$CHANNEL_ID" --org-id "$ORG_ID" -o json
+codename notification test "$CHANNEL_ID" --org-id "$ORG_ID" \
+  --base-generation "$GENERATION" --dry-run -o json
+```
+
+`--base-generation`은 1 이상의 정수이고 JSON 요청 본문과 함께 쓸 수 없다. 이 단계에서는 전송하지 않는다. 시험 계획의 `metadata.uid`를 `TEST_PLAN_ID`로 두고 `status.baseGeneration`과 대상 채널을 대조한다. 등록 때와 같은 승인 절차를 거쳐 **시험 계획의** `status.digest`를 `TEST_DIGEST`로 지정하고 적용한다.
+
+```sh
+codename plan show "$TEST_PLAN_ID" -o json
+codename plan apply "$TEST_PLAN_ID" --plan-digest "$TEST_DIGEST"
+codename notification show "$CHANNEL_ID" --org-id "$ORG_ID"
+```
+
+적용하면 워커가 `example.codename.notification.test`를 한 번 전송한다. 시험 전송에는 자동 재시도가 없다. 검토 중 채널이 바뀌어 `E-PLAN-003`이 나오면 최신 설정과 세대를 확인한 다음 새 시험 계획을 만든다. 적용한 시험의 결과가 불분명하면 수신 기록과 아래 전송 이력을 먼저 확인한다.
 
 목록과 상세의 `lastDeliveryAt`과 `lastDeliveryStatus`는 시험과 자동 전송을 합쳐 가장 최근에 시작한 시각과 해당 시도의 결과를 표시한다. `pending`은 결과 미확정, `delivered`는 HTTP 성공, `failed`는 시도 실패다. 실패한 시도에 후속 재시도가 남아 있을 수 있다.
 
@@ -54,7 +71,9 @@ codename notification show --org-id "$ORG_ID" "$CHANNEL_ID"
 codename notification show --org-id "$ORG_ID" "$CHANNEL_ID" -o json
 ```
 
-목록에서 채널 ID와 최근 상태를 확인한다. 상세 응답의 선택 필드 `recentDeliveries`에는 채널별로 시험과 자동 전송을 합쳐 최근 10건까지 시작 시각 역순으로 표시한다. `eventId`가 같은 행을 모으면 같은 사건의 시도 번호(`attempt`)와 결과(`status`)를 추적할 수 있다. 이전 설치에서 원인 기록을 시작하기 전의 행에는 원인과 재시도 시각이 없을 수 있다.
+목록에서 채널 ID와 최근 상태를 확인한다. 상세 표에는 전송 시각(`attemptedAt`), 사건 유형(`eventType`), 시도 번호(`attempt`), 상태(`status`), 실패 코드(`failureCode`), 다음 재시도 시각(`nextRetryAt`), 사건 ID(`eventId`)가 나온다. JSON의 `recentDeliveries`는 시험과 자동 전송을 합쳐 최근 10건까지 시작 시각 역순으로 담는다. 이력이 없으면 이 필드가 생략될 수 있다.
+
+시험 결과는 `eventType`이 `example.codename.notification.test`인 행의 시각과 수신기 기록을 대조한다. 자동 전송은 같은 `eventId`의 시도 번호와 결과를 순서대로 확인한다. 원인 기록을 시작하기 전의 행에는 실패 코드와 재시도 시각이 없을 수 있다.
 
 | `failureCode` | 확인할 항목 |
 | --- | --- |
@@ -67,7 +86,11 @@ codename notification show --org-id "$ORG_ID" "$CHANNEL_ID" -o json
 
 ### 채널 수정
 
-같은 이름으로 수정할 때는 현재 `generation`을 `baseGeneration`으로 넣고 전체 설정을 다시 제출한다. `enabled: false`로 끄면 시험 계획도 만들 수 없다. 이 필드를 생략하면 새 채널은 활성화되고 기존 채널은 현재 상태를 유지한다. 인증이 필요하면 조직 범위에서 용도가 `notification`인 비밀 **버전 UUID**를 `credentialRef`에 넣는다([환경 변수와 시크릿](secrets.md)). 이를 생략한 변경은 기존 자격 참조를 제거한다. 워커는 해당 버전의 값을 전송 중에만 `Authorization: Bearer …`로 사용한다. 목록과 상세에서 주소와 자격은 노출되지 않으므로 원래 설정은 따로 보관한다.
+같은 `--name`으로 `notification set`을 다시 실행한다. `--base-generation`에는 최신 `notification show`의 `generation`을 넣고 `--endpoint-file`과 유지할 모든 `--event-type`을 다시 지정한다. 적용 뒤 갱신된 세대로 새 시험 계획을 만든다.
+
+- `--enabled=false`로 끄면 시험 계획도 만들 수 없다. `--enabled=true`로 다시 켠다. 생략하면 새 채널은 활성화되고 기존 채널은 현재 상태를 유지한다.
+- 인증이 필요하면 조직 범위에서 `--purpose notification`으로 값을 설정한 뒤 **그 값을 넣은 계획의 UUID**를 `--credential-id`에 넣는다. 이 값이 [시크릿 버전 UUID](secrets.md#버전)다. 시크릿 참조 UID나 버전 번호와 구분한다. JSON에서는 `credentialRef`에 넣는다. **수정할 때 생략하면 기존 자격 참조를 제거한다.**
+- 워커는 전송 중에만 해당 버전의 값을 `Authorization: Bearer …`로 사용한다. 목록과 상세에서 주소와 자격은 노출되지 않는다. 수신 주소와 버전 UUID는 따로 관리한다.
 
 REST에서는 `POST /api/v1/organizations/{orgId}/notifications/plan`과 `POST /api/v1/organizations/{orgId}/notifications/{notificationId}/test/plan`으로 계획을 만든다. 적용 경로는 `POST /api/v1/change-plans/{planId}/apply`다. 각 요청에 별도 `Idempotency-Key`를 지정하고 같은 요청을 다시 보낼 때만 그 키를 재사용한다. 적용에는 검토한 digest의 강한 `If-Match`가 필요하다.
 

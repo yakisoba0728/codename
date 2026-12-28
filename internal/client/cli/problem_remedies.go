@@ -23,7 +23,7 @@ var problemRemedies = map[errcode.Code]translation{
 	errcode.PLAN003:     {"Re-create the plan from the latest target and policy, then review it with codename plan show", "최신 대상과 정책으로 계획을 다시 만들고 codename plan show로 검토하세요"},
 	errcode.PLAN004:     {"Compare the original request's target and body; use a new idempotency key only for a genuinely different change", "원래 요청의 대상과 본문을 대조하고, 별개 변경일 때만 새 멱등 키를 쓰세요"},
 	errcode.PLAN005:     {"Follow the existing operation in the plan's status.operationRef with codename operation show", "계획의 status.operationRef로 codename operation show를 실행해 기존 작업을 추적하세요"},
-	errcode.PLAN006:     {"Pass the reviewed digest, double quotes included, with --if-match", "검토한 digest를 큰따옴표까지 포함해 --if-match로 전달하세요"},
+	errcode.PLAN006:     {"Pass the reviewed digest with --plan-digest or the strong ETag with --if-match", "검토한 다이제스트를 --plan-digest로 전달하거나 강한 ETag를 --if-match로 전달하세요"},
 	errcode.PLAN007:     {"Check the approver and reason, revise the change, and have a new plan reviewed", "승인자와 거부 사유를 확인하고 변경을 수정한 뒤 새 계획을 검토받으세요"},
 	errcode.APPROVAL001: {"Check status.requiredApprovals; once the required people approve the same plan, resume applying before it expires", "status.requiredApprovals를 확인하세요. 필요한 사람이 같은 계획을 승인하면 기한 내에 적용을 재개하세요"},
 	errcode.APPROVAL002: {"Compare the actual change list and count, then obtain the confirmation or human approval the current plan requires", "실제 변경 목록과 건수를 대조하고 현재 계획이 요구하는 확인 또는 사람 승인을 받으세요"},

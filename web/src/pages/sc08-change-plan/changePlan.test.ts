@@ -90,7 +90,7 @@ describe("SC-08 expiry and next step", () => {
     expect(nextAction("AwaitingApproval", PLAN, false, { digest, org: ORG_ID })).toEqual({
       kind: "approve",
       approvalCommand: `codename approval list --org-id ${ORG_ID}`,
-      applyCommand: `codename plan apply ${PLAN} --plan-digest ${digest}`,
+      reviewCommand: `codename plan show ${PLAN} -o json`,
     });
     expect(nextAction("Planned", PLAN, false, { digest })).toEqual({
       kind: "apply",

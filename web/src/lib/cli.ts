@@ -7,7 +7,7 @@
 //   the scope comes from --org, --project and --environment.
 // - Direct options and JSON request bodies share the plan and approval flow.
 //   --dry-run makes the plan only.
-// - `plan apply` takes a bare --plan-digest. Approval decisions use --if-match.
+// - Approval decisions and plan apply take the same bare --plan-digest.
 // - Apps are created with `app create` or `spec apply` before `app deploy`.
 //
 // An ID, digest or name that does not have the expected shape becomes its
@@ -37,9 +37,9 @@ function digestOr(value: string | undefined, placeholder: string): string {
   return typeof value === "string" && DIGEST.test(value) ? value : `<${placeholder}>`;
 }
 
-/** `--if-match` takes the reviewed plan digest as a strong ETag: the digest in double quotes. */
-function ifMatch(digest: string | undefined): string {
-  return `--if-match '"${digestOr(digest, "digest")}"'`;
+function planDigest(digest: string | undefined): string {
+  const value = digestOr(digest, "digest");
+  return `--plan-digest ${/^sha256:0+$/.test(value) ? "<digest>" : value}`;
 }
 
 /** The scope IDs a screen knows; missing ones become placeholders. */
@@ -94,7 +94,8 @@ export const cli = {
     `codename app logs ${id(app, "app-id")} --follow${service !== undefined && NAME.test(service) ? ` --service ${service}` : ""} ${environment(scope)}`,
 
   // Plans, approvals and operations
-  planApply: (plan?: string, digest?: string) => `codename plan apply ${id(plan, "plan-id")} --plan-digest ${digestOr(digest, "digest")}`,
+  planShow: (plan?: string) => `codename plan show ${id(plan, "plan-id")} -o json`,
+  planApply: (plan?: string, digest?: string) => `codename plan apply ${id(plan, "plan-id")} ${planDigest(digest)}`,
   approvalList: (orgId: string | undefined) => `codename approval list --org-id ${id(orgId, "org-id")}`,
   operationWait: (operation: string) => `codename operation wait ${id(operation, "operation-id")}`,
 };
@@ -297,9 +298,9 @@ export const approvalCli = {
     `codename approval show ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} -o json`,
   /** The CLI asks for a fresh MFA code bound to this approval and plan digest. */
   approve: (approval: string | undefined, orgId: string | undefined, digest: string | undefined) =>
-    `codename approval approve ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${ifMatch(digest)}`,
+    `codename approval approve ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${planDigest(digest)}`,
   deny: (approval: string | undefined, orgId: string | undefined, digest: string | undefined) =>
-    `codename approval deny ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${ifMatch(digest)}`,
+    `codename approval deny ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${planDigest(digest)}`,
   /** Applies the reviewed plan with the approved request. The apply, not the approval, starts the operation. */
   applyWithApproval: (plan: string | undefined, approval: string | undefined, digest: string | undefined) =>
     `${cli.planApply(plan, digest)} --approval-ref ${id(approval, "approval-id")}`,

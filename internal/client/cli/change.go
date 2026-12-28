@@ -19,7 +19,6 @@ import (
 
 var (
 	keyPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
-	digestPattern = regexp.MustCompile(`^"sha256:[a-f0-9]{64}"$`)
 	stepUpPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 	secretKey     = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 )
@@ -38,11 +37,38 @@ func idempotencyKey(cmd *cobra.Command) (string, error) {
 }
 
 func (s *session) addApplyFlags(cmd *cobra.Command) {
-	flags := cmd.Flags()
-	flags.String("plan-id", "", s.t("ui.required-plan-id"))
-	flags.String("if-match", "", s.t("ui.strong-digest-of-the-reviewed-plan"))
-	flags.String("plan-digest", "", s.message("Reviewed plan digest without ETag quotes (sha256:…)", "검토한 계획 다이제스트 (sha256:…, 따옴표 제외)"))
+	cmd.Flags().String("plan-id", "", s.t("ui.required-plan-id"))
+	s.addPlanDigestFlags(cmd)
 	s.addConfirmationFlags(cmd)
+}
+
+func (s *session) addPlanDigestFlags(cmd *cobra.Command) {
+	flags := cmd.Flags()
+	flags.String("if-match", "", s.t("ui.strong-digest-of-the-reviewed-plan")+` ("sha256:…")`)
+	flags.String("plan-digest", "", s.message("Reviewed plan digest without quotes (sha256:…), mutually exclusive with --if-match",
+		"검토한 계획 다이제스트 (sha256:…, 따옴표 제외). --if-match와 함께 사용할 수 없습니다"))
+}
+
+// reviewedPlanMatch gives approval decisions and applies the same strong If-Match.
+// Never infer a reviewed digest from a read performed during the command.
+func reviewedPlanMatch(cmd *cobra.Command) (string, error) {
+	flags := cmd.Flags()
+	name := "if-match"
+	match, _ := flags.GetString(name)
+	if flags.Changed("plan-digest") {
+		if flags.Changed("if-match") {
+			return "", issue(errcode.CLI001, "invalid", "--plan-digest / --if-match")
+		}
+		name = "plan-digest"
+		digest, _ := flags.GetString(name)
+		match = digestETag(digest)
+	} else if !flags.Changed("if-match") {
+		return "", issue(errcode.CLI001, "required", "--plan-digest / --if-match")
+	}
+	if !validPlanETag(match) {
+		return "", invalidOption(name)
+	}
+	return match, nil
 }
 
 func (s *session) addConfirmationFlags(cmd *cobra.Command) {
@@ -63,17 +89,10 @@ func (s *session) applyRequest(cmd *cobra.Command, args []string) (request, erro
 	if err != nil {
 		return request{}, err
 	}
-	match, _ := cmd.Flags().GetString("if-match")
-	if cmd.Flags().Changed("plan-digest") {
-		digest, _ := cmd.Flags().GetString("plan-digest")
-		match = `"` + digest + `"`
-		if cmd.Flags().Changed("if-match") || !digestPattern.MatchString(match) {
-			return request{}, issue(errcode.CLI001, "invalid", "--plan-digest")
-		}
-	} else if !digestPattern.MatchString(match) {
-		return request{}, issue(errcode.CLI001, "invalid", "--if-match")
+	input.planMatch, err = reviewedPlanMatch(cmd)
+	if err != nil {
+		return request{}, err
 	}
-	input.planMatch = match
 	yes, _ := cmd.Flags().GetBool("yes")
 	confirm, _ := cmd.Flags().GetString("confirm")
 	if !yes && confirm == "" && !s.promptEnabled() {
@@ -89,10 +108,14 @@ func (s *session) applyRequest(cmd *cobra.Command, args []string) (request, erro
 
 func approvalInput(cmd *cobra.Command) (client.ApplyInput, error) {
 	body := client.ApplyInput{}
-	if approval, _ := cmd.Flags().GetString("approval-ref"); approval != "" {
+	if cmd.Flags().Changed("approval-ref") {
+		approval, _ := cmd.Flags().GetString("approval-ref")
 		id, err := requiredID(approval, "--approval-ref")
 		if err != nil {
 			return client.ApplyInput{}, err
+		}
+		if !nonzeroID(id) {
+			return client.ApplyInput{}, invalidOption("approval-ref")
 		}
 		body.ApprovalRef = &id
 	}
@@ -213,7 +236,9 @@ func (s *session) noteApproval(plan client.ChangePlan) {
 		}
 	}
 	_, _ = fmt.Fprintf(s.Stderr, s.t("approval.pending")+"\n", plan.Metadata.Uid, max(people, 1))
-	_, _ = fmt.Fprintf(s.Stderr, s.t("approval.resume")+"\n", plan.Metadata.Uid, planMatch(plan))
+	s.approvalReview(s.Stderr, plan)
+	_, _ = fmt.Fprintf(s.Stderr, s.message("After approval, resume with codename plan apply %s --plan-digest %s\n",
+		"승인 후 이어서 적용하려면 codename plan apply %s --plan-digest %s\n"), plan.Metadata.Uid, plan.Status.Digest)
 }
 
 func (s *session) printReview(plan client.ChangePlan, link Connection) {
@@ -301,7 +326,7 @@ func stepUpFromStdin(cmd *cobra.Command) (string, error) {
 func reviewedPlan(data []byte, organization string) (client.ChangePlan, error) {
 	var plan client.ChangePlan
 	if json.Unmarshal(data, &plan) != nil || plan.Status == nil || !nonzeroID(plan.Metadata.Uid) ||
-		!plan.Status.Risk.Valid() || !digestPattern.MatchString(planMatch(plan)) {
+		!plan.Status.Risk.Valid() || !validPlanETag(planMatch(plan)) {
 		return client.ChangePlan{}, issue(errcode.PLATFORM001, "response", "")
 	}
 	if plan.Metadata.Org != nil && disagrees(organization, plan.Metadata.Org.String()) {
@@ -310,7 +335,22 @@ func reviewedPlan(data []byte, organization string) (client.ChangePlan, error) {
 	return plan, nil
 }
 
-func planMatch(plan client.ChangePlan) string { return `"` + string(plan.Status.Digest) + `"` }
+func digestETag(digest string) string { return `"` + digest + `"` }
+
+// Match the API's strong ETag syntax, including its nonzero digest requirement.
+func validPlanETag(match string) bool {
+	value, prefix := strings.CutPrefix(match, `"sha256:`)
+	value, suffix := strings.CutSuffix(value, `"`)
+	_, valid := nodeDigest(value)
+	return prefix && suffix && valid
+}
+
+func planMatch(plan client.ChangePlan) string { return digestETag(plan.Status.Digest) }
+
+func matchesApproval(a client.Approval, ids []client.UID) bool {
+	return len(ids) == 2 && a.Kind == "Approval" && a.Metadata.Org != nil && nonzeroID(ids[0]) && *a.Metadata.Org == ids[0] &&
+		nonzeroID(ids[1]) && a.Metadata.Uid == ids[1] && nonzeroID(a.Spec.PlanRef) && validPlanETag(digestETag(a.Spec.PlanDigest))
+}
 
 func (s *session) canConfirm() bool {
 	return s.CanPrompt && s.ConfirmChange != nil && !s.nonInteractive && s.Getenv("CODENAME_NONINTERACTIVE") != "1"

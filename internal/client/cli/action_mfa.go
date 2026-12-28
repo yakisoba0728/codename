@@ -31,7 +31,7 @@ func (s *session) fillMutationProof(ctx context.Context, cmd *cobra.Command, api
 	if !automaticMFA(op.ID) || input.stepUp != "" {
 		return nil
 	}
-	intent, err := s.mutationIntent(ctx, cmd, api, op, input, guard)
+	intent, err := s.mutationIntent(ctx, api, op, input, guard)
 	if err != nil {
 		return err
 	}
@@ -49,11 +49,11 @@ func (s *session) fillMutationProof(ctx context.Context, cmd *cobra.Command, api
 	return err
 }
 
-func (s *session) mutationIntent(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, op operation, input *request, guard protector) (client.StepUpIntent, error) {
+func (s *session) mutationIntent(ctx context.Context, api client.ClientInterface, op operation, input *request, guard protector) (client.StepUpIntent, error) {
 	intent := client.StepUpIntent{Operation: client.StepUpIntentOperation(op.ID), OrgRef: &input.ids[0]}
 	switch op.ID {
 	case "approveApproval", "denyApproval":
-		return s.approvalIntent(ctx, cmd, api, intent, input.ids[1], guard)
+		return s.approvalIntent(ctx, api, intent, input, guard)
 	case "createToken":
 		var refs struct {
 			ProjectRef, EnvironmentRef *client.UID
@@ -69,7 +69,8 @@ func (s *session) mutationIntent(ctx context.Context, cmd *cobra.Command, api cl
 	}
 }
 
-func (s *session) approvalIntent(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, intent client.StepUpIntent, id client.UID, guard protector) (client.StepUpIntent, error) {
+func (s *session) approvalIntent(ctx context.Context, api client.ClientInterface, intent client.StepUpIntent, input *request, guard protector) (client.StepUpIntent, error) {
+	id := input.ids[1]
 	response, err := api.GetApproval(ctx, *intent.OrgRef, id, &client.GetApprovalParams{AcceptLanguage: &s.language})
 	if err != nil {
 		return intent, executionError(err)
@@ -78,12 +79,14 @@ func (s *session) approvalIntent(ctx context.Context, cmd *cobra.Command, api cl
 	if err != nil {
 		return intent, err
 	}
-	if approval.Metadata.Uid != id {
+	if !matchesApproval(approval, input.ids) {
 		return intent, issue(errcode.PLATFORM001, "response", "")
 	}
-	match, _ := cmd.Flags().GetString("if-match")
+	if input.planMatch != digestETag(approval.Spec.PlanDigest) {
+		return intent, issue(errcode.PLAN001, "", "")
+	}
 	intent.ProjectRef, intent.EnvironmentRef = approval.Metadata.Project, approval.Metadata.Environment
-	intent.TargetRef, intent.RequestDigest = &id, new(strings.Trim(match, "\""))
+	intent.TargetRef, intent.RequestDigest = &id, &approval.Spec.PlanDigest
 	return intent, nil
 }
 
