@@ -340,6 +340,21 @@ class CandidateTest(unittest.TestCase):
             with self.assertRaisesRegex(app.Failure, "Missing recorded"):
                 database.resource("network")
 
+    def test_offline_image_requires_the_exact_linux_index_without_a_tag(self):
+        selection, _ = app.select(self.args)
+        db = app.Postgres(selection)
+        with mock.patch.object(app, "docker", side_effect=[None, "linux/amd64 " + app.PG_DIGEST]) as docker:
+            self.assertEqual(db.image_id(), app.PG_DIGEST)
+            self.assertEqual(db.image_ref, app.PG_DIGEST)
+            self.assertEqual([c.args[2] for c in docker.call_args_list], [app.IMAGE, app.PG_DIGEST])
+        for substitute in ("linux/amd64 sha256:" + "a" * 64, "linux/arm64 " + app.PG_DIGEST):
+            with mock.patch.object(app, "docker", side_effect=[None, substitute]):
+                with self.assertRaisesRegex(app.Failure, "release pin"):
+                    db.image_id()
+        with mock.patch.object(app, "docker", side_effect=[None, None]):
+            self.assertIsNone(db.image_id())
+            self.assertEqual(db.image_ref, app.IMAGE)
+
     def test_recorded_container_must_keep_private_network_mounts_and_configuration(self):
         selection, _ = app.select(self.args)
         app.prepare_state(selection)

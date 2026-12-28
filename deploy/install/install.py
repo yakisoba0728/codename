@@ -489,12 +489,20 @@ class Postgres:
         self.environment = ("POSTGRES_DB=codename", "POSTGRES_USER=postgres",
                             "POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password")
         self.command = ["postgres", "-c", "log_min_error_statement=panic"]
+        self.image_ref = IMAGE
 
-    @staticmethod
-    def image_id():
+    def image_id(self):
+        self.image_ref = IMAGE
         image = docker("image", "inspect", IMAGE, "--format", "{{.Os}}/{{.Architecture}} {{.Id}}", optional=True)
         if image is None:
-            return None
+            # A Docker containerd archive loaded offline can have no repository
+            # name. Only an exact index ID is equivalent to the release pin.
+            image = docker("image", "inspect", PG_DIGEST, "--format", "{{.Os}}/{{.Architecture}} {{.Id}}",
+                           optional=True)
+            if image is None:
+                return None
+            check(image == "linux/amd64 " + PG_DIGEST, "Loaded PostgreSQL image differs from the release pin.")
+            self.image_ref = PG_DIGEST
         check(re.fullmatch("linux/amd64 sha256:[a-f0-9]{64}", image), "Expected the pinned Linux amd64 PostgreSQL image.")
         return image.split()[1]
 
@@ -521,7 +529,7 @@ class Postgres:
             config, host = info["Config"], info["HostConfig"]
             mounts = {m["Destination"]: (m["Source"], m["RW"]) for m in info["Mounts"] if m["Type"] == "bind"}
             settings = [entry for entry in config["Env"] if entry.startswith("POSTGRES_")]
-            check(config["Image"] == IMAGE and host["PortBindings"] == self.binding
+            check(config["Image"] in (IMAGE, PG_DIGEST) and host["PortBindings"] == self.binding
                   and config["Entrypoint"] == ["docker-entrypoint.sh"] and config["Cmd"] == self.command
                   and sorted(settings) == sorted(self.environment)
                   and host["RestartPolicy"]["Name"] == "unless-stopped"
@@ -595,7 +603,7 @@ class Postgres:
             environment = [item for entry in self.environment for item in ("--env", entry)]
             docker("container", "create", "--pull=never", "--name", self.name, *self.label_args,
                    "--network", self.name, "--restart", "unless-stopped",
-                   "--publish", f"127.0.0.1:{self.port}:5432", *mounts, *environment, IMAGE, *self.command)
+                   "--publish", f"127.0.0.1:{self.port}:5432", *mounts, *environment, self.image_ref, *self.command)
             container = self.resource("container")
         check(container and container["Image"] == image, "Check the newly created PostgreSQL container.")
         cid = container["Id"]
