@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n/I18nProvider";
 import { appChangeCommand, isUuid, routeScope, type AppChange } from "@/lib/cli";
-import { currentRelease, type AppDetail, type AppScope } from "./app";
+import { currentRelease, rollbackCandidates, type AppDetail, type AppScope } from "./app";
 
 const selectClass =
   "h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm shadow-xs focus-visible:ring-2 focus-visible:ring-ring";
@@ -26,10 +26,9 @@ export function AppPlanPanel({ detail, params }: { detail: AppDetail; params: Ap
     const service = p && app.spec.services[p.service];
     return service?.availability === "replicated" && !service.volumes?.length && !p?.scheduling?.serverRef;
   });
-  const destinations = (release?.status.placements ?? []).filter(
-    (p) => isUuid(p.lastHealthyRevision) && p.lastHealthyRevision !== p.activeRevision &&
-      placements.some((entry) => entry.placementRef === p.placementRef),
-  );
+  const destinations = release ? rollbackCandidates(release).filter((target) =>
+    placements.some((entry) => entry.placementRef === target.placement),
+  ) : [];
   const versions = (revisions?.items ?? []).filter((r) =>
     r.spec.applicationRef === uid && r.metadata.org === org && r.metadata.project === project &&
     r.metadata.environment === environment && isUuid(r.metadata.uid),
@@ -43,11 +42,11 @@ export function AppPlanPanel({ detail, params }: { detail: AppDetail; params: Ap
   const [target, setTarget] = useState("");
   const [replicas, setReplicas] = useState("");
   const choices = action === "rollback" ? placements.filter((p) =>
-    destinations.some((d) => d.placementRef === p.placementRef)) : action === "scale" ? scalable : placements;
+    destinations.some((d) => d.placement === p.placementRef)) : action === "scale" ? scalable : placements;
   const placement = choices.length === 1 ? choices[0]?.placementRef ?? "" :
     choices.find((p) => p.placementRef === target)?.placementRef ?? "";
   const declaration = app.spec.placements.find((p) => p.name === choices.find((row) => row.placementRef === placement)?.name);
-  const previous = destinations.find((p) => p.placementRef === placement)?.lastHealthyRevision;
+  const previous = destinations.find((target) => target.placement === placement)?.revision;
   const actions: { value: Action; label: string }[] = [{ value: "deploy", label: t("planBox.deploy") }];
   if (placements.length && release) {
     if (scalable.length) actions.push({ value: "scale", label: t("planBox.scale") });

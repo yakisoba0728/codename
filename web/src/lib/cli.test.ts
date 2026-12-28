@@ -64,8 +64,8 @@ describe("cli commands", () => {
   });
   it("builds the plan-apply commands with the scope and a JSON body from stdin", () => {
     expect(cli.appDeploy(APP_ID, SCOPE)).toBe(`codename app deploy ${APP_ID} --dry-run --from-stdin ${FLAGS} < deploy.json`);
-    expect(cli.releaseRollback(APP_ID, SCOPE)).toBe(
-      `codename release rollback ${APP_ID} --previous --dry-run ${FLAGS}`,
+    expect(cli.releaseRollback(APP_ID, SCOPE, { placement: PLAN_ID, revision: OP_ID })).toBe(
+      `codename release rollback ${APP_ID} --placement-id ${PLAN_ID} --revision-id ${OP_ID} --dry-run ${FLAGS}`,
     );
     expect(cli.specApply(SCOPE)).toBe(`codename spec apply --dry-run --from-stdin ${FLAGS} < spec-plan.json`);
     expect(cli.envCreate({ org: ORG_ID, project: PROJECT_ID })).toBe(
@@ -96,7 +96,7 @@ describe("cli commands", () => {
     expect(cli.operationWait(hostile)).toBe("codename operation wait <operation-id>");
     expect(cli.operationResolveHeld(OP_ID)).toBe(`codename operation resolve-held ${OP_ID} --dry-run --from-stdin < resolve.json`);
     expect(cli.planApply(PLAN_ID, `sha256:x' ; rm -rf ~ '`)).toBe(`codename plan apply ${PLAN_ID} --if-match '"<digest>"'`);
-    expect(cli.releaseRollback(APP_ID, SCOPE, hostile)).toContain("--placement-id <placement-id>");
+    expect(cli.releaseRollback(APP_ID, SCOPE, { placement: hostile, revision: hostile })).toContain("--placement-id <placement-id> --revision-id <revision-id>");
   });
 });
 

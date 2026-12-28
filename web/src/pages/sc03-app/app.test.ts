@@ -92,8 +92,16 @@ describe("release helpers", () => {
   });
 
   it("finds placements whose last healthy revision differs", () => {
-    expect(rollbackCandidates(newRelease())).toEqual([PLACEMENT_API]);
+    expect(rollbackCandidates(newRelease())).toEqual([{ placement: PLACEMENT_API, revision: REV_OLD }]);
     expect(rollbackCandidates(oldRelease())).toEqual([]);
+  });
+
+  it("offers the previous healthy revision once the new rollout is healthy", () => {
+    const state = { placementRef: PLACEMENT_API, activeRevision: REV_NEW, lastHealthyRevision: REV_NEW };
+    const candidates = (rollbackRevision: string) => rollbackCandidates(newRelease({ placements: [{ ...state, rollbackRevision }] }));
+    expect(candidates(REV_OLD)).toEqual([{ placement: PLACEMENT_API, revision: REV_OLD }]);
+    expect(candidates(REV_NEW)).toEqual([]);
+    expect(candidates("unusable")).toEqual([]);
   });
 
   it("splits env into plain values and secret references, names only", () => {

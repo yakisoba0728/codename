@@ -86,8 +86,8 @@ export const cli = {
   appDeploy: (app: string | undefined, scope: CliScope) =>
     `codename app deploy ${id(app, "app-id")} --dry-run --from-stdin ${environment(scope)} < deploy.json`,
   appDeployHelp: () => "codename app deploy --help",
-  releaseRollback: (app: string | undefined, scope: CliScope, placement?: string) =>
-    `codename release rollback ${id(app, "app-id")} --previous${placement === undefined ? "" : ` --placement-id ${id(placement, "placement-id")}`} --dry-run ${environment(scope)}`,
+  releaseRollback: (app: string | undefined, scope: CliScope, target: RollbackTarget) =>
+    `codename release rollback ${id(app, "app-id")} --placement-id ${id(target.placement, "placement-id")} --revision-id ${id(target.revision, "revision-id")} --dry-run ${environment(scope)}`,
   appLogs: (app: string | undefined, scope: CliScope, service?: string) =>
     `codename app logs ${id(app, "app-id")} --follow${service !== undefined && NAME.test(service) ? ` --service ${service}` : ""} ${environment(scope)}`,
 
@@ -332,6 +332,20 @@ export function setBody(): string {
 /** The JSON body of `notification test`. */
 export function testBody(): string {
   return '{"baseGeneration":<n>}';
+}
+
+export type RollbackTarget = { placement: string; revision: string };
+
+/** Older servers only expose lastHealthyRevision, which is also the active revision after a healthy switch. */
+export function rollbackTarget(state: {
+  placementRef: string;
+  activeRevision?: string;
+  lastHealthyRevision?: string;
+  rollbackRevision?: string;
+}): RollbackTarget | undefined {
+  const revision = state.rollbackRevision ?? state.lastHealthyRevision;
+  if (!isUuid(state.placementRef) || !isUuid(revision) || revision === state.activeRevision) return;
+  return { placement: state.placementRef, revision };
 }
 
 export type AppChange =

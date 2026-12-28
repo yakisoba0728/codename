@@ -21,7 +21,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import { Command } from "@/components/Command";
-import { cli, isUuid } from "@/lib/cli";
+import { cli, isUuid, rollbackTarget } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { rollbackAdvice, summarizeTraffic, type Step, type StepState, type Timeline } from "./operations";
 
@@ -378,26 +378,25 @@ export function RollbackBody({ op, release }: { op: Operation; release: Release 
             { label: t("operation.colPlacement") },
             { label: t("operation.colActive") },
             { label: t("operation.colLastHealthy") },
+            { label: t("release.colRollback") },
           ]}
         >
-          {placements.map((placement) => (
-            <TableRow key={placement.placementRef}>
-              <TableCell>
-                <PlacementRef uid={placement.placementRef} />
-              </TableCell>
-              <TableCell>
-                <Ident value={placement.activeRevision} />
-              </TableCell>
-              <TableCell>
-                <Ident value={placement.lastHealthyRevision} />
-                {advice === "review" && isUuid(app) && isUuid(org) && isUuid(project) && isUuid(environment) &&
-                isUuid(placement.placementRef) && isUuid(placement.lastHealthyRevision) &&
-                placement.lastHealthyRevision !== placement.activeRevision ? (
-                  <Command>{cli.releaseRollback(app, { org, project, environment }, placement.placementRef)}</Command>
-                ) : null}
-              </TableCell>
-            </TableRow>
-          ))}
+          {placements.map((placement) => {
+            const target = rollbackTarget(placement);
+            return (
+              <TableRow key={placement.placementRef}>
+                <TableCell><PlacementRef uid={placement.placementRef} /></TableCell>
+                <TableCell><Ident value={placement.activeRevision} /></TableCell>
+                <TableCell><Ident value={placement.lastHealthyRevision} /></TableCell>
+                <TableCell>
+                  <Ident value={target?.revision} />
+                  {advice === "review" && target && isUuid(app) && isUuid(org) && isUuid(project) && isUuid(environment) ? (
+                    <Command>{cli.releaseRollback(app, { org, project, environment }, target)}</Command>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            );
+          })}
         </DataTable>
       ) : null}
     </>

@@ -102,7 +102,7 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
       {never ? (
         <NextStep command={cli.appDeployHelp()}>{t("appDetail.nextFirstDeploy")}</NextStep>
       ) : release && candidates.length > 0 ? (
-        <NextStep command={candidates.length === 1 ? cli.releaseRollback(params.app, routeScope(params), candidates[0]) : undefined}>
+        <NextStep command={candidates.length === 1 && candidates[0] ? cli.releaseRollback(params.app, routeScope(params), candidates[0]) : undefined}>
           {t("appDetail.nextRollback", { count: formatNumber(candidates.length) })}{" "}
           <TextLink to={{ name: "release", params: { ...params, release: release.metadata.uid } }}>{t("appDetail.openRelease")}</TextLink>
         </NextStep>

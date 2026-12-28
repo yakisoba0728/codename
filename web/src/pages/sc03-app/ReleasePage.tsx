@@ -19,12 +19,12 @@ import { Section, SectionBody, SectionNote } from "@/components/Section";
 import { TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
-import { Code, Dash, YesNo } from "@/components/Values";
+import { Dash, YesNo } from "@/components/Values";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli, routeScope } from "@/lib/cli";
+import { cli, rollbackTarget, routeScope, type RollbackTarget } from "@/lib/cli";
 import { loadReleaseDetail, placementNames, rollbackCandidates, type ReleaseDetail } from "./app";
 import { RevisionRef } from "./parts";
 
@@ -141,6 +141,7 @@ function PlacementsSection({ detail }: { detail: ReleaseDetail }) {
             { label: t("release.colNote") },
             { label: t("release.colActive") },
             { label: t("release.colHealthy") },
+            { label: t("release.colRollback") },
           ]}
         >
           {states.map((state) => {
@@ -162,6 +163,9 @@ function PlacementsSection({ detail }: { detail: ReleaseDetail }) {
                 </TableCell>
                 <TableCell>
                   <RevisionRef uid={state.lastHealthyRevision} names={detail.revisionNames} />
+                </TableCell>
+                <TableCell>
+                  <RevisionRef uid={rollbackTarget(state)?.revision} names={detail.revisionNames} />
                 </TableCell>
               </TableRow>
             );
@@ -258,7 +262,7 @@ function TargetsSection({ detail, params }: { detail: ReleaseDetail; params: Rel
   );
 }
 
-function RollbackSection({ candidates, params }: { candidates: readonly string[]; params: ReleaseParams }) {
+function RollbackSection({ candidates, params }: { candidates: readonly RollbackTarget[]; params: ReleaseParams }) {
   const { t, formatNumber } = useI18n();
   return (
     <Section icon={RotateCcw} title={t("release.rollbackTitle")} description={t("release.rollbackHint")}>
@@ -274,8 +278,8 @@ function RollbackSection({ candidates, params }: { candidates: readonly string[]
         <ol className="flex min-w-0 flex-col gap-4 text-sm">
           <li className="flex min-w-0 flex-col items-start gap-2">
             {t("release.rollbackStep1")}
-            {candidates.map((placement) => (
-              <Command key={placement}>{cli.releaseRollback(params.app, routeScope(params), placement)}</Command>
+            {candidates.map((target) => (
+              <Command key={target.placement}>{cli.releaseRollback(params.app, routeScope(params), target)}</Command>
             ))}
             <span className="text-xs text-muted-foreground">{t("release.rollbackPlaceholder")}</span>
           </li>
@@ -288,20 +292,8 @@ function RollbackSection({ candidates, params }: { candidates: readonly string[]
       <Facts
         className="sm:grid-cols-2 lg:grid-cols-2"
         items={[
-          [
-            t("release.rollbackImpact"),
-            <span key="impact" className="flex flex-col gap-0.5">
-              <Code>rolling</Code>
-              <span className="text-xs font-normal text-muted-foreground">{t("release.rollbackImpactText")}</span>
-            </span>,
-          ],
-          [
-            t("release.rollbackRisk"),
-            <span key="risk" className="flex flex-col gap-0.5">
-              <Code>safe</Code>
-              <span className="text-xs font-normal text-muted-foreground">{t("release.rollbackRiskText")}</span>
-            </span>,
-          ],
+          [t("release.rollbackImpact"), t("release.rollbackImpactText")],
+          [t("release.rollbackRisk"), t("release.rollbackRiskText")],
         ]}
       />
       <SectionNote>{t("release.rollbackData")}</SectionNote>

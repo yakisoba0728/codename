@@ -48,11 +48,10 @@ describe("SC-03 release", () => {
     expect(text).toContain("활성과 마지막 정상이 다름");
     expect(text).toContain("Shift");
     expect(text).toContain("받는 중");
-    expect(text).toContain(`codename release rollback ${APP_ID} --previous --placement-id ${PLACEMENT_API} --dry-run --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID}`);
+    expect(text).toContain(`codename release rollback ${APP_ID} --placement-id ${PLACEMENT_API} --revision-id ${REV_OLD} --dry-run --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID}`);
     expect(text).not.toContain("rollback.json");
     expect(text).toContain(`codename plan apply <plan-id> --if-match '"<digest>"'`);
-    expect(text).toContain("rolling");
-    expect(text).toContain("safe");
+    expect(text).toContain("위험 등급과 승인 요건");
     expect(text).toContain("롤백 후보입니다");
     const hrefs = [...p.container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toContain(`#/orgs/${ORG_ID}/servers/${SERVER_ID}`);

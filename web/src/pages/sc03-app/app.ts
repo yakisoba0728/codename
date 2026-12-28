@@ -1,6 +1,7 @@
 // Data loading and pure helpers for SC-03 (app detail and release). Keeping the
 // arithmetic here makes it testable without rendering.
 import type { ApiClient } from "../../api/client";
+import { rollbackTarget, type RollbackTarget } from "../../lib/cli";
 import { collectPages, type Collected } from "../../api/paging";
 import { isAbortError } from "../../api/errors";
 import { loadGroupNames, loadServerNames, loadTargets, type Names } from "../../api/names";
@@ -279,9 +280,7 @@ export function envSummary(env: Record<string, string | { secretRef: string }> |
   return { values: values.sort(), secrets: secrets.sort() };
 }
 
-/** The placements whose last healthy revision differs from the active one: the rollback candidates. */
-export function rollbackCandidates(release: Release): string[] {
-  return (release.status.placements ?? [])
-    .filter((p) => p.lastHealthyRevision !== undefined && p.lastHealthyRevision !== p.activeRevision)
-    .map((p) => p.placementRef);
+/** Bind a plan to the exact revision shown when the operator copies the command. */
+export function rollbackCandidates(release: Release): RollbackTarget[] {
+  return (release.status.placements ?? []).map(rollbackTarget).filter((target) => target !== undefined);
 }
