@@ -61,6 +61,11 @@ func (t *TargetState) BackfillRetained(events []SlotEvent, routes []RouteEvent) 
 	}
 	open := map[instance][]work.ID{}
 	for _, event := range events {
+		// An unreadable completion could be a competing start or the
+		// retirement of an otherwise unique start on this slot.
+		if event.Revision == (work.ID{}) {
+			return false
+		}
 		key := instance{event.Revision, event.Ordinal}
 		switch {
 		case event.Retire:
