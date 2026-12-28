@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -51,22 +49,34 @@ func (s *session) resolveNames(ctx context.Context, api client.ClientInterface, 
 	return nil
 }
 
-func (ref namedReference) list(ctx context.Context, api client.ClientInterface, ids []client.UID, token *string, lang string) (*http.Response, error) {
+func (ref namedReference) list(ctx context.Context, api client.ClientInterface, ids []client.UID, token *string, lang string) (reply, error) {
 	switch ref.kind {
 	case "app":
-		return api.ListApp(ctx, ids[0], ids[1], ids[2], &client.ListAppParams{
+		response, err := api.ListApp(ctx, ids[0], ids[1], ids[2], &client.ListAppParams{
 			PageSize: new(100), PageToken: token, AcceptLanguage: &lang,
 		})
+		if err != nil {
+			return reply{}, err
+		}
+		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 	case "group":
-		return api.ListPlacementGroup(ctx, ids[0], &client.ListPlacementGroupParams{
+		response, err := api.ListPlacementGroup(ctx, ids[0], &client.ListPlacementGroupParams{
 			PageSize: new(100), PageToken: token, AcceptLanguage: &lang,
 		})
+		if err != nil {
+			return reply{}, err
+		}
+		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 	case "registry":
-		return api.ListRegistry(ctx, ids[0], &client.ListRegistryParams{
+		response, err := api.ListRegistry(ctx, ids[0], &client.ListRegistryParams{
 			PageSize: new(100), PageToken: token, AcceptLanguage: &lang,
 		})
+		if err != nil {
+			return reply{}, err
+		}
+		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 	default:
-		return nil, issue(errcode.CLI001, "arguments", "")
+		return reply{}, issue(errcode.CLI001, "arguments", "")
 	}
 }
 
@@ -75,8 +85,11 @@ func (ref namedReference) list(ctx context.Context, api client.ClientInterface, 
 type namedResource struct {
 	Kind     string `json:"kind"`
 	Metadata struct {
-		Uid, Org, Project, Environment client.UID
-		Name                           string
+		Uid         client.UID `json:"uid"`
+		Org         client.UID `json:"org"`
+		Project     client.UID `json:"project"`
+		Environment client.UID `json:"environment"`
+		Name        string     `json:"name"`
 	} `json:"metadata"`
 	Uid  client.UID `json:"uid"`
 	Name string     `json:"name"`
@@ -96,6 +109,28 @@ func (r namedResource) identity(kind string, ids []client.UID) (string, client.U
 	}
 }
 
+type namedPage struct {
+	Items []namedResource `json:"items"`
+	Next  *string         `json:"nextPageToken"`
+}
+
+func (ref namedReference) match(items []namedResource, ids []client.UID, found client.UID) (client.UID, error) {
+	for _, item := range items {
+		name, id, ok := item.identity(ref.kind, ids)
+		if !ok || !nonzeroID(id) || name == "" {
+			return client.UID{}, issue(errcode.PLATFORM001, "response", "")
+		}
+		if name != ref.name {
+			continue
+		}
+		if nonzeroID(found) {
+			return client.UID{}, issue(errcode.CLI001, "ref.ambiguous", "--"+ref.kind+"-id")
+		}
+		found = id
+	}
+	return found, nil
+}
+
 // Finish scanning even after a match. A duplicate, malformed page or repeated
 // cursor must never turn an ambiguous lookup into a change.
 func (ref namedReference) resolve(ctx context.Context, api client.ClientInterface, ids []client.UID, lang string, guard protector) error {
@@ -107,31 +142,16 @@ func (ref namedReference) resolve(ctx context.Context, api client.ClientInterfac
 		if err != nil {
 			return executionError(err)
 		}
-		data, err := readJSON(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+		page, err := reviewedResource[namedPage](response, guard)
 		if err != nil {
 			return err
 		}
-		var page struct {
-			Items []namedResource `json:"items"`
-			Next  *string         `json:"nextPageToken"`
-		}
-		err = json.Unmarshal(data, &page)
-		clear(data)
-		if err != nil || page.Items == nil {
+		if page.Items == nil {
 			return issue(errcode.PLATFORM001, "response", "")
 		}
-		for _, item := range page.Items {
-			name, id, ok := item.identity(ref.kind, ids)
-			if !ok || !nonzeroID(id) || name == "" {
-				return issue(errcode.PLATFORM001, "response", "")
-			}
-			if name != ref.name {
-				continue
-			}
-			if nonzeroID(found) {
-				return issue(errcode.CLI001, "ref.ambiguous", "--"+ref.kind+"-id")
-			}
-			found = id
+		found, err = ref.match(page.Items, ids, found)
+		if err != nil {
+			return err
 		}
 		if page.Next == nil {
 			break

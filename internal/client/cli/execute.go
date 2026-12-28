@@ -371,28 +371,36 @@ func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes 
 	if op.ID == "approveEnrollment" && reviewedEnrollment(cmd) {
 		return enrollmentRequest(cmd, input)
 	}
+	if err := fillRequest(cmd, op, &input, params); err != nil {
+		clear(input.body)
+		return request{}, err
+	}
+	input.params, err = json.Marshal(params)
+	return input, err
+}
+
+func fillRequest(cmd *cobra.Command, op operation, input *request, params map[string]any) error {
 	if op.ID == "listAudit" {
+		var err error
 		input.auditAction, err = auditActionFilter(params)
 		if err != nil {
-			return request{}, err
+			return err
 		}
 	}
-	if err := setRequestHeaders(cmd, op, &input, params); err != nil {
-		return request{}, err
+	if err := setRequestHeaders(cmd, op, input, params); err != nil {
+		return err
 	}
 	if op.ID == "logout" && !cmd.Flags().Changed("from-stdin") {
 		input.body = []byte("{}")
 	} else if op.body || sessionCommand(op.ID) {
-		if err := readOperationBody(cmd, op, &input); err != nil {
-			clear(input.body)
-			return request{}, err
+		if err := readOperationBody(cmd, op, input); err != nil {
+			return err
 		}
 	}
 	if len(input.names) != 0 && cmd.Flags().Changed("idempotency-key") {
-		return request{}, issue(errcode.CLI001, "ref.retry", "--"+input.names[0].kind+"-id")
+		return issue(errcode.CLI001, "ref.retry", "--"+input.names[0].kind+"-id")
 	}
-	input.params, err = json.Marshal(params)
-	return input, err
+	return nil
 }
 
 func setRequestHeaders(cmd *cobra.Command, op operation, input *request, params map[string]any) error {
@@ -449,16 +457,7 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 		return err
 	}
 	if op.ID == "releaseAgentQuarantine" && cmd.Flags().Changed("incident-id") {
-		if cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin") {
-			return issue(errcode.CLI001, "arguments", "")
-		}
-		incident, _ := cmd.Flags().GetString("incident-id")
-		id, err := requiredID(incident, "--incident-id")
-		if err != nil {
-			return err
-		}
-		input.body, err = json.Marshal(client.AgentQuarantineReleaseInput{IncidentId: id})
-		return err
+		return quarantineRequest(cmd, input)
 	}
 	if emptyHumanBody(op.ID) && !cmd.Flags().Changed("request-file") && !cmd.Flags().Changed("from-stdin") {
 		input.body = []byte("{}")
@@ -477,6 +476,19 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 		return serverNetworkInput(cmd, op, input)
 	}
 	return nil
+}
+
+func quarantineRequest(cmd *cobra.Command, input *request) error {
+	if cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin") {
+		return issue(errcode.CLI001, "arguments", "")
+	}
+	incident, _ := cmd.Flags().GetString("incident-id")
+	id, err := requiredID(incident, "--incident-id")
+	if err != nil {
+		return err
+	}
+	input.body, err = json.Marshal(client.AgentQuarantineReleaseInput{IncidentId: id})
+	return err
 }
 
 func serverNetworkInput(cmd *cobra.Command, op operation, input *request) error {
@@ -503,23 +515,31 @@ func serverNetworkInput(cmd *cobra.Command, op operation, input *request) error 
 	return nil
 }
 
+func applicationPathName(cmd *cobra.Command, args []string) (string, error) {
+	appName, _ := cmd.Flags().GetString("app-name")
+	explicit := cmd.Flags().Changed("app-name")
+	if explicit && (len(args) != 0 || !resourceName.MatchString(appName)) {
+		return "", invalidOption("app-name")
+	}
+	if !explicit && len(args) == 1 && validate.UUID(args[0]) != nil && resourceName.MatchString(args[0]) {
+		appName = args[0]
+	}
+	if appName != "" && cmd.Flags().Changed("app-id") {
+		return "", issue(errcode.CLI001, "app.name-conflict", "--app-id")
+	}
+	return appName, nil
+}
+
 func pathInputs(cmd *cobra.Command, args, paths []string, scopes map[string]string) (request, error) {
 	input := request{ids: make([]client.UID, len(paths))}
 	for i, name := range paths {
 		value, _ := cmd.Flags().GetString(name)
 		if name == "app-id" && cmd.Flags().Lookup("app-name") != nil {
-			appName, _ := cmd.Flags().GetString("app-name")
-			explicit := cmd.Flags().Changed("app-name")
-			if explicit && (len(args) != 0 || !resourceName.MatchString(appName)) {
-				return request{}, invalidOption("app-name")
-			}
-			if !explicit && len(args) == 1 && validate.UUID(args[0]) != nil && resourceName.MatchString(args[0]) {
-				appName = args[0]
+			appName, err := applicationPathName(cmd, args)
+			if err != nil {
+				return request{}, err
 			}
 			if appName != "" {
-				if cmd.Flags().Changed("app-id") {
-					return request{}, issue(errcode.CLI001, "app.name-conflict", "--app-id")
-				}
 				input.names = append(input.names, namedReference{"app", appName, &input.ids[i]})
 				continue
 			}
@@ -631,6 +651,11 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 		}
 		return s.completePlan(ctx, cmd, api, link, data, input, guard)
 	}
+	return s.showResult(cmd, op, link, input, data, guard)
+}
+
+func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, input request, data []byte, guard protector) error {
+	var err error
 	if op.ID == "getChangePlan" {
 		return s.showPlan(data, guard, link, &input.ids[0])
 	}

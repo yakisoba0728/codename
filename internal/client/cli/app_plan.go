@@ -100,41 +100,68 @@ func (s *session) resolveAppPlan(ctx context.Context, api client.ClientInterface
 }
 
 func (f *planForm) applicationInput(input *request, id string, gen int64) (*appPlanInput, error) {
-	plan := &appPlanInput{generation: gen}
-	placement, err := f.optionalUID("placement-id")
+	placement, err := f.placement()
 	if err != nil {
 		return nil, err
 	}
-	if f.Changed("placement-ref") {
-		if placement != nil {
-			return nil, issue(errcode.CLI001, "arguments", "")
-		}
-		placement, err = f.optionalUID("placement-ref")
+	switch id {
+	case "planAppDeploy", "planArtifactSubmit":
+		return f.sourceInput(input, id, gen, placement)
+	case "planAppRestart":
+		return f.restartInput(gen, placement)
+	case "planAppScale", "planReleaseRollback":
+		return f.placementInput(id, gen, placement)
+	default:
+		return nil, issue(errcode.CLI001, "arguments", "")
+	}
+}
+
+func (f *planForm) placement() (*client.UID, error) {
+	if !f.Changed("placement-ref") {
+		return f.optionalUID("placement-id")
+	}
+	if f.Changed("placement-id") {
+		return nil, issue(errcode.CLI001, "arguments", "")
+	}
+	return f.optionalUID("placement-ref")
+}
+
+func (f *planForm) restartInput(gen int64, placement *client.UID) (*appPlanInput, error) {
+	plan := &appPlanInput{generation: gen}
+	all, _ := f.GetBool("all")
+	var service *string
+	if f.Changed("service") {
+		value, err := f.name("service")
 		if err != nil {
 			return nil, err
 		}
+		service = &value
 	}
-	if id == "planAppDeploy" || id == "planArtifactSubmit" {
-		return f.sourceInput(input, id, gen, placement)
+	if all == (service != nil || placement != nil) {
+		return nil, issue(errcode.CLI001, "arguments", "")
 	}
-	if id == "planAppRestart" {
-		all, _ := f.GetBool("all")
-		var service *string
-		if f.Changed("service") {
-			value, err := f.name("service")
-			if err != nil {
-				return nil, err
-			}
-			service = &value
-		}
-		if all == (service != nil || placement != nil) {
-			return nil, issue(errcode.CLI001, "arguments", "")
-		}
-		plan.build = func(g int64, _ *client.Application) (any, error) {
-			return client.RestartPlan{BaseGeneration: g, PlacementRef: placement, Service: service}, nil
-		}
-		return plan, nil
+	plan.build = func(g int64, _ *client.Application) (any, error) {
+		return client.RestartPlan{BaseGeneration: g, PlacementRef: placement, Service: service}, nil
 	}
+	return plan, nil
+}
+
+func resolvePlacement(placement *client.UID, app *client.Application) (client.UID, error) {
+	target := placement
+	if target == nil {
+		if app == nil || app.Status == nil || app.Status.Placements == nil || len(*app.Status.Placements) != 1 {
+			return client.UID{}, issue(errcode.CLI001, "required", "--placement-id")
+		}
+		target = &(*app.Status.Placements)[0].PlacementRef
+		if *target == (client.UID{}) {
+			return client.UID{}, issue(errcode.PLATFORM001, "response", "")
+		}
+	}
+	return *target, nil
+}
+
+func (f *planForm) placementInput(id string, gen int64, placement *client.UID) (*appPlanInput, error) {
+	plan := &appPlanInput{generation: gen}
 	if placement == nil && gen != 0 {
 		return nil, issue(errcode.CLI001, "required", "--placement-id")
 	}
@@ -154,20 +181,14 @@ func (f *planForm) applicationInput(input *request, id string, gen int64) (*appP
 		}
 	}
 	plan.build = func(g int64, app *client.Application) (any, error) {
-		target := placement
-		if target == nil {
-			if app == nil || app.Status == nil || app.Status.Placements == nil || len(*app.Status.Placements) != 1 {
-				return nil, issue(errcode.CLI001, "required", "--placement-id")
-			}
-			target = &(*app.Status.Placements)[0].PlacementRef
-			if *target == (client.UID{}) {
-				return nil, issue(errcode.PLATFORM001, "response", "")
-			}
+		target, err := resolvePlacement(placement, app)
+		if err != nil {
+			return nil, err
 		}
 		if id == "planAppScale" {
-			return client.ScalePlan{BaseGeneration: g, PlacementRef: *target, Replicas: replicas}, nil
+			return client.ScalePlan{BaseGeneration: g, PlacementRef: target, Replicas: replicas}, nil
 		}
-		return client.RollbackPlan{BaseGeneration: g, PlacementRef: *target, RevisionRef: revision}, nil
+		return client.RollbackPlan{BaseGeneration: g, PlacementRef: target, RevisionRef: revision}, nil
 	}
 	return plan, nil
 }
@@ -193,23 +214,32 @@ func (f *planForm) sourceInput(input *request, id string, gen int64, placement *
 			return nil, err
 		}
 	}
-	plan := &appPlanInput{generation: gen}
 	if id == "planArtifactSubmit" {
-		if registry == nil {
-			return nil, issue(errcode.CLI001, "required", "--registry-id")
-		}
-		if digest == "" {
-			return nil, issue(errcode.CLI001, "required", "--digest")
-		}
-		plan.build = func(g int64, _ *client.Application) (any, error) {
-			value := client.ArtifactPlan{BaseGeneration: g, RegistryRef: *registry, Digest: digest}
-			if sha != "" {
-				value.SourceSha = &sha
-			}
-			return value, nil
-		}
-		return plan, nil
+		return artifactInput(gen, registry, digest, sha)
 	}
+	return f.deployInput(gen, placement, registry, digest, sha)
+}
+
+func artifactInput(gen int64, registry *client.UID, digest, sha string) (*appPlanInput, error) {
+	plan := &appPlanInput{generation: gen}
+	if registry == nil {
+		return nil, issue(errcode.CLI001, "required", "--registry-id")
+	}
+	if digest == "" {
+		return nil, issue(errcode.CLI001, "required", "--digest")
+	}
+	plan.build = func(g int64, _ *client.Application) (any, error) {
+		value := client.ArtifactPlan{BaseGeneration: g, RegistryRef: *registry, Digest: digest}
+		if sha != "" {
+			value.SourceSha = &sha
+		}
+		return value, nil
+	}
+	return plan, nil
+}
+
+func (f *planForm) deployInput(gen int64, placement, registry *client.UID, digest, sha string) (*appPlanInput, error) {
+	plan := &appPlanInput{generation: gen}
 	pool, err := f.optionalUID("build-pool-id")
 	if err != nil {
 		return nil, err

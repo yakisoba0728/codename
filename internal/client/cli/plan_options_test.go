@@ -38,49 +38,7 @@ func (f *formAPI) Do(r *http.Request) (*http.Response, error) {
 	switch r.Method {
 	case "GET":
 		f.reads++
-		if r.URL.Path == "/api/v1/organizations/"+formOrg+"/placement-groups" {
-			status = http.StatusOK
-			org := formOrg
-			if f.wrongScope {
-				org = formEnv
-			}
-			item := fmt.Sprintf(`{"kind":"PlacementGroup","metadata":{"name":"primary","org":"%s","uid":"%s"}}`, org, formGroup)
-			if f.multiple && r.URL.Query().Get("pageToken") == "" {
-				data = `{"items":[` + item + `],"nextPageToken":"next"}`
-			} else {
-				data = `{"items":[` + item + `]}`
-			}
-			break
-		}
-		if r.URL.Path == "/api/v1/organizations/"+formOrg+"/registries" {
-			status = http.StatusOK
-			data = `{"items":[{"name":"images","uid":"` + formGroup + `"}]}`
-			break
-		}
-		if strings.HasSuffix(r.URL.Path, "/applications") {
-			status = http.StatusOK
-			switch r.URL.Query().Get("pageToken") {
-			case "":
-				data = `{"items":[],"nextPageToken":"page2"}`
-			case "page2":
-				data = fmt.Sprintf(`{"items":[{"kind":"Application","metadata":{"name":"hello","org":"%s","project":"%s","environment":"%s","uid":"%s","generation":7}}]}`, formOrg, formProject, formEnv, formApp)
-			default:
-				f.t.Fatal("wrong continuation cursor")
-			}
-			break
-		}
-		if r.URL.Path != "/api/v1/organizations/"+formOrg+"/projects/"+formProject+"/environments/"+formEnv+"/applications/"+formApp {
-			f.t.Fatal(r.URL.Path)
-		}
-		env, extra := formEnv, ""
-		if f.wrongScope {
-			env = formGroup
-		}
-		if f.multiple {
-			extra = `,{"name":"other","placementRef":"` + formGroup + `"}`
-		}
-		status = http.StatusOK
-		data = fmt.Sprintf(`{"kind":"Application","metadata":{"org":"%s","project":"%s","environment":"%s","uid":"%s","generation":7},"status":{"placements":[{"name":"default","placementRef":"%s"}%s]}}`, formOrg, formProject, env, formApp, formTarget, extra)
+		data, status = f.read(r), http.StatusOK
 	case "POST":
 		if f.body != nil || r.Header.Get("Idempotency-Key") == "" || strings.HasSuffix(r.URL.Path, "/apply") {
 			f.t.Fatalf("unexpected additional or unkeyed request %s", r.URL.Path)
@@ -193,4 +151,49 @@ func TestPlanOptionsRejectAmbiguousTargets(t *testing.T) {
 			t.Fatal("submitted rollback for an ambiguous or wrong target")
 		}
 	}
+}
+
+func (f *formAPI) read(r *http.Request) string {
+	f.t.Helper()
+	var data string
+	if r.URL.Path == "/api/v1/organizations/"+formOrg+"/placement-groups" {
+		org := formOrg
+		if f.wrongScope {
+			org = formEnv
+		}
+		item := fmt.Sprintf(`{"kind":"PlacementGroup","metadata":{"name":"primary","org":"%s","uid":"%s"}}`, org, formGroup)
+		if f.multiple && r.URL.Query().Get("pageToken") == "" {
+			data = `{"items":[` + item + `],"nextPageToken":"next"}`
+		} else {
+			data = `{"items":[` + item + `]}`
+		}
+		return data
+	}
+	if r.URL.Path == "/api/v1/organizations/"+formOrg+"/registries" {
+		data = `{"items":[{"name":"images","uid":"` + formGroup + `"}]}`
+		return data
+	}
+	if strings.HasSuffix(r.URL.Path, "/applications") {
+		switch r.URL.Query().Get("pageToken") {
+		case "":
+			data = `{"items":[],"nextPageToken":"page2"}`
+		case "page2":
+			data = fmt.Sprintf(`{"items":[{"kind":"Application","metadata":{"name":"hello","org":"%s","project":"%s","environment":"%s","uid":"%s","generation":7}}]}`, formOrg, formProject, formEnv, formApp)
+		default:
+			f.t.Fatal("wrong continuation cursor")
+		}
+		return data
+	}
+	if r.URL.Path != "/api/v1/organizations/"+formOrg+"/projects/"+formProject+"/environments/"+formEnv+"/applications/"+formApp {
+		f.t.Fatal(r.URL.Path)
+	}
+	env, extra := formEnv, ""
+	if f.wrongScope {
+		env = formGroup
+	}
+	if f.multiple {
+		extra = `,{"name":"other","placementRef":"` + formGroup + `"}`
+	}
+	data = fmt.Sprintf(`{"kind":"Application","metadata":{"org":"%s","project":"%s","environment":"%s","uid":"%s","generation":7},"status":{"placements":[{"name":"default","placementRef":"%s"}%s]}}`, formOrg, formProject, env, formApp, formTarget, extra)
+	return data
 }

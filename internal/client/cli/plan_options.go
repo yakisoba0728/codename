@@ -98,50 +98,13 @@ func (s *session) addAppCreate(ctx context.Context, root *cobra.Command, group [
 		s.addOperationFlags(cmd, noFile)
 		f := &planForm{FlagSet: pflag.NewFlagSet("create", pflag.ContinueOnError)}
 		f.String("name", "", s.message("New application name", "새 앱 이름"))
-		image := f.String("image", "", s.message("Registry host and repository, with an optional tag or digest", "레지스트리 호스트와 저장소, 선택 태그 또는 다이제스트"))
+		f.String("image", "", s.message("Registry host and repository, with an optional tag or digest", "레지스트리 호스트와 저장소, 선택 태그 또는 다이제스트"))
 		f.String("group-id", "", s.message("Placement group ID", "배치 그룹 ID"))
 		f.String("group-name", "", s.message("Exact placement group name", "배치 그룹 이름과 정확히 일치"))
-		port := f.Int("port", 8080, s.message("HTTP port inside the container", "컨테이너 내부 HTTP 포트"))
-		replicas := f.Int("replicas", 1, s.message("Initial replicas", "초기 복제 수"))
-		health := f.String("health-path", "", s.message("HTTP readiness path such as /health", "준비 상태 확인 경로 (예 /health)"))
-		f.read = func(input *request) error {
-			name, err := f.name("name")
-			if err != nil {
-				return err
-			}
-			if _, err := validate.RegistryImage(*image); err != nil {
-				return invalidOption("image")
-			}
-			if *port < 1 || *port > 65535 {
-				return invalidOption("port")
-			}
-			if *replicas < 1 || *replicas > 100 {
-				return invalidOption("replicas")
-			}
-			web := client.ApplicationService{Type: "web", Availability: "replicated", Ports: &[]client.ServicePort{{Name: "http", Port: *port, Protocol: "http"}}}
-			if f.Changed("health-path") {
-				if !strings.HasPrefix(*health, "/") || strings.ContainsAny(*health, "\r\n\x00") || len(*health) > 1024 {
-					return invalidOption("health-path")
-				}
-				web.Probes = &client.ServiceProbes{Readiness: &client.Probe{HttpGet: &client.ProbeHTTP{Path: *health}, Interval: 10, Timeout: 3}}
-			}
-			app := client.ApplicationDeclaration{ApiVersion: "codename.example/v1alpha1", Kind: "Application",
-				Metadata: client.InputMetadata{Name: name}, Spec: client.ApplicationSpec{
-					Source: &client.AppSource{Image: image}, Services: map[string]client.ApplicationService{"web": web},
-					Placements: []client.Placement{{Name: "default", Service: "web", Replicas: *replicas}},
-				}}
-			if err := f.reference(input, "group", &app.Spec.Placements[0].GroupRef); err != nil {
-				return err
-			}
-			input.prepare = func() (any, error) {
-				var document client.Declaration
-				if err := document.FromApplicationDeclaration(app); err != nil {
-					return nil, usageIssue(cmd)
-				}
-				return client.SpecPlan{Documents: []client.Declaration{document}, BaseGenerations: map[string]int{"Application/" + name: 0}}, nil
-			}
-			return nil
-		}
+		f.Int("port", 8080, s.message("HTTP port inside the container", "컨테이너 내부 HTTP 포트"))
+		f.Int("replicas", 1, s.message("Initial replicas", "초기 복제 수"))
+		f.String("health-path", "", s.message("HTTP readiness path such as /health", "준비 상태 확인 경로 (예 /health)"))
+		f.read = func(input *request) error { return f.readApplication(cmd, input) }
 		cmd.Flags().AddFlagSet(f.FlagSet)
 		op.form = f
 		cmd.Args = func(cmd *cobra.Command, args []string) error {
@@ -157,4 +120,47 @@ func (s *session) addAppCreate(ctx context.Context, root *cobra.Command, group [
 		cmd.RunE = func(cmd *cobra.Command, _ []string) error { return s.execute(ctx, cmd, nil, op) }
 		return
 	}
+}
+
+func (f *planForm) readApplication(cmd *cobra.Command, input *request) error {
+	image, _ := f.GetString("image")
+	port, _ := f.GetInt("port")
+	replicas, _ := f.GetInt("replicas")
+	health, _ := f.GetString("health-path")
+	name, err := f.name("name")
+	if err != nil {
+		return err
+	}
+	if _, err := validate.RegistryImage(image); err != nil {
+		return invalidOption("image")
+	}
+	if port < 1 || port > 65535 {
+		return invalidOption("port")
+	}
+	if replicas < 1 || replicas > 100 {
+		return invalidOption("replicas")
+	}
+	web := client.ApplicationService{Type: "web", Availability: "replicated", Ports: &[]client.ServicePort{{Name: "http", Port: port, Protocol: "http"}}}
+	if f.Changed("health-path") {
+		if !strings.HasPrefix(health, "/") || strings.ContainsAny(health, "\r\n\x00") || len(health) > 1024 {
+			return invalidOption("health-path")
+		}
+		web.Probes = &client.ServiceProbes{Readiness: &client.Probe{HttpGet: &client.ProbeHTTP{Path: health}, Interval: 10, Timeout: 3}}
+	}
+	app := client.ApplicationDeclaration{ApiVersion: "codename.example/v1alpha1", Kind: "Application",
+		Metadata: client.InputMetadata{Name: name}, Spec: client.ApplicationSpec{
+			Source: &client.AppSource{Image: &image}, Services: map[string]client.ApplicationService{"web": web},
+			Placements: []client.Placement{{Name: "default", Service: "web", Replicas: replicas}},
+		}}
+	if err := f.reference(input, "group", &app.Spec.Placements[0].GroupRef); err != nil {
+		return err
+	}
+	input.prepare = func() (any, error) {
+		var document client.Declaration
+		if err := document.FromApplicationDeclaration(app); err != nil {
+			return nil, usageIssue(cmd)
+		}
+		return client.SpecPlan{Documents: []client.Declaration{document}, BaseGenerations: map[string]int{"Application/" + name: 0}}, nil
+	}
+	return nil
 }
