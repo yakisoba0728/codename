@@ -3549,6 +3549,8 @@ export interface components {
             placementRef: components["schemas"]["UID"];
             activeRevision?: components["schemas"]["UID"];
             lastHealthyRevision?: components["schemas"]["UID"];
+            /** @description 현재 배치에서 직전 정상 버전으로 복귀할 때 검토할 리비전. 계획 생성 시 다시 확인한다. */
+            rollbackRevision?: components["schemas"]["UID"];
         };
         ReleaseSpec: {
             revisionRef: components["schemas"]["UID"];

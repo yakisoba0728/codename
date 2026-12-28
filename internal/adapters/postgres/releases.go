@@ -103,6 +103,7 @@ func readReleaseProgress(ctx context.Context, queries *sqlgen.Queries, org, id p
 	for _, row := range placements {
 		record.Placements = append(record.Placements, ports.ReleasePlacementRecord{
 			ID: row.PlacementID.Bytes, Active: row.ActiveRevisionID.Bytes, LastHealthy: row.LastHealthyRevisionID.Bytes,
+			Rollback: rollbackCandidate(row.ActiveRevisionID, row.LastHealthyRevisionID, row.PreviousRevision).Bytes,
 		})
 	}
 	targets, err := queries.ReadReleaseTargets(ctx, sqlgen.ReadReleaseTargetsParams{OrgID: org, ReleaseID: id})

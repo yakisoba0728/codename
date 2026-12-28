@@ -4630,6 +4630,9 @@ type ReleasePlacementState struct {
 	ActiveRevision      *UID `json:"activeRevision,omitempty"`
 	LastHealthyRevision *UID `json:"lastHealthyRevision,omitempty"`
 	PlacementRef        UID  `json:"placementRef"`
+
+	// RollbackRevision 현재 배치에서 직전 정상 버전으로 복귀할 때 검토할 리비전. 계획 생성 시 다시 확인한다.
+	RollbackRevision *UID `json:"rollbackRevision,omitempty"`
 }
 
 // ReleaseSpec defines model for ReleaseSpec.

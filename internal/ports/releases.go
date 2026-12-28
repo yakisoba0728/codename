@@ -65,6 +65,7 @@ type ReleasePlacementRecord struct {
 	ID          ID
 	Active      ID
 	LastHealthy ID
+	Rollback    ID
 }
 
 type ReleaseTargetRecord struct {
