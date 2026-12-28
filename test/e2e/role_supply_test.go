@@ -70,7 +70,9 @@ func (s *fullStack) logOperationProgress(t *testing.T, id server.UID) {
 	err := s.admin.QueryRow(t.Context(), `SELECT
  (SELECT coalesce(jsonb_agg(jsonb_build_object('state',state,'attempt',attempt,'errors',errors))::text,'[]')
   FROM codename_queue.river_job WHERE args->>'operation_id'=$1),
- (SELECT coalesce(jsonb_agg(jsonb_build_object('step',w.step_no,'action',i.authorized_action,'phase',w.phase,'result',w.result_code))::text,'[]')
+ (SELECT coalesce(jsonb_agg(jsonb_build_object('step',w.step_no,'action',i.authorized_action,'phase',w.phase,
+    'result',w.result_code,'at',w.committed_at,'attempt',w.attempt)
+    ORDER BY w.step_no,w.sequence_no,w.report_counter)::text,'[]')
   FROM codename.work_receipts w JOIN codename.step_signing_intents i USING (org_id,operation_id,step_no,sequence_no)
   WHERE w.org_id=$2 AND w.operation_id=$1::text::uuid)`, id.String(), s.org).Scan(&jobs, &receipts)
 	if err != nil {
