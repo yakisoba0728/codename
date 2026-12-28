@@ -34,6 +34,7 @@ English: [docs/en/README.md](docs/en/README.md) — English edition of the core 
 
 ## 개발
 
+- [출시 개발 계획](docs/release-plan.md) · [v0.1 공개 알파 판정표](docs/alpha-acceptance.md). 설치와 서명부터 정식 출시까지 남은 작업과 검증 기준을 정리했다.
 - 검사와 시험 실행: [`docs/ci.md`](docs/ci.md). PR 검사 전체는 `make check`다.
 - 현재 상태와 설계 기준: [`docs/design/README.md`](docs/design/README.md), 구현 청사진 [`docs/design/12-impl-blueprint.md`](docs/design/12-impl-blueprint.md).
 - 웹 UI의 세션·서빙 규칙: [`docs/design/rulings/web-ui-v02.md`](docs/design/rulings/web-ui-v02.md).
