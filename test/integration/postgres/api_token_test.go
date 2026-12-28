@@ -31,8 +31,11 @@ func (f *apiFixture) issuePAT(t *testing.T, admin *pgx.Conn, installation work.I
 	}, 200, &challenge)
 	f.call(t, false, "POST", "/api/v1/auth/step-up/verify", session,
 		map[string]any{"challengeId": challenge.ChallengeId, "totp": f.code(f.step + 1)}, 403, nil)
-	if delay := time.Until(time.Unix((f.step+1)*30, 0)); delay > 0 {
-		time.Sleep(delay + 100*time.Millisecond)
+	// The API process reads wall time independently. Wait inside the next
+	// period and recheck wall time after sleeping across a clock adjustment.
+	ready := time.Unix((f.step+1)*30, 0).Add(time.Second)
+	for time.Now().Before(ready) {
+		time.Sleep(time.Until(ready))
 	}
 	var proof server.StepUpProofIssued
 	f.call(t, false, "POST", "/api/v1/auth/step-up/verify", session,

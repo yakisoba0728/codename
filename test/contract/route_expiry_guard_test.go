@@ -1,4 +1,4 @@
-package postgres
+package contract_test
 
 import (
 	"io/fs"
@@ -15,7 +15,7 @@ import (
 func TestEveryRouteGenerationRiseClearsTheServingExpiry(t *testing.T) {
 	rise := regexp.MustCompile(`(?s)UPDATE routes\b[^;` + "`" + `]*?route_generation\s*=\s*(?:\w+\.)?route_generation\s*\+\s*1[^;` + "`" + `]*`)
 	var found int
-	for _, root := range []string{"../../../db/queries", "."} {
+	for _, root := range []string{"../../db/queries", "../../internal/adapters/postgres"} {
 		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || strings.HasSuffix(path, "_test.go") || !strings.HasSuffix(path, ".sql") && !strings.HasSuffix(path, ".go") {
 				return err
