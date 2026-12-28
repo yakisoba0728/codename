@@ -55,25 +55,7 @@ func (t *TargetState) BackfillRetained(events []SlotEvent, routes []RouteEvent) 
 	if !t.LegacyRetained() {
 		return false
 	}
-	type instance struct {
-		revision work.ID
-		ordinal  uint64
-	}
-	open := map[instance][]work.ID{}
-	for _, event := range events {
-		// An unreadable completion could be a competing start or the
-		// retirement of an otherwise unique start on this slot.
-		if event.Revision == (work.ID{}) {
-			return false
-		}
-		key := instance{event.Revision, event.Ordinal}
-		switch {
-		case event.Retire:
-			delete(open, key)
-		case !slices.Contains(open[key], event.Operation):
-			open[key] = append(open[key], event.Operation)
-		}
-	}
+	open := openSlotInstances(events)
 	kind := t.Target.Ref.Kind
 	routed := func(revision work.ID) bool {
 		return slices.ContainsFunc(routes, func(r RouteEvent) bool {
@@ -86,7 +68,7 @@ func (t *TargetState) BackfillRetained(events []SlotEvent, routes []RouteEvent) 
 		if kept.RestartOrdinal != nil {
 			continue
 		}
-		var found []instance
+		var found []slotInstance
 		for key := range open {
 			if key.revision == kept.ID && !(Instance(kept.Revision, key.ordinal)).Is(kind, t.Serving, t.AppliedOrdinal) {
 				found = append(found, key)
@@ -103,4 +85,28 @@ func (t *TargetState) BackfillRetained(events []SlotEvent, routes []RouteEvent) 
 		changed = true
 	}
 	return changed
+}
+
+type slotInstance struct {
+	revision work.ID
+	ordinal  uint64
+}
+
+func openSlotInstances(events []SlotEvent) map[slotInstance][]work.ID {
+	open := map[slotInstance][]work.ID{}
+	for _, event := range events {
+		// An unreadable completion could be a competing start or the
+		// retirement of an otherwise unique start on this slot.
+		if event.Revision == (work.ID{}) {
+			return nil
+		}
+		key := slotInstance{event.Revision, event.Ordinal}
+		switch {
+		case event.Retire:
+			delete(open, key)
+		case !slices.Contains(open[key], event.Operation):
+			open[key] = append(open[key], event.Operation)
+		}
+	}
+	return open
 }
