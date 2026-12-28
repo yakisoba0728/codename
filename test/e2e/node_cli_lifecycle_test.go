@@ -66,7 +66,7 @@ func (s *fullStack) applyNodeCLI(t *testing.T, plan server.ChangePlan, confirm s
 		t.Fatal("the reviewed node plan is not ready")
 	}
 	args := []string{"plan", "apply", plan.Metadata.Uid.String(), "--org", s.org,
-		"--if-match", strconv.Quote(plan.Status.Digest), "--non-interactive", "--no-wait"}
+		"--plan-digest", plan.Status.Digest, "--non-interactive", "--no-wait"}
 	if confirm == "" {
 		args = append(args, "--yes")
 	} else {
@@ -89,10 +89,18 @@ func (s *fullStack) applyNodeCLI(t *testing.T, plan server.ChangePlan, confirm s
 
 func (s *fullStack) addCLINode(t *testing.T, name string) *stackNode {
 	t.Helper()
-	s.applyNodeCLI(t, s.nodePlanCLI(t, "server", "add", "--name", name), "", false)
+	n := s.addCLIServer(t, name)
+	n.daemon = s.daemons()[1]
+	return n
+}
+
+func (s *fullStack) addCLIServer(t *testing.T, name string, flags ...string) *stackNode {
+	t.Helper()
+	args := append([]string{"server", "add", "--name", name}, flags...)
+	s.applyNodeCLI(t, s.nodePlanCLI(t, args...), "", false)
 	var hosts server.ServerPage
 	s.reviewCLI([]string{"server", "list", "--org-id", s.org}, "", &hosts)
-	n := &stackNode{s: s, name: name, daemon: s.daemons()[1], org: s.org, dir: filepath.Join(s.dir, name)}
+	n := &stackNode{s: s, name: name, org: s.org, dir: filepath.Join(s.dir, name)}
 	for _, host := range hosts.Items {
 		if host.Metadata.Name == name {
 			n.server = work.ID(host.Metadata.Uid)
@@ -103,7 +111,7 @@ func (s *fullStack) addCLINode(t *testing.T, name string) *stackNode {
 	for _, target := range targets.Items {
 		if target.Spec.ServerRef != nil && work.ID(*target.Spec.ServerRef) == n.server {
 			if n.target != (work.ID{}) || target.Spec.Runtime != "docker" {
-				t.Fatal("ambiguous workload target")
+				t.Fatal("ambiguous Docker target")
 			}
 			n.target = work.ID(target.Metadata.Uid)
 		}
@@ -114,23 +122,20 @@ func (s *fullStack) addCLINode(t *testing.T, name string) *stackNode {
 	return n
 }
 
-func (n *stackNode) issueTokenCLI(t *testing.T) string {
+func (n *stackNode) issueTokenCLI(t *testing.T, options ...string) string {
 	t.Helper()
 	source := t.TempDir()
 	path, config := filepath.Join(source, "token"), filepath.Join(source, "node.json")
 	ca, key := filepath.Join(source, "node-ca.pem"), filepath.Join(source, "work.pub")
 	require(t, os.WriteFile(ca, pemBlock("CERTIFICATE", n.s.nodeCA), 0o600))
 	require(t, os.WriteFile(key, n.s.workKey, 0o600))
-	socket, _ := n.workloadConfig(t)["dockerSocket"].(string)
-	if socket == "" {
-		t.Fatal("missing workload socket")
-	}
 	var issued server.TokenIssued
-	n.s.reviewCLI([]string{"token", "create", "--org-id", n.org, "--kind", "enrollment",
+	args := []string{"token", "create", "--org-id", n.org, "--kind", "enrollment",
 		"--target-id", n.server.String(), "--ttl", "10m", "--credential-file", path, "--node-config-file", config,
 		"--installation-id", n.s.installation.String(), "--trust-generation", "1", "--node-ca-file", ca,
-		"--signing-key-id", stackSigningKey, "--signing-public-key-file", key, "--node-docker-socket", socket,
-		"--gateway", "https://" + n.s.gateway(), "--non-interactive", "--totp-stdin"}, n.s.owner.totp.code(t)+"\n", &issued)
+		"--signing-key-id", stackSigningKey, "--signing-public-key-file", key,
+		"--gateway", "https://" + n.s.gateway(), "--non-interactive", "--totp-stdin"}
+	n.s.reviewCLI(append(args, options...), n.s.owner.totp.code(t)+"\n", &issued)
 	if issued.Token != "" || issued.Metadata.Kind != "enrollment" || !issued.Metadata.ExpiresAt.After(time.Now()) ||
 		issued.CaFingerprint == nil || *issued.CaFingerprint != "sha256:"+n.s.nodeCAFingerprint().String() || issued.EnrollmentURL == nil {
 		t.Fatal("the CLI did not return safe, usable enrollment metadata")
@@ -170,7 +175,11 @@ func (n *stackNode) expectNodePhase(t *testing.T, phase string) {
 
 func (n *stackNode) installCLI(t *testing.T) {
 	t.Helper()
-	config := n.issueTokenCLI(t)
+	socket, _ := n.workloadConfig(t)["dockerSocket"].(string)
+	if socket == "" {
+		t.Fatal("missing workload socket")
+	}
+	config := n.issueTokenCLI(t, "--node-docker-socket", socket)
 	first := n.nodeCommand(t, config, false, append(bytes.Clone(n.token), '\n'))
 	first.waitFor(t, "is waiting for approval")
 	for _, file := range []string{"cmdline", "environ"} {
@@ -226,7 +235,7 @@ func (n *stackNode) approveCLI(t *testing.T, id work.ID, fingerprint, receipt st
 	}
 }
 
-func (n *stackNode) startInstalled(t *testing.T) {
+func (n *stackNode) startInstalled(t *testing.T, extraEnv ...string) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(n.dir, "agent.env"))
 	require(t, err)
@@ -239,7 +248,7 @@ func (n *stackNode) startInstalled(t *testing.T) {
 		env = append(env, key+"="+value[1:len(value)-1])
 	}
 	n.session = n.s.startAgent(t, n.name+" installed session", func(output io.Writer) (*os.Process, func() error, error) {
-		return execargv.StartProductFixtureAgent(n.s.ctx, n.s.binary("codename-agent"), "https://"+n.s.gateway(), env, output)
+		return execargv.StartProductFixtureAgent(n.s.ctx, n.s.binary("codename-agent"), "https://"+n.s.gateway(), append(env, extraEnv...), output)
 	})
 }
 
