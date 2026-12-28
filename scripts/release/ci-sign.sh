@@ -16,6 +16,7 @@ bundle=$(realpath -- "$1")
 cosign=$(realpath -- "$2")
 source=${SOURCE:?}; channel=${CHANNEL:?}; version=${VERSION:?}
 repository=${GITHUB_REPOSITORY:?}
+[[ $repository == codename-dev/codename ]] || fail '공식 출시 저장소에서만 서명합니다.'
 # D-058: exact identity and issuer, the values installations pin (06 §4.4, 12 §8.3).
 identity="https://github.com/$repository/.github/workflows/release.yml@refs/heads/main"
 issuer=https://token.actions.githubusercontent.com

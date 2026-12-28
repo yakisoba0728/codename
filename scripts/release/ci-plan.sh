@@ -3,7 +3,7 @@
 # any build or signing job starts. Inputs arrive through the environment, never through interpolation.
 #
 #   ci-plan.sh   needs GITHUB_REF, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_EVENT_NAME, GITHUB_OUTPUT,
-#                INPUT_CHANNEL, INPUT_VERSION, INPUT_SOURCE and PROTECTED_BRANCHES (one name per line),
+#                INPUT_PUBLISH, INPUT_CHANNEL, INPUT_VERSION, INPUT_SOURCE and PROTECTED_BRANCHES (one name per line),
 #                run inside a full clone (all branches fetched) of the repository.
 set -euo pipefail
 
@@ -12,18 +12,19 @@ fail() { printf '::error::%s\n' "$*" >&2; exit 1; }
 # D-058: the certificate identity names release.yml on main in this repository. A run anywhere else would
 # sign under an identity no installation trusts (D-001 placeholder values are replaced once, before the
 # first public tag).
-expected_repository=${RELEASE_REPOSITORY:-codename-dev/codename}
+expected_repository=codename-dev/codename
+development_repository=yakisoba0728/codename
 [[ ${GITHUB_REF:?} == refs/heads/main ]] || fail "release.yml는 main에서만 실행합니다. ref: $GITHUB_REF"
-[[ ${GITHUB_REPOSITORY:?} == "$expected_repository" ]] ||
-    fail "서명 신원은 $expected_repository 저장소의 것입니다. 실행 저장소: $GITHUB_REPOSITORY"
-
 case ${GITHUB_EVENT_NAME:?} in
 schedule)
+    publish=true
     channel=nightly
     version=
     source=
     ;;
 workflow_dispatch)
+    publish=${INPUT_PUBLISH:-false}
+    [[ $publish == true || $publish == false ]] || fail 'publish 입력은 true 또는 false여야 합니다.'
     channel=${INPUT_CHANNEL:-}
     version=${INPUT_VERSION:-}
     source=${INPUT_SOURCE:-}
@@ -31,9 +32,14 @@ workflow_dispatch)
 *) fail "허용하지 않는 트리거입니다. $GITHUB_EVENT_NAME" ;;
 esac
 
+if [[ ${GITHUB_REPOSITORY:?} != "$expected_repository" ]]; then
+    [[ $GITHUB_REPOSITORY == "$development_repository" && $publish == false ]] ||
+        fail "공식 출시는 ${expected_repository}에서만 허용합니다. ${development_repository}에서는 계획만 검사할 수 있습니다."
+fi
+
 source=${source:-${GITHUB_SHA:?}}
 [[ $source =~ ^[a-f0-9]{40}$ ]] || fail '빌드할 소스는 40자리 소문자 커밋 SHA여야 합니다.'
-git cat-file -e "$source^{commit}" 2>/dev/null || fail "저장소에 없는 커밋입니다. $source"
+[[ $(git cat-file -t "$source" 2>/dev/null) == commit ]] || fail "커밋 객체가 아닙니다. $source"
 
 # The source must already be on a protected branch of this repository (main or a protected maintenance
 # branch). Binding the source to the artifact is the job of provenance and the offline targets signature.
@@ -61,11 +67,15 @@ rc)
 *) fail "채널은 nightly 또는 rc여야 합니다. $channel" ;;
 esac
 
-if [[ -n $(git ls-remote --tags origin "refs/tags/$version") ]]; then
+if git ls-remote --exit-code --tags origin "refs/tags/$version" >/dev/null; then
     fail "이미 있는 태그입니다. $version"
+else
+    # ls-remote returns 2 only when the remote answered and the requested ref was absent.
+    [[ $? == 2 ]] || fail '원격 태그 목록을 확인하지 못했습니다.'
 fi
 
 {
+    printf 'publish=%s\n' "$publish"
     printf 'source=%s\nchannel=%s\nversion=%s\nbranches=%s\n' "$source" "$channel" "$version" "$branches"
 } >> "${GITHUB_OUTPUT:?}"
 printf 'channel=%s version=%s source=%s (protected branches: %s)\n' "$channel" "$version" "$source" "$branches"

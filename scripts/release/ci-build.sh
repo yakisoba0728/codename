@@ -68,7 +68,7 @@ goose_version=$(awk -F '|' '$1 == "tool" && $2 == "goose" {print $4}' tools/vers
 go mod verify >&2
 for binary in codename codename-server codename-agent; do
     GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -mod=readonly -trimpath -buildvcs=false \
-        -o "$bundle/linux-amd64/$binary" "./cmd/$binary"
+        -ldflags "-X main.version=$version" -o "$bundle/linux-amd64/$binary" "./cmd/$binary"
     "$syft" scan "file:$bundle/linux-amd64/$binary" --quiet --source-name "$binary" \
         --source-version "$sha" -o "spdx-json=$bundle/sbom/$binary.spdx.json"
 done
@@ -82,7 +82,7 @@ printf '%s\n' "$channel" > "$bundle/CHANNEL"
 printf '%s\n' "$version" > "$bundle/VERSION"
 mkdir -p -- "$bundle/tools" "$bundle/scripts/release"
 cp -- RELEASE "$bundle/"
-cp -- tools/versions.lock "$bundle/" 
+cp -- tools/versions.lock "$bundle/"
 cp -- tools/versions.lock "$bundle/tools/"
 cp -R -- deploy docs "$bundle/"
 cp -- scripts/release/{README.md,verify-local-candidate.sh} "$bundle/scripts/release/"

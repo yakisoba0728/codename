@@ -11,6 +11,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      publish:
+        description: 공식 출시 저장소에서 검증 후 빌드·서명·게시·태그 생성을 진행한다. 기본값은 계획 검사만 수행한다.
+        type: boolean
+        default: false
       channel:
         description: nightly는 날짜·소스로 이름 붙인 빌드, rc는 vX.Y.Z-rc.N 후보(stable·beta는 RC digest의 승격이며 다시 빌드하지 않는다)
         type: choice
@@ -30,6 +34,10 @@ on:
 # 잡마다 필요한 권한만 따로 준다.
 permissions: {}
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: release
   cancel-in-progress: false
@@ -48,6 +56,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      publish: ${{ steps.plan.outputs.publish }}
       source: ${{ steps.plan.outputs.source }}
       channel: ${{ steps.plan.outputs.channel }}
       version: ${{ steps.plan.outputs.version }}
@@ -64,6 +73,7 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_SOURCE: ${{ inputs.source }}
@@ -71,10 +81,14 @@ jobs:
           PROTECTED_BRANCHES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/branches?protected=true" --jq '.[].name')
           export PROTECTED_BRANCHES
           scripts/release/ci-plan.sh
+      - name: Summarize the plan check
+        if: steps.plan.outputs.publish == 'false'
+        run: echo '계획 검사를 통과했습니다. 빌드·서명·게시·태그 생성은 실행하지 않습니다.' >> "$GITHUB_STEP_SUMMARY"
 
   # 한 번만 빌드한다. 서명 자격이 없는 잡이다. 결과는 tar 하나로 넘기고 그 SHA-256을 출력으로 고정한다.
   build:
     needs: plan
+    if: needs.plan.outputs.publish == 'true' && github.repository == 'codename-dev/codename'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -124,6 +138,7 @@ jobs:
   # 서명 잡. id-token: write는 여기에만 있다. 새로 빌드하지 않고 빌드 잡의 결과를 서명한다.
   sign:
     needs: [plan, build]
+    if: needs.plan.outputs.publish == 'true' && github.repository == 'codename-dev/codename'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -174,6 +189,7 @@ jobs:
   # 서명이 끝난 뒤에만 보호 태그를 만든다. 쓰기 권한은 이 잡에만 있고 서명 자격은 없다.
   tag:
     needs: [plan, sign]
+    if: needs.plan.outputs.publish == 'true' && github.repository == 'codename-dev/codename'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

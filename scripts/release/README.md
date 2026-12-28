@@ -35,9 +35,11 @@ docker rm -fv "$(cat "$BUNDLE/REGISTRY_ID")"
 | `publish-layout.go` | 빌드한 커넥터 OCI 레이아웃을 digest 그대로 `ghcr.io`로 올린다 |
 | `ci-sign.sh` | keyless 서명·증명·검증. `sign` 잡만 `id-token: write`를 가진다 |
 
-실행은 Actions 탭의 「Release」를 `main`에서 `workflow_dispatch`로 한다. 입력은 `channel`(`rc`·`nightly`), `version`(`vX.Y.Z-rc.N`), `source`다. `source`를 비우면 `main`의 실행 커밋이고, N-1 백포트는 이 저장소의 보호 브랜치에 있는 커밋을 40자리 SHA로 준다. 유지 보수 브랜치에서 실행하지 않는다. 신원이 달라 설치 쪽이 거부한다. nightly는 같은 워크플로를 `schedule`로도 실행한다.
+개발 저장소 `yakisoba0728/codename`에서는 수동 실행의 기본값인 `publish=false`로 계획 검사만 할 수 있다. 이때 빌드·서명·게시·태그 생성은 모두 건너뛴다. `publish=true`는 공식 저장소에서만 허용한다. 원격 태그 목록을 확인할 수 없으면 검사를 중단한다. 로컬에서는 `scripts/release/test-ci-plan.sh`로 네트워크 없이 판정 규칙을 시험할 수 있다.
 
-결과물은 `ghcr.io/<저장소>/connector@<index digest>`(서명, SLSA 출처 증명, SPDX SBOM), `ghcr.io/<저장소>/install@<digest>`(설치 패키지, 서명), 실행 요약의 digest 목록, `release-signed` 아티팩트(서명한 `SHA256SUMS`와 `attestations/`의 바이너리별 증명)다. 서명 뒤에 소스 커밋에 같은 이름의 태그가 생긴다. 아티팩트는 다음처럼 확인한다.
+실행은 Actions 탭의 「Release」를 `main`에서 `workflow_dispatch`로 한다. 입력은 `publish`(기본값 `false`), `channel`(`rc`·`nightly`), `version`(`vX.Y.Z-rc.N`), `source`다. `source`를 비우면 `main`의 실행 커밋이고, N-1 백포트는 이 저장소의 보호 브랜치에 있는 커밋을 40자리 SHA로 준다. 유지 보수 브랜치에서 실행하지 않는다. 신원이 달라 설치 쪽이 거부한다. nightly는 같은 워크플로를 `schedule`로도 실행한다.
+
+공식 출시의 결과물은 `ghcr.io/<저장소>/connector@<index digest>`(서명, SLSA 출처 증명, SPDX SBOM), `ghcr.io/<저장소>/install@<digest>`(설치 패키지, 서명), 실행 요약의 digest 목록, `release-signed` 아티팩트(서명한 `SHA256SUMS`와 `attestations/`의 바이너리별 증명)다. 서명 뒤에 소스 커밋에 같은 이름의 태그가 생긴다. 아티팩트는 다음처럼 확인한다.
 
 ```sh
 IDENTITY=https://github.com/codename-dev/codename/.github/workflows/release.yml@refs/heads/main
@@ -56,4 +58,4 @@ CI keyless 서명만으로는 출시하지 않는다. 워크플로는 아래를 
 3. 같은 서명 digest를 beta·stable로 승격한다. 다시 빌드하지 않는다.
 4. 하드웨어 키로 오프라인 TUF root·targets에 서명해 채널 메타데이터를 게시한다(D-058).
 
-저장소 설정(코드로 만들 수 없음): `main`의 브랜치 보호, 태그 보호 규칙(워크플로만 태그를 만들 수 있게), `release.yml` 변경 경보, 하드웨어 2FA. 조직·저장소 이름은 D-001 임시값이라 바뀌면 `ci-plan.sh`의 기본 저장소와 위 신원 문자열을 한 번에 바꾼다.
+저장소 설정(코드로 만들 수 없음): `main`의 브랜치 보호, 태그 보호 규칙(워크플로만 태그를 만들 수 있게), `release.yml` 변경 경보, 하드웨어 2FA. 조직·저장소 이름은 D-001 임시값이라 바뀌면 `release.yml`의 저장소 조건, `ci-plan.sh`·`ci-sign.sh`의 저장소 이름, 계획 시험, 설치·검증 설정의 신원 문자열을 한 번에 바꾼다.
