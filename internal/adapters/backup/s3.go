@@ -106,15 +106,20 @@ func (s *S3) verifyProbe(ctx context.Context) (string, error) {
 	return key, nil
 }
 
+// objectKey is shared by object requests and ListObjectsV2. With no configured
+// prefix, a leading slash would select a different namespace from the writes.
+func (s *S3) objectKey(key string) string {
+	if s.config.Prefix != "" {
+		return s.config.Prefix + "/" + key
+	}
+	return key
+}
+
 func (s *S3) request(ctx context.Context, method, key string, body []byte) ([]byte, error) {
 	if !ports.BackupObjectPath(key) {
 		return nil, ErrStorage
 	}
-	object := key
-	if s.config.Prefix != "" {
-		object = s.config.Prefix + "/" + key
-	}
-	signed, err := s.presign(ctx, method, object)
+	signed, err := s.presign(ctx, method, s.objectKey(key))
 	if err != nil || (method == "PUT" && signed.SignedHeader.Get("If-None-Match") != "*") {
 		return nil, ErrStorage
 	}

@@ -21,10 +21,11 @@ import (
 )
 
 var (
-	ErrManifest    = errors.New("invalid backup manifest")
-	ErrIntegrity   = errors.New("backup integrity check failed")
-	ErrObjectRead  = errors.New("backup object could not be read")
-	ErrArchiveSize = errors.New("backup archive exceeded configured size")
+	ErrManifest          = errors.New("invalid backup manifest")
+	ErrIntegrity         = errors.New("backup integrity check failed")
+	ErrObjectRead        = errors.New("backup object could not be read")
+	ErrArchiveSize       = errors.New("backup archive exceeded configured size")
+	ErrIncompleteRestore = errors.New("restore target did not consume the complete dump")
 )
 
 const manifestPurpose = "codename/cp-backup-manifest/1\x00"
@@ -58,6 +59,7 @@ type DumpSource interface {
 	Dump(context.Context, io.Writer) error
 }
 type RestoreTarget interface {
+	// Restore must consume the complete dump before reporting success.
 	Restore(context.Context, io.Reader) error
 }
 
@@ -456,10 +458,29 @@ func (a *Archive) restoreFile(ctx context.Context, m Manifest, file *os.File, id
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// Preflight may inspect only a prefix. The database import itself must
+	// consume the entire dump before we can install the matching key files.
+	// Volume targets verify their own read-back against the signed evidence.
+	if m.Volume == nil {
+		if err := checkRestoreEnd(plain); err != nil {
+			return err
+		}
+	}
 	if keys != nil {
 		return keys(ctx, keyFiles)
 	}
 	return nil
+}
+
+func checkRestoreEnd(plain io.Reader) error {
+	_, err := io.CopyN(io.Discard, plain, 1)
+	if err == nil {
+		return ErrIncompleteRestore
+	}
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return archiveReadFailure(err)
 }
 
 func (a *Archive) checkManifest(m Manifest, installation work.ID, key ed25519.PublicKey) error {

@@ -220,6 +220,15 @@ func TestKeyFilesAreReadAfterDumpAndAuthenticatedBeforeRestore(t *testing.T) {
 		return nil
 	}
 	requireError(t, archive.Restore(ctx, manifest, installation, public, identity, target), ErrManifest)
+	partial := restoreFunc(func(_ context.Context, in io.Reader) error {
+		_, err := io.CopyN(io.Discard, in, 1)
+		return err
+	})
+	rejectKeys := func(context.Context, KeyFiles) error {
+		t.Fatal("an incomplete import installed key files")
+		return nil
+	}
+	requireError(t, archive.RestoreWithKeyFiles(ctx, manifest, installation, public, identity, partial, rejectKeys), ErrIncompleteRestore)
 	must(t, archive.RestoreWithKeyFiles(ctx, manifest, installation, public, identity, target, copyKeys))
 	restored = false
 	objects[keyFilesPath(manifest.Digest, 1)][0] ^= 1

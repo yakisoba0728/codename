@@ -3,6 +3,7 @@ package recovery
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -65,18 +66,26 @@ type RehearsalStatus struct {
 }
 
 func (s RehearsalStatus) Record(r Rehearsal) RehearsalStatus {
+	// A started rehearsal has neither a verification outcome nor an
+	// outstanding cleanup. History can arrive newest first or be replayed.
+	if r.Finished.IsZero() {
+		return s
+	}
 	if r.Verified {
 		finished := r.Finished
 		if s.LastVerified == nil || finished.After(*s.LastVerified) {
 			s.LastVerified = &finished
-			s.LastFailure = nil
+			if s.LastFailure != nil && !s.LastFailure.Finished.After(finished) {
+				s.LastFailure = nil
+			}
 		}
-	} else if s.LastVerified == nil || r.Finished.After(*s.LastVerified) {
+	} else if (s.LastVerified == nil || r.Finished.After(*s.LastVerified)) &&
+		(s.LastFailure == nil || r.Finished.After(s.LastFailure.Finished)) {
 		failed := r
 		s.LastFailure = &failed
 	}
-	if !r.Reclaimed {
-		s.Unreclaimed = append(append([]work.ID(nil), s.Unreclaimed...), r.Target)
+	if !r.Reclaimed && r.Target != (work.ID{}) && !slices.Contains(s.Unreclaimed, r.Target) {
+		s.Unreclaimed = append(slices.Clone(s.Unreclaimed), r.Target)
 	}
 	return s
 }

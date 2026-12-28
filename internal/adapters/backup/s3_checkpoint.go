@@ -58,14 +58,17 @@ func (s *S3) CheckpointEnd(ctx context.Context) (uint64, error) {
 		end = max(end, sequence)
 		return nil
 	})
-	return end, err
+	if err != nil {
+		return 0, err
+	}
+	return end, nil
 }
 
 func (s *S3) ListHandovers(ctx context.Context) (map[string][]byte, error) {
 	objects := make(map[string][]byte)
 	err := s.visitCheckpointObjects(ctx, "handover", func(name string) error {
-		if _, exists := objects[name]; exists || len(objects) >= 10000 {
-			return ErrStorage
+		if _, exists := objects[name]; exists || !keyPart.MatchString(name) || len(objects) >= 10000 {
+			return errCheckpointListing
 		}
 		raw, err := s.Get(ctx, "handover/"+name)
 		if err != nil || len(raw) > 4096 {
@@ -74,7 +77,10 @@ func (s *S3) ListHandovers(ctx context.Context) (map[string][]byte, error) {
 		objects[name] = raw
 		return nil
 	})
-	return objects, err
+	if err != nil {
+		return nil, err
+	}
+	return objects, nil
 }
 
 func (s *S3) visitCheckpointObjects(ctx context.Context, collection string, visit func(string) error) error {
@@ -82,29 +88,23 @@ func (s *S3) visitCheckpointObjects(ctx context.Context, collection string, visi
 	if err != nil {
 		return ErrStorage
 	}
-	prefix := s.config.Prefix + "/" + collection + "/"
+	prefix := s.objectKey(collection + "/")
 	continuations := make(map[string]struct{})
 	for token := ""; ; {
 		page, err := s.listCheckpoints(ctx, scope, collection, token)
 		if err != nil {
 			return err
 		}
-		for _, object := range page.Contents {
-			value, found := strings.CutPrefix(object.Key, prefix)
-			if !found {
-				return errCheckpointListing
-			}
-			if err := visit(value); err != nil {
-				return err
-			}
+		if err := page.visit(prefix, visit); err != nil {
+			return err
 		}
-		if !*page.IsTruncated {
+		if !page.IsTruncated[0] {
 			return nil
 		}
 		if ctx.Err() != nil {
 			return ErrStorage
 		}
-		token = page.NextContinuationToken
+		token = page.NextContinuationToken[0]
 		if _, seen := continuations[token]; seen {
 			return errCheckpointListing
 		}
@@ -113,11 +113,39 @@ func (s *S3) visitCheckpointObjects(ctx context.Context, collection string, visi
 }
 
 type checkpointListing struct {
-	XMLName               xml.Name `xml:"ListBucketResult"`
-	IsTruncated           *bool
-	KeyCount              *int
-	NextContinuationToken string
-	Contents              []struct{ Key string }
+	XMLName xml.Name `xml:"ListBucketResult"`
+	// Decode singleton fields as slices to detect contradictory duplicates.
+	Prefix                []string
+	IsTruncated           []bool
+	KeyCount              []int
+	NextContinuationToken []string
+	Contents              []struct{ Key []string }
+}
+
+func (page checkpointListing) visit(prefix string, visit func(string) error) error {
+	for _, object := range page.Contents {
+		if len(object.Key) != 1 {
+			return errCheckpointListing
+		}
+		value, found := strings.CutPrefix(object.Key[0], prefix)
+		if !found {
+			return errCheckpointListing
+		}
+		if err := visit(value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (page checkpointListing) valid(prefix string) bool {
+	if len(page.IsTruncated) != 1 || len(page.NextContinuationToken) > 1 {
+		return false
+	}
+	hasNext := len(page.NextContinuationToken) == 1 && page.NextContinuationToken[0] != ""
+	return page.IsTruncated[0] == hasNext &&
+		(len(page.Prefix) == 0 || len(page.Prefix) == 1 && page.Prefix[0] == prefix) &&
+		(len(page.KeyCount) == 0 || len(page.KeyCount) == 1 && page.KeyCount[0] == len(page.Contents))
 }
 
 func (s *S3) listCheckpoints(ctx context.Context, scope ports.ApprovedDestination, collection, token string) (checkpointListing, error) {
@@ -134,9 +162,7 @@ func (s *S3) listCheckpoints(ctx context.Context, scope ports.ApprovedDestinatio
 	}
 	decoder := xml.NewDecoder(bytes.NewReader(response.Body))
 	// Neither a malformed page nor inconsistent pagination proves absence.
-	if decoder.Decode(&page) != nil || !checkpointListingEnded(decoder) || page.IsTruncated == nil ||
-		*page.IsTruncated != (page.NextContinuationToken != "") ||
-		(page.KeyCount != nil && *page.KeyCount != len(page.Contents)) {
+	if decoder.Decode(&page) != nil || !checkpointListingEnded(decoder) || !page.valid(s.objectKey(collection+"/")) {
 		return page, errCheckpointListing
 	}
 	return page, nil
@@ -172,7 +198,7 @@ func (s *S3) presignCheckpointList(ctx context.Context, credentials aws.Credenti
 	}
 	query := target.Query()
 	query.Set("list-type", "2")
-	query.Set("prefix", s.config.Prefix+"/"+collection+"/")
+	query.Set("prefix", s.objectKey(collection+"/"))
 	query.Set("X-Amz-Expires", "60")
 	if token != "" {
 		query.Set("continuation-token", token)

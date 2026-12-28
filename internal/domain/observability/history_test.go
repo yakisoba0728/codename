@@ -67,6 +67,33 @@ func TestLogGapCursorAtPageBoundary(t *testing.T) {
 				t.Fatalf("replayed data after the final cursor: %+v", empty)
 			}
 			assertEnd(t, empty[0], "complete")
+			if cursor(t, empty[0]) != req.Cursor {
+				t.Fatal("empty resume lost the last committed position")
+			}
 		})
+	}
+}
+
+func TestResumedHistoryKeepsCursorAcrossTemporaryFailure(t *testing.T) {
+	req := request(t)
+	req.Limit = 1
+	src := &history{bounds: obs.Bounds{Head: 2}, items: []obs.Item{
+		logItem(t, 1, req.Target, "first"), logItem(t, 2, req.Target, "second"),
+	}}
+	svc, _, _ := service(t, src, allow)
+	req.Cursor = cursor(t, collect(t, svc, req)[0])
+	src.next = func(context.Context, obs.Filter, uint64, uint64) (obs.Item, error) {
+		return obs.Item{}, obs.ErrSource
+	}
+	interrupted := collect(t, svc, req)
+	if len(interrupted) != 1 || cursor(t, interrupted[0]) != req.Cursor {
+		t.Fatalf("interrupted resume = %+v", interrupted)
+	}
+	assertEnd(t, interrupted[0], "unavailable")
+	src.next = nil
+	req.Cursor = cursor(t, interrupted[0])
+	retry := collect(t, svc, req)
+	if len(retry) != 2 || retry[0]["entry"].(map[string]any)["text"] != "second" {
+		t.Fatalf("retry replayed or skipped history: %+v", retry)
 	}
 }

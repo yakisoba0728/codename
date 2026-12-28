@@ -194,6 +194,12 @@ func backupPolicyView(ref model.ScopeRef, row ports.BackupPolicyRecord) (server.
 		Spec: server.BackupPolicySpec{TargetRef: server.UID(ref.InstallationID), DestinationRef: server.UID(row.Destination),
 			Schedule: server.BackupPolicySpecSchedule(row.Schedule), RetentionDays: row.RetentionDays},
 		Status: &server.BackupPolicyStatus{Phase: server.CommonPhaseUnknown, Conditions: []server.Condition{}}}
+	// The reader binds targetRef to the installation. Checkpoint storage may
+	// be configured separately, so its absence cannot identify an app policy.
+	body.Status.Conditions = append(body.Status.Conditions, server.Condition{
+		Type: "ControlPlaneBackup", Status: server.ConditionStatusTrue, Reason: "InstallationTarget",
+		LastTransitionTime: row.Created.UTC(),
+	})
 	if row.Evaluation {
 		body.Status.Conditions = append(body.Status.Conditions, server.Condition{
 			Type: "RecoveryEvidence", Status: server.ConditionStatusFalse, Reason: "CheckpointUnconfigured",
