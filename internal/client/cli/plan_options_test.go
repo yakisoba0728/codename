@@ -38,6 +38,25 @@ func (f *formAPI) Do(r *http.Request) (*http.Response, error) {
 	switch r.Method {
 	case "GET":
 		f.reads++
+		if r.URL.Path == "/api/v1/organizations/"+formOrg+"/placement-groups" {
+			status = http.StatusOK
+			org := formOrg
+			if f.wrongScope {
+				org = formEnv
+			}
+			item := fmt.Sprintf(`{"kind":"PlacementGroup","metadata":{"name":"primary","org":"%s","uid":"%s"}}`, org, formGroup)
+			if f.multiple && r.URL.Query().Get("pageToken") == "" {
+				data = `{"items":[` + item + `],"nextPageToken":"next"}`
+			} else {
+				data = `{"items":[` + item + `]}`
+			}
+			break
+		}
+		if r.URL.Path == "/api/v1/organizations/"+formOrg+"/registries" {
+			status = http.StatusOK
+			data = `{"items":[{"name":"images","uid":"` + formGroup + `"}]}`
+			break
+		}
 		if strings.HasSuffix(r.URL.Path, "/applications") {
 			status = http.StatusOK
 			switch r.URL.Query().Get("pageToken") {
@@ -122,6 +141,36 @@ func TestPlanOptions(t *testing.T) {
 				t.Fatalf("exit %d after %d reads, got %s, want %s, output %s", exit, api.reads, api.body, tc.json, out)
 			}
 		})
+	}
+}
+
+func TestNamedPlanSelectors(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("f", 64)
+	for _, pair := range [][2]string{
+		{"app create hello --image registry.example.test/team/hello --group-name primary", "app create hello --image registry.example.test/team/hello --group-id " + formGroup},
+		{"route set --name edge --host app.example.test --app-name hello --group-name primary", "route set --name edge --host app.example.test --app-id " + formApp + " --group-id " + formGroup},
+		{"artifact submit hello --registry-name images --digest " + digest, "artifact submit " + formApp + " --registry-id " + formGroup + " --digest " + digest},
+		{"app deploy hello --registry-name images --digest " + digest, "app deploy " + formApp + " --registry-id " + formGroup + " --digest " + digest},
+	} {
+		byName, byID := formAPI{t: t}, formAPI{t: t}
+		nameCode, nameOutput := byName.run(pair[0])
+		idCode, idOutput := byID.run(pair[1])
+		if nameCode != 0 || idCode != 0 || byName.reads <= byID.reads || len(byID.body) == 0 || !bytes.Equal(byName.body, byID.body) {
+			t.Fatalf("selector mismatch %q: %v %s %s / %v %s %s", pair[0], nameCode, nameOutput, byName.body, idCode, idOutput, byID.body)
+		}
+	}
+	cmd := "app create hello --image registry.example.test/team/hello --group-name primary"
+	for _, api := range []*formAPI{{t: t, wrongScope: true}, {t: t, multiple: true}} {
+		if exit, _ := api.run(cmd); exit == 0 || api.body != nil {
+			t.Fatal("resolved a group outside the scope or duplicated on a later page")
+		}
+	}
+	for _, line := range []string{cmd + " --group-id " + formGroup, cmd + " --idempotency-key abcdefghijklmnopqrstuvwxyz",
+		"artifact submit " + formApp + " --digest " + digest + " --registry-name images --registry-id " + formGroup} {
+		api := formAPI{t: t}
+		if exit, _ := api.run(line); exit == 0 || api.body != nil || api.reads != 0 {
+			t.Fatalf("unexpected request for %s", line)
+		}
 	}
 }
 

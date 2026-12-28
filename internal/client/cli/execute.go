@@ -202,20 +202,20 @@ func (s *session) checkTokenCredentialRef(cmd *cobra.Command, op operation, body
 
 func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface,
 	link Connection, saved SavedContext, input request, guard protector) error {
-	if input.appName != "" {
-		id, err := s.findApp(ctx, api, link, input.ids, input.appName, guard)
+	if len(input.names) > 0 {
+		if err := s.resolveNames(ctx, api, link, input, guard); err != nil {
+			return err
+		}
+	}
+	if input.prepare != nil {
+		body, err := input.prepare()
 		if err != nil {
 			return err
 		}
-		if input.routeByName != nil {
-			input.routeByName.Spec.ApplicationRef = id
-			if err := input.encodePlan(input.routeByName); err != nil {
-				return err
-			}
-			defer clear(input.body)
-		} else {
-			input.ids[3] = id
+		if err = input.encodePlan(body); err != nil {
+			return err
 		}
+		defer clear(input.body)
 	}
 	if input.appPlan != nil {
 		data, err := s.resolveAppPlan(ctx, api, input, guard)
@@ -388,8 +388,8 @@ func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes 
 			return request{}, err
 		}
 	}
-	if input.appName != "" && cmd.Flags().Changed("idempotency-key") {
-		return request{}, issue(errcode.CLI001, "app.name-conflict", "--app-id")
+	if len(input.names) != 0 && cmd.Flags().Changed("idempotency-key") {
+		return request{}, issue(errcode.CLI001, "ref.retry", "--"+input.names[0].kind+"-id")
 	}
 	input.params, err = json.Marshal(params)
 	return input, err
@@ -520,7 +520,7 @@ func pathInputs(cmd *cobra.Command, args, paths []string, scopes map[string]stri
 				if cmd.Flags().Changed("app-id") {
 					return request{}, issue(errcode.CLI001, "app.name-conflict", "--app-id")
 				}
-				input.appName = appName
+				input.names = append(input.names, namedReference{"app", appName, &input.ids[i]})
 				continue
 			}
 		}

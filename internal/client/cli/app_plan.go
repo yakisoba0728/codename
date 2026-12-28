@@ -28,6 +28,7 @@ func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) str
 	case "planAppDeploy", "planArtifactSubmit":
 		f.String("digest", "", s.message("Immutable image digest (sha256:…)", "고정 이미지 다이제스트 (sha256:…)"))
 		f.String("registry-id", "", s.message("Registry ID", "레지스트리 ID"))
+		f.String("registry-name", "", s.message("Exact registry name", "정확한 레지스트리 이름"))
 		f.String("source-sha", "", s.message("Full Git commit SHA", "전체 Git 커밋 SHA"))
 		example = "<app-id> --digest sha256:" + strings.Repeat("a", 64)
 		if id == "planAppDeploy" {
@@ -56,7 +57,7 @@ func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) str
 		if cmd.Flags().Changed("idempotency-key") && *gen == 0 {
 			return issue(errcode.CLI001, "required", "--base-generation")
 		}
-		plan, err := f.applicationInput(id, *gen)
+		plan, err := f.applicationInput(input, id, *gen)
 		if err != nil {
 			return err
 		}
@@ -98,7 +99,7 @@ func (s *session) resolveAppPlan(ctx context.Context, api client.ClientInterface
 	return json.Marshal(body)
 }
 
-func (f *planForm) applicationInput(id string, gen int64) (*appPlanInput, error) {
+func (f *planForm) applicationInput(input *request, id string, gen int64) (*appPlanInput, error) {
 	plan := &appPlanInput{generation: gen}
 	placement, err := f.optionalUID("placement-id")
 	if err != nil {
@@ -114,7 +115,7 @@ func (f *planForm) applicationInput(id string, gen int64) (*appPlanInput, error)
 		}
 	}
 	if id == "planAppDeploy" || id == "planArtifactSubmit" {
-		return f.sourceInput(id, gen, placement)
+		return f.sourceInput(input, id, gen, placement)
 	}
 	if id == "planAppRestart" {
 		all, _ := f.GetBool("all")
@@ -173,7 +174,7 @@ func (f *planForm) applicationInput(id string, gen int64) (*appPlanInput, error)
 
 var sourceCommit = regexp.MustCompile(`^[0-9a-f]{40}(?:[0-9a-f]{24})?$`)
 
-func (f *planForm) sourceInput(id string, gen int64, placement *client.UID) (*appPlanInput, error) {
+func (f *planForm) sourceInput(input *request, id string, gen int64, placement *client.UID) (*appPlanInput, error) {
 	digest, _ := f.GetString("digest")
 	sha, _ := f.GetString("source-sha")
 	if f.Changed("digest") {
@@ -185,9 +186,12 @@ func (f *planForm) sourceInput(id string, gen int64, placement *client.UID) (*ap
 	if f.Changed("source-sha") && !sourceCommit.MatchString(sha) {
 		return nil, invalidOption("source-sha")
 	}
-	registry, err := f.optionalUID("registry-id")
-	if err != nil {
-		return nil, err
+	var registry *client.UID
+	if f.Changed("registry-id") || f.Changed("registry-name") {
+		registry = new(client.UID)
+		if err := f.reference(input, "registry", registry); err != nil {
+			return nil, err
+		}
 	}
 	plan := &appPlanInput{generation: gen}
 	if id == "planArtifactSubmit" {

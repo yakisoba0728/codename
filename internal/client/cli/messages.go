@@ -8,9 +8,11 @@ import (
 type translation struct{ en, ko string }
 
 var messages = map[string]translation{
+	"ref.choice":                      {"Select one resource by name or ID.", "이름 또는 ID 중 하나만 지정하세요."},
+	"ref.retry":                       {"Use immutable IDs when replaying a request with a fixed key.", "같은 요청 키로 재시도할 때는 리소스 ID를 사용하세요."},
+	"ref.missing":                     {"No exact match in the selected scope. Check the resource list and context.", "현재 범위에서 일치하는 이름을 찾지 못했습니다. 리소스 목록과 컨텍스트를 확인하세요."},
+	"ref.ambiguous":                   {"Several resources match this name. Choose an ID from the resource list.", "같은 이름이 여러 개입니다. 목록에서 ID를 확인해 지정하세요."},
 	"app.name-conflict":               {"Use one application selector. For a pinned retry, use the application ID.", "앱 대상을 하나만 지정하세요. 요청 키로 재시도할 때는 앱 ID를 사용하세요."},
-	"app.name-missing":                {"No matching application in this environment. Check app list and the selected project.", "이 환경에 해당 이름의 앱이 없습니다. app list와 선택한 프로젝트를 확인하세요."},
-	"app.name-ambiguous":              {"The application name is ambiguous. Use its ID from app list.", "앱 이름으로 대상을 확정할 수 없습니다. app list에서 ID를 확인해 지정하세요."},
 	"node.config":                     {"Write a new workload node install JSON file separately from the enrollment token", "워크로드 노드 설치 JSON을 등록 토큰과 별도 새 파일에 저장"},
 	"node.installation":               {"Installation UUID verified with the control plane operator", "설치 관리자가 확인한 설치 UUID"},
 	"node.trust":                      {"Current installation trust generation", "설치의 현재 신뢰 세대"},

@@ -100,15 +100,12 @@ func (s *session) addAppCreate(ctx context.Context, root *cobra.Command, group [
 		f.String("name", "", s.message("New application name", "새 앱 이름"))
 		image := f.String("image", "", s.message("Registry host and repository, with an optional tag or digest", "레지스트리 호스트와 저장소, 선택 태그 또는 다이제스트"))
 		f.String("group-id", "", s.message("Placement group ID", "배치 그룹 ID"))
+		f.String("group-name", "", s.message("Exact placement group name", "배치 그룹 이름과 정확히 일치"))
 		port := f.Int("port", 8080, s.message("HTTP port inside the container", "컨테이너 내부 HTTP 포트"))
 		replicas := f.Int("replicas", 1, s.message("Initial replicas", "초기 복제 수"))
 		health := f.String("health-path", "", s.message("HTTP readiness path such as /health", "준비 상태 확인 경로 (예 /health)"))
 		f.read = func(input *request) error {
 			name, err := f.name("name")
-			if err != nil {
-				return err
-			}
-			group, err := f.uid("group-id")
 			if err != nil {
 				return err
 			}
@@ -131,13 +128,19 @@ func (s *session) addAppCreate(ctx context.Context, root *cobra.Command, group [
 			app := client.ApplicationDeclaration{ApiVersion: "codename.example/v1alpha1", Kind: "Application",
 				Metadata: client.InputMetadata{Name: name}, Spec: client.ApplicationSpec{
 					Source: &client.AppSource{Image: image}, Services: map[string]client.ApplicationService{"web": web},
-					Placements: []client.Placement{{Name: "default", Service: "web", GroupRef: group, Replicas: *replicas}},
+					Placements: []client.Placement{{Name: "default", Service: "web", Replicas: *replicas}},
 				}}
-			var document client.Declaration
-			if err := document.FromApplicationDeclaration(app); err != nil {
-				return usageIssue(cmd)
+			if err := f.reference(input, "group", &app.Spec.Placements[0].GroupRef); err != nil {
+				return err
 			}
-			return input.encodePlan(client.SpecPlan{Documents: []client.Declaration{document}, BaseGenerations: map[string]int{"Application/" + name: 0}})
+			input.prepare = func() (any, error) {
+				var document client.Declaration
+				if err := document.FromApplicationDeclaration(app); err != nil {
+					return nil, usageIssue(cmd)
+				}
+				return client.SpecPlan{Documents: []client.Declaration{document}, BaseGenerations: map[string]int{"Application/" + name: 0}}, nil
+			}
+			return nil
 		}
 		cmd.Flags().AddFlagSet(f.FlagSet)
 		op.form = f

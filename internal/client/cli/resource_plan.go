@@ -69,6 +69,7 @@ func (s *session) resourcePlanOptions(f *planForm, id string) string {
 		f.String("app-id", "", s.message("Application ID", "앱 ID"))
 		f.String("app-name", "", s.message("Exact application name in the selected environment", "선택한 환경의 앱 이름"))
 		f.String("group-id", "", s.message("Placement group ID", "배치 그룹 ID"))
+		f.String("group-name", "", s.message("Exact placement group name", "배치 그룹 이름과 정확히 일치"))
 		f.String("host", "", s.message("Application hostname without a scheme", "스킴을 제외한 앱 호스트 이름"))
 		f.String("service", "web", s.message("Application service name", "앱 서비스 이름"))
 		f.String("port-name", "http", s.message("Service port name", "서비스 포트 이름"))
@@ -89,10 +90,15 @@ func (s *session) resourcePlanOptions(f *planForm, id string) string {
 		if err != nil {
 			return err
 		}
-		if route, ok := body.(client.RoutePlan); ok && f.Changed("app-name") {
-			input.appName, err = f.name("app-name")
-			input.routeByName = &route
-			return err
+		if route, ok := body.(client.RoutePlan); ok {
+			if err := f.reference(input, "app", &route.Spec.ApplicationRef); err != nil {
+				return err
+			}
+			if err := f.reference(input, "group", &route.Spec.Routing.GroupRefs[0]); err != nil {
+				return err
+			}
+			input.prepare = func() (any, error) { return route, nil }
+			return nil
 		}
 		return input.encodePlan(body)
 	}
@@ -141,21 +147,6 @@ func (f *planForm) groupBody(name string, g int) (any, error) {
 }
 
 func (f *planForm) routeBody(name string, g int) (any, error) {
-	if f.Changed("app-id") == f.Changed("app-name") {
-		return nil, issue(errcode.CLI001, "app.name-conflict", "--app-id / --app-name")
-	}
-	var app client.UID
-	if f.Changed("app-id") {
-		id, err := f.uid("app-id")
-		if err != nil {
-			return nil, err
-		}
-		app = id
-	}
-	group, err := f.uid("group-id")
-	if err != nil {
-		return nil, err
-	}
 	host, _ := f.GetString("host")
 	if !validate.ApplicationHostname(host) {
 		return nil, invalidOption("host")
@@ -176,9 +167,9 @@ func (f *planForm) routeBody(name string, g int) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	spec := client.RouteSpec{ApplicationRef: app, Host: host, Service: service, Port: port,
+	spec := client.RouteSpec{Host: host, Service: service, Port: port,
 		Dns: client.RouteDNS{Mode: "manual"}, Exposure: client.RouteExposure{Mode: "edge"},
-		Routing: client.RouteRouting{Mode: "single", GroupRefs: []client.UID{group}},
+		Routing: client.RouteRouting{Mode: "single", GroupRefs: make([]client.UID, 1)},
 	}
 	if account != nil {
 		spec.Dns = client.RouteDNS{Mode: "managed", ProviderAccountRef: account}

@@ -116,8 +116,8 @@ type request struct {
 	nodeConfig   *nodeInstallConfig
 	auditAction  string
 	appPlan      *appPlanInput
-	appName      string
-	routeByName  *client.RoutePlan
+	names        []namedReference
+	prepare      func() (any, error)
 	params, body []byte
 }
 
