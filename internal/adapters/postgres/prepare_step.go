@@ -33,11 +33,14 @@ type DockerStep struct {
 	// Stage is the lifecycle stage of the step. Lifecycle is unset for a deployment without a release.
 	Stage       RolloutStage
 	LogicalStep work.StepNumber
-	Lifecycle   bool
-	Limits      releases.Limits
-	Routes      uint32
-	Shift       DockerRouteShift
-	HasShift    bool
+	// Reclaim marks a step in the reclaim band: the retirement of an instance
+	// an earlier run left, read as the Prepare it precedes.
+	Reclaim   bool
+	Lifecycle bool
+	Limits    releases.Limits
+	Routes    uint32
+	Shift     DockerRouteShift
+	HasShift  bool
 	// Volumes are set only for the stage that ensures a revision.
 	Volumes DockerVolumes
 }
@@ -62,6 +65,9 @@ func (step DockerStep) action() (string, error) {
 	}
 	switch step.Stage {
 	case StagePrepare:
+		if step.Reclaim {
+			return "RetireRevision", nil
+		}
 		return "EnsureRevision", nil
 	case StageShift:
 		return "ApplyRoute", nil
@@ -215,7 +221,7 @@ SELECT o.project_id, o.environment_id, application.id, service.id, revision.id, 
        routed.count, approved_shift.route_id IS NOT NULL, shift.id, shift.selected_group_id, shift.target, shift.agent,
        shift.route_generation, shift.enrollment_generation, shift.host, approved_shift.profile,
        ` + dockerShiftStep + `,stage.logical_step,
-       pull.version_id,pull_version.secret_id,stage.pull_delivery,seal.key_id::bytea,placement.desired_replicas
+       pull.version_id,pull_version.secret_id,stage.pull_delivery,seal.key_id::bytea,placement.desired_replicas,stage.reclaim
 FROM operations AS o
 JOIN change_plans AS p ON (p.org_id, p.id, p.plan_digest) = (o.org_id, o.plan_id, o.plan_digest)
 ` + dockerStageSQL("$4", plannedRestartTargets) + `
@@ -309,14 +315,14 @@ func (store *Store) prepareDockerStep(ctx context.Context, key ports.StepKey, ap
 	return store.prepareDockerStepWith(ctx, key, approved, false, input)
 }
 
-// bindDockerStep binds the approved route shift, and gives a discard the
+// bindDockerStep binds the approved route shift, and gives a discard or a reclaim the
 // organization's current policy generation, the one the node's session is
 // bound to.
 func bindDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey, source *DockerStep, approved DockerRouteShift, discard bool) error {
 	if err := source.bindRoute(approved); err != nil || !discard {
 		return err
 	}
-	if source.Stage != StageDrain {
+	if source.Stage != StageDrain && !source.Reclaim {
 		return errcode.WORK001
 	}
 	var policy int64
@@ -414,7 +420,7 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	if err := rows.Scan(&project, &env, &app, &service, &revision, &placement, &assignment, &target, &agent, &server, &slot, &port, &input.Repository,
 		&digest, &policy, &generation, &enrollment, &resource, &ordinal, &input.Lifecycle, &stage, &minReady, &drain, &routes,
 		&input.HasShift, &shift.ID, &shift.Group, &shift.Target, &shift.Agent, &shift.Generation, &shift.Enrollment, &shift.Host, &shift.Profile,
-		&shift.Step, &logicalStep, &pullVersion, &pullSecret, &input.PullDelivery, &pullKey, &replicas); err != nil {
+		&shift.Step, &logicalStep, &pullVersion, &pullSecret, &input.PullDelivery, &pullKey, &replicas, &input.Reclaim); err != nil {
 		return input, databaseError("could not read planned worker step", err)
 	}
 	if rows.Next() || len(digest) != 32 || port <= 0 || port > 65535 {
@@ -436,7 +442,7 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	if input.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {
 		return input, err
 	}
-	if err = finishDockerStepSecrets(ctx, tx, key, rows, &input); err != nil || input.Stage != StagePrepare || input.PullDelivery {
+	if err = finishDockerStepSecrets(ctx, tx, key, rows, &input); err != nil || input.Stage != StagePrepare || input.PullDelivery || input.Reclaim {
 		return input, err
 	}
 	input.Volumes, err = readDockerVolumes(ctx, tx, key.OrganizationID, input.Environment, input.Service, input.Target)

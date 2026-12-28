@@ -576,11 +576,31 @@ func (e *Executor) retireRevision(ctx context.Context, action runtime.Kubernetes
 	}
 	revision := action.RevisionID.String()
 	started := draining[revision]
-	if started.IsZero() || active.Spec.Selector[revisionKey] == revision || active.Annotations[switchKey] != "" ||
-		time.Now().Before(started.Add(action.DrainTimeout)) {
+	if active.Spec.Selector[revisionKey] == revision || active.Annotations[switchKey] != "" {
+		return errcode.RUN002
+	}
+	if started.IsZero() {
+		return e.deleteUnservedRevision(ctx, stamp, action.RevisionID)
+	}
+	if time.Now().Before(started.Add(action.DrainTimeout)) {
 		return errcode.RUN002
 	}
 	return e.deleteRevision(ctx, stamp, action.RevisionID)
+}
+
+// deleteUnservedRevision removes a failed candidate no shift ever selected: it
+// is absent from the drain journal, so there is no traffic to wait out. A
+// revision stored under the legacy Deployment name is left alone, because the
+// legacy selector cannot tell it from the one serving.
+func (e *Executor) deleteUnservedRevision(ctx context.Context, stamp meta.ObjectMeta, revision runtime.ID) error {
+	deployment, err := e.revisionDeployment(ctx, stamp, revision)
+	if err != nil || deployment == nil {
+		return err
+	}
+	if deployment.Name == stamp.Name {
+		return errcode.RUN002
+	}
+	return e.deleteRevision(ctx, stamp, revision)
 }
 
 func (e *Executor) deleteRevision(ctx context.Context, stamp meta.ObjectMeta, revision runtime.ID) error {

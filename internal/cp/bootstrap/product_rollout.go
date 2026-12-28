@@ -100,6 +100,11 @@ func (d productReleaseDispatch) Submit(ctx context.Context, app rollout.Applicat
 	if token.Sequence == 1 && token.Phase == releases.Prepare && notice.Step <= 2 {
 		notice.Step = 0
 	}
+	if cmd.Reclaim && notice.Step <= 2 && token.Sequence-1 == work.DockerReclaimStepBase {
+		// The first target's first reclaim precedes its Prepare, so it is the
+		// work those first notices open.
+		notice.Step = token.Sequence - 1
+	}
 	if notice.Step >= token.Sequence {
 		return errcode.WORK001
 	}
@@ -131,7 +136,10 @@ func (d productReleaseDispatch) submitDocker(ctx context.Context, app rollout.Ap
 	if err != nil {
 		return err
 	}
-	if !step.Lifecycle || !approvedCandidate(app, cmd, step) || step.Stage >= postgres.RolloutStage(len(stagePhases)) || stagePhases[step.Stage] != token.Phase {
+	if cmd.Reclaim {
+		return d.reclaim(ctx, app, cmd, key, step)
+	}
+	if !step.Lifecycle || step.Reclaim || !approvedCandidate(app, cmd, step) || step.Stage >= postgres.RolloutStage(len(stagePhases)) || stagePhases[step.Stage] != token.Phase {
 		return errcode.WORK001
 	}
 	switch step.Stage {
@@ -155,6 +163,22 @@ func (d productReleaseDispatch) submitDocker(ctx context.Context, app rollout.Ap
 	default:
 		return errcode.WORK001
 	}
+}
+
+// reclaim retires an instance an earlier failed run left on the target, ahead
+// of the target's Prepare. When the signer finds no ground to sign it, the
+// instance stays retained for the next rollout and this one goes on
+// (failed-candidate follow-up ruling R-4).
+func (d productReleaseDispatch) reclaim(ctx context.Context, app rollout.Application, cmd releases.Command, key ports.StepKey,
+	step postgres.DockerStep) error {
+	if !step.Lifecycle || !step.Reclaim || step.Stage != postgres.StagePrepare || !approvedCandidate(app, cmd, step) {
+		return errcode.WORK001
+	}
+	err := d.issueWith(ctx, app, cmd, key, retiringInstance(cmd), d.store.PrepareDockerDiscardStep)
+	if errors.Is(err, cpipc.ErrDenied) {
+		return d.store.SkipReclaim(ctx, app.Scope, app.ID, key, cmd.Token)
+	}
+	return err
 }
 
 func (d productReleaseDispatch) issueRevision(ctx context.Context, app rollout.Application, cmd releases.Command,
@@ -314,6 +338,9 @@ func (d productReleaseDispatch) settle(ctx context.Context, app rollout.Applicat
 // retires this run's own failed candidate, so it carries the candidate's
 // restart ordinal. A normal drain retires the instance that served before.
 func retiringInstance(cmd releases.Command) retiredInstance {
+	if cmd.Reclaim {
+		return retiredInstance{Revision: cmd.Retiring.ID, Ordinal: cmd.ReclaimOrdinal}
+	}
 	if cmd.Discard {
 		return retiredInstance{Revision: cmd.Retiring.ID, Ordinal: cmd.Ordinal}
 	}

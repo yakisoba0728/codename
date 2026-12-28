@@ -165,7 +165,8 @@ func (db *tenantTx) checkStageAuthority(ctx context.Context, ref model.ScopeRef,
 // do not hold it (D-012, E2E-09 ruling); its signature rests on the original
 // approval and the signer's discard evidence. A changed policy does not hold
 // it either: the signer signs the retirement with the generation of the node's
-// session (failed-candidate follow-up ruling R-1). A regressed control-plane
+// session (failed-candidate follow-up ruling R-1). The reclaim of an instance
+// an earlier run left goes past the holds the same way (R-4). A regressed control-plane
 // history and an unknown result still stop it, outside these holds.
 func (db *tenantTx) discardExempt(ctx context.Context, ref model.ScopeRef, app, operation work.ID,
 	row sqlgen.LoadScopedHeldDeploymentRow) (bool, error) {
@@ -183,10 +184,16 @@ func discardMaySkipHold(row sqlgen.LoadScopedHeldDeploymentRow) bool {
 }
 
 // discardingRun reports that the operation's run is retiring its own failed
-// candidate and waits on nothing else.
+// candidate, or an instance an earlier run left, on a Docker target and waits
+// on nothing else. The signer signs only a Docker retirement without the
+// current authority, so a Kubernetes one stays held like any other stage.
 func discardingRun(state releases.State, operation work.ID) bool {
 	run := state.Run
-	return run != nil && run.Plan.OperationID == operation && run.Discarding && run.Status == releases.Pending
+	if run == nil || run.Plan.OperationID != operation || run.Status != releases.Pending ||
+		run.CurrentTargetKind() != work.RuntimeDocker {
+		return false
+	}
+	return run.Discarding || state.Reclaiming()
 }
 
 func (db *tenantTx) checkRolloutAuthority(ctx context.Context, params sqlgen.LoadScopedHeldDeploymentParams,

@@ -20,7 +20,8 @@ import (
 // every step but the retirement of the run's own failed candidate. That retirement is a system compensation: it goes ahead on the
 // original approval and the discard evidence (D-012, E2E-09 ruling).
 func stepSignable(evidence postgres.ManagedStepEvidence) bool {
-	return evidence.CurrentAuthority || (evidence.Stage == postgres.StageDrain && discardTarget(evidence))
+	return evidence.CurrentAuthority || (evidence.Stage == postgres.StageDrain && discardTarget(evidence)) ||
+		reclaimTarget(evidence)
 }
 
 // sessionPolicy checks the generation a step is signed with. A step with its
@@ -61,14 +62,30 @@ func (s workEvidenceStore) discarding(ctx context.Context, tx *postgres.SigningS
 	if err != nil {
 		return retiredInstance{}, err
 	}
-	routes, err := tx.DiscardRoutes(ctx, evidence.Target, shifts)
+	routes, err := s.routeEvidence(ctx, tx, evidence, shifts, work.ID(evidence.Lease.Key.OperationID))
 	if err != nil {
 		return retiredInstance{}, err
+	}
+	retired, ok := discardEvidence(s.installation, evidence, publicKey, receipts, history, routes)
+	if !ok {
+		return retiredInstance{}, trust.ErrDenied
+	}
+	return retired, nil
+}
+
+// routeEvidence gathers the signed route work that could have routed to an
+// instance the operation started, and the verified route work each route
+// serves now. The caller holds the route locks.
+func (s workEvidenceStore) routeEvidence(ctx context.Context, tx *postgres.SigningStepTx, evidence postgres.ManagedStepEvidence,
+	shifts []postgres.DockerRouteShift, operation work.ID) (postgres.DiscardRouteRecord, error) {
+	routes, err := tx.DiscardRoutesOf(ctx, operation, evidence.Target, shifts)
+	if err != nil {
+		return routes, err
 	}
 	for _, shift := range shifts {
 		served, err := tx.LastCompletedRoute(ctx, shift)
 		if err != nil {
-			return retiredInstance{}, err
+			return routes, err
 		}
 		if !served.Found {
 			continue
@@ -76,15 +93,11 @@ func (s workEvidenceStore) discarding(ctx context.Context, tx *postgres.SigningS
 		succeeded, err := s.verifyRouteTerminal(ctx, tx, evidence.Lease.Key.TrustGeneration, evidence.Lease.Key.OrganizationID,
 			evidence.Project, evidence.Environment, shift.ID, served.Prior)
 		if err != nil || !succeeded {
-			return retiredInstance{}, trust.ErrDenied
+			return routes, trust.ErrDenied
 		}
 		routes.Served = append(routes.Served, served.Prior.Receipt.Input)
 	}
-	retired, ok := discardEvidence(s.installation, evidence, publicKey, receipts, history, routes)
-	if !ok {
-		return retiredInstance{}, trust.ErrDenied
-	}
-	return retired, nil
+	return routes, nil
 }
 
 // discardEvidence decides whether a Drain may retire this operation's own
@@ -114,15 +127,8 @@ func discardEvidence(installation work.ID, step postgres.ManagedStepEvidence, pu
 	if servedBefore(history, prepared.Operation, candidate) {
 		return retiredInstance{}, false
 	}
-	for _, raw := range routes.Signed {
-		if routeNames(raw, step, routes.Server, true) {
-			return retiredInstance{}, false
-		}
-	}
-	for _, raw := range routes.Served {
-		if routeNames(raw, step, routes.Server, false) {
-			return retiredInstance{}, false
-		}
+	if routesName(routes, candidate.Revision, step.Target) {
+		return retiredInstance{}, false
 	}
 	return candidate, true
 }
@@ -139,6 +145,9 @@ type instanceEvent struct {
 	Verified  bool
 	Inert     bool
 	Malformed bool
+	// Completed is true only for a start whose completion the node signed, with
+	// or without a failure code. Such a start may have left its instance.
+	Completed bool
 }
 
 // instanceEvents reads the signer's records of the slot. A node report counts
@@ -185,6 +194,7 @@ func instanceEventOf(installation work.ID, step postgres.ManagedStepEvidence, ke
 		event.Verified = reported && succeeded(report)
 	} else {
 		event.Inert = record.Unaccepted || reported && !succeeded(report)
+		event.Completed = reported && report.ReceiptPhase == agentwire.Completed
 	}
 	return event
 }
@@ -241,13 +251,29 @@ func servedBefore(history []instanceEvent, operation work.ID, candidate retiredI
 	return live
 }
 
+// routesName reports whether any signed or served route work could route to
+// the revision on the target.
+func routesName(routes postgres.DiscardRouteRecord, revision, target work.ID) bool {
+	for _, raw := range routes.Signed {
+		if routeNames(raw, revision, target, routes.Server, true) {
+			return true
+		}
+	}
+	for _, raw := range routes.Served {
+		if routeNames(raw, revision, target, routes.Server, false) {
+			return true
+		}
+	}
+	return false
+}
+
 // routeNames reports whether signed route work could route to the candidate.
 // A bound backend names its revision and workload target. An unbound backend
 // names only its host. In this operation's route work any unbound backend on
 // the slot's host counts. In an earlier operation's completed route it is that
 // operation's instance, which servedBefore already compares by receipt. A
 // malformed input counts.
-func routeNames(raw []byte, step postgres.ManagedStepEvidence, server work.ID, unboundOnHost bool) bool {
+func routeNames(raw []byte, revision, target, server work.ID, unboundOnHost bool) bool {
 	input := new(agentwire.WorkInput)
 	if agentwire.Decode(raw, input) != nil || input.GetApplyRoute() == nil {
 		return true
@@ -259,7 +285,7 @@ func routeNames(raw []byte, step postgres.ManagedStepEvidence, server work.ID, u
 			}
 			continue
 		}
-		if backend.GetRevisionId() == step.Revision.String() && backend.GetWorkloadTargetId() == step.Target.String() {
+		if backend.GetRevisionId() == revision.String() && backend.GetWorkloadTargetId() == target.String() {
 			return true
 		}
 	}

@@ -76,6 +76,8 @@ const dockerShiftStep = "coalesce(approved_shift.extra_step_no,approved_shift.lo
 
 // Extra route work inherits the approved logical Shift. Private pull work
 // decodes to its logical Prepare, preserving the original Docker-only band.
+// A reclaim of a retained instance also decodes to the logical Prepare it
+// precedes, and only that Prepare's lifecycle may carry it.
 func dockerStageSQL(step, restartTargets string) string {
 	physical := step + "::integer"
 	base := strconv.FormatUint(uint64(work.DockerPullStepBase), 10)
@@ -84,6 +86,9 @@ func dockerStageSQL(step, restartTargets string) string {
 	offset := "(" + position + " % " + strconv.Itoa(work.DockerPullRoundSize) + ")"
 	layout := "(" + position + " / " + strconv.Itoa(work.DockerPullLayoutSize) + ")"
 	isPull := physical + " >= " + base + " AND " + physical + " < " + limit
+	reclaimBase := strconv.FormatUint(uint64(work.DockerReclaimStepBase), 10)
+	reclaimLimit := strconv.FormatUint(uint64(work.DockerReclaimStepLimit), 10)
+	isReclaim := physical + " >= " + reclaimBase + " AND " + physical + " < " + reclaimLimit
 	return `
 LEFT JOIN approved_docker_route_shifts AS extra_shift
     ON (extra_shift.org_id,extra_shift.operation_id,extra_shift.extra_step_no)=(o.org_id,o.id,` + physical + `)
@@ -91,7 +96,9 @@ CROSS JOIN LATERAL (
     SELECT o.release_id IS NOT NULL OR o.action = 'planAppRestart' AS lifecycle,
            (` + isPull + `) AS pull_step,
            (` + isPull + `) AND ` + offset + ` % 2 = 0 AS pull_delivery,
+           (` + isReclaim + `) AS reclaim,
            CASE WHEN ` + isPull + ` THEN ` + offset + ` / 2 * 4 + ` + layout + ` % 2 * 2 + ` + layout + ` / 2
+                WHEN ` + isReclaim + ` THEN (` + physical + ` - ` + reclaimBase + `) / ` + strconv.Itoa(work.DockerReclaimPerTarget) + `
                 ELSE coalesce(extra_shift.logical_step_no,` + physical + `) END AS logical_step
 ) AS kind
 LEFT JOIN LATERAL (
@@ -113,11 +120,13 @@ LEFT JOIN LATERAL (
     ))
 ) AS rollout_stage ON kind.lifecycle
 CROSS JOIN LATERAL (
-    SELECT kind.lifecycle,kind.pull_step,kind.pull_delivery,
+    SELECT kind.lifecycle,kind.pull_step,kind.pull_delivery,kind.reclaim,
            coalesce(rollout_stage.logical_step,kind.logical_step) AS logical_step,
            coalesce(rollout_stage.target_index::integer,kind.logical_step) AS target_index,
            coalesce(rollout_stage.phase,0) AS phase, rollout_stage.slot
-    WHERE NOT kind.lifecycle OR rollout_stage.target_index IS NOT NULL
+    WHERE (NOT kind.lifecycle OR rollout_stage.target_index IS NOT NULL)
+      -- A reclaim reads as the logical Prepare it precedes, never as a later stage.
+      AND (NOT kind.reclaim OR (kind.lifecycle AND coalesce(rollout_stage.phase,0) = 0))
 ) AS stage`
 }
 

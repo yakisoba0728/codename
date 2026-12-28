@@ -17,7 +17,7 @@ func finishDockerStepSecrets(ctx context.Context, tx pgx.Tx, key ports.StepKey, 
 	if err := rows.Err(); err != nil {
 		return databaseError("could not finish planned worker step", err)
 	}
-	if source.Stage == StageDrain || source.PullDelivery {
+	if source.Stage == StageDrain || source.PullDelivery || source.Reclaim {
 		return nil
 	}
 	var err error
