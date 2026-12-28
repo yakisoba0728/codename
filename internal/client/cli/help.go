@@ -22,6 +22,7 @@ func (s *session) commandHelp(cmd *cobra.Command, group []operation) {
 		}
 		if op.ID == "approveEnrollment" {
 			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --enrollment-id <id> --target-id <server> --fingerprint <sha256:...>")
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --enrollment-id <id> --target-id <server> --return-request-file return-request.json --trust-generation <current>")
 		}
 		var follow []string
 		for _, id := range op.Then {

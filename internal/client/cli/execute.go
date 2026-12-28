@@ -87,6 +87,8 @@ func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
 	switch id {
 	case "approveEnrollment":
 		flags.String("fingerprint", "", s.t("enrollment.fingerprint"))
+		flags.String("return-request-file", "", s.t("enrollment.return-file"))
+		flags.Uint64("trust-generation", 0, s.t("enrollment.trust-generation"))
 		flags.String("target-id", "", s.t("ui.enrollment-target-id"))
 		flags.String("target-kind", "Server", s.t("ui.enrollment-target-kind"))
 		flags.Bool("totp-stdin", false, s.t("ui.read-totp-code-from-stdin"))

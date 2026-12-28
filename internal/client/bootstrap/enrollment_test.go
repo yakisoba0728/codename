@@ -23,6 +23,7 @@ const (
 	nodeID       = "00000000-0000-4000-8000-000000000042"
 	enrollmentID = "00000000-0000-4000-8000-000000000043"
 	placementID  = "00000000-0000-4000-8000-000000000044"
+	returnAgent  = "00000000-0000-4000-8000-000000000045"
 	nodePath     = "/api/v1/organizations/" + org
 	pendingPath  = nodePath + "/enrollments/" + enrollmentID
 	nodeFP       = "sha256:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
@@ -44,6 +45,7 @@ type enrollmentAPI struct {
 	t                        *testing.T
 	mu                       sync.Mutex
 	item                     map[string]any
+	agent, placement         map[string]any
 	action                   string
 	proofs, issued, approved int
 	rejectMFA, loseReply     bool
@@ -79,6 +81,10 @@ func (a *enrollmentAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"items":[{"metadata":{"uid":"`+placementID+`"},"spec":{"serverRef":"`+nodeID+`","runtime":"docker"}}]}`)
 	case "GET " + pendingPath:
 		_ = json.NewEncoder(w).Encode(a.item)
+	case "GET " + nodePath + "/agents/" + returnAgent:
+		_ = json.NewEncoder(w).Encode(a.agent)
+	case "GET " + nodePath + "/targets/" + placementID:
+		_ = json.NewEncoder(w).Encode(a.placement)
 	case "GET " + nodePath + "/servers/" + nodeID:
 		if a.approved != 1 {
 			a.t.Error("queried resources before approval")

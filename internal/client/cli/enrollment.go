@@ -19,11 +19,13 @@ type enrollmentReview struct {
 	target      client.TargetRef
 	fingerprint string
 	csr         [sha256.Size]byte
+	returning   *returnEvidence
 }
 
 func reviewedEnrollment(cmd *cobra.Command) bool {
 	flags := cmd.Flags()
-	return flags.Changed("target-id") || flags.Changed("target-kind") || flags.Changed("fingerprint") || flags.Changed("totp-stdin")
+	return flags.Changed("target-id") || flags.Changed("target-kind") || flags.Changed("fingerprint") ||
+		flags.Changed("totp-stdin") || flags.Changed("return-request-file") || flags.Changed("trust-generation")
 }
 
 func enrollmentRequest(cmd *cobra.Command, input request) (request, error) {
@@ -46,17 +48,32 @@ func enrollmentRequest(cmd *cobra.Command, input request) (request, error) {
 	if !review.target.Kind.Valid() || !nonzeroID(id) {
 		return request{}, issue(errcode.CLI001, "invalid", "--target-kind / --target-id")
 	}
-	review.fingerprint, _ = flags.GetString("fingerprint")
-	value, ok := strings.CutPrefix(review.fingerprint, "sha256:")
-	if !ok || len(value) != hex.EncodedLen(len(review.csr)) || value != strings.ToLower(value) {
-		return request{}, issue(errcode.CLI001, "invalid", "--fingerprint")
+	if flags.Changed("return-request-file") || flags.Changed("trust-generation") {
+		review.returning, err = readReturnEvidence(cmd, input.ids[1])
+		if err != nil {
+			return request{}, err
+		}
+		review.fingerprint = "sha256:" + review.returning.CSRDigest
+	} else {
+		review.fingerprint, _ = flags.GetString("fingerprint")
 	}
-	if _, err := hex.Decode(review.csr[:], []byte(value)); err != nil || review.csr == [sha256.Size]byte{} {
+	value, prefixed := strings.CutPrefix(review.fingerprint, "sha256:")
+	var valid bool
+	review.csr, valid = nodeDigest(value)
+	if !prefixed || !valid {
 		return request{}, issue(errcode.CLI001, "invalid", "--fingerprint")
 	}
 	input.enrollment = review
 	input.planKey, err = idempotencyKey(cmd)
 	return input, err
+}
+
+func nodeDigest(value string) (raw [sha256.Size]byte, valid bool) {
+	if len(value) != hex.EncodedLen(len(raw)) || value != strings.ToLower(value) {
+		return raw, false
+	}
+	_, err := hex.Decode(raw[:], []byte(value))
+	return raw, err == nil && raw != [sha256.Size]byte{}
 }
 
 // Wire format from StepUpIntent.requestDigest. The incident UUID is zero
@@ -71,14 +88,25 @@ func (review enrollmentReview) intent(org, enrollment client.UID) client.StepUpI
 		RequestDigest: new("sha256:" + hex.EncodeToString(digest[:]))}
 }
 
-func (review enrollmentReview) status(response reply, guard protector, id client.UID, phase client.EnrollmentStatusPhase) (client.EnrollmentStatus, error) {
+func enrollmentView[T any](response reply, guard protector) (T, error) {
 	data, err := readJSON(response, guard)
 	defer clear(data)
-	var item client.EnrollmentStatus
+	var item T
 	if err != nil {
 		return item, err
 	}
-	if json.Unmarshal(data, &item) != nil || item.Generation < 1 || item.ExpiresAt.IsZero() {
+	if json.Unmarshal(data, &item) != nil {
+		return item, issue(errcode.PLATFORM001, "response", "")
+	}
+	return item, nil
+}
+
+func (review enrollmentReview) status(response reply, guard protector, id client.UID, phase client.EnrollmentStatusPhase) (client.EnrollmentStatus, error) {
+	item, err := enrollmentView[client.EnrollmentStatus](response, guard)
+	if err != nil {
+		return item, err
+	}
+	if item.Generation < 1 || item.ExpiresAt.IsZero() {
 		return item, issue(errcode.PLATFORM001, "response", "")
 	}
 	if item.Uid != id || item.Phase != phase || item.TargetRef != review.target || item.Fingerprint != review.fingerprint || item.IdentityQuarantine != nil {
@@ -104,6 +132,11 @@ func (s *session) approveEnrollment(ctx context.Context, cmd *cobra.Command, api
 	now := s.Now
 	if now == nil {
 		now = time.Now
+	}
+	if review.returning != nil {
+		if err := s.checkReturn(ctx, api, org, review, guard, now()); err != nil {
+			return err
+		}
 	}
 	if !pending.ExpiresAt.After(now()) {
 		return issue(errcode.AGENT001, "enrollment.mismatch", "")

@@ -61,6 +61,7 @@ codename org list -o json
 - `auth status`의 `mfaVerified`가 `true`인지, `status`의 `accessProfile`이 `local`이고
   `publicExposure`가 `false`인지 확인하세요. 조직 목록에서 의도한 조직의 `metadata.uid`를 골라
   `export CODENAME_ORG='<조직 UUID>'`로 지정하세요. 이어서 [두 번째 서버 등록과 자원 조회](node-install.md)를 진행합니다.
+  기존 노드의 인증서가 만료됐다면 [같은 신원으로 복귀](node-install.md#인증서-만료-후-복귀)하세요.
 - 자동화에서는 `codename auth login --local --context team --non-interactive --from-stdin < /보호된/경로/login.json`을
   사용합니다. 신뢰하는 도구로 `account`, `password`, 새 `totp` 문자열을 담은 사용자 전용 `0600` JSON 파일을
   만들고 사용 직후 지우세요. 자격 값을 명령줄·환경 변수·기록에 남기지 마세요. 키링은 이때도 필요합니다.

@@ -40,7 +40,7 @@ codename target list --org-id "$CODENAME_ORG" -o json
 ```
 
 - `SERVER_ID`에는 두 번째 서버(예를 들어 `node-2`)의 `metadata.uid`를 지정한다. 토큰 발급과 승인에 쓴다.
-- 설치 JSON의 `TargetID`에는 `spec.serverRef`가 그 서버 UUID인 Docker 배치 대상의 `metadata.uid`를 쓴다.
+- `TARGET_ID`와 설치 JSON의 `TargetID`에는 `spec.serverRef`가 그 서버 UUID인 Docker 배치 대상의 `metadata.uid`를 쓴다.
   일치하는 항목을 찾지 못하거나 대상이 모호하면 중단하고 서버 생성 계획의 적용 결과를 확인한다.
 
 ```sh
@@ -131,7 +131,7 @@ codename enrollment approve --org-id "$CODENAME_ORG" --enrollment-id "$ENROLLMEN
 
 CLI는 등록을 다시 조회해 검토한 대상과 지문을 확인하고 해당 조직·등록 ID·지문에 묶인 MFA 증명을
 요청한다. 새 번호를 입력하면 조회한 세대와 지문으로 승인한다. 비대화식에서는 1단계와 같이
-`--non-interactive --totp-stdin`으로 새 번호를 따로 공급한다. 격리 사건과 만료 후 복귀는 이 절차에서 제외한다.
+`--non-interactive --totp-stdin`으로 새 번호를 따로 공급한다. 격리 사건과 [인증서 만료 후 복귀](#인증서-만료-후-복귀)는 이 절차에서 제외한다.
 직접 검토한 `--request-file`과 `--step-up-file` 경로도 유지되며 지문 옵션과 섞을 수 없다.
 
 응답을 잃었으면 `enrollment show`로 확인한다. `Approved`이면 다시 승인하거나 토큰을 재사용하지 않는다.
@@ -155,7 +155,8 @@ Docker 환경에는 `CODENAME_GATEWAY`, `STATE_DIRECTORY`, `CODENAME_AGENT_SESSI
 `CODENAME_AGENT_RUNTIME_CONFIG_JSON`이 들어간다. 재시작해도 같은 상태 디렉터리와
 `journal.db`를 사용한다. 운영 연결이 끊기면 기존 워크로드 세션이 다시 연결한다.
 프로세스가 종료되면 같은 환경으로 다시 시작한다. 관리 호스트에서는
-`codename agent show --agent-id "$AGENT_ID" -o json`으로 CP가 관측한 상태를 확인한다.
+설치가 완료된 노드의 `status --json`에 나온 `agentId`를 `AGENT_ID`에 지정하고
+`codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json`으로 CP의 관측 상태를 확인한다.
 
 다른 관리 셸에서 다음과 같이 두 번째 서버의 연결과 [최신 자원 표본](fleet-observability.md)을 확인한다.
 
@@ -205,7 +206,7 @@ fi
 | `awaiting-result` | `codename-agent install --state-dir "$state" < /dev/null`로 같은 키와 접수증으로 결과를 조회한다. 이미 승인됐으면 인증서를 받는다. Docker가 중지돼도 조회할 수 있다. |
 | `configuration-missing` | 등록이 완료됐지만 환경 파일이 없다. `codename-agent install --state-dir "$state" --prepare-only`로 `agent.env`를 다시 만든다. |
 | `enrolled` | 인증서와 실행 설정이 있다. 재실행해도 토큰을 읽거나 등록을 요청하지 않는다. |
-| `return-required` | 인증서가 만료됐다. `environment missing`이 표시되거나 JSON에 `environment`가 없으면 먼저 위와 같이 환경 파일을 복구한다. 같은 실행 설정으로 시작해 `return-request.json`의 지문과 관리 화면의 복귀 요청을 대조한다. |
+| `return-required` | 인증서가 만료됐다. `environment missing`이 표시되거나 JSON에 `environment`가 없으면 먼저 위와 같이 환경 파일을 복구한다. [인증서 만료 후 복귀](#인증서-만료-후-복귀)를 따른다. |
 
 - 최초 준비 중 `ca.pem`만 저장됐다면 원래 `--config`를 다시 지정한다. 세션이 없는데 접수증,
   인증서, 저널 또는 복귀 기록이 남아 있으면 자동으로 세션을 만들지 않는다. 백업을 확인한다.
@@ -222,6 +223,47 @@ fi
   관리자 설정과 백업을 확인한다. 기존 `enroll`만으로 만든 별도 디렉터리는 자동 이전하지 않는다.
   `enrollment.json`과 복귀 후 `current.json`에는 봉인 개인키가 들어 있다. 저널을 포함한
   전체 상태를 같은 노드의 영속 저장소에 보호하고 다른 호스트에 복제해 동시에 실행하지 않는다.
+
+## 인증서 만료 후 복귀
+
+노드의 `status --json`이 `return-required`이면 새 토큰을 발급하지 않는다. 노드의
+`agentId`와 `targetId`가 원래 기록한 `AGENT_ID`와 Docker 배치 대상 `TARGET_ID`인지
+확인하고 같은 상태 디렉터리와 `agent.env`로 에이전트를 실행한다. 에이전트가 기존 키로
+복귀를 요청하고 `$state/return-request.json`에 운영자가 대조할 정보를 쓴다.
+
+신뢰하는 노드에서 **이 파일 하나만** 인증된 경로로 관리 호스트에 전달한다.
+`RETURN_FILE`은 실행 계정 또는 root 소유인 `0600` 사본의 경로다. `pending.json`,
+`current.json`, `enrollment.json`, `node.key`는 개인키를 포함할 수 있어 전송하지 않는다.
+설치 관리자가 별도로 확인한 현재 신뢰 세대를 `TRUST_GENERATION`에 지정한다.
+
+```sh
+jq -e --arg agent "$AGENT_ID" --arg target "$TARGET_ID" \
+  '.AgentID == $agent and .TargetID == $target' "$RETURN_FILE" || exit 1
+jq '{EnrollmentGeneration, TrustGeneration, fingerprint: ("sha256:" + .CSRDigest)}' "$RETURN_FILE"
+codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json
+codename enrollment list --org-id "$CODENAME_ORG" -o json \
+  | jq --arg server "$SERVER_ID" '{nextPageToken, requests: [.items[] | select(.phase == "Pending" and .targetRef.kind == "Server" and .targetRef.uid == $server)]}'
+```
+
+`nextPageToken`이 있으면 `--page-token`으로 다음 페이지도 확인한다. 서버와 새 CSR 지문
+전체가 일치하는 유효한 요청이 정확히 하나일 때만 그 `uid`를 `RETURN_ID`에 지정한다.
+이 값은 원래 에이전트 ID와 다르다. 미해제 격리 사건이 있거나 신원·세대가 다르면 중단한다.
+
+```sh
+codename enrollment approve --org-id "$CODENAME_ORG" --enrollment-id "$RETURN_ID" \
+  --target-id "$SERVER_ID" --return-request-file "$RETURN_FILE" \
+  --trust-generation "$TRUST_GENERATION" -o json
+```
+
+CLI가 사람 세션에서 기존 에이전트·등록 세대, 인증서 만료, 배치 대상과 서버 연결,
+신뢰 세대 입력값과 노드 기록, 대기 요청의 지문과 격리 여부를 대조한 뒤 새 MFA를 요청한다.
+CP가 기존 인증서·키 증명과 실제 신뢰 세대를 검증한다. `--fingerprint`와 섞지 않는다.
+폐기된 신원은 복귀시킬 수 없다. 격리는 별도 사고 대응으로 조사하며 이 명령은 해제하지 않는다.
+
+응답을 잃으면 `enrollment show --enrollment-id "$RETURN_ID"`로 결과를 확인한다.
+`Approved` 후 노드가 인증서를 받을 때까지 같은 실행 설정을 유지한다. `agent show`에서 원래
+에이전트 ID와 한 단계 오른 `metadata.generation`, 새 `status.certificateExpiresAt`을 보고
+`server show`에서 `Ready`와 갱신된 자원 표본을 확인한다.
 
 ## Kubernetes 커넥터
 

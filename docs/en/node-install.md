@@ -23,7 +23,7 @@ codename target list --org-id "$CODENAME_ORG" -o json
 ```
 
 - Set `SERVER_ID` to the second server's `metadata.uid`, for example the UID for `node-2`. Use it for issuance and approval.
-- For `TargetID` in the installation JSON, use the `metadata.uid` of the Docker placement target whose `spec.serverRef` equals that server UUID. If there is no unambiguous match, stop and check the result of applying the server creation plan.
+- Set `TARGET_ID` and the installation JSON's `TargetID` to the `metadata.uid` of the Docker placement target whose `spec.serverRef` equals that server UUID. If there is no unambiguous match, stop and check the result of applying the server creation plan.
 
 ```sh
 codename token create --org-id "$CODENAME_ORG" --kind enrollment \
@@ -102,7 +102,7 @@ codename enrollment approve --org-id "$CODENAME_ORG" --enrollment-id "$ENROLLMEN
 The CLI fetches the enrollment again, checks the reviewed target and fingerprint, and requests MFA bound
 to the organization, enrollment ID and fingerprint. Enter a fresh code to approve with the observed generation
 and fingerprint. For automation, use `--non-interactive --totp-stdin` with a fresh code as in step 1.
-Use the separate procedures for quarantine incidents and expired returns. The existing reviewed
+Use the separate procedures for quarantine incidents and [returning after certificate expiry](#returning-after-certificate-expiry). The existing reviewed
 `--request-file` and `--step-up-file` workflow remains available and cannot be combined with the fingerprint options.
 
 If you lose the response, check `enrollment show` first. At `Approved`, avoid approving again or reusing the token.
@@ -121,7 +121,7 @@ set +a
 exec codename-agent --gateway "$CODENAME_GATEWAY"
 ```
 
-The Docker environment gets `CODENAME_GATEWAY`, `STATE_DIRECTORY`, `CODENAME_AGENT_SESSION_CONFIG` and `CODENAME_AGENT_RUNTIME_CONFIG_JSON`. After a restart it uses the same state directory and `journal.db`. When the operational connection drops, the existing workload session reconnects. If the process exits, start it again with the same environment. On the management host, check the state the CP has observed with `codename agent show --agent-id "$AGENT_ID" -o json`.
+The Docker environment gets `CODENAME_GATEWAY`, `STATE_DIRECTORY`, `CODENAME_AGENT_SESSION_CONFIG` and `CODENAME_AGENT_RUNTIME_CONFIG_JSON`. After a restart it uses the same state directory and `journal.db`. When the operational connection drops, the existing workload session reconnects. If the process exits, start it again with the same environment. Set `AGENT_ID` on the management host to the `agentId` in the installed node’s `status --json` output. Check the state observed by the CP with `codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json`.
 
 In a separate management shell, check the connection and [latest resource sample](../fleet-observability.md) (Korean) on the second server.
 
@@ -161,13 +161,55 @@ It always provides `phase`, `role` and `targetId`. While waiting for the result 
 | `awaiting-result` | Query the result with the same key and receipt using `codename-agent install --state-dir "$state" < /dev/null`. If it was already approved, it receives the certificate. The query works even when Docker is stopped. |
 | `configuration-missing` | Enrollment is complete but the environment file is missing. Re-create `agent.env` with `codename-agent install --state-dir "$state" --prepare-only`. |
 | `enrolled` | The certificate and the runtime configuration exist. Re-running does not read a token or request enrollment. |
-| `return-required` | The certificate has expired. If `environment missing` is shown, or the JSON has no `environment`, first restore the environment file as above. Start with the same runtime configuration and compare the fingerprint in `return-request.json` with the return request in the management console. |
+| `return-required` | The certificate has expired. If `environment missing` is shown, or the JSON has no `environment`, first restore the environment file as above. See [returning after certificate expiry](#returning-after-certificate-expiry). |
 
 - If only `ca.pem` was stored during the initial preparation, specify the original `--config` again. If there is no session but a receipt, certificate, journal or return record remains, a session is not created automatically. Check your backups.
 - `status` does not repair files. `install --prepare-only` does not query the enrollment result and restores a missing environment file only on an already enrolled node. This repair needs no token, Docker connection or CP access. A regular `install` can also repair it. An existing file with different content or permissions is not overwritten.
 - On transient connection failures the enroll command retries at 10-second intervals. Even if it ends with an undetermined result or an abort, the existing state is preserved. When the CP definitively rejects or expires the request, the receipt is cleared and the two keys are kept. The operator can issue a new token and proceed again.
 - If the connection drops right after the CP consumed the token and before the receipt was stored, there may be no result-query challenge locally. In that case you cannot conclude from `prepared` alone that the token is unused. The operator checks the CP state by enrollment ID, cleans up the existing request, and issues a new token if needed.
 - If the installation input changes or a file is corrupted, the existing key, configuration and certificate are not overwritten. Check the administrator configuration and your backups. A separate directory created with the legacy `enroll` alone is not migrated automatically. `enrollment.json` and the post-return `current.json` contain the sealed private key. Protect the entire state, including the journal, on the same node's persistent storage, and do not replicate it to another host and run both at the same time.
+
+## Returning after certificate expiry
+
+When the node reports `return-required` in `status --json`, keep its identity and skip token issuance.
+Check its `agentId` and `targetId` against the original `AGENT_ID` and Docker placement `TARGET_ID`.
+Start the agent with the same state directory and `agent.env`. It uses its existing key to request a return
+and writes evidence for the operator to `$state/return-request.json`.
+
+Transfer **only this file** from the trusted node over an authenticated channel. Set `RETURN_FILE` to the
+path of a `0600` copy owned by the CLI user or root. Keep `pending.json`, `current.json`, `enrollment.json`
+and `node.key` on the node. They can contain private keys. Set `TRUST_GENERATION` to the current trust
+generation confirmed independently by the installation operator.
+
+```sh
+jq -e --arg agent "$AGENT_ID" --arg target "$TARGET_ID" \
+  '.AgentID == $agent and .TargetID == $target' "$RETURN_FILE" || exit 1
+jq '{EnrollmentGeneration, TrustGeneration, fingerprint: ("sha256:" + .CSRDigest)}' "$RETURN_FILE"
+codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json
+codename enrollment list --org-id "$CODENAME_ORG" -o json \
+  | jq --arg server "$SERVER_ID" '{nextPageToken, requests: [.items[] | select(.phase == "Pending" and .targetRef.kind == "Server" and .targetRef.uid == $server)]}'
+```
+
+Follow `nextPageToken` with `--page-token` if present. Set `RETURN_ID` to the `uid` of the single unexpired
+request matching the server and full new CSR fingerprint. This ID differs from the original agent ID.
+Stop if the identity or generations differ or there is an unresolved quarantine.
+
+```sh
+codename enrollment approve --org-id "$CODENAME_ORG" --enrollment-id "$RETURN_ID" \
+  --target-id "$SERVER_ID" --return-request-file "$RETURN_FILE" \
+  --trust-generation "$TRUST_GENERATION" -o json
+```
+
+Before requesting fresh MFA in a human session, the CLI checks the original agent and enrollment generation,
+certificate expiry, placement to server mapping, the supplied trust generation against the receipt, the pending
+CSR fingerprint and quarantine status. The CP verifies the previous certificate, key proofs and live trust
+generation. Omit `--fingerprint` when using the file. A revoked identity cannot return. Investigate an identity
+quarantine separately. This command never releases one.
+
+If you lose the reply, check `enrollment show --enrollment-id "$RETURN_ID"`. After `Approved`, keep the agent
+running with the same configuration until it receives its certificate. In `agent show`, confirm the original
+agent ID, `metadata.generation` advanced by one and a new `status.certificateExpiresAt`. In `server show`,
+check `Ready` and fresh resource samples.
 
 ## Kubernetes connector
 

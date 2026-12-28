@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -22,13 +23,24 @@ import (
 // TestNodeCLILifecycle follows the operator guide. The second server is created,
 // reviewed and approved by the CLI; its identity comes from the shipped installer.
 func TestNodeCLILifecycle(t *testing.T) {
-	s := startFullStack(t)
+	var issuer ed25519.PrivateKey
+	s := startFullStack(t, func(s *fullStack) {
+		// Simulate only the validity window of a certificate in this temporary
+		// installation. The shipped signer runs the return challenge and issuance.
+		seed, err := os.ReadFile(filepath.Join(s.dir, "signer/node-ca.seed"))
+		require(t, err)
+		defer clear(seed)
+		issuer = ed25519.NewKeyFromSeed(seed)
+		t.Cleanup(func() { clear(issuer) })
+	})
 	first := s.enrollNode(t, "node-1", s.daemons()[0])
 	n := s.addCLINode(t, "node-2")
 	n.installCLI(t)
 	n.startInstalled(t)
 	n.waitFirstCheckpoint(t)
 	n.checkResourcesCLI(t)
+	t.Log("두 번째 노드 설치 재개, 토큰 재사용 거부, 지문 승인과 mTLS 연결 후 CPU·메모리·디스크 조회 확인")
+	n.returnCLI(t, issuer)
 	if !first.session.running() || first.server == n.server || first.target == n.target {
 		t.Fatal("the second installation did not keep a distinct live first node")
 	}
@@ -182,7 +194,7 @@ func (n *stackNode) installCLI(t *testing.T) {
 	if resumed.fingerprint(t) != fingerprint {
 		t.Fatal("the installer changed the CSR on resume")
 	}
-	n.approveCLI(t, n.agent, fingerprint)
+	n.approveCLI(t, n.agent, "sha256:"+fingerprint.String(), "")
 	if resumed.exit(t) != 0 || !bytes.Contains(resumed.text(), []byte("local status enrolled ")) {
 		t.Fatal("the approved installer did not publish an enrolled node")
 	}
@@ -192,19 +204,22 @@ func (n *stackNode) installCLI(t *testing.T) {
 	n.expectNodePhase(t, "enrolled")
 }
 
-func (n *stackNode) approveCLI(t *testing.T, id work.ID, csr work.Digest) {
+func (n *stackNode) approveCLI(t *testing.T, id work.ID, fingerprint, receipt string) {
 	t.Helper()
 	scope := []string{"--org-id", n.org, "--enrollment-id", id.String()}
 	var pending, approved server.EnrollmentStatus
 	n.s.reviewCLI(append([]string{"enrollment", "show"}, scope...), "", &pending)
-	fingerprint := "sha256:" + csr.String()
 	if pending.Phase != "Pending" || pending.Fingerprint != fingerprint || pending.TargetRef.Kind != "Server" ||
 		work.ID(pending.TargetRef.Uid) != n.server || pending.IdentityQuarantine != nil {
 		t.Fatal("the pending request did not match the node")
 	}
 	args := append([]string{"enrollment", "approve"}, scope...)
-	args = append(args, "--target-kind", "Server", "--target-id", n.server.String(), "--fingerprint", fingerprint,
-		"--non-interactive", "--totp-stdin")
+	args = append(args, "--target-kind", "Server", "--target-id", n.server.String(), "--non-interactive", "--totp-stdin")
+	if receipt != "" {
+		args = append(args, "--return-request-file", receipt, "--trust-generation", "1")
+	} else {
+		args = append(args, "--fingerprint", fingerprint)
+	}
 	n.s.reviewCLI(args, n.s.owner.totp.code(t)+"\n", &approved)
 	if approved.Phase != "Approved" || approved.Uid != pending.Uid || approved.Fingerprint != fingerprint {
 		t.Fatal("the approved enrollment did not match the operator review")
@@ -241,5 +256,69 @@ func (n *stackNode) checkResourcesCLI(t *testing.T) {
 		return time.Since(m.ObservedAt) < 30*time.Second && m.CpuMillicores != nil && *m.CpuMillicores >= 0 &&
 			m.MemoryBytes != nil && *m.MemoryBytes > 0 && m.DiskBytes != nil && *m.DiskBytes > 0
 	})
-	t.Log("두 번째 노드 설치 재개, 토큰 재사용 거부, 지문 승인과 mTLS 연결 후 CPU·메모리·디스크 조회 확인")
+}
+
+func (n *stackNode) agentCLI(t *testing.T) server.Agent {
+	t.Helper()
+	var agent server.Agent
+	n.s.reviewCLI([]string{"agent", "show", "--org-id", n.org, "--agent-id", n.agent.String()}, "", &agent)
+	if agent.Status == nil || work.ID(agent.Metadata.Uid) != n.agent || work.ID(agent.Spec.TargetRef.Uid) != n.server {
+		t.Fatal("agent show did not identify the installed node")
+	}
+	return agent
+}
+
+func (n *stackNode) returnCLI(t *testing.T, issuer ed25519.PrivateKey) {
+	t.Helper()
+	n.session.stop()
+	previous := expireRoleCertificate(t, n, issuer, filepath.Join(n.dir, "node.pem"), 1)
+	n.expectNodePhase(t, "return-required")
+	n.startInstalled(t)
+	receipt := filepath.Join(n.dir, "return-request.json")
+	n.session.until(t, "the node to stage public return evidence", func() bool {
+		_, err := os.Stat(receipt)
+		return err == nil
+	})
+	data, err := os.ReadFile(receipt)
+	require(t, err)
+	var local struct {
+		PreviousCertificate, CSRDigest string
+		AgentID, TargetID              work.ID
+	}
+	require(t, json.Unmarshal(data, &local))
+	if local.PreviousCertificate != previous.String() || local.AgentID != n.agent || local.TargetID != n.target {
+		t.Fatal("the return receipt lost the previous identity")
+	}
+	var request work.ID
+	fingerprint := "sha256:" + local.CSRDigest
+	n.session.until(t, "a pending return with the local CSR", func() bool {
+		var page server.EnrollmentStatusPage
+		n.s.reviewCLI([]string{"enrollment", "list", "--org-id", n.org}, "", &page)
+		for _, item := range page.Items {
+			if item.Phase == "Pending" && item.Fingerprint == fingerprint && work.ID(item.TargetRef.Uid) == n.server {
+				if request != (work.ID{}) || work.ID(item.Uid) == n.agent {
+					t.Fatal("ambiguous return enrollment")
+				}
+				request = work.ID(item.Uid)
+			}
+		}
+		return request != (work.ID{})
+	})
+	assertReturnGeneration(t, n, 1)
+	n.approveCLI(t, request, fingerprint, receipt)
+	n.session.until(t, "a checkpoint with the renewed identity", func() bool {
+		var live bool
+		require(t, n.s.admin.QueryRow(n.s.ctx, `SELECT EXISTS (SELECT FROM codename.agent_progress_checkpoints
+WHERE org_id=$1 AND agent_id=$2 AND enrollment_generation=2 AND session_live_until>clock_timestamp())`,
+			n.org, n.agent).Scan(&live))
+		return live
+	})
+	assertReturnGeneration(t, n, 2)
+	n.expectNodePhase(t, "enrolled")
+	agent := n.agentCLI(t)
+	if agent.Metadata.Generation != 2 || agent.Status.CertificateExpiresAt == nil || !agent.Status.CertificateExpiresAt.After(time.Now()) {
+		t.Fatal("the same agent did not receive a current second-generation certificate")
+	}
+	n.checkResourcesCLI(t)
+	t.Log("인증서 만료 후 별도 토큰 없이 같은 에이전트·배치 대상의 2세대 인증서와 연결 확인")
 }

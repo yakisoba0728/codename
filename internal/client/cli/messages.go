@@ -9,6 +9,9 @@ type translation struct{ en, ko string }
 
 var messages = map[string]translation{
 	"enrollment.fingerprint":          {"Complete sha256: CSR fingerprint read independently from the node, with --target-id", "노드에서 별도로 확인한 sha256: CSR 지문 전체, --target-id와 함께 사용"},
+	"enrollment.return-file":          {"Verify an expired node's private copy of return-request.json before approval", "만료된 노드에서 별도로 받은 비공개 return-request.json으로 복귀 확인"},
+	"enrollment.trust-generation":     {"Current installation trust generation for --return-request-file", "--return-request-file과 함께 사용할 설치의 현재 신뢰 세대"},
+	"enrollment.return-mismatch":      {"Return stopped. Check the agent, target, enrollment and trust generations, certificate expiry and quarantine status", "복귀 승인을 중지했습니다. 에이전트, 대상, 등록 세대, 신뢰 세대, 인증서 만료와 격리 여부를 확인하세요"},
 	"enrollment.mismatch":             {"Approval stopped. Check the pending enrollment ID, target, full fingerprint, expiry and quarantine status", "승인을 중지했습니다. 대기 중인 등록 ID, 대상, 지문 전체, 만료 시각과 격리 여부를 확인하세요"},
 	"auth.local":                      {"Use https://127.0.0.1:7400 and the installed management CA on this host", "이 호스트의 https://127.0.0.1:7400 및 설치된 관리 CA 사용"},
 	"auth.local-conflict":             {"Local login requires the installed origin and CA, no SSH route and no token override", "로컬 로그인에는 설치된 출처와 CA를 사용하고 SSH 경유 설정과 토큰 환경 변수를 해제하세요"},
