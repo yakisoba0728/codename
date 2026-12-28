@@ -12,6 +12,11 @@ import (
 	"github.com/codename-dev/codename/internal/ports"
 )
 
+// The full adapter suite shares a database. Other tests record completed
+// starts on the default resource with the same synthetic input, which would
+// make the single-creator history ambiguous before this test creates a rival.
+const historyResource = "00000000-0000-4000-8000-0000000000d8"
+
 func TestRolloutHistory(t *testing.T) {
 	ctx, worker := openWorkFixture(t)
 	_, api := openFixture(t, API)
@@ -21,9 +26,9 @@ func TestRolloutHistory(t *testing.T) {
 		insertFixtureStep(t, ctx, worker, n, true)
 		fence, err := worker.Acquire(ctx, fixtureStepKey(n))
 		requireOK(t, err)
-		signFixtureStepAction(t, ctx, worker, fence, time.Now(), role, action)
+		signFixtureResource(t, ctx, worker, fence, time.Now(), 30*time.Second, role, action, workID(historyResource))
 		requireOK(t, worker.InTenantTx(ctx, scopeA, ports.ReadWrite, func(ctx context.Context, tx ports.TenantTx) error {
-			return fixtureNodeReceipt(ctx, tx, fence, phase, []byte(phase))
+			return fixtureResourceReceipt(ctx, tx, fence, workID("00000000-0000-4000-8000-0000000000c2"), workID(historyResource), phase, []byte(phase))
 		}))
 		return fence
 	}
@@ -54,7 +59,7 @@ func TestRolloutHistory(t *testing.T) {
 		db := tx.(*tenantTx)
 		target := releases.Target{
 			Ref:        work.TargetRef{TargetID: workID("00000000-0000-4000-8000-0000000000a5")},
-			ResourceID: workID("00000000-0000-4000-8000-0000000000a8"),
+			ResourceID: workID(historyResource),
 		}
 		revision := work.ID{7}
 		events, err := db.slotEvents(ctx, target, func(input []byte, retire bool) (work.ID, uint64, bool) {
@@ -101,7 +106,7 @@ func checkLegacyBackfill(t *testing.T, ctx context.Context, worker *Store, creat
 	revision := releases.Revision{ID: work.ID{7}, Digest: work.Digest{8}}
 	target := releases.Target{
 		Ref:        work.TargetRef{Kind: work.RuntimeDocker, TargetID: workID("00000000-0000-4000-8000-0000000000a5")},
-		ResourceID: workID("00000000-0000-4000-8000-0000000000a8"),
+		ResourceID: workID(historyResource),
 	}
 	requireOK(t, worker.InTenantTx(ctx, scopeA, ports.ReadOnly, func(ctx context.Context, tx ports.TenantTx) error {
 		old := releases.TargetState{Target: target, Retained: []releases.RetainedInstance{{Revision: revision}}}

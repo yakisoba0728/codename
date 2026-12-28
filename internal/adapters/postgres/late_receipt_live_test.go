@@ -136,7 +136,7 @@ func checkExpiredGenerationBatch(t *testing.T, first byte, edge bool) {
 			_, err = admin.Exec(ctx, "UPDATE codename.operations SET action='planRouteSet' WHERE org_id=$1 AND id=$2",
 				n.OrganizationID, work.ID(n.OperationID))
 			requireOK(t, err)
-			insertFixtureSigningIntent(t, ctx, worker, fence, time.Now().Add(-2*time.Minute), 30*time.Second, "edge", "ApplyRoute")
+			insertFixtureSigningIntent(t, ctx, worker, fence, time.Now().Add(-2*time.Minute), 30*time.Second, "edge", "ApplyRoute", workID(defaultWorkResource))
 			expireFixtureLease(t, ctx, worker, fence.Key)
 		} else {
 			signFixtureStep(t, ctx, worker, fence, time.Now().Add(-2*time.Minute))

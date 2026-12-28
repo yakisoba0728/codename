@@ -255,10 +255,12 @@ func signFixtureStepAction(t *testing.T, ctx context.Context, worker *Store, fen
 	signFixtureStepWithTTL(t, ctx, worker, fence, signedAt, 30*time.Second, role, action)
 }
 
+const defaultWorkResource = "00000000-0000-4000-8000-0000000000a8"
+
 func insertFixtureSigningIntent(t *testing.T, ctx context.Context, worker *Store, fence ports.LeaseFence,
-	signedAt time.Time, ttl time.Duration, role, action string) {
+	signedAt time.Time, ttl time.Duration, role, action string, resource work.ID) {
 	t.Helper()
-	agent, target, resource := mustID("00000000-0000-4000-8000-0000000000a6"), mustID("00000000-0000-4000-8000-0000000000a5"), mustID("00000000-0000-4000-8000-0000000000a8")
+	agent, target := mustID("00000000-0000-4000-8000-0000000000a6"), mustID("00000000-0000-4000-8000-0000000000a5")
 	org, op := postgresID(fence.Key.OrganizationID), postgresID(ports.ID(fence.Key.OperationID))
 	requireOK(t, worker.inWorkerTx(ctx, fence.Key.OrganizationID, func(tx pgx.Tx, _ *sqlgen.Queries) error {
 		_, err := tx.Exec(ctx, `INSERT INTO step_signing_intents (org_id,operation_id,step_no,sequence_no,attempt,target_id,
@@ -266,7 +268,7 @@ func insertFixtureSigningIntent(t *testing.T, ctx context.Context, worker *Store
 			canonical_input,issued_at,expires_at,policy_generation,enrollment_generation,trust_generation,lease_fence)
 			VALUES ($1,$2,$3,$4::integer,$4,$5,$6,$7,$8,1,1,$9,sha256(uuid_send($2)||int4send($4)),
 			$10,'{}',$12::timestamptz,$13::timestamptz,1,1,$14,$11)`,
-			org, op, int32(fence.Key.Step), int32(fence.Attempt), target, agent, role, resource, fence.WorkDigest[:], action, int64(fence.Token), signedAt, signedAt.Add(ttl),
+			org, op, int32(fence.Key.Step), int32(fence.Attempt), target, agent, role, postgresID(resource), fence.WorkDigest[:], action, int64(fence.Token), signedAt, signedAt.Add(ttl),
 			int64(fence.Key.TrustGeneration))
 		return err
 	}))
@@ -275,7 +277,13 @@ func insertFixtureSigningIntent(t *testing.T, ctx context.Context, worker *Store
 func signFixtureStepWithTTL(t *testing.T, ctx context.Context, worker *Store, fence ports.LeaseFence,
 	signedAt time.Time, ttl time.Duration, role, action string) {
 	t.Helper()
-	insertFixtureSigningIntent(t, ctx, worker, fence, signedAt, ttl, role, action)
+	signFixtureResource(t, ctx, worker, fence, signedAt, ttl, role, action, workID(defaultWorkResource))
+}
+
+func signFixtureResource(t *testing.T, ctx context.Context, worker *Store, fence ports.LeaseFence,
+	signedAt time.Time, ttl time.Duration, role, action string, resource work.ID) {
+	t.Helper()
+	insertFixtureSigningIntent(t, ctx, worker, fence, signedAt, ttl, role, action, resource)
 	org, op := postgresID(fence.Key.OrganizationID), postgresID(ports.ID(fence.Key.OperationID))
 	_, signer := openFixture(t, Signer)
 	requireOK(t, signer.inTx(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
@@ -710,6 +718,10 @@ func fixtureNodeReceipt(ctx context.Context, tx ports.TenantTx, fence ports.Leas
 
 // fixtureSessionReceipt delivers the fixture agent's report over the given session.
 func fixtureSessionReceipt(ctx context.Context, tx ports.TenantTx, fence ports.LeaseFence, session work.ID, phase string, frame []byte) error {
+	return fixtureResourceReceipt(ctx, tx, fence, session, workID(defaultWorkResource), phase, frame)
+}
+
+func fixtureResourceReceipt(ctx context.Context, tx ports.TenantTx, fence ports.LeaseFence, session, resource work.ID, phase string, frame []byte) error {
 	report := ports.VerifiedReport{Session: ports.AgentSessionRef{
 		AgentID: workID("00000000-0000-4000-8000-0000000000a6"), SessionID: session,
 		TrustGeneration: 1, EnrollmentGeneration: 1,
@@ -723,7 +735,7 @@ func fixtureSessionReceipt(ctx context.Context, tx ports.TenantTx, fence ports.L
 	case "Rejected":
 		receipt.Result.Outcome = runtime.OutcomeRejected
 	}
-	receipt.Result.Resource.ID = workID("00000000-0000-4000-8000-0000000000a8")
+	receipt.Result.Resource.ID = resource
 	if string(frame) == "constraint fixture" {
 		receipt.Result.Code = "fixture"
 	}
