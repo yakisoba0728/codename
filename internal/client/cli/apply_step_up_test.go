@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/codename-dev/codename/internal/client/cli"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
@@ -63,6 +64,9 @@ func (s *stepUpServer) Do(r *http.Request) (*http.Response, error) {
 			s.codes = append(s.codes, *input.Totp)
 		}
 	case http.MethodPost + " " + plan + "/apply":
+		if r.Header.Get("If-Match") != `"`+s.plan.Status.Digest+`"` {
+			s.t.Errorf("plan digest sent without strong ETag binding")
+		}
 		s.applied = append(s.applied, r.Header.Get("Codename-Step-Up"))
 		status, reply = http.StatusAccepted, []byte(`{"metadata":{"uid":"7c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f"}}`)
 	default:
@@ -113,6 +117,55 @@ func TestApplyStepUpConditionAsksForTOTP(t *testing.T) {
 			}
 			requireApplyIntents(t, server.plan, server.intents, len(tc.codes))
 		})
+	}
+}
+
+func TestReviewedPlanPreviewAndApply(t *testing.T) {
+	server := &stepUpServer{t: t, plan: stepUpPlan(nil)}
+	server.plan.Kind = "ChangePlan"
+	server.plan.Status.Phase = client.ChangePlanStatusPhaseReady
+	now := time.Date(2026, 12, 15, 13, 0, 0, 0, time.UTC)
+	server.plan.Status.ExpiresAt = now.Add(time.Hour)
+	id := server.plan.Metadata.Uid.String()
+	digest := server.plan.Status.Digest
+	run := func(args ...string) (int, string) {
+		t.Helper()
+		var out bytes.Buffer
+		exit := cli.Run(t.Context(), args, cli.Options{Stdout: &out, Stderr: &out, Now: func() time.Time { return now },
+			Getenv: func(key string) string {
+				return map[string]string{"CODENAME_SERVER": stepUpOrigin, "CODENAME_TOKEN": "test-token"}[key]
+			},
+			NewClient: func(context.Context, cli.Connection) (client.ClientInterface, error) {
+				return client.NewClient(stepUpOrigin, client.WithHTTPClient(server))
+			},
+		})
+		return exit, out.String()
+	}
+	if exit, out := run("plan", "show", id); exit != 0 || !strings.Contains(out, "codename plan apply "+id+" --plan-digest "+digest) || strings.Contains(out, "--yes") {
+		t.Fatalf("unexpected review details (%d) %s", exit, out)
+	}
+	if exit, out := run("plan", "show", id, "-o", "json"); exit != 0 || !json.Valid([]byte(out)) || strings.Contains(out, "codename plan apply") {
+		t.Fatalf("changed JSON output (%d) %s", exit, out)
+	}
+	for _, flags := range [][]string{
+		{"--plan-digest", "sha256:" + strings.Repeat("e", 64)}, {"--plan-digest", "short"},
+		{"--plan-digest", digest, "--if-match", `"` + digest + `"`},
+	} {
+		if exit, _ := run(append([]string{"plan", "apply", id, "--yes", "--no-wait"}, flags...)...); exit == 0 || len(server.applied) != 0 {
+			t.Fatal("accepted a different or ambiguous digest")
+		}
+	}
+	if exit, out := run("plan", "apply", id, "--plan-digest", digest, "--yes", "--no-wait"); exit != 0 || len(server.applied) != 1 {
+		t.Fatalf("reviewed plan was not applied exactly once (%d) %s", exit, out)
+	}
+	server.plan.Status.Phase = client.ChangePlanStatusPhaseAwaitingApproval
+	if exit, out := run("plan", "show", id); exit != 0 || !strings.Contains(out, "codename plan show "+id) || strings.Contains(out, "codename plan apply") {
+		t.Fatalf("missing pending approval hint (%d) %s", exit, out)
+	}
+	server.plan.Status.Phase = client.ChangePlanStatusPhaseReady
+	now = server.plan.Status.ExpiresAt
+	if exit, out := run("plan", "show", id); exit != 0 || strings.Contains(out, "codename plan apply") {
+		t.Fatalf("expired plan offered for apply (%d) %s", exit, out)
 	}
 }
 

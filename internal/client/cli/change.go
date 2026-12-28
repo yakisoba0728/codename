@@ -41,6 +41,7 @@ func (s *session) addApplyFlags(cmd *cobra.Command) {
 	flags := cmd.Flags()
 	flags.String("plan-id", "", s.t("ui.required-plan-id"))
 	flags.String("if-match", "", s.t("ui.strong-digest-of-the-reviewed-plan"))
+	flags.String("plan-digest", "", s.message("Reviewed plan digest without ETag quotes (sha256:…)", "검토한 계획 다이제스트 (sha256:…, 따옴표 제외)"))
 	s.addConfirmationFlags(cmd)
 }
 
@@ -63,9 +64,16 @@ func (s *session) applyRequest(cmd *cobra.Command, args []string) (request, erro
 		return request{}, err
 	}
 	match, _ := cmd.Flags().GetString("if-match")
-	if !digestPattern.MatchString(match) {
+	if cmd.Flags().Changed("plan-digest") {
+		digest, _ := cmd.Flags().GetString("plan-digest")
+		match = `"` + digest + `"`
+		if cmd.Flags().Changed("if-match") || !digestPattern.MatchString(match) {
+			return request{}, issue(errcode.CLI001, "invalid", "--plan-digest")
+		}
+	} else if !digestPattern.MatchString(match) {
 		return request{}, issue(errcode.CLI001, "invalid", "--if-match")
 	}
+	input.planMatch = match
 	yes, _ := cmd.Flags().GetBool("yes")
 	confirm, _ := cmd.Flags().GetString("confirm")
 	if !yes && confirm == "" && !s.promptEnabled() {
@@ -102,7 +110,6 @@ func validateWait(cmd *cobra.Command) error {
 
 func (s *session) apply(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, link Connection, input request, guard protector) error {
 	id := input.ids[0]
-	match, _ := cmd.Flags().GetString("if-match")
 	key, err := idempotencyKey(cmd)
 	if err != nil {
 		return err
@@ -126,7 +133,7 @@ func (s *session) apply(ctx context.Context, cmd *cobra.Command, api client.Clie
 	if plan.Metadata.Uid != id {
 		return issue(errcode.PLATFORM001, "response", "")
 	}
-	if match != planMatch(plan) {
+	if input.planMatch != planMatch(plan) {
 		return issue(errcode.PLAN001, "", "")
 	}
 	s.printReview(plan, link)
@@ -147,7 +154,7 @@ func aiCredential(guard protector) bool {
 func (s *session) completePlan(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, link Connection, data []byte, input request, guard protector) error {
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 	if dryRun || aiCredential(guard) {
-		return s.show(data, guard)
+		return s.showPlan(data, guard, link, nil)
 	}
 	plan, err := reviewedPlan(data, link.Organization)
 	if err != nil {

@@ -108,6 +108,7 @@ type queryFlag struct{ flag, wire, kind string }
 type request struct {
 	ids          []client.UID
 	planKey      string
+	planMatch    string
 	stepUp       string
 	tailnet      bool
 	join         *tailnetClaim

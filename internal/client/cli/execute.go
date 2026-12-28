@@ -631,6 +631,12 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 		}
 		return s.completePlan(ctx, cmd, api, link, data, input, guard)
 	}
+	if op.ID == "getChangePlan" {
+		return s.showPlan(data, guard, link, &input.ids[0])
+	}
+	if op.ID == "getRelease" && s.output == "table" {
+		return s.showRelease(data, guard, input.ids)
+	}
 	if input.auditAction != "" {
 		data, err = filterAuditPage(data, input.auditAction)
 		if err != nil {
