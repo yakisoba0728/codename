@@ -10,11 +10,8 @@ import (
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
-
-const initLogOffset = `
-	INSERT INTO log_spool_offsets (org_id, agent_id, spool_epoch, next_offset)
-	VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING`
 
 // CommitLogPage advances the cursor in the same transaction as the page.
 // A fully committed prefix can be acknowledged again after losing its ACK.
@@ -43,16 +40,32 @@ func (store *Store) CommitLogPage(ctx context.Context, page ports.LogPage) error
 	})
 }
 
+func lockLogOffset(ctx context.Context, tx pgx.Tx, org, agent, epoch pgtype.UUID) (int64, error) {
+	const lock = `SELECT next_offset FROM log_spool_offsets
+		WHERE org_id = $1 AND agent_id = $2 AND spool_epoch = $3 FOR UPDATE`
+	var current int64
+	err := tx.QueryRow(ctx, lock, org, agent, epoch).Scan(&current)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return current, databaseError("could not lock spool offset", err)
+	}
+	// Only the first page of an epoch needs to create the cursor. A concurrent
+	// first writer can win the insert, in which case lock its committed offset.
+	tag, err := tx.Exec(ctx, `INSERT INTO log_spool_offsets (org_id, agent_id, spool_epoch, next_offset)
+		VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING`, org, agent, epoch)
+	if err != nil {
+		return 0, databaseError("could not initialize spool offset", err)
+	}
+	if tag.RowsAffected() == 0 {
+		err = tx.QueryRow(ctx, lock, org, agent, epoch).Scan(&current)
+	}
+	return current, databaseError("could not lock spool offset", err)
+}
+
 func commitLogPage(ctx context.Context, tx pgx.Tx, page ports.LogPage) error {
 	org, agent, epoch := postgresID(page.Organization), postgresID(page.Agent), postgresID(page.Epoch)
-	if _, err := tx.Exec(ctx, initLogOffset, org, agent, epoch); err != nil {
-		return databaseError("could not initialize spool offset", err)
-	}
-	var current int64
-	err := tx.QueryRow(ctx, `SELECT next_offset FROM log_spool_offsets
-		WHERE org_id = $1 AND agent_id = $2 AND spool_epoch = $3 FOR UPDATE`, org, agent, epoch).Scan(&current)
+	current, err := lockLogOffset(ctx, tx, org, agent, epoch)
 	if err != nil {
-		return databaseError("could not lock spool offset", err)
+		return err
 	}
 	if page.End <= current {
 		return nil
@@ -85,37 +98,35 @@ func commitLogPage(ctx context.Context, tx pgx.Tx, page ports.LogPage) error {
 }
 
 func insertLogLines(ctx context.Context, tx pgx.Tx, page ports.LogPage, current int64) error {
+	// The stream trigger follows insertion order. Keep the spool order even
+	// when the planner chooses a hash join for a page spanning several apps.
 	const insert = `INSERT INTO logs
 		(org_id, agent_id, spool_epoch, spool_offset, application_id, service_id, operation_id,
 		 project_id, environment_id, stream_type, observed_at, safe_text)
-		SELECT org_id, $2, $3, $4, id, $6, $7, project_id, environment_id, $8, $9, $10
-		FROM applications WHERE org_id = $1 AND id = $5
-		AND ($7::uuid IS NULL OR EXISTS (
-			SELECT FROM operations WHERE operations.org_id = applications.org_id
-			AND operations.id = $7 AND operations.project_id = applications.project_id
-			AND operations.environment_id = applications.environment_id))`
-	var statements pgx.Batch
-	for i, line := range page.Entries {
-		offset := page.Start + int64(i)
-		if offset >= current {
-			statements.Queue(insert, postgresID(page.Organization), postgresID(page.Agent), postgresID(page.Epoch), offset,
-				postgresID(line.Application), postgresID(line.Service), postgresID(line.Operation), line.Kind, line.ObservedAt, line.SafeText)
-		}
+		SELECT a.org_id, $2, $3, $4::bigint + l.ord - 1, a.id, l.service_id, l.operation_id,
+		       a.project_id, a.environment_id, l.stream_type, l.observed_at, l.safe_text
+		FROM unnest($5::uuid[], $6::uuid[], $7::uuid[], $8::text[], $9::timestamptz[], $10::text[])
+		    WITH ORDINALITY AS l(application_id, service_id, operation_id, stream_type, observed_at, safe_text, ord)
+		JOIN applications a ON a.org_id = $1 AND a.id = l.application_id
+		WHERE l.operation_id IS NULL OR EXISTS (
+			SELECT FROM operations o WHERE o.org_id = a.org_id AND o.id = l.operation_id
+			AND o.project_id = a.project_id AND o.environment_id = a.environment_id)
+		ORDER BY l.ord`
+	lines := page.Entries[current-page.Start:]
+	n := len(lines)
+	apps, services, operations := make([]pgtype.UUID, n), make([]pgtype.UUID, n), make([]pgtype.UUID, n)
+	kinds, times, texts := make([]string, n), make([]pgtype.Timestamptz, n), make([]string, n)
+	for i, line := range lines {
+		apps[i], services[i], operations[i] = postgresID(line.Application), postgresID(line.Service), postgresID(line.Operation)
+		kinds[i], times[i], texts[i] = line.Kind, timestamp(line.ObservedAt), line.SafeText
 	}
-	results := tx.SendBatch(ctx, &statements)
-	var err error
-	for range statements.Len() {
-		tag, execErr := results.Exec()
-		if execErr != nil {
-			err = execErr
-			break
-		}
-		if tag.RowsAffected() != 1 {
-			err = ErrNotFound
-			break
-		}
+	tag, err := tx.Exec(ctx, insert, postgresID(page.Organization), postgresID(page.Agent), postgresID(page.Epoch), current,
+		apps, services, operations, kinds, times, texts)
+	if err == nil && tag.RowsAffected() != int64(n) {
+		// A failed scope check on any line must roll back the entire page.
+		return ErrNotFound
 	}
-	return errors.Join(err, results.Close())
+	return err
 }
 
 func validLogPage(page ports.LogPage) bool {

@@ -30,6 +30,7 @@ func (s *IdentityStore) MemberOrganizations(ctx context.Context, principal ports
 			return lookupError(err)
 		}
 		orgs, err := rows.q.ListMemberOrganizations(ctx, id)
+		result = slices.Grow(result, len(orgs))
 		for _, org := range orgs {
 			result = append(result, org.Bytes)
 		}
@@ -57,11 +58,16 @@ func (s *IdentityStore) readOrganization(ctx context.Context, scope model.ScopeR
 	if scope.InstallationID != s.installation || scope.OrganizationID == (work.ID{}) {
 		return errcode.RES001
 	}
-	return s.inTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(rows *identityRows) error {
-		if err := rows.q.BindIdentityOrganization(ctx, postgresID(scope.OrganizationID)); err != nil {
-			return lookupError(err)
+	return s.store.inTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+		q := sqlgen.New(tx)
+		// Both IDs are known before the first read. Bind the same two
+		// transaction-local settings together without changing the login role.
+		if err := q.BindWorkerScope(ctx, sqlgen.BindWorkerScopeParams{
+			OrgID: postgresID(scope.OrganizationID), InstallationID: postgresID(s.installation),
+		}); err != nil {
+			return databaseError("could not bind organization read scope", err)
 		}
-		return read(rows.q)
+		return read(q)
 	})
 }
 
@@ -96,6 +102,7 @@ func readHierarchy(ctx context.Context, q *sqlgen.Queries, input ports.Hierarchy
 		if err != nil {
 			return nil, lookupError(err)
 		}
+		result = slices.Grow(result, len(rows))
 		for _, row := range rows {
 			result = append(result, ports.HierarchyRecord{ID: row.ID.Bytes, Name: row.Name, Generation: row.Generation,
 				Version: row.Generation, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time})
@@ -105,6 +112,7 @@ func readHierarchy(ctx context.Context, q *sqlgen.Queries, input ports.Hierarchy
 		if err != nil {
 			return nil, lookupError(err)
 		}
+		result = slices.Grow(result, len(rows))
 		for _, row := range rows {
 			result = append(result, ports.HierarchyRecord{ID: row.ID.Bytes, Name: row.Name, Generation: row.Generation,
 				Version: row.Version, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time,
@@ -127,6 +135,7 @@ func readHierarchyApplications(ctx context.Context, q *sqlgen.Queries, input por
 	if err != nil {
 		return nil, lookupError(err)
 	}
+	result = slices.Grow(result, len(rows))
 	for _, row := range rows {
 		record := ports.HierarchyRecord{ID: row.ID.Bytes, Name: row.Name, Generation: row.Generation,
 			Version: row.Version, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time, Spec: row.Spec, Phase: row.Phase, ObservedGeneration: row.ObservedGeneration}
@@ -148,20 +157,29 @@ func readHierarchyApplications(ctx context.Context, q *sqlgen.Queries, input por
 		}
 		result = append(result, record)
 	}
-	if len(result) != 0 {
-		if err := readDockerServices(ctx, q, ref, result); err != nil {
-			return nil, err
-		}
+	if err := readDockerServices(ctx, q, ref, result); err != nil {
+		return nil, err
 	}
 	return result, nil
 }
 
 func readDockerServices(ctx context.Context, q *sqlgen.Queries, ref model.ScopeRef, apps []ports.HierarchyRecord) error {
-	byID := make(map[work.ID]*ports.HierarchyRecord, len(apps))
-	ids := make([]pgtype.UUID, len(apps))
+	var ids []pgtype.UUID
+	var byID map[work.ID]*ports.HierarchyRecord
 	for i := range apps {
-		ids[i] = postgresID(apps[i].ID)
+		// The service query joins the same unarchived placements in this snapshot.
+		if len(apps[i].Placements) == 0 {
+			continue
+		}
+		if byID == nil {
+			byID = make(map[work.ID]*ports.HierarchyRecord, len(apps)-i)
+			ids = make([]pgtype.UUID, 0, len(apps)-i)
+		}
+		ids = append(ids, postgresID(apps[i].ID))
 		byID[apps[i].ID] = &apps[i]
+	}
+	if len(ids) == 0 {
+		return nil
 	}
 	rows, err := q.ReadDockerServiceObservations(ctx, sqlgen.ReadDockerServiceObservationsParams{
 		OrgID: postgresID(ref.OrganizationID), ProjectID: postgresID(ref.ProjectID),

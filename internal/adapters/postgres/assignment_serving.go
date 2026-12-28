@@ -57,10 +57,14 @@ WITH listed AS (
     GROUP BY s.assignment,s.id,s.desired_replicas
     HAVING bool_and(edge.observed_at IS NOT NULL)
        AND bool_and(edge.observed_at >= statement_timestamp() - make_interval(secs => $3))
+), counted AS (
+    SELECT assignment,ready,count(*) FILTER (WHERE ready) OVER (PARTITION BY placement)::integer AS ready_replicas,
+           desired_replicas::integer,observed_at
+    FROM seen
 )
-SELECT assignment,ready,count(*) FILTER (WHERE ready) OVER (PARTITION BY placement)::integer,
-       desired_replicas::integer,observed_at
-FROM seen`
+-- Count every serving replica before limiting the response to the requested page.
+SELECT assignment,ready,ready_replicas,desired_replicas,observed_at
+FROM counted WHERE assignment=ANY($2::uuid[])`
 
 // edgeViewValidity bounds how old an edge's view of a route may be and still
 // back a serving claim. It is the longest validity of a SessionLease (02 §5.2):
@@ -70,31 +74,25 @@ const edgeViewValidity = 30 * time.Second
 
 // assignmentServing reads the edge's signed view of the listed routed Docker slots.
 func (db *tenantTx) assignmentServing(ctx context.Context, ids []pgtype.UUID) (map[work.ID]ports.FleetAssignmentServing, error) {
-	result := make(map[work.ID]ports.FleetAssignmentServing)
 	if len(ids) == 0 {
-		return result, nil
+		return nil, nil
 	}
 	rows, err := db.raw.Query(ctx, assignmentServingSQL, db.org(), ids, edgeViewValidity.Seconds())
 	if err != nil {
 		return nil, databaseError("could not read the edge view of assignments", err)
 	}
-	type served struct {
-		id    pgtype.UUID
-		state ports.FleetAssignmentServing
-	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (served, error) {
-		var item served
-		var ready, desired int32
-		var observed time.Time
-		err := row.Scan(&item.id, &item.state.Ready, &ready, &desired, &observed)
-		item.state.ReadyReplicas, item.state.Desired, item.state.ObservedAt = int(ready), int(desired), observed.UTC()
-		return item, err
+	result := make(map[work.ID]ports.FleetAssignmentServing, len(ids))
+	var id pgtype.UUID
+	var state ports.FleetAssignmentServing
+	var ready, desired int32
+	var observed time.Time
+	_, err = pgx.ForEachRow(rows, []any{&id, &state.Ready, &ready, &desired, &observed}, func() error {
+		state.ReadyReplicas, state.Desired, state.ObservedAt = int(ready), int(desired), observed.UTC()
+		result[id.Bytes] = state
+		return nil
 	})
 	if err != nil {
 		return nil, databaseError("could not read the edge view of assignments", err)
-	}
-	for _, item := range items {
-		result[item.id.Bytes] = item.state
 	}
 	return result, nil
 }

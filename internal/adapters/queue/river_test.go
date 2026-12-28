@@ -23,16 +23,25 @@ func (b testBinder) WithDispatchTx(ctx context.Context, _ ports.DispatchRef, run
 }
 
 type testDispatchTx struct {
-	notice    ports.DispatchNotice
-	lockErr   error
-	insertErr error
-	published bool
+	notice                 ports.DispatchNotice
+	lockErr                error
+	insertErr              error
+	published              bool
+	afterLock, afterInsert context.CancelFunc
+	enqueued               bool
 }
 
 func (tx *testDispatchTx) LockPending(context.Context) (ports.DispatchNotice, error) {
+	if tx.afterLock != nil {
+		tx.afterLock()
+	}
 	return tx.notice, tx.lockErr
 }
 func (tx *testDispatchTx) Enqueue(context.Context, ports.DispatchNotice) error {
+	tx.enqueued = true
+	if tx.afterInsert != nil {
+		tx.afterInsert()
+	}
 	return tx.insertErr
 }
 func (tx *testDispatchTx) MarkPublished(context.Context) error {
@@ -57,6 +66,30 @@ func TestPublisherOrdersWrites(t *testing.T) {
 		if !errors.Is(err, tc.want) || tc.tx.published != tc.done {
 			t.Fatalf("dispatch error=%v published=%v", err, tc.tx.published)
 		}
+	}
+}
+
+func TestPublisherStopsAtCancellation(t *testing.T) {
+	ref := ports.DispatchRef{OutboxID: ports.ID{1}}
+	for _, stage := range []string{"before", "locked", "inserted"} {
+		t.Run(stage, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			tx := &testDispatchTx{notice: ports.DispatchNotice{DispatchRef: ref}}
+			switch stage {
+			case "before":
+				cancel()
+				tx.lockErr = errors.New("lock attempted after cancellation")
+			case "locked":
+				tx.afterLock = cancel
+			case "inserted":
+				tx.afterInsert = cancel
+			}
+			err := Publish(ctx, testBinder{tx}, ref)
+			if !errors.Is(err, context.Canceled) || tx.published || tx.enqueued != (stage == "inserted") {
+				t.Fatalf("cancellation after %s: error=%v enqueued=%t published=%t", stage, err, tx.enqueued, tx.published)
+			}
+		})
 	}
 }
 
