@@ -33,7 +33,8 @@ func (s *session) addTailnetFlags(cmd *cobra.Command) {
 func tailnetResumeInput(cmd *cobra.Command, args []string, scopes map[string]string) (request, error) {
 	network, _ := cmd.Flags().GetString("network")
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
-	if network != "tailscale" || len(args) != 0 || dryRun || cmd.Flags().Changed("from-stdin") {
+	if network != "tailscale" || len(args) != 0 || dryRun || cmd.Flags().Changed("from-stdin") ||
+		cmd.Flags().Changed("request-file") || fleetOptions(cmd, "planServerAdd") {
 		return request{}, issue(errcode.CLI001, "invalid", "--join-operation / --network tailscale")
 	}
 	input, err := pathInputs(cmd, nil, []string{"org-id", "server-id", "join-operation"}, scopes)

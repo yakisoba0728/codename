@@ -10,9 +10,8 @@
   사설 IPv4 주소를 지정한다. 노드에서 해당 주소의 7444와 7443에 접근할 수 있어야 한다.
   관리 API는 계속 `127.0.0.1:7400`에 둔다. 노드마다 새 서버 UUID와 빈 영속 상태 디렉터리를 쓴다.
 - [역할 배치](../deploy/roles/README.md)에 따라 등록 토큰 발급, signer, gateway를 구성하고
-  서버와 Docker 배치 대상을 먼저 등록한다. `codename server add --dry-run --from-stdin`이
-  서버와 Docker 배치 대상을 함께 만들고, `codename placement-group set --dry-run --from-stdin`이
-  배치 그룹을 만든다. 요청 본문과 적용 절차는 [빠른 시작](quickstart.md#서버와-배치-그룹-만들기)을 따른다. 노드에서 등록용 HTTPS 원본(기본 7444)과
+  아래와 같이 서버와 Docker 배치 대상을 등록한다. 배치 그룹은 [빠른 시작](quickstart.md#서버와-배치-그룹-만들기)을 따른다.
+  노드에서 등록용 HTTPS 원본(기본 7444)과
   운영 mTLS 원본(기본 7443)에 접속할 수 있어야 한다.
 - 노드에는 검증한 `codename-agent`와 Linux Docker Engine이 필요하다. 설치 명령은 Unix 소켓에서
   버전만 조회한다. 런타임과 같은 기준으로 Linux 및 협상된 API 1.57 이상을 확인한다.
@@ -31,6 +30,14 @@
 [첫 관리자 로그인](first-admin.md#접속-프로필과-첫-로그인) 또는 [CLI 연결 설정](cli.md#연결-설정)을
 마친 조직 운영자의 사람 세션을 사용한다. `CODENAME_ORG`는 대상 조직 UUID다.
 조직·노드 이름·사설 주소를 확인하고 아래 두 ID를 구분한다. 명령 예시는 `jq`를 사용한다.
+
+서버가 아직 없다면 실제 사설 주소와 새 이름을 지정한다. 다음 명령은 기본값인 `workload` 역할과
+`byo` 네트워크로 계획을 제시한다. 대상과 차이를 검토하고 확인하면 서버와 Docker 배치 대상이 함께 생성된다.
+`--dry-run`을 붙이면 계획만 만든다. 기존 서버라면 이 단계를 건너뛴다.
+
+```sh
+codename server add --org-id "$CODENAME_ORG" --name node-2 --private-address 10.0.0.12
+```
 
 ```sh
 umask 077
@@ -311,19 +318,16 @@ API 서버 인증서와 일치하는 주소, 해당 클러스터의 CA와 토큰
 ### 1. 에이전트 폐기 검토
 
 조직 운영자의 사람 세션을 사용한다. 아래는 침해 정황이 없는 계획 퇴역 예시다.
-키 유출이 의심되면 사고 대응 절차에서 `compromised: true`로 계획하고 인증서 폐기와
+`--server-id`로 대상 서버를 대조하고 현재 등록 세대와 계획 퇴역 사유를 적용한다. 키 유출이
+의심되면 사고 대응 절차에서 `--compromised`를 추가해 인증서 폐기와
 노출 가능성이 있는 자원의 범위를 별도로 검토한다. 사유에 기밀을 넣지 않는다.
 
 ```sh
 umask 077
 review=$(mktemp -d) || exit 1
 codename secret list --org-id "$CODENAME_ORG" -o json > "$review/secrets-before.json" || exit 1
-codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json \
-  | jq -e --arg agent "$AGENT_ID" --arg server "$SERVER_ID" \
-      'select(.metadata.uid == $agent and .spec.targetRef.kind == "Server" and .spec.targetRef.uid == $server)
-       | {baseGeneration: .metadata.generation, compromised: false, reason: "planned retirement"}' \
-  | codename agent revoke --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" \
-      --from-stdin --dry-run -o json > "$review/revoke.json" || exit 1
+codename agent revoke --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" \
+  --server-id "$SERVER_ID" --dry-run -o json > "$review/revoke.json" || exit 1
 jq '{target: .spec.subjectRef, status}' "$review/revoke.json"
 ```
 
@@ -348,11 +352,8 @@ codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json
 서버의 최신 세대로 계획을 다시 만든다. 같은 명령으로 폐기 전에도 차단 사유를 확인할 수 있다.
 
 ```sh
-codename server show "$SERVER_ID" --org-id "$CODENAME_ORG" -o json \
-  | jq -e --arg id "$SERVER_ID" --arg name "$SERVER_NAME" \
-      'select(.metadata.uid == $id and .metadata.name == $name) | {baseGeneration: .metadata.generation}' \
-  | codename server remove "$SERVER_ID" --org-id "$CODENAME_ORG" \
-      --from-stdin --dry-run -o json > "$review/remove.json" || exit 1
+codename server remove "$SERVER_ID" --org-id "$CODENAME_ORG" --name "$SERVER_NAME" \
+  --dry-run -o json > "$review/remove.json" || exit 1
 jq '{target: .spec.subjectRef, status}' "$review/remove.json"
 ```
 

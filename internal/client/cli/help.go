@@ -24,6 +24,14 @@ func (s *session) commandHelp(cmd *cobra.Command, group []operation) {
 			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --enrollment-id <id> --target-id <server> --fingerprint <sha256:...>")
 			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --enrollment-id <id> --target-id <server> --return-request-file return-request.json --trust-generation <current>")
 		}
+		switch op.ID {
+		case "planServerAdd":
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --name node-2 --private-address 10.0.0.12 --dry-run")
+		case "planAgentRevoke":
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --agent-id <agent> --server-id <server> --dry-run")
+		case "planServerRemove":
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --server-id <server> --name node-2 --dry-run")
+		}
 		var follow []string
 		for _, id := range op.Then {
 			if slices.ContainsFunc(operations, func(candidate operation) bool { return candidate.ID == id && candidate.exposed }) {

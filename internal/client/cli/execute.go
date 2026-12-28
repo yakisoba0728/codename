@@ -118,6 +118,14 @@ func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
 		s.addSSHFlags(cmd)
 	case "planServerAdd":
 		s.addTailnetFlags(cmd)
+		flags.String("name", "", s.t("fleet.name"))
+		flags.StringSlice("roles", []string{"workload"}, s.t("ui.enrollment-roles"))
+		flags.String("private-address", "", s.t("fleet.address"))
+	case "planServerRemove":
+		flags.String("name", "", s.t("fleet.retire-name"))
+	case "planAgentRevoke":
+		flags.String("server-id", "", s.t("fleet.retire-server"))
+		flags.Bool("compromised", false, s.t("fleet.compromised"))
 	case "reauthenticate":
 		flags.String("proof-file", "", s.t("ui.write-proof-file"))
 	}
@@ -198,6 +206,14 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 	}
 	if input.enrollment != nil {
 		return s.approveEnrollment(ctx, cmd, api, input, guard)
+	}
+	if input.retirement != nil {
+		body, err := input.retirement.body(ctx, api, s.language, guard)
+		if err != nil {
+			return err
+		}
+		defer clear(body)
+		input.body = body
 	}
 	if op.ID == "reauthenticate" && cmd.Flags().Changed("proof-file") {
 		return s.actionProof(ctx, cmd, api, input.body, guard)
@@ -392,6 +408,9 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 		}
 		return op.form.read(input)
 	}
+	if fleetOptions(cmd, op.ID) {
+		return readFleetOptions(cmd, op, input)
+	}
 	if op.ID == "createToken" {
 		body, err := tokenInput(cmd)
 		input.body = body
@@ -556,6 +575,11 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 		return err
 	}
 	if op.Flow == "plan-apply" {
+		if input.retirement != nil {
+			if err := input.retirement.checkPlan(data); err != nil {
+				return err
+			}
+		}
 		return s.completePlan(ctx, cmd, api, link, data, input, guard)
 	}
 	if input.auditAction != "" {

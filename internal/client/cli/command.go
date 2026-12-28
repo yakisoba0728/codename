@@ -112,6 +112,7 @@ type request struct {
 	tailnet      bool
 	join         *tailnetClaim
 	enrollment   *enrollmentReview
+	retirement   *retirementReview
 	auditAction  string
 	appPlan      *appPlanInput
 	params, body []byte

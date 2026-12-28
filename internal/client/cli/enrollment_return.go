@@ -59,7 +59,7 @@ func (s *session) checkReturn(ctx context.Context, api client.ClientInterface, o
 	if err != nil {
 		return executionError(err)
 	}
-	agent, err := enrollmentView[client.Agent](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	agent, err := reviewedResource[client.Agent](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
 	if err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func (s *session) checkReturn(ctx context.Context, api client.ClientInterface, o
 	if err != nil {
 		return executionError(err)
 	}
-	target, err := enrollmentView[client.Target](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	target, err := reviewedResource[client.Target](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
 	if err != nil {
 		return err
 	}

@@ -15,6 +15,14 @@ Use an organization operator's human session after [first login](first-admin.md#
 or [CLI connection setup](cli.md#connection-settings). Set `CODENAME_ORG` to the intended organization UUID.
 Verify the organization, node name and private address, and distinguish the two IDs below. The examples use `jq`.
 
+For a new server, substitute its private address and a new name. The command proposes a plan with the
+default `workload` role and `byo` network. Review the target and diff before confirming creation of both the
+server and its Docker placement target. Add `--dry-run` for review only. Skip this step for an existing server.
+
+```sh
+codename server add --org-id "$CODENAME_ORG" --name node-2 --private-address 10.0.0.12
+```
+
 ```sh
 umask 077
 work=$(mktemp -d) || exit 1
@@ -247,19 +255,16 @@ the runtime configuration, see [local removal](#removing-and-restoring-the-local
 ### 1. Review agent revocation
 
 Use a human session with organization administrator access. This example covers a planned retirement with no
-indication of compromise. If a key may have leaked, use `compromised: true` under your incident response
+indication of compromise. The CLI checks `--server-id` and uses the current enrollment generation and a planned
+retirement reason. If a key may have leaked, add `--compromised` under your incident response
 procedure and review certificate revocation and potentially exposed resources. Keep secrets out of the reason.
 
 ```sh
 umask 077
 review=$(mktemp -d) || exit 1
 codename secret list --org-id "$CODENAME_ORG" -o json > "$review/secrets-before.json" || exit 1
-codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json \
-  | jq -e --arg agent "$AGENT_ID" --arg server "$SERVER_ID" \
-      'select(.metadata.uid == $agent and .spec.targetRef.kind == "Server" and .spec.targetRef.uid == $server)
-       | {baseGeneration: .metadata.generation, compromised: false, reason: "planned retirement"}' \
-  | codename agent revoke --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" \
-      --from-stdin --dry-run -o json > "$review/revoke.json" || exit 1
+codename agent revoke --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" \
+  --server-id "$SERVER_ID" --dry-run -o json > "$review/revoke.json" || exit 1
 jq '{target: .spec.subjectRef, status}' "$review/revoke.json"
 ```
 
@@ -284,11 +289,8 @@ still show `enrolled` because it reads the certificate and configuration on disk
 Make a new plan using the current server generation. You can also run this preview before revocation to find blockers.
 
 ```sh
-codename server show "$SERVER_ID" --org-id "$CODENAME_ORG" -o json \
-  | jq -e --arg id "$SERVER_ID" --arg name "$SERVER_NAME" \
-      'select(.metadata.uid == $id and .metadata.name == $name) | {baseGeneration: .metadata.generation}' \
-  | codename server remove "$SERVER_ID" --org-id "$CODENAME_ORG" \
-      --from-stdin --dry-run -o json > "$review/remove.json" || exit 1
+codename server remove "$SERVER_ID" --org-id "$CODENAME_ORG" --name "$SERVER_NAME" \
+  --dry-run -o json > "$review/remove.json" || exit 1
 jq '{target: .spec.subjectRef, status}' "$review/remove.json"
 ```
 

@@ -51,12 +51,10 @@ func TestNodeCLILifecycle(t *testing.T) {
 	assertRoleCanaries(t, s)
 }
 
-func (s *fullStack) nodePlanCLI(t *testing.T, args []string, body any) server.ChangePlan {
+func (s *fullStack) nodePlanCLI(t *testing.T, args ...string) server.ChangePlan {
 	t.Helper()
-	data, err := json.Marshal(body)
-	require(t, err)
 	var plan server.ChangePlan
-	s.reviewCLI(append(args, "--org-id", s.org, "--from-stdin", "--dry-run"), string(data), &plan)
+	s.reviewCLI(append(args, "--org-id", s.org, "--dry-run"), "", &plan)
 	if plan.Status == nil || plan.Metadata.Org == nil || plan.Metadata.Org.String() != s.org {
 		t.Fatal("missing scoped node plan")
 	}
@@ -92,7 +90,7 @@ func (s *fullStack) applyNodeCLI(t *testing.T, plan server.ChangePlan, confirm s
 
 func (s *fullStack) addCLINode(t *testing.T, name string) *stackNode {
 	t.Helper()
-	s.applyNodeCLI(t, s.nodePlanCLI(t, []string{"server", "add"}, newServerPlan(name)), "", false)
+	s.applyNodeCLI(t, s.nodePlanCLI(t, "server", "add", "--name", name), "", false)
 	var hosts server.ServerPage
 	s.reviewCLI([]string{"server", "list", "--org-id", s.org}, "", &hosts)
 	n := &stackNode{s: s, name: name, daemon: s.daemons()[1], org: s.org, dir: filepath.Join(s.dir, name)}
@@ -352,12 +350,12 @@ func (n *stackNode) retirementPlan(t *testing.T, blocked bool) server.ChangePlan
 	if work.ID(host.Metadata.Uid) != n.server || host.Metadata.Name != n.name {
 		t.Fatal("retirement addressed a different server")
 	}
-	plan := n.s.nodePlanCLI(t, []string{"server", "remove", n.server.String()},
-		server.BaseGeneration{BaseGeneration: int(host.Metadata.Generation)})
+	plan := n.s.nodePlanCLI(t, "server", "remove", n.server.String(), "--name", n.name)
 	live := slices.ContainsFunc(plan.Status.Diff, func(item server.PlanDifference) bool {
 		return strings.Contains(item.Path, "live-agent")
 	})
-	if live != blocked || !plan.Status.Irreversible || work.ID(plan.Spec.SubjectRef.Uid) != n.server {
+	if live != blocked || !plan.Status.Irreversible || work.ID(plan.Spec.SubjectRef.Uid) != n.server ||
+		plan.Status.BaseGeneration != int(host.Metadata.Generation) {
 		t.Fatal("retirement did not reflect the server's live agent")
 	}
 	return plan
@@ -380,9 +378,9 @@ func (n *stackNode) retireCLI(t *testing.T) {
 	s.reviewCLI(secrets, "", &before)
 	inventory := n.engineState(t)
 	agent := n.agentCLI(t)
-	revoke := s.nodePlanCLI(t, []string{"agent", "revoke", "--agent-id", n.agent.String()},
-		server.AgentRevokePlan{BaseGeneration: int(agent.Metadata.Generation), Compromised: false, Reason: "planned retirement"})
-	if !revoke.Status.Irreversible || work.ID(revoke.Spec.SubjectRef.Uid) != n.agent || !n.session.running() {
+	revoke := s.nodePlanCLI(t, "agent", "revoke", "--agent-id", n.agent.String(), "--server-id", n.server.String())
+	if !revoke.Status.Irreversible || work.ID(revoke.Spec.SubjectRef.Uid) != n.agent || !n.session.running() ||
+		revoke.Status.BaseGeneration != int(agent.Metadata.Generation) {
 		t.Fatal("agent revocation did not review the live identity")
 	}
 	s.checkConfirmationCLI(t, revoke)

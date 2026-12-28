@@ -88,7 +88,7 @@ func (review enrollmentReview) intent(org, enrollment client.UID) client.StepUpI
 		RequestDigest: new("sha256:" + hex.EncodeToString(digest[:]))}
 }
 
-func enrollmentView[T any](response reply, guard protector) (T, error) {
+func reviewedResource[T any](response reply, guard protector) (T, error) {
 	data, err := readJSON(response, guard)
 	defer clear(data)
 	var item T
@@ -102,7 +102,7 @@ func enrollmentView[T any](response reply, guard protector) (T, error) {
 }
 
 func (review enrollmentReview) status(response reply, guard protector, id client.UID, phase client.EnrollmentStatusPhase) (client.EnrollmentStatus, error) {
-	item, err := enrollmentView[client.EnrollmentStatus](response, guard)
+	item, err := reviewedResource[client.EnrollmentStatus](response, guard)
 	if err != nil {
 		return item, err
 	}

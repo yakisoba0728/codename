@@ -8,6 +8,12 @@ import (
 type translation struct{ en, ko string }
 
 var messages = map[string]translation{
+	"fleet.name":                      {"Create a new server with this name and generation zero, without a JSON request", "JSON 없이 이름으로 새 서버 생성, 기준 세대 0"},
+	"fleet.address":                   {"Private backend IP for the new server", "새 서버의 사설 백엔드 IP"},
+	"fleet.retire-name":               {"Check this server name and use its current generation for removal", "해제할 서버 이름을 확인하고 현재 세대 사용"},
+	"fleet.retire-server":             {"Check the agent's server UUID and use the current enrollment generation for revocation", "폐기할 에이전트의 서버 UUID를 확인하고 현재 등록 세대 사용"},
+	"fleet.compromised":               {"With --server-id, include certificate revocation for suspected compromise", "--server-id와 함께 사용해 침해 의심 시 인증서 폐기 포함"},
+	"fleet.mismatch":                  {"Stopped. Check the organization, server, agent, generation and retirement status", "중단했습니다. 조직, 서버, 에이전트, 세대와 폐기 상태를 확인하세요"},
 	"audit.action":                    {"Exact action. Dotted event names such as agent.revoke are filtered on each returned page", "동작 이름 전체. agent.revoke처럼 점이 있는 이름은 조회한 페이지에서 정확히 일치하는 항목만 표시"},
 	"enrollment.fingerprint":          {"Complete sha256: CSR fingerprint read independently from the node, with --target-id", "노드에서 별도로 확인한 sha256: CSR 지문 전체, --target-id와 함께 사용"},
 	"enrollment.return-file":          {"Verify an expired node's private copy of return-request.json before approval", "만료된 노드에서 별도로 받은 비공개 return-request.json으로 복귀 확인"},
