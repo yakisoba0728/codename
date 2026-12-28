@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_ID, ENV_ID, OP_ID, ORG_ID, PLAN_ID, PROJECT_ID } from "../../test/fixtures";
+import { APP_ID, ENV_ID, OP_ID, ORG_ID, PLAN_ID, PROJECT_ID, operation, secretRef } from "../../test/fixtures";
 import {
   appChangeCommand,
   approvalCli,
@@ -8,6 +8,7 @@ import {
   cli,
   domainCli,
   envCreateBody,
+  heldCommands,
   isUuid,
   notificationCli,
   projectCreateBody,
@@ -75,10 +76,10 @@ describe("cli commands", () => {
     expect(routeScope({ org: ORG_ID, project: PROJECT_ID, env: ENV_ID })).toEqual(SCOPE);
   });
 
-  it("puts the plan digest in --if-match", () => {
+  it("puts the plan digest in --plan-digest", () => {
     const digest = `sha256:${"0f".repeat(32)}`;
-    expect(cli.planApply(PLAN_ID, digest)).toBe(`codename plan apply ${PLAN_ID} --if-match '"${digest}"'`);
-    expect(cli.planApply()).toBe(`codename plan apply <plan-id> --if-match '"<digest>"'`);
+    expect(cli.planApply(PLAN_ID, digest)).toBe(`codename plan apply ${PLAN_ID} --plan-digest ${digest}`);
+    expect(cli.planApply()).toBe(`codename plan apply <plan-id> --plan-digest <digest>`);
   });
 
   it("follows logs, with the service only when it is a plain name", () => {
@@ -94,9 +95,50 @@ describe("cli commands", () => {
       "codename app deploy <app-id> --dry-run --from-stdin --org <org-id> --project <project-id> --environment <environment-id> < deploy.json",
     );
     expect(cli.operationWait(hostile)).toBe("codename operation wait <operation-id>");
-    expect(cli.operationResolveHeld(OP_ID)).toBe(`codename operation resolve-held ${OP_ID} --dry-run --from-stdin < resolve.json`);
-    expect(cli.planApply(PLAN_ID, `sha256:x' ; rm -rf ~ '`)).toBe(`codename plan apply ${PLAN_ID} --if-match '"<digest>"'`);
+    expect(cli.planApply(PLAN_ID, `sha256:x' ; rm -rf ~ '`)).toBe(`codename plan apply ${PLAN_ID} --plan-digest <digest>`);
     expect(cli.releaseRollback(APP_ID, SCOPE, { placement: hostile, revision: hostile })).toContain("--placement-id <placement-id> --revision-id <revision-id>");
+  });
+});
+
+describe("review commands for holds", () => {
+  const held = operation({ type: "planAppDeploy", phase: "Held", status: { reason: "result-unknown", releaseRef: PLAN_ID } });
+  const decisions = (op: typeof held) => heldCommands(op).map((c) => c.resolution);
+
+  it("offers only applicable previews and pins the reviewed generation", () => {
+    const op = { ...held, metadata: { ...held.metadata, generation: 7 } };
+    expect(decisions(op)).toEqual(["retry", "skip", "rollback"]);
+    expect(heldCommands(op)[0]?.command).toBe(
+      `codename operation resolve-held ${OP_ID} --org ${ORG_ID} --base-generation 7 --resolution retry --reason "$REASON" --dry-run`,
+    );
+    expect(decisions({ ...op, status: { ...op.status, reason: "policy-changed" } })).toEqual(["skip", "rollback"]);
+    expect(decisions({ ...op, status: { ...op.status, releaseRef: "" } })).toEqual(["retry", "skip"]);
+    expect(decisions(operation({ type: "planResolveHeldOperation", phase: "Held", subject: { kind: "Operation", uid: OP_ID },
+      status: { reason: "policy-changed" } }))).toEqual(["skip"]);
+    for (const reason of ["risk-escalated", "ai-disabled", "principal-revoked"] as const) {
+      expect(decisions({ ...op, status: { ...op.status, reason } })).toContain("retry");
+    }
+  });
+
+  it("omits remote actions for host recovery, unrelated work and malformed identities", () => {
+    expect(decisions({ ...held, status: { ...held.status, reason: "cp-history-regressed" } })).toEqual([]);
+    expect(decisions({ ...held, status: { ...held.status, phase: "Succeeded" } })).toEqual([]);
+    expect(decisions({ ...held, spec: { ...held.spec, type: "planBackup" } })).toEqual([]);
+    expect(decisions(operation({ type: "planAppDeploy", phase: "Held" }))).toEqual([]);
+    for (const patch of [{ uid: "bad-id" }, { org: "bad-id" }, { generation: 0 }, { generation: 1.2 }, { generation: 2 ** 54 }]) {
+      expect(decisions({ ...held, metadata: { ...held.metadata, ...patch } })).toEqual([]);
+    }
+  });
+
+  it("makes a secret recovery preview only for a live reference under review in this org", () => {
+    const secret = secretRef(PLAN_ID, "untrusted label", "DATABASE_URL", { needsReview: true }, { generation: 5 });
+    expect(secretCli.reviewRevoke(secret, ORG_ID)).toBe(
+      `codename secret revoke ${PLAN_ID} --org ${ORG_ID} --base-generation 5 --dry-run`,
+    );
+    expect(secretCli.reviewRevoke(secret, PROJECT_ID)).toBeUndefined();
+    expect(secretCli.reviewRevoke(secretRef(PLAN_ID, "normal"), ORG_ID)).toBeUndefined();
+    expect(secretCli.reviewRevoke({ ...secret, status: { ...secret.status, phase: "Decommissioned" } }, ORG_ID)).toBeUndefined();
+    expect(secretCli.reviewRevoke({ ...secret, metadata: { ...secret.metadata, generation: -2 } }, ORG_ID)).toBeUndefined();
+    expect(secretCli.reviewRevoke({ ...secret, metadata: { ...secret.metadata, uid: "x;bad" } }, ORG_ID)).toBeUndefined();
   });
 });
 
@@ -209,7 +251,7 @@ describe("SC-14 approvals", () => {
       expect(approvalCli.deny(APPROVAL_ID, ORG_ID, DIGEST)).toContain("codename approval deny ");
       expect(approvalCli.show(APPROVAL_ID, ORG_ID)).toBe(`codename approval show ${APPROVAL_ID} --org-id ${ORG_ID} -o json`);
       expect(approvalCli.applyWithApproval("00000000-0000-4000-8000-000000000902", APPROVAL_ID, DIGEST)).toBe(
-        `codename plan apply 00000000-0000-4000-8000-000000000902 --if-match '"${DIGEST}"' --approval-ref ${APPROVAL_ID}`,
+        `codename plan apply 00000000-0000-4000-8000-000000000902 --plan-digest ${DIGEST} --approval-ref ${APPROVAL_ID}`,
       );
       expect(approvalCli.list(ORG_ID)).toBe(`codename approval list --org-id ${ORG_ID}`);
     });

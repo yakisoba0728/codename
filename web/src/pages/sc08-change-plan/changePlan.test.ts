@@ -90,16 +90,16 @@ describe("SC-08 expiry and next step", () => {
     expect(nextAction("AwaitingApproval", PLAN, false, { digest, org: ORG_ID })).toEqual({
       kind: "approve",
       approvalCommand: `codename approval list --org-id ${ORG_ID}`,
-      applyCommand: `codename plan apply ${PLAN} --if-match '"${digest}"'`,
+      applyCommand: `codename plan apply ${PLAN} --plan-digest ${digest}`,
     });
     expect(nextAction("Planned", PLAN, false, { digest })).toEqual({
       kind: "apply",
-      command: `codename plan apply ${PLAN} --if-match '"${digest}"'`,
+      command: `codename plan apply ${PLAN} --plan-digest ${digest}`,
     });
     // Without a well-formed digest the operator fills it in.
     expect(nextAction("Planned", PLAN, false, { digest: "x' ; y" })).toEqual({
       kind: "apply",
-      command: `codename plan apply ${PLAN} --if-match '"<digest>"'`,
+      command: `codename plan apply ${PLAN} --plan-digest <digest>`,
     });
     expect(nextAction("Ready", PLAN, false).kind).toBe("apply");
     expect(nextAction("Applied", PLAN, false).kind).toBe("applied");

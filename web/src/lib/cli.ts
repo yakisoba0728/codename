@@ -7,7 +7,7 @@
 //   the scope comes from --org, --project and --environment.
 // - Direct options and JSON request bodies share the plan and approval flow.
 //   --dry-run makes the plan only.
-// - `plan apply` needs the plan digest in --if-match.
+// - `plan apply` takes a bare --plan-digest. Approval decisions use --if-match.
 // - Apps are created with `app create` or `spec apply` before `app deploy`.
 //
 // An ID, digest or name that does not have the expected shape becomes its
@@ -18,13 +18,15 @@
 // and one object per v0.3 area (securityCli, domainCli, backupCli/restoreCli,
 // approvalCli, secretCli, notificationCli) whose flags differ per command.
 
+import type { Operation, SecretRef } from "@/api/types";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 /** A service name: a DNS label (the CLI's --service). */
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export function isUuid(value: string | undefined): value is string {
-  return value !== undefined && UUID.test(value);
+  return typeof value === "string" && UUID.test(value);
 }
 
 function id(value: string | undefined, placeholder: string): string {
@@ -32,7 +34,7 @@ function id(value: string | undefined, placeholder: string): string {
 }
 
 function digestOr(value: string | undefined, placeholder: string): string {
-  return value !== undefined && DIGEST.test(value) ? value : `<${placeholder}>`;
+  return typeof value === "string" && DIGEST.test(value) ? value : `<${placeholder}>`;
 }
 
 /** `--if-match` takes the reviewed plan digest as a strong ETag: the digest in double quotes. */
@@ -92,12 +94,40 @@ export const cli = {
     `codename app logs ${id(app, "app-id")} --follow${service !== undefined && NAME.test(service) ? ` --service ${service}` : ""} ${environment(scope)}`,
 
   // Plans, approvals and operations
-  planApply: (plan?: string, digest?: string) => `codename plan apply ${id(plan, "plan-id")} ${ifMatch(digest)}`,
+  planApply: (plan?: string, digest?: string) => `codename plan apply ${id(plan, "plan-id")} --plan-digest ${digestOr(digest, "digest")}`,
   approvalList: (orgId: string | undefined) => `codename approval list --org-id ${id(orgId, "org-id")}`,
   operationWait: (operation: string) => `codename operation wait ${id(operation, "operation-id")}`,
-  operationResolveHeld: (operation: string) =>
-    `codename operation resolve-held ${id(operation, "operation-id")} --dry-run --from-stdin < resolve.json`,
 };
+
+function resourceId(value: string | undefined): value is string {
+  return isUuid(value) && value !== "00000000-0000-0000-0000-000000000000";
+}
+
+const DEPLOYMENT_PLANS = new Set([
+  "planAppDeploy", "planAppRestart", "planAppScale", "planReleaseRollback", "planAppDelete", "planSecretBind", "planSpecApply",
+]);
+const RECOVERABLE_REASONS = new Set(["result-unknown", "risk-escalated", "principal-revoked", "ai-disabled", "policy-changed"]);
+
+export type HeldResolution = "retry" | "skip" | "rollback";
+
+// The API rechecks the actor, receipts, risk and target at plan time. Here we
+// only offer choices that the known operation shape could actually support.
+export function heldCommands(op: Operation): { resolution: HeldResolution; command: string }[] {
+  const { uid, org, generation } = op.metadata;
+  const { phase, reason, releaseRef } = op.status;
+  const { type, subjectRef } = op.spec;
+  const supported = type === "planResolveHeldOperation"
+    ? subjectRef.kind === "Operation"
+    : subjectRef.kind === "Application" && DEPLOYMENT_PLANS.has(type);
+  if (op.kind !== "Operation" || !supported || phase !== "Held" || !reason || !RECOVERABLE_REASONS.has(reason)) return [];
+  if (!resourceId(uid) || !resourceId(org) || !Number.isSafeInteger(generation) || generation < 1) return [];
+  const choices: HeldResolution[] = reason === "policy-changed" ? ["skip"] : ["retry", "skip"];
+  if (resourceId(releaseRef)) choices.push("rollback");
+  return choices.map((resolution) => ({
+    resolution,
+    command: `codename operation resolve-held ${uid} --org ${org} --base-generation ${generation} --resolution ${resolution} --reason "$REASON" --dry-run`,
+  }));
+}
 
 // The minimal valid JSON bodies of the commands the empty states show, built
 // from the request schemas of the API (ServerPlan, NamedPlan, EnvironmentPlan,
@@ -272,7 +302,7 @@ export const approvalCli = {
     `codename approval deny ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${ifMatch(digest)}`,
   /** Applies the reviewed plan with the approved request. The apply, not the approval, starts the operation. */
   applyWithApproval: (plan: string | undefined, approval: string | undefined, digest: string | undefined) =>
-    `codename plan apply ${id(plan, "plan-id")} ${ifMatch(digest)} --approval-ref ${id(approval, "approval-id")}`,
+    `${cli.planApply(plan, digest)} --approval-ref ${id(approval, "approval-id")}`,
 };
 
 // Org settings: secrets. `secret set KEY` reads the value from stdin (it never
@@ -298,6 +328,12 @@ export const secretCli = {
     `codename secret set ${key !== undefined && SECRET_KEY.test(key) ? key : "<KEY>"} ${scopeFlags(scope)} --purpose runtime --base-generation ${Number.isInteger(generation) && generation >= 0 ? generation : 0} --from-stdin --dry-run < secret.txt`,
   bind: (secret: string | undefined, scope: CliScope) =>
     `codename secret bind ${id(secret, "secret-ref-id")} --dry-run --from-stdin ${org(scope)} < bind.json`,
+  reviewRevoke: (secret: SecretRef, orgId: string) => {
+    const { uid, org, generation } = secret.metadata;
+    if (secret.kind !== "SecretRef" || secret.status.needsReview !== true || secret.status.phase === "Decommissioned") return;
+    if (!resourceId(uid) || !resourceId(org) || org !== orgId || !Number.isSafeInteger(generation) || generation < 1) return;
+    return `codename secret revoke ${uid} --org ${org} --base-generation ${generation} --dry-run`;
+  },
   revoke: (secret: string | undefined, scope: CliScope) =>
     `codename secret revoke ${id(secret, "secret-ref-id")} --dry-run --from-stdin ${org(scope)} < revoke.json`,
 };

@@ -134,7 +134,7 @@ export type NextAction =
 
 /**
  * The CLI commands are ours; the plan ID is embedded only when it is a UUID.
- * `plan apply` needs the plan digest in --if-match, and the approval inbox
+ * `plan apply` needs the plan digest in --plan-digest, and the approval inbox
  * needs the organization.
  */
 export function nextAction(

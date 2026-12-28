@@ -30,7 +30,7 @@ import { useRecordStream, type DataRecord, type RecordStream } from "@/hooks/use
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import type { Tone } from "@/lib/phase";
-import { EvidenceBody, hasEvidence, OperationLog, RollbackBody, StepList, TargetsBody, UrlBody } from "./OperationCards";
+import { EvidenceBody, hasEvidence, HeldRecovery, OperationLog, RollbackBody, StepList, TargetsBody, UrlBody } from "./OperationCards";
 import { buildTimeline, elapsedMs, formatDuration, isTerminal, pushBounded } from "./operations";
 
 /** The newest progress records and log lines kept in memory while following. */
@@ -43,7 +43,11 @@ export function OperationPage({ params }: PageProps<"operation">) {
   const { t } = useI18n();
   const operationId = params.operation;
   const state = useApi(
-    (signal) => client.get("/api/v1/operations/{operationId}", { path: { operationId }, signal }),
+    async (signal) => {
+      const op = await client.get("/api/v1/operations/{operationId}", { path: { operationId }, signal });
+      if (op.metadata.uid !== operationId) throw new ApiError("protocol", 200, "Unexpected operation ID");
+      return op;
+    },
     [client, operationId],
   );
   // The phase changes while the operation runs, so it is shown in the cards (which follow the stream), not here.
@@ -86,13 +90,13 @@ function OperationView({ initial }: { initial: Operation }) {
     refreshing.current = controller;
     client.get("/api/v1/operations/{operationId}", { path: { operationId }, signal: controller.signal }).then(
       (fresh) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || fresh.metadata.uid !== operationId || fresh.metadata.org !== initial.metadata.org) return;
         serverPhase.current = fresh.status.phase;
         setOp(fresh);
       },
       () => undefined,
     );
-  }, [client, operationId]);
+  }, [client, operationId, initial.metadata.org]);
   useEffect(() => () => refreshing.current?.abort(), []);
 
   const onRecord = useCallback((record: DataRecord) => {
@@ -207,6 +211,7 @@ function OperationView({ initial }: { initial: Operation }) {
       </Section>
       {scope ? <RelatedCards op={op} scope={scope} evidence={evidence} /> : <NotAnAppNote kind={subject.kind} />}
       {scope ? null : evidence}
+      {scope || op.status.phase !== "Held" ? null : <HeldRecovery op={op} />}
       <Section icon={ScrollText} title={t("operation.logsTitle")} description={t("operation.logsHint")}>
         {logsDenied ? <ToneBadge tone="warn" className="self-start whitespace-normal">{t("operation.logsDenied")}</ToneBadge> : null}
         <OperationLog lines={logs} dropped={droppedLogs} />

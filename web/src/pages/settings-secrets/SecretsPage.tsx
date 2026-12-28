@@ -8,6 +8,7 @@ import type { SecretRef, SubjectRef } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
+import { Command } from "@/components/Command";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { Facts } from "@/components/Facts";
@@ -148,11 +149,29 @@ function SecretsTable({ org, data }: { org: string; data: SecretsData }) {
                 <PhaseBadge phase={secret.status.phase} />
                 {secret.status.needsReview === true ? <ToneBadge tone="warn">{t("secrets.needsReview")}</ToneBadge> : null}
               </div>
+              <ReviewCommands secret={secret} org={org} />
             </TableCell>
           </TableRow>
         ))}
       </DataTable>
     </Section>
+  );
+}
+
+function ReviewCommands({ secret, org }: { secret: SecretRef; org: string }) {
+  const { t } = useI18n();
+  const command = secretCli.reviewRevoke(secret, org);
+  if (!command) return null;
+  return (
+    <details className="mt-2 max-w-sm text-sm whitespace-normal">
+      <summary className="cursor-pointer font-medium">{t("secrets.reviewTitle")}</summary>
+      <div className="mt-2 flex min-w-64 flex-col items-start gap-2">
+        <p className="text-muted-foreground">{t("secrets.reviewCheck")}</p>
+        <Command>{secretCli.show(secret.metadata.uid, org)}</Command>
+        <p className="text-muted-foreground">{t("secrets.reviewRevoke")}</p>
+        <Command>{command}</Command>
+      </div>
+    </details>
   );
 }
 

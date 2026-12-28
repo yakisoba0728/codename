@@ -21,7 +21,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import { Command } from "@/components/Command";
-import { cli, isUuid, rollbackTarget } from "@/lib/cli";
+import { cli, heldCommands, isUuid, rollbackTarget, type HeldResolution } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { rollbackAdvice, summarizeTraffic, type Step, type StepState, type Timeline } from "./operations";
 
@@ -346,6 +346,46 @@ export function EvidenceBody({ op }: { op: Operation }) {
 // ---------------------------------------------------------------------------
 // Rollback path (read-only: the command is shown, never run)
 
+const HELD_LABELS: Record<HeldResolution, [MessageKey, MessageKey]> = {
+  retry: ["operation.heldRetry", "operation.heldRetryHint"],
+  skip: ["operation.heldSkip", "operation.heldSkipHint"],
+  rollback: ["operation.heldRollback", "operation.heldRollbackHint"],
+};
+
+export function HeldRecovery({ op }: { op: Operation }) {
+  const { t } = useI18n();
+  if (op.status.phase !== "Held") return null;
+  if (op.status.reason === "cp-history-regressed") {
+    return <NextStep icon={Ban}>{t("operation.heldHost")}</NextStep>;
+  }
+  const choices = heldCommands(op);
+  if (!choices.length) return <NextStep icon={Ban}>{t("operation.heldUnavailable")}</NextStep>;
+  const advice = op.status.reason === "result-unknown" ? "operation.heldUnknown"
+    : op.status.reason === "risk-escalated" ? "operation.heldRisk"
+    : op.status.reason === "policy-changed" ? "operation.heldPolicy"
+    : "operation.heldAccess";
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <NextStep icon={Ban}>{t(advice)}</NextStep>
+      <SectionNote>{t("operation.rollbackHeld")}</SectionNote>
+      <div className="divide-y rounded-lg border">
+        {choices.map(({ resolution, command }) => {
+          const [label, hint] = HELD_LABELS[resolution];
+          return (
+            <details key={resolution} className="min-w-0 px-4 text-sm">
+              <summary className="cursor-pointer py-3 font-medium">{t(label)}</summary>
+              <div className="flex min-w-0 flex-col items-start gap-2 pb-4">
+                <SectionNote>{t(hint)}</SectionNote>
+                <Command>{command}</Command>
+              </div>
+            </details>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function RollbackBody({ op, release }: { op: Operation; release: Release | undefined }) {
   const { t } = useI18n();
   const advice = rollbackAdvice(op);
@@ -358,10 +398,7 @@ export function RollbackBody({ op, release }: { op: Operation; release: Release 
       {advice === "wait" ? (
         <NextStep command={cli.operationWait(op.metadata.uid)}>{t("operation.rollbackWait")}</NextStep>
       ) : advice === "held" ? (
-        // A held operation is released by its own plan (retry, skip or roll back), not by a new rollback.
-        <NextStep icon={Ban} command={cli.operationResolveHeld(op.metadata.uid)}>
-          {t("operation.rollbackHeld")}
-        </NextStep>
+        <HeldRecovery op={op} />
       ) : advice === "review" ? (
         <NextStep icon={Undo2}>
           {op.status.phase === "PartiallyApplied" ? t("operation.rollbackPartial") : t("operation.rollbackReview")}

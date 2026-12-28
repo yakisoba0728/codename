@@ -94,7 +94,7 @@ describe("SC-14 approval request", () => {
 
   it("tells an approved request how to apply it", async () => {
     const page = await render({ [ONE]: json(approval({ phase: "Approved", expiresAt: FUTURE })), [PLAN]: json(plan({ phase: "Ready", expiresAt: FUTURE })) });
-    expect(page.text()).toContain(`codename plan apply ${PLAN_ID} --if-match '"${DIGEST}"' --approval-ref ${APPROVAL_ID}`);
+    expect(page.text()).toContain(`codename plan apply ${PLAN_ID} --plan-digest ${DIGEST} --approval-ref ${APPROVAL_ID}`);
     expect(page.text()).toContain("실행 여부를 보이지 않습니다");
   });
 

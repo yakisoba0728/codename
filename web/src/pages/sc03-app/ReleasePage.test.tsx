@@ -50,7 +50,7 @@ describe("SC-03 release", () => {
     expect(text).toContain("받는 중");
     expect(text).toContain(`codename release rollback ${APP_ID} --placement-id ${PLACEMENT_API} --revision-id ${REV_OLD} --dry-run --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID}`);
     expect(text).not.toContain("rollback.json");
-    expect(text).toContain(`codename plan apply <plan-id> --if-match '"<digest>"'`);
+    expect(text).toContain(`codename plan apply <plan-id> --plan-digest <digest>`);
     expect(text).toContain("위험 등급과 승인 요건");
     expect(text).toContain("롤백 후보입니다");
     const hrefs = [...p.container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
