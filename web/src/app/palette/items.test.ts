@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { cluster, ENV_ID, environment, ORG_ID, project, PROJECT_ID, server } from "../../../test/fixtures";
+import { fakeFetch, json } from "../../../test/fake-fetch";
+import { cluster, ENV_ID, environment, org, ORG_ID, project, PROJECT_ID, server } from "../../../test/fixtures";
+import { createClient } from "../../api/client";
+import { href, parseRoute } from "../../router/routes";
+import { createDevBearerSession } from "../../session/dev-bearer";
 import {
   buildGroups,
   GROUP_CAP,
+  loadObjects,
   matchScore,
   moveIndex,
   objectItems,
+  organizationItems,
   pushRecent,
   queryWords,
   screenEntries,
@@ -46,6 +52,55 @@ describe("screenEntries", () => {
 
   it("leaves out organization screens when there is no organization", () => {
     expect(screenEntries(undefined).map((e) => e.to.name)).toEqual(["overview", "operations", "backups", "setup"]);
+  });
+
+  it("offers log, domain and operation links only in the matching app scope", () => {
+    const route = parseRoute("#/orgs/one/projects/p/envs/e/apps/a/releases/r?extra=1");
+    const targets = screenEntries("one", route).map(({ to }) => href(to));
+    expect(targets).toContain("#/orgs/one/projects/p/envs/e/apps/a/logs");
+    expect(targets).toContain("#/orgs/one/projects/p/envs/e/domains");
+    expect(targets).toContain("#/operations?org=one&app=a");
+    expect(screenEntries("two", route)).toEqual(screenEntries("two"));
+    expect(screenEntries(undefined, route)).toEqual(screenEntries(undefined));
+  });
+
+  it("offers only other visible organizations, using encoded routes", () => {
+    const items = organizationItems([org("first", "Acme"), org("second/team", "Shop")], "first");
+    expect(items.map(({ label, href }) => [label, href])).toEqual([["Shop", "#/orgs/second%2Fteam/projects"]]);
+  });
+});
+
+describe("loadObjects", () => {
+  it("publishes searchable lists before the nested scan finishes and bounds its concurrency", async () => {
+    const projects = Array.from({ length: 14 }, (_, i) => project(`p${i}`, `Project ${i}`));
+    const base = `GET /api/v1/organizations/${ORG_ID}`;
+    let inFlight = 0;
+    let peak = 0;
+    const fake = fakeFetch({
+      [`${base}/projects`]: json({ items: projects }),
+      [`${base}/servers`]: json({ items: [server("s1", "edge", "Ready")] }),
+      [`${base}/clusters`]: json({ items: [] }),
+      "GET /api/v1/operations": json({ items: [] }),
+      ...Object.fromEntries(projects.map(({ metadata }) => [
+        `${base}/projects/${metadata.uid}/environments`,
+        async () => {
+          peak = Math.max(peak, ++inFlight);
+          await Promise.resolve();
+          inFlight--;
+          return json({ items: [] });
+        },
+      ])),
+    });
+    const client = createClient({ session: createDevBearerSession(), fetch: fake.fetch });
+    const progress: number[] = [];
+    const result = await loadObjects(client, ORG_ID, new AbortController().signal, (lists) => {
+      if (lists.projects.items.length) progress.push(fake.calls.length);
+    });
+    expect(progress[0]).toBeLessThan(fake.calls.length);
+    expect(peak).toBeGreaterThan(0);
+    expect(peak).toBeLessThanOrEqual(6);
+    expect(result.failed).toEqual([]);
+    expect(result.lists.servers.items[0]?.metadata.name).toBe("edge");
   });
 });
 
@@ -116,6 +171,15 @@ describe("matching", () => {
   it("matches Korean names", () => {
     expect(matchScore(entry("screen", "서버·클러스터"), queryWords("클러"), "화면")).toBeDefined();
   });
+
+  it("finds a copied UID and looks up translated screen names in either language", () => {
+    const lists = { ...emptyLists(ORG_ID), servers: { items: [server("srv-f035", "edge", "Ready")], complete: true } };
+    const servers = objectItems(lists);
+    expect(buildGroups(servers, "server F035", [], kindLabel)[0]?.items[0]?.label).toBe("edge");
+    const audit = screenEntries(ORG_ID).find((e) => e.to.name === "audit")!;
+    expect(matchScore(screenItem(audit, "감사 기록"), ["audit"], "화면")).toBeDefined();
+    expect(matchScore(screenItem(audit, "Audit"), ["감사"], "Screens")).toBeDefined();
+  });
 });
 
 describe("buildGroups", () => {
@@ -158,6 +222,15 @@ describe("buildGroups", () => {
     expect(group?.hidden).toBe(5);
     const screens = Array.from({ length: 20 }, (_, i) => entry("screen", `s${i}`));
     expect(buildGroups(screens, "", [], kindLabel)[0]?.items).toHaveLength(20);
+  });
+
+  it("keeps a better match arriving after the cap and counts displaced results", () => {
+    const many = Array.from({ length: 50 }, (_, i) => entry("server", `edge-web-${i}`));
+    const best = entry("server", "web-1");
+    const [group] = buildGroups([...many, best], "web", [], kindLabel);
+    expect(group?.items[0]).toBe(best);
+    expect(group?.items).toHaveLength(GROUP_CAP);
+    expect(group?.hidden).toBe(51 - GROUP_CAP);
   });
 });
 

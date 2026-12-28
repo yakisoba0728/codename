@@ -1,13 +1,24 @@
 import { cn } from "@/lib/utils";
 
-/** Long identifiers (UIDs, digests, origins) stay whole in the DOM; CSS shortens them visually only. */
+/**
+ * UIDs and digests often share a long prefix. Reserve the final six ASCII
+ * characters so compact cells can still distinguish them. The two pieces
+ * stay contiguous for selection, assistive technology and find-in-page.
+ */
 export function Ident({ value, className }: { value: string | undefined; className?: string }) {
+  const keepSuffix = value && value.length > 12 && /[a-z0-9]{6}$/i.test(value);
   return (
     <code
-      className={cn("inline-block max-w-[28ch] truncate align-bottom font-mono text-[0.8125rem]", className)}
-      title={value ?? ""}
+      data-slot="ident"
+      className={cn("min-w-0 max-w-[min(100%,28ch)] font-mono text-[0.8125rem] select-all", className)}
+      title={value}
     >
-      {value ?? "—"}
+      {keepSuffix ? (
+        <>
+          <span>{value.slice(0, -6)}</span>
+          {value.slice(-6)}
+        </>
+      ) : (value ?? "—")}
     </code>
   );
 }

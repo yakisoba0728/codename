@@ -30,9 +30,10 @@ export function UntrustedText(props: Props) {
   return (
     <span
       className={cn(
+        "min-w-0 [unicode-bidi:isolate]",
         mono ? "font-mono" : "font-sans",
         truncate
-          ? "inline-block max-w-full truncate align-bottom whitespace-pre"
+          ? "inline-block max-w-full truncate align-bottom"
           : "[overflow-wrap:anywhere] whitespace-pre-wrap",
         className,
       )}

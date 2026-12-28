@@ -19,17 +19,19 @@ interface Props {
 /** Shown when a list is empty: say why, and what to do next (final/05 §1). */
 export function EmptyState({ children, command, example, icon: Icon = Inbox, compact = false }: Props) {
   return (
-    <Empty className={cn(compact ? "gap-4 p-4 md:p-6" : "border bg-card/40 md:p-10")}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
+    <Empty className={cn("gap-4", compact ? "p-2 sm:p-4 md:p-6" : "border bg-card/40 px-4 py-6 md:gap-6 md:p-10")}>
+      <EmptyHeader className="w-full min-w-0">
+        <EmptyMedia variant="icon" aria-hidden="true">
           <Icon />
         </EmptyMedia>
-        <EmptyDescription className="text-foreground/80">{children}</EmptyDescription>
+        <EmptyDescription role="status" className="w-full text-foreground/80">
+          {children}
+        </EmptyDescription>
       </EmptyHeader>
       {command ? (
         // A command with scope flags is long: give it room and wrap it from the left, not balanced and centered.
         <EmptyContent className="max-w-2xl text-left text-wrap">
-          <Command>{command}</Command>
+          <Command className={example ? "w-full" : undefined}>{command}</Command>
           {example ? <CommandExample {...example} /> : null}
         </EmptyContent>
       ) : null}

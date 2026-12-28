@@ -11,9 +11,10 @@ export interface AppContextValue {
   orgs: readonly Organization[];
   /** False when the organization list was longer than the shell reads. */
   orgsComplete: boolean;
-  /** The organization in the route, else the last one visited, else the first. */
+  /** The route's organization if visible. Unscoped pages use the last visited or first. */
   currentOrg: Organization | undefined;
   signOut: () => void;
+  signingOut?: boolean;
   /** Why the last sign-out failed; the session is still live. Undefined when it did not fail. */
   signOutError?: unknown;
 }

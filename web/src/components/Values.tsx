@@ -8,7 +8,9 @@ import { cn } from "@/lib/utils";
 /** A machine value shown as the API returns it: kind, role, runtime, reason, capability key, exit code. */
 export function Code({ children, muted = false, className }: { children: ReactNode; muted?: boolean; className?: string }) {
   return (
-    <code className={cn("font-mono text-[0.8125rem]", muted && "text-muted-foreground", className)}>{children}</code>
+    <code data-slot="machine-value" className={cn("font-mono text-[0.8125rem]", muted && "text-muted-foreground", className)}>
+      {children}
+    </code>
   );
 }
 

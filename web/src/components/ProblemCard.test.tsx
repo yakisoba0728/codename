@@ -47,7 +47,8 @@ describe("ProblemCard retry", () => {
     const reload = button(card, "다시 불러오기");
     expect(reload?.className).toContain("border");
     expect(reload?.className).not.toContain("bg-primary");
-    expect(card.textContent).toContain("원인을 해결한 뒤 다시 불러옵니다.");
+    const hint = document.getElementById(reload?.getAttribute("aria-describedby") ?? "");
+    expect(hint?.textContent).toBe("원인을 해결한 뒤 다시 불러옵니다.");
   });
 
   it("points at the remedies when the problem carries some", async () => {
@@ -63,6 +64,22 @@ describe("ProblemCard retry", () => {
     expect(button(network, "다시 시도")?.className).toContain("bg-primary");
     const plain = await render(new Error("boom"));
     expect(button(plain, "다시 시도")).toBeDefined();
+  });
+
+  it("keeps the code and reload action usable when optional problem fields are malformed", async () => {
+    const error = await errorFromResponse(problem(400, "E-REQ-001", "invalid", {
+      requestId: { value: "bad" },
+      detail: { text: "invalid detail" },
+      errors: [null, { path: "/spec/name", code: "required" }],
+      remedies: "unexpected",
+      operationRef: "invalid",
+    }));
+    const card = await render(error);
+    expect(card.textContent).toContain("E-REQ-001");
+    expect(card.textContent).toContain("/spec/name");
+    expect(card.textContent).not.toContain("[object Object]");
+    expect(button(card, "다시 불러오기")).toBeDefined();
+    expect(card.querySelector("a")).toBeNull();
   });
 });
 
@@ -90,6 +107,30 @@ describe("ProblemCard support summary", () => {
   it("is absent when the error is not a problem", async () => {
     const card = await render(new ApiError("network", 0, "network error"));
     expect(button(card, "지원 요청용 정보 복사")).toBeUndefined();
+  });
+
+  it("copies just the request ID on demand and links to the affected operation", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const operationRef = "00000000-0000-4000-8000-000000000801";
+    const error = await errorFromResponse(problem(503, "E-SYS-001", "unavailable", { operationRef }));
+    const card = await render(error);
+    expect(card.querySelector("a")?.getAttribute("href")).toBe(`#/operations/${operationRef}`);
+    await act(async () => card.querySelector<HTMLButtonElement>("dd button")?.click());
+    expect(writeText).toHaveBeenCalledWith("00000000-0000-4000-8000-0000000000aa");
+  });
+
+  it("offers the original sanitized summary for manual copying after a clipboard refusal", async () => {
+    vi.stubGlobal("navigator", {});
+    window.location.hash = "#/operations?app=private-filter";
+    const error = await errorFromResponse(problem(503, "E-SYS-001", "unavailable", { detail: DETAIL }));
+    const card = await render(error);
+    window.location.hash = "#/later";
+    await act(async () => button(card, "지원 요청용 정보 복사")?.click());
+    const text = card.querySelector("textarea")?.value;
+    expect(text).toContain("route: #/operations\n");
+    expect(text).not.toContain("private-filter");
+    expect(text).not.toContain(DETAIL);
   });
 });
 

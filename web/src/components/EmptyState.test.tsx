@@ -25,9 +25,11 @@ describe("a command example", () => {
       </EmptyState>,
     );
     const details = container.querySelector("details");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("서버가 없습니다.");
     expect(details?.open).toBe(false);
     expect(details?.querySelector("summary")?.textContent).toBe("server.json 예시");
     expect(details?.querySelector("pre")?.textContent).toBe(EXAMPLE.body);
+    expect(details?.querySelector("button")?.getAttribute("aria-describedby")).toBe(details?.querySelector("summary")?.id);
     expect(details?.textContent).toContain("복사");
     assertAccessible(container);
   });

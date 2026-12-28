@@ -2,10 +2,13 @@
 // top-bar button opens a search box over the sidebar's screens and the
 // organization's servers, clusters, projects, environments, apps and recent
 // operations. Keyboard first: ↑ ↓ Home End move, Enter opens, Esc closes.
-// It only navigates (the web is read-only), and keeps its "recently visited"
+// It only navigates, and keeps its "recently visited"
 // list in memory.
-import { Activity, Box, Boxes, FolderKanban, History, Layers, LayoutDashboard, Search, Server, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  Activity, Box, Boxes, Building2, CircleX, FolderKanban, History, Layers, LayoutDashboard,
+  RefreshCw, Search, Server, TriangleAlert, X, type LucideIcon,
+} from "lucide-react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ApiError, isAbortError } from "@/api/errors";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge } from "@/components/PhaseBadge";
@@ -15,6 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Spinner } from "@/components/ui/spinner";
 import { useI18n } from "@/i18n/I18nProvider";
 import { navigate } from "@/router/navigation";
+import { parseRoute } from "@/router/routes";
 import { cn } from "@/lib/utils";
 import { useAppContext } from "../AppContext";
 import {
@@ -24,19 +28,21 @@ import {
   loadObjects,
   moveIndex,
   objectItems,
+  organizationItems,
   pushRecent,
   screenEntries,
   screenItem,
   type Group,
   type ItemKind,
   type ListKey,
-  type ObjectsResult,
+  type ObjectLists,
   type PaletteItem,
 } from "./items";
 
 const ICONS: Readonly<Record<ItemKind | "recent", LucideIcon>> = {
   recent: History,
   screen: LayoutDashboard,
+  organization: Building2,
   server: Server,
   cluster: Boxes,
   project: FolderKanban,
@@ -64,9 +70,15 @@ function isMac(): boolean {
 }
 
 type Objects =
-  | { key: string; status: "loading" }
-  | { key: string; status: "ready"; result: ObjectsResult }
+  | { key: string; status: "loading"; lists?: ObjectLists }
+  | { key: string; status: "ready"; items: PaletteItem[]; partial: boolean; failed: ListKey[]; error: unknown }
   | { key: string; status: "error"; error: unknown };
+
+interface Opening {
+  here: string;
+  origin: HTMLElement | null;
+  recent: readonly string[];
+}
 
 /**
  * The top-bar trigger and the dialog. `location` is the current hash; every
@@ -74,110 +86,101 @@ type Objects =
  */
 export function CommandPalette({ location }: { location: string }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [activeId, setActiveId] = useState<string | undefined>(undefined);
-  const [recent, setRecent] = useState<string[]>([]);
-  const navigated = useRef(false);
+  const here = normalizeHash(location);
+  const [opening, setOpening] = useState<Opening | null>(null);
+  const open = opening?.here === here;
+  const recent = useRef<string[]>([]);
+  const trigger = useRef<HTMLButtonElement>(null);
   const { currentOrg } = useAppContext();
   const objects = usePaletteObjects(currentOrg?.metadata.uid, open);
 
-  const here = normalizeHash(location);
   useEffect(() => {
-    setRecent((current) => pushRecent(current, here));
+    recent.current = pushRecent(recent.current, here);
+    setOpening(null);
   }, [here]);
 
-  const change = useCallback((next: boolean) => {
-    setOpen(next);
-    if (next) navigated.current = false;
-    else {
-      setQuery("");
-      setActiveId(undefined);
-    }
-  }, []);
+  const close = useCallback(() => setOpening(null), []);
+  const show = useCallback((source: Element | null) => {
+    setOpening({
+      here,
+      origin: source instanceof HTMLElement && source !== document.body ? source : trigger.current,
+      recent: recent.current.filter((id) => id !== here),
+    });
+  }, [here]);
 
-  const openRef = useRef(open);
-  openRef.current = open;
   useEffect(() => {
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.isComposing || event.altKey || event.shiftKey) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        change(!openRef.current);
-      }
-    };
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey) return;
+      if (!(event.ctrlKey || event.metaKey) || (event.key.toLowerCase() !== "k" && event.code !== "KeyK")) return;
+      // Do not stack a second focus trap over the mobile menu or a page dialog.
+      if (!open && document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (open) close();
+      else show(document.activeElement);
+    }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [change]);
+  }, [open, close, show]);
 
   const label = t("palette.trigger");
   return (
     <>
       <Button
+        ref={trigger}
         type="button"
         variant="outline"
         size="sm"
         aria-haspopup="dialog"
+        aria-expanded={open}
+        title={label}
         aria-keyshortcuts="Control+K Meta+K"
-        onClick={() => change(true)}
-        className="gap-2 text-muted-foreground max-sm:size-8 max-sm:px-0"
+        onClick={(event) => show(event.currentTarget)}
+        className="h-10 min-w-10 gap-2 text-muted-foreground has-[>svg]:px-0 max-[23rem]:h-9 max-[23rem]:min-w-9 md:h-8 md:min-w-8 @3xl/shell:has-[>svg]:px-2.5"
       >
         <Search />
-        <span className="max-sm:sr-only">{label}</span>
+        <span className="sr-only @3xl/shell:not-sr-only @3xl/shell:whitespace-nowrap">{label}</span>
         <kbd
           aria-hidden="true"
-          className="pointer-events-none hidden rounded border bg-muted px-1.5 font-mono text-[0.6875rem] font-medium text-muted-foreground md:inline-block"
+          className="pointer-events-none hidden rounded border bg-muted px-1.5 font-mono text-[0.6875rem] font-medium text-muted-foreground @4xl/shell:inline-block"
         >
           {isMac() ? "⌘K" : "Ctrl K"}
         </kbd>
       </Button>
-      <Dialog open={open} onOpenChange={change}>
-        {open ? (
-          <PaletteDialog
-            query={query}
-            onQuery={(value) => {
-              setQuery(value);
-              setActiveId(undefined);
-            }}
-            activeId={activeId}
-            onActive={setActiveId}
-            recent={recent.filter((id) => id !== here)}
-            objects={objects}
-            navigated={navigated}
-            onClose={() => change(false)}
-          />
-        ) : null}
+      <Dialog open={open} onOpenChange={close}>
+        {open && opening ? <PaletteDialog opening={opening} objects={objects} onClose={close} /> : null}
       </Dialog>
     </>
   );
 }
 
 interface DialogProps {
-  query: string;
-  onQuery: (value: string) => void;
-  activeId: string | undefined;
-  onActive: (id: string | undefined) => void;
-  recent: readonly string[];
-  objects: { state: Objects | undefined; retry: () => void };
-  navigated: { current: boolean };
+  opening: Opening;
+  objects: ReturnType<typeof usePaletteObjects>;
   onClose: () => void;
 }
 
-function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, navigated, onClose }: DialogProps) {
-  const { t } = useI18n();
-  const { currentOrg } = useAppContext();
+function PaletteDialog({ opening, objects, onClose }: DialogProps) {
+  const { t, locale } = useI18n();
+  const { currentOrg, orgs, orgsComplete } = useAppContext();
   const orgId = currentOrg?.metadata.uid;
+  const [query, setQuery] = useState("");
+  const [activeId, setActiveId] = useState<string | undefined>();
+  const { recent, here, origin } = opening;
   const base = useId();
   const listId = `${base}-list`;
   const inputRef = useRef<HTMLInputElement>(null);
+  const hovering = useRef(false);
 
-  const screens = useMemo<PaletteItem[]>(
-    () =>
-      screenEntries(orgId).map((entry) => screenItem(entry, t(entry.label))),
-    [orgId, t],
+  const shortcuts = useMemo(
+    () => [
+      ...screenEntries(orgId, parseRoute(here)).map((entry) => screenItem(entry, t(entry.label))),
+      ...organizationItems(orgs, orgId),
+    ],
+    [orgId, orgs, here, t],
   );
-  const loaded = objects.state?.status === "ready" ? objects.state.result : undefined;
-  const all = useMemo(() => [...screens, ...(loaded ? objectItems(loaded.lists) : [])], [screens, loaded]);
+  const loaded = objects.state?.status === "ready" ? objects.state : undefined;
+  const all = useMemo(() => [...shortcuts, ...objects.items], [shortcuts, objects.items]);
   const groups = useMemo(
     () => buildGroups(all, query, recent, (kind) => t(GROUP_LABELS[kind])),
     [all, query, recent, t],
@@ -185,28 +188,43 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const found = flat.findIndex((entry) => entry.key === activeId);
   const index = flat.length === 0 ? -1 : Math.max(0, found);
-  const optionId = (i: number) => `${base}-opt-${i}`;
+  const optionId = index < 0 ? undefined : `${base}-opt-${index}`;
 
   useEffect(() => {
-    if (index >= 0) document.getElementById(optionId(index))?.scrollIntoView?.({ block: "nearest" });
-    // optionId is derived from `base`, which never changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, groups]);
+    if (optionId && !hovering.current) document.getElementById(optionId)?.scrollIntoView?.({ block: "nearest" });
+    hovering.current = false;
+  }, [optionId, groups]);
 
-  const choose = (entry: PaletteItem | undefined) => {
+  const hover = useCallback((key: string) => {
+    hovering.current = true;
+    setActiveId(key);
+  }, []);
+
+  const onQuery = (value: string) => {
+    setQuery(value);
+    setActiveId(undefined);
+  };
+
+  const choose = useCallback((entry: PaletteItem | undefined) => {
     if (!entry) return;
-    navigated.current = true;
     onClose();
     navigate(entry.to);
+  }, [onClose]);
+
+  const refresh = () => {
+    setActiveId(undefined);
+    objects.retry();
+    inputRef.current?.focus();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // The Enter (or arrow) that confirms a Korean syllable must not act
     // (final/05 §10); keyCode 229 covers browsers that end composition first.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const select = (next: number) => {
       event.preventDefault();
-      onActive(flat[next]?.key);
+      setActiveId(flat[next]?.key);
     };
     switch (event.key) {
       case "ArrowDown":
@@ -234,6 +252,7 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
   const hasFailure = failedKinds.length > 0 || objects.state?.status === "error";
   const kinds = failedKinds.map((key) => t(GROUP_LABELS[LIST_LABELS[key]]).toLocaleLowerCase()).join(", ");
   const optionCount = flat.length;
+  const clearLabel = locale === "ko" ? "검색어 지우기" : "Clear search";
   let offset = 0;
 
   return (
@@ -243,18 +262,26 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
         event.preventDefault();
         inputRef.current?.focus();
       }}
-      // After choosing, the shell moves focus to the new page's heading; do
-      // not give it back to the trigger.
       onCloseAutoFocus={(event) => {
-        if (navigated.current) event.preventDefault();
+        event.preventDefault();
+        // The shell focuses a new page. Escape or choosing the current page
+        // should instead restore the control that opened the palette.
+        if (normalizeHash(window.location.hash) === here && origin?.isConnected) origin.focus({ preventScroll: true });
       }}
-      className="top-[8vh] flex max-h-[min(34rem,84vh)] max-w-[calc(100%-1.5rem)] translate-y-0 flex-col gap-0 overflow-hidden rounded-xl p-0 data-[state=open]:duration-150 data-[state=closed]:duration-100 sm:max-w-xl"
+      onEscapeKeyDown={(event) => {
+        if (event.isComposing || event.keyCode === 229) event.preventDefault();
+      }}
+      onKeyDown={(event) => {
+        // Keep the global sidebar shortcut out of this modal.
+        if ((event.ctrlKey || event.metaKey) && event.key === "b") event.stopPropagation();
+      }}
+      className="top-[max(0.5rem,env(safe-area-inset-top))] flex max-h-[calc(100dvh-2rem)] max-w-[calc(100%-1rem)] translate-y-0 flex-col gap-0 overflow-hidden rounded-xl p-0 data-[state=open]:duration-150 data-[state=closed]:duration-100 sm:top-[8dvh] sm:max-h-[min(34rem,84dvh)] sm:max-w-xl"
     >
       <DialogHeader className="sr-only">
         <DialogTitle>{t("palette.title")}</DialogTitle>
         <DialogDescription>{t("palette.description")}</DialogDescription>
       </DialogHeader>
-      <div className="flex shrink-0 items-center gap-2 border-b px-3">
+      <div className="flex shrink-0 items-center gap-1 border-b pr-1.5 pl-3 sm:gap-2">
         <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
           ref={inputRef}
@@ -265,7 +292,7 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
           aria-haspopup="listbox"
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={index >= 0 ? optionId(index) : undefined}
+          aria-activedescendant={optionId}
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
@@ -276,12 +303,47 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
           onKeyDown={onKeyDown}
           className="h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
         />
-        <kbd
-          aria-hidden="true"
-          className="hidden rounded border bg-muted px-1.5 font-mono text-[0.6875rem] font-medium text-muted-foreground sm:inline-block"
+        {query ? (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="max-sm:size-9"
+            aria-label={clearLabel}
+            title={clearLabel}
+            onClick={() => {
+              onQuery("");
+              inputRef.current?.focus();
+            }}
+          >
+            <CircleX />
+          </Button>
+        ) : null}
+        {orgId && !hasFailure ? (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="max-sm:size-9"
+            disabled={loading}
+            aria-label={t("app.refresh")}
+            title={t("app.refresh")}
+            onClick={refresh}
+          >
+            <RefreshCw />
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="max-sm:size-9"
+          aria-label={t("palette.hintClose")}
+          title={t("palette.hintClose")}
+          onClick={onClose}
         >
-          Esc
-        </kbd>
+          <X />
+        </Button>
       </div>
       {loading ? (
         <p role="status" className="flex shrink-0 items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
@@ -296,14 +358,16 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
             {t("palette.loadFailed", { kinds: kinds || "—" })}
             {failure instanceof ApiError && failure.code ? <span className="ml-1 font-mono">{failure.code}</span> : null}
           </span>
-          <Button type="button" variant="ghost" size="xs" onClick={objects.retry}>
+          <Button type="button" variant="ghost" size="xs" className="max-sm:h-9" onClick={refresh}>
             {t("palette.retry")}
           </Button>
         </div>
       ) : null}
-      {loaded && isPartial(loaded.lists) ? (
+      {!orgsComplete || loaded?.partial ? (
         <div className="shrink-0 border-b px-4 py-2 text-xs">
-          <PartialNote>{t("palette.partial")}</PartialNote>
+          <PartialNote>
+            {!orgsComplete ? t("app.orgsPartial") : null} {loaded?.partial ? t("palette.partial") : null}
+          </PartialNote>
         </div>
       ) : null}
       <p role="status" className="sr-only">
@@ -312,11 +376,12 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
       <div
         id={listId}
         role="listbox"
+        aria-busy={loading}
         aria-label={t("palette.listLabel")}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2"
       >
-        {groups.length === 0 ? (
-          <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+        {groups.length === 0 && !loading ? (
+          <p role="status" className="px-3 py-8 text-center text-sm text-muted-foreground">
             {query.trim() === "" ? t("palette.emptyNoQuery") : t("palette.empty", { query: query.trim() })}
           </p>
         ) : (
@@ -329,8 +394,8 @@ function PaletteDialog({ query, onQuery, activeId, onActive, recent, objects, na
                 group={group}
                 base={base}
                 start={start}
-                index={index}
-                onActive={onActive}
+                index={index >= start && index < offset ? index : -1}
+                onActive={hover}
                 onChoose={choose}
               />
             );
@@ -355,7 +420,7 @@ function Hint({ keys, label }: { keys: string; label: string }) {
   );
 }
 
-function GroupView({
+const GroupView = memo(function GroupView({
   group,
   base,
   start,
@@ -367,7 +432,7 @@ function GroupView({
   base: string;
   start: number;
   index: number;
-  onActive: (id: string | undefined) => void;
+  onActive: (id: string) => void;
   onChoose: (entry: PaletteItem) => void;
 }) {
   const { t, formatNumber } = useI18n();
@@ -389,18 +454,18 @@ function GroupView({
             role="option"
             aria-selected={active}
             onClick={() => onChoose(entry)}
-            onPointerMove={() => {
-              if (!active) onActive(entry.key);
+            onPointerMove={(event) => {
+              if (!active && event.pointerType === "mouse") onActive(entry.key);
             }}
             className={cn(
-              "flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-2 text-sm",
+              "flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-2 text-sm max-sm:min-h-11",
               active && "bg-accent text-accent-foreground",
             )}
           >
             <EntryIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="flex min-w-0 flex-1 items-baseline gap-2">
+            <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
               {entry.kind === "screen" ? (
-                <span className="truncate">{entry.label}</span>
+                <span className="max-w-full truncate">{entry.label}</span>
               ) : (
                 <UntrustedText text={entry.label} source={entry.kind} truncate />
               )}
@@ -422,31 +487,40 @@ function GroupView({
       ) : null}
     </div>
   );
-}
+});
 
 /**
  * Reads the organization's objects the first time the dialog opens and keeps
  * them while the dialog is closed; a different organization or a retry reads
  * again. The request is not cancelled when the dialog closes.
  */
-function usePaletteObjects(orgId: string | undefined, open: boolean): { state: Objects | undefined; retry: () => void } {
+function usePaletteObjects(orgId: string | undefined, open: boolean) {
   const { client } = useAppContext();
   const [state, setState] = useState<Objects | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const key = `${orgId ?? ""}#${attempt}`;
-  const started = useRef<string | undefined>(undefined);
   const controller = useRef<AbortController | undefined>(undefined);
 
-  useEffect(() => {
-    if (!open || orgId === undefined || started.current === key) return;
-    started.current = key;
+  // A closed palette can finish the current scan, but switching scope must
+  // cancel the previous organization's work without waiting for another open.
+  useEffect(() => () => {
     controller.current?.abort();
+    controller.current = undefined;
+  }, [client, key]);
+
+  useEffect(() => {
+    if (!open || orgId === undefined || controller.current) return;
     const own = new AbortController();
     controller.current = own;
     setState({ key, status: "loading" });
-    loadObjects(client, orgId, own.signal).then(
-      (result) => {
-        if (!own.signal.aborted) setState({ key, status: "ready", result });
+    loadObjects(client, orgId, own.signal, (lists) => {
+      if (!own.signal.aborted) setState({ key, status: "loading", lists });
+    }).then(
+      ({ lists, failed, error }) => {
+        if (own.signal.aborted) return;
+        // Retain only the searchable fields and routes, not full resource
+        // specs and status histories for the lifetime of the session.
+        setState({ key, status: "ready", items: objectItems(lists), partial: isPartial(lists), failed, error });
       },
       (error: unknown) => {
         if (!own.signal.aborted && !isAbortError(error)) setState({ key, status: "error", error });
@@ -454,7 +528,10 @@ function usePaletteObjects(orgId: string | undefined, open: boolean): { state: O
     );
   }, [client, orgId, key, open]);
 
-  useEffect(() => () => controller.current?.abort(), []);
-
-  return { state: state?.key === key ? state : undefined, retry: () => setAttempt((n) => n + 1) };
+  const current = state?.key === key ? state : undefined;
+  const items = useMemo(() => {
+    if (current?.status === "ready") return current.items;
+    return open && current?.status === "loading" && current.lists ? objectItems(current.lists) : [];
+  }, [current, open]);
+  return { state: current, items, retry: () => setAttempt((n) => n + 1) };
 }

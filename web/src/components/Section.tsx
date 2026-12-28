@@ -50,16 +50,18 @@ export function Section({
   return (
     <section aria-labelledby={id} className="min-w-0">
       <Card className={cn("gap-0 overflow-hidden py-0", className)}>
-        <CardHeader className="border-b px-5 py-4 [.border-b]:pb-4">
-          <CardTitle className="flex min-w-0 items-center gap-2">
-            {Icon ? <Icon className="size-4 shrink-0 text-muted-foreground" /> : null}
-            <Heading id={id} className="min-w-0">
-              {title}
-            </Heading>
-          </CardTitle>
-          {description ? <CardDescription>{description}</CardDescription> : null}
+        <CardHeader className="flex flex-wrap items-start justify-between gap-x-4 border-b px-5 py-4 [.border-b]:pb-4">
+          <div className={cn("flex min-w-0 flex-col gap-1.5", aside ? "flex-[1_1_18rem]" : "flex-1")}>
+            <CardTitle className="flex min-w-0 items-center gap-2 leading-snug">
+              {Icon ? <Icon className="size-4 shrink-0 text-muted-foreground" /> : null}
+              <Heading id={id} className="min-w-0">
+                {title}
+              </Heading>
+            </CardTitle>
+            {description ? <CardDescription>{description}</CardDescription> : null}
+          </div>
           {count !== undefined || aside ? (
-            <CardAction className="flex items-center gap-2">
+            <CardAction className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
               {aside}
               {count !== undefined ? (
                 <Badge variant="secondary" className="tabular-nums" title={countLabel}>

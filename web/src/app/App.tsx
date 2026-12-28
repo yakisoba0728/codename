@@ -8,12 +8,13 @@ import type { Locale } from "../i18n/messages";
 import { LoginPage } from "../pages/login/LoginPage";
 import { NotFoundPage } from "../pages/not-found/NotFoundPage";
 import { SetupGuidePage } from "../pages/sc11-setup/SetupGuidePage";
-import { navigate, useHash, useRoute } from "../router/navigation";
-import type { RouteName } from "../router/routes";
+import { navigate, useHash } from "../router/navigation";
+import { parseRoute, type RouteName } from "../router/routes";
 import type { Session } from "../session/types";
 import { AppContext, type AppContextValue } from "./AppContext";
 import { isUnauthorized, loadSignedIn, signOut, type SignedIn } from "./auth";
 import { Frame } from "./Frame";
+import { routeOrganization } from "./navigation";
 import type { PageProps } from "./page";
 import { SCREENS } from "./screens";
 import { Shell } from "./Shell";
@@ -30,7 +31,7 @@ type Auth =
   | { status: "unknown" }
   | { status: "signed-out" }
   | { status: "error"; error: unknown }
-  | { status: "signed-in"; context: SignedIn; signOutError?: unknown };
+  | { status: "signed-in"; context: SignedIn; signingOut?: boolean; signOutError?: unknown };
 
 export function App({ session, fetch, locale: initialLocale }: AppProps) {
   const [locale, setLocale] = useState<Locale>(() => initialLocale ?? preferredLocale());
@@ -51,15 +52,15 @@ interface RootProps {
 
 function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
   const { t } = useI18n();
-  const route = useRoute();
   const hash = useHash();
+  const route = useMemo(() => parseRoute(hash), [hash]);
   const [auth, setAuth] = useState<Auth>({ status: "unknown" });
   const [lastOrg, setLastOrg] = useState<string | undefined>(undefined);
 
   const localeRef = useRef(locale);
   useEffect(() => {
     localeRef.current = locale;
-  });
+  }, [locale]);
 
   const client = useMemo(
     () =>
@@ -87,7 +88,9 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
     }
     const controller = new AbortController();
     loadSignedIn(client, session, controller.signal).then(
-      (context) => setAuth({ status: "signed-in", context }),
+      (context) => {
+        if (!controller.signal.aborted) setAuth({ status: "signed-in", context });
+      },
       (error: unknown) => {
         if (controller.signal.aborted || isAbortError(error)) return;
         setAuth(isUnauthorized(error) ? { status: "signed-out" } : { status: "error", error });
@@ -96,9 +99,17 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
     return () => controller.abort();
   }, [auth.status, staticPage, client, session]);
 
+  const signedIn = auth.status === "signed-in";
+  const screen = route.name === "notFound" ? null : SCREENS[route.name];
+  const title = t(screen?.title ?? "screen.notFound");
+  useEffect(() => {
+    // Keep the signed-out tab from retaining the last authenticated page's title.
+    const page = signedIn || staticPage ? title : auth.status === "signed-out" ? t("screen.login") : undefined;
+    document.title = page ? `${page} · ${t("app.name")}` : t("app.name");
+  }, [signedIn, staticPage, title, auth.status, t]);
+
   // Refresh getAccess on every navigation so the exposure indicator never
   // lags the server (SEC-REQ-028). A failed refresh keeps the last value.
-  const signedIn = auth.status === "signed-in";
   const accessHash = useRef<string | null>(null);
   useEffect(() => {
     if (!signedIn) {
@@ -111,48 +122,65 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
     accessHash.current = hash;
     const controller = new AbortController();
     client.get("/api/v1/access", { signal: controller.signal }).then(
-      (access) =>
+      (access) => {
+        if (controller.signal.aborted) return;
         setAuth((current) =>
           current.status === "signed-in" ? { ...current, context: { ...current.context, access } } : current,
-        ),
+        );
+      },
       () => undefined,
     );
     return () => controller.abort();
   }, [signedIn, hash, client]);
 
-  const routeOrg = (route.params as Partial<Record<string, string>>).org;
+  const routeOrg = routeOrganization(route);
+  const organizations = auth.status === "signed-in" ? auth.context.orgs.items : undefined;
+  const wanted = routeOrg ?? lastOrg;
+  const currentOrg = wanted ? organizations?.find((org) => org.metadata.uid === wanted) : organizations?.[0];
   useEffect(() => {
-    if (routeOrg) setLastOrg(routeOrg);
-  }, [routeOrg]);
+    // A pasted link may point outside the visible list. Never silently switch
+    // the sidebar and search to an unrelated organization for that page.
+    if (!signedIn) setLastOrg(undefined);
+    else if (routeOrg && currentOrg) setLastOrg(routeOrg);
+  }, [signedIn, routeOrg, currentOrg]);
 
   useEffect(() => {
     if (signedIn && route.name === "login") navigate({ name: "overview" }, { replace: true });
   }, [signedIn, route.name]);
 
+  const signingOut = useRef(false);
   const handleSignOut = useCallback(() => {
-    const failed = (signOutError: unknown) =>
-      setAuth((current) => (current.status === "signed-in" ? { ...current, signOutError } : current));
-    failed(undefined);
+    if (signingOut.current) return;
+    signingOut.current = true;
+    setAuth((current) => (current.status === "signed-in" ? { ...current, signingOut: true, signOutError: undefined } : current));
     // A cookie session that did not end stays signed in, so a shared browser
     // is not left with a live session behind the login form.
-    signOut(client, session).then(() => setAuth({ status: "signed-out" }), failed);
+    signOut(client, session)
+      .then(
+        () => setAuth({ status: "signed-out" }),
+        (signOutError: unknown) =>
+          setAuth((current) => (current.status === "signed-in" ? { ...current, signingOut: false, signOutError } : current)),
+      )
+      .finally(() => {
+        signingOut.current = false;
+      });
   }, [client, session]);
 
   const context = useMemo<AppContextValue | null>(() => {
     if (auth.status !== "signed-in") return null;
     const { session: status, access, orgs } = auth.context;
-    const wanted = routeOrg ?? lastOrg;
     return {
       client,
       session: status,
       access,
       orgs: orgs.items,
       orgsComplete: orgs.complete,
-      currentOrg: orgs.items.find((o) => o.metadata.uid === wanted) ?? orgs.items[0],
+      currentOrg,
       signOut: handleSignOut,
+      signingOut: auth.signingOut,
       signOutError: auth.signOutError,
     };
-  }, [auth, client, routeOrg, lastOrg, handleSignOut]);
+  }, [auth, client, currentOrg, handleSignOut]);
 
   if (context === null) {
     let body;
@@ -169,7 +197,6 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
     return <Frame onToggleLocale={onToggleLocale}>{body}</Frame>;
   }
 
-  const screen = route.name === "notFound" ? null : SCREENS[route.name];
   // The route table guarantees each page gets the params of its own pattern.
   const Page = screen?.page as ComponentType<PageProps<RouteName>> | undefined;
   return (
@@ -177,7 +204,7 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
       <Shell
         route={route}
         location={hash}
-        title={t(screen?.title ?? "screen.notFound")}
+        title={title}
         nav={screen?.nav ?? null}
         onToggleLocale={onToggleLocale}
       >
