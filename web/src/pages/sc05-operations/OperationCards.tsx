@@ -3,7 +3,7 @@
 // hosts, log lines) is shown through <UntrustedText>.
 import { Ban, CircleCheck, CircleDashed, CircleMinus, CircleX, Globe, Loader, Network, Siren, Undo2, type LucideIcon } from "lucide-react";
 import { ApiError } from "@/api/errors";
-import type { LogRecord, Operation, Release, Route, Target } from "@/api/types";
+import type { Operation, Release, Route, Target } from "@/api/types";
 import { ConditionsTable } from "@/components/ConditionsTable";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
@@ -436,43 +436,6 @@ export function RollbackBody({ op, release }: { op: Operation; release: Release 
           })}
         </DataTable>
       ) : null}
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// The operation's own log lines
-
-export function OperationLog({ lines, dropped }: { lines: readonly LogRecord[]; dropped: number }) {
-  const { t, formatNumber } = useI18n();
-  if (lines.length === 0) return <SectionNote>{t("operation.logsEmpty")}</SectionNote>;
-  return (
-    <>
-      {dropped > 0 ? (
-        <SectionNote className="text-xs">
-          {t("operation.logsDropped", { count: formatNumber(lines.length), dropped: formatNumber(dropped) })}
-        </SectionNote>
-      ) : null}
-      <div
-        tabIndex={0}
-        role="region"
-        aria-label={t("operation.logsTitle")}
-        className="max-h-80 overflow-auto rounded-lg border bg-muted/30 p-3 font-mono text-xs leading-relaxed focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-      >
-        <ol className="flex flex-col gap-0.5">
-          {lines.map((line) => (
-            <li key={line.cursor} className="flex gap-3">
-              <time dateTime={line.at} title={line.at} className="shrink-0 text-muted-foreground tabular-nums">
-                {line.at.slice(11, 19)}
-              </time>
-              {line.stream ? (
-                <span className="w-14 shrink-0 text-muted-foreground">{line.stream}</span>
-              ) : null}
-              <UntrustedText block={line.entry} mono className="min-w-0" />
-            </li>
-          ))}
-        </ol>
-      </div>
     </>
   );
 }

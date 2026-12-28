@@ -3,7 +3,7 @@
 // testable without rendering.
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
-import type { Capability, Cluster, Condition, Server } from "../../api/types";
+import type { Capability, Cluster, Condition, Schemas, Server } from "../../api/types";
 import { cli } from "../../lib/cli";
 import { ATTENTION_PHASES } from "../../lib/phase";
 
@@ -12,30 +12,35 @@ export type Capabilities = Readonly<Record<string, Capability>>;
 // ---------------------------------------------------------------------------
 // Loading
 
-export interface Inventory {
-  servers: Collected<Server>;
-  clusters: Collected<Cluster>;
+/** Independent requests let an operator use and retry either list while the other is unavailable. */
+export function loadServers(client: ApiClient, orgId: string, signal: AbortSignal): Promise<Collected<Server>> {
+  return collectPages((pageToken) =>
+    client.get("/api/v1/organizations/{orgId}/servers", { path: { orgId }, query: { pageSize: 100, pageToken }, signal }),
+  );
 }
 
-/** listServer and listCluster for one organization, all pages up to collectPages' cap. */
-export async function loadInventory(client: ApiClient, orgId: string, signal: AbortSignal): Promise<Inventory> {
-  const [servers, clusters] = await Promise.all([
-    collectPages((pageToken) =>
-      client.get("/api/v1/organizations/{orgId}/servers", {
-        path: { orgId },
-        query: { pageSize: 100, pageToken },
-        signal,
-      }),
-    ),
-    collectPages((pageToken) =>
-      client.get("/api/v1/organizations/{orgId}/clusters", {
-        path: { orgId },
-        query: { pageSize: 100, pageToken },
-        signal,
-      }),
-    ),
-  ]);
-  return { servers, clusters };
+export function loadClusters(client: ApiClient, orgId: string, signal: AbortSignal): Promise<Collected<Cluster>> {
+  return collectPages((pageToken) =>
+    client.get("/api/v1/organizations/{orgId}/clusters", { path: { orgId }, query: { pageSize: 100, pageToken }, signal }),
+  );
+}
+
+/** Only requested when the operator opens the registration panel. Requires a human MFA session. */
+export function loadEnrollments(client: ApiClient, orgId: string, signal: AbortSignal) {
+  return collectPages((pageToken) =>
+    client.get("/api/v1/organizations/{orgId}/enrollments", { path: { orgId }, query: { pageSize: 100, pageToken }, signal }),
+  );
+}
+
+/** A pending request past its deadline is still shown with its reported phase. */
+export function enrollmentOrder(items: readonly Schemas["EnrollmentStatus"][], now: number) {
+  return items.map((request) => {
+    const expires = Date.parse(request.expiresAt);
+    const overdue = request.phase === "Pending" && expires <= now;
+    const active = request.phase === "Pending" && !overdue;
+    const rank = active ? (request.identityQuarantine ? 0 : 1) : 2;
+    return { request, expires, overdue, rank };
+  }).sort((a, b) => a.rank - b.rank || (a.rank === 2 ? b.expires - a.expires : a.expires - b.expires));
 }
 
 /** getServer. A server's cluster is not looked up: the design keeps Kubernetes nodes apart from inventory servers. */
@@ -69,6 +74,65 @@ export function sortByPhase<T extends { metadata: { name: string }; status: { ph
     (a, b) =>
       (PHASE_RANK[a.status.phase] ?? 8) - (PHASE_RANK[b.status.phase] ?? 8) ||
       a.metadata.name.localeCompare(b.metadata.name),
+  );
+}
+
+export type InventorySort = "phase" | "name" | "oldest" | "cpuMillicores" | "memoryBytes" | "diskBytes";
+export interface InventoryFilters {
+  search: string;
+  phase: string;
+  role: string;
+  sort: InventorySort;
+}
+export const initialInventoryFilters: InventoryFilters = { search: "", phase: "", role: "", sort: "phase" };
+
+/** Index each response once. Search terms may match different fields on the same item. */
+export function inventoryIndex<T extends Server | Cluster>(items: readonly T[]) {
+  return items.map((resource) => {
+    const { metadata, status } = resource;
+    const condition = latestCondition(status.conditions);
+    const observed = resource.kind === "Server" ? resource.status.lastSeenAt : condition?.lastTransitionTime;
+    const text = [
+      metadata.name, metadata.uid, status.phase,
+      ...Object.keys(status.capabilities ?? {}),
+      ...status.conditions.flatMap((c) => [c.type, c.reason]),
+      ...(resource.kind === "Server"
+        ? [...resource.spec.roles, resource.spec.network.provider, resource.spec.network.privateAddress,
+          resource.status.architecture, serverRuntime(resource)]
+        : [clusterRuntime(resource), ...(resource.status.nodes ?? [])]),
+    ].join(" ").toLowerCase();
+    return { resource, text, observed: Date.parse(observed ?? ""), condition };
+  });
+}
+
+export function filterInventory<T extends Server | Cluster>(
+  indexed: ReturnType<typeof inventoryIndex<T>>, { search, phase, role, sort }: InventoryFilters,
+) {
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = indexed.filter(({ resource, text }) => {
+    if (role && (resource.kind !== "Server" || !resource.spec.roles.some((r) => r === role))) return false;
+    const { status } = resource;
+    if (phase === "attention") {
+      if (!ATTENTION_PHASES.has(status.phase) && !(resource.kind === "Server" && resource.status.dataReachable === false)
+        && !status.conditions.some((c) => c.type === "Schedulable" && c.status === "False")) return false;
+      if (status.phase === "Decommissioned") return false;
+    } else if (phase === "missing") {
+      if (resource.kind !== "Server" || status.phase === "Decommissioned") return false;
+      const metrics = resource.status.metrics;
+      if (metrics?.cpuMillicores !== undefined && metrics.memoryBytes !== undefined && metrics.diskBytes !== undefined) return false;
+    } else if (phase && phase !== status.phase) return false;
+    return terms.every((term) => text.includes(term));
+  });
+  const rank = ({ resource, observed }: (typeof rows)[number]) => {
+    if (sort === "phase") return PHASE_RANK[resource.status.phase] ?? 8;
+    if (sort === "name") return 0;
+    if (sort === "oldest") return Number.isFinite(observed) ? observed : Infinity;
+    const metric = resource.kind === "Server" ? resource.status.metrics?.[sort] : undefined;
+    return metric === undefined ? Infinity : -metric;
+  };
+  return rows.sort((a, b) =>
+    Number(a.resource.status.phase === "Decommissioned") - Number(b.resource.status.phase === "Decommissioned") ||
+    rank(a) - rank(b) || a.resource.metadata.name.localeCompare(b.resource.metadata.name),
   );
 }
 

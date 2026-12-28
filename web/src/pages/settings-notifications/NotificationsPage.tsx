@@ -4,8 +4,9 @@
 // credential, so none is shown. Setting up a channel and sending a test are
 // CLI commands, shown as next steps.
 import { Bell, BellOff, BellRing, ChevronDown, ChevronUp, HeartPulse, TerminalSquare } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/CopyButton";
 import { Ident } from "@/components/Ident";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -28,8 +29,12 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { cli, isUuid, notificationCli, setBody, testBody } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import {
+  attemptState,
   channelHistory,
   DELIVERY_TONES,
+  deliveryInProgress,
+  failureAdvice,
+  failureCode,
   loadChannel,
   isEnabled,
   loadNotifications,
@@ -37,6 +42,7 @@ import {
   splitEvents,
   summarize,
 } from "./notifications";
+import { historyMessages } from "./historyMessages";
 import type { NotificationSummary } from "@/api/types";
 
 export function NotificationsPage({ params }: PageProps<"notifications">) {
@@ -55,7 +61,7 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
       />
       <AsyncContent
         state={channels}
-        isEmpty={(data) => data.items.length === 0}
+        isEmpty={(data) => data.complete && data.items.length === 0}
         empty={
           <EmptyState icon={BellOff} command={notificationCli.set(org)}>
             {t("notifications.empty")}
@@ -67,9 +73,7 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
             {data.complete ? null : (
               <PartialNote>{t("notifications.partialNote", { count: formatNumber(data.items.length) })}</PartialNote>
             )}
-            <Summary channels={data.items} />
-            <ChannelsTable key={org} org={org} channels={data.items} />
-            <ChangeSteps org={org} channels={data.items} />
+            {data.items.length ? <ChannelOverview key={org} org={org} initial={data.items} /> : null}
           </>
         )}
       </AsyncContent>
@@ -77,11 +81,31 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
   );
 }
 
+function ChannelOverview({ org, initial }: { org: string; initial: NotificationSummary[] }) {
+  const [channels, setChannels] = useState(initial);
+  const [selected, setSelected] = useState<string>();
+  // The detail is a newer snapshot than the list. Keep the summary, row and
+  // test command in sync even after the operator closes the history.
+  const update = useCallback((detail: NotificationSummary) => {
+    setChannels((rows) => rows.map((row) => row.uid === detail.uid ? detail : row));
+  }, []);
+  return (
+    <>
+      <Summary channels={channels} />
+      <ChannelsTable org={org} channels={channels} selected={selected} update={update}
+        toggle={(uid) => setSelected((current) => current === uid ? undefined : uid)} />
+      <ChangeSteps org={org} channels={channels}
+        showTest={selected === undefined && channels.some((channel) => isEnabled(channel) && !deliveryInProgress(channel))} />
+    </>
+  );
+}
+
 function Summary({ channels }: { channels: readonly NotificationSummary[] }) {
-  const { t, formatNumber } = useI18n();
+  const { t, formatNumber, locale } = useI18n();
   const summary = summarize(channels);
   return (
-    <Section icon={HeartPulse} title={t("notifications.summaryTitle")} description={t("notifications.summaryHint")}>
+    <Section icon={HeartPulse} title={t("notifications.summaryTitle")}
+      description={`${t("notifications.summaryHint")} ${historyMessages[locale].active}`}>
       <Facts
         label={t("notifications.summaryTitle")}
         items={[
@@ -96,8 +120,15 @@ function Summary({ channels }: { channels: readonly NotificationSummary[] }) {
   );
 }
 
-function ChannelsTable({ org, channels }: { org: string; channels: readonly NotificationSummary[] }) {
-  const [selected, setSelected] = useState<string>();
+interface ChannelsTableProps {
+  org: string;
+  channels: readonly NotificationSummary[];
+  selected: string | undefined;
+  toggle: (uid: string) => void;
+  update: (detail: NotificationSummary) => void;
+}
+
+function ChannelsTable({ org, channels, selected, toggle, update }: ChannelsTableProps) {
   const { t, formatNumber } = useI18n();
   const rows = sortChannels(channels);
   return (
@@ -142,16 +173,17 @@ function ChannelsTable({ org, channels }: { org: string; channels: readonly Noti
               </TableCell>
               <TableCell className="text-right">
                 <Button size="sm" variant="outline" type="button" aria-expanded={selected === channel.uid}
-                  disabled={!isUuid(channel.uid)} onClick={() => setSelected((id) => id === channel.uid ? undefined : channel.uid)}>
+                  disabled={!isUuid(channel.uid)} onClick={() => toggle(channel.uid)}>
                   {selected === channel.uid ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
                   {selected === channel.uid ? t("notifications.historyClose") : t("notifications.history")}
+                  <span className="sr-only"> <UntrustedText text={channel.name} source="notification" /></span>
                 </Button>
               </TableCell>
             </TableRow>
             {selected === channel.uid && isUuid(selected) ? (
               <TableRow>
                 <TableCell colSpan={6} className="bg-muted/25 p-4 whitespace-normal">
-                  <History org={org} uid={selected} />
+                  <History org={org} current={channel} update={update} />
                 </TableCell>
               </TableRow>
             ) : null}
@@ -162,10 +194,17 @@ function ChannelsTable({ org, channels }: { org: string; channels: readonly Noti
   );
 }
 
-function History({ org, uid }: { org: string; uid: string }) {
+function History({ org, current, update }: { org: string; current: NotificationSummary; update: ChannelsTableProps["update"] }) {
   const { client } = useAppContext();
-  const { t, formatNumber } = useI18n();
+  const { t, formatNumber, locale } = useI18n();
+  const copy = historyMessages[locale];
+  const uid = current.uid;
   const detail = useApi((signal) => loadChannel(client, org, uid, signal), [client, org, uid]);
+  const snapshot = detail.status === "ready" ? detail.data : undefined;
+  const matches = snapshot?.uid === uid && (snapshot.generation ?? 0) >= (current.generation ?? 0);
+  useEffect(() => {
+    if (matches && snapshot) update(snapshot);
+  }, [matches, snapshot, update]);
   const statuses = {
     delivered: t("notifications.deliveryDelivered"),
     pending: t("notifications.deliveryPending"),
@@ -175,7 +214,12 @@ function History({ org, uid }: { org: string; uid: string }) {
     <AsyncContent state={detail}>
       {(channel) => {
         const attempts = channelHistory(channel, uid);
-        if (!attempts) return <PartialNote>{t("notifications.historyOther")}</PartialNote>;
+        if (!matches || !attempts) return (
+          <div className="flex flex-wrap items-center gap-2">
+            <PartialNote>{t("notifications.historyOther")}</PartialNote>
+            <Button type="button" size="sm" variant="outline" onClick={detail.reload}>{t("notifications.historyRefresh")}</Button>
+          </div>
+        );
         return (
           <div className="flex min-w-0 flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -186,17 +230,21 @@ function History({ org, uid }: { org: string; uid: string }) {
             </div>
             {attempts.length ? (
               <ol aria-label={t("notifications.history")} className="divide-y rounded-md border bg-background">
-                {attempts.map((row) => (
+                {attempts.map((row) => {
+                  const state = attemptState(row, attempts, isEnabled(channel));
+                  const code = failureCode(row);
+                  return (
                   <li key={`${row.eventId}/${row.attempt}`} className="grid min-w-0 gap-2 p-3 text-sm lg:grid-cols-[1fr_1fr_1fr]">
                     <div className="flex min-w-0 flex-col items-start gap-1">
                       <Code className="[overflow-wrap:anywhere]">{row.eventType}</Code>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                         {t("notifications.eventId")} <Ident value={row.eventId} />
+                        {isUuid(row.eventId) ? <CopyButton text={row.eventId} label={`${t("notifications.eventId")} ${t("app.copy")}`} /> : null}
                       </span>
                     </div>
                     <div className="flex flex-col items-start gap-1">
                       <span className="flex flex-wrap items-center gap-2">
-                        <ToneBadge tone={DELIVERY_TONES[row.status]}>{statuses[row.status]}</ToneBadge>
+                        <ToneBadge tone={state === "superseded" ? "neutral" : DELIVERY_TONES[row.status]}>{statuses[row.status]}</ToneBadge>
                         {t("notifications.attempt")} {formatNumber(row.attempt)}
                       </span>
                       <span className="text-xs text-muted-foreground">
@@ -204,21 +252,34 @@ function History({ org, uid }: { org: string; uid: string }) {
                       </span>
                     </div>
                     <div className="flex min-w-0 flex-col items-start gap-1">
-                      {row.failureCode ? (
-                        <span className="[overflow-wrap:anywhere]">{t("notifications.failureCode")} <Code>{row.failureCode}</Code></span>
+                      {code ? (
+                        <span className="[overflow-wrap:anywhere]">{t("notifications.failureCode")} <Code>{code}</Code></span>
                       ) : null}
-                      {row.nextRetryAt ? (
+                      {state === "superseded" ? <span className="text-xs text-muted-foreground">{copy.superseded}</span> : null}
+                      {state === "retry" ? (
                         <span className="text-xs text-muted-foreground">
+                          <ToneBadge tone="progress">{copy.retry}</ToneBadge>{" "}
                           {t("notifications.retryAt")} <Time value={row.nextRetryAt} mode="both" />
                         </span>
                       ) : null}
+                      {state === "failed" ? <span className="text-xs text-muted-foreground">{copy.noRetry}</span> : null}
+                      {state === "failed" || state === "retry" ? (
+                        <span className="text-xs">{copy[failureAdvice(code)]}</span>
+                      ) : null}
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ol>
             ) : <p>{t("notifications.historyEmpty")}</p>}
-            {isEnabled(channel) && channel.generation ? (
-              <NextStep command={notificationCli.test(uid, org, channel.generation)}>{t("notifications.testHere")}</NextStep>
+            <NextStep command={notificationCli.show(uid, org)}>{copy.inspect}</NextStep>
+            {isEnabled(channel) ? (
+              deliveryInProgress(channel) ? <PartialNote>{copy.wait}</PartialNote> : (
+                <NextStep command={notificationCli.test(uid, org, channel.generation)}
+                  example={validGeneration(channel.generation) ? undefined : { file: "test.json", body: testBody() }}>
+                  {t("notifications.testHere")} {copy.test}
+                </NextStep>
+              )
             ) : null}
           </div>
         );
@@ -239,9 +300,11 @@ function Events({ events }: { events: readonly string[] }) {
         </li>
       ))}
       {rest.length > 0 ? (
-        <li className="px-1 py-0.5 text-xs text-muted-foreground" title={rest.join(", ")}>
-          {t("notifications.moreEvents", { count: formatNumber(rest.length) })}
-          <span className="sr-only"> ({rest.join(", ")})</span>
+        <li className="min-w-0 max-w-full px-1 py-0.5 text-xs text-muted-foreground">
+          <details>
+            <summary className="cursor-pointer">{t("notifications.moreEvents", { count: formatNumber(rest.length) })}</summary>
+            {rest.map((event) => <Code key={event} className="block [overflow-wrap:anywhere]">{event}</Code>)}
+          </details>
         </li>
       ) : null}
     </ul>
@@ -273,9 +336,9 @@ function JsonBody({ children }: { children: string }) {
 }
 
 /** Setting a channel and sending a test are CLI commands (the web UI is read-only). */
-function ChangeSteps({ org, channels }: { org: string; channels: readonly NotificationSummary[] }) {
-  const { t } = useI18n();
-  const failing = sortChannels(channels).find((c) => isEnabled(c) && c.lastDeliveryStatus === "failed");
+function ChangeSteps({ org, channels, showTest }: { org: string; channels: readonly NotificationSummary[]; showTest: boolean }) {
+  const { t, locale } = useI18n();
+  const failing = sortChannels(channels).find((c) => isEnabled(c) && c.lastDeliveryStatus === "failed" && !deliveryInProgress(c));
   return (
     <Section icon={TerminalSquare} title={t("notifications.changeTitle")} description={t("notifications.changeHint")}>
       <NextSteps label={t("notifications.changeTitle")}>
@@ -284,19 +347,25 @@ function ChangeSteps({ org, channels }: { org: string; channels: readonly Notifi
           {t("notifications.bodySet")}
           <JsonBody>{setBody()}</JsonBody>
         </div>
-        {failing === undefined ? (
+        {showTest && (failing === undefined ? (
           <NextStep command={notificationCli.test(undefined, org)}>{t("notifications.nextTest")}</NextStep>
         ) : (
-          <NextStep command={notificationCli.test(failing.uid, org, failing.generation)}>{t("notifications.nextTestFailed")}</NextStep>
-        )}
-        {failing?.generation ? null : (
+          <NextStep command={notificationCli.test(failing.uid, org, failing.generation)}>
+            {t("notifications.nextTestFailed")} {historyMessages[locale].test}
+          </NextStep>
+        ))}
+        {showTest && !validGeneration(failing?.generation) ? (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             {t("notifications.bodyTest")}
             <JsonBody>{testBody()}</JsonBody>
           </div>
-        )}
+        ) : null}
         <NextStep command={cli.planApply()}>{t("notifications.nextApply")}</NextStep>
       </NextSteps>
     </Section>
   );
+}
+
+function validGeneration(value: number | undefined): boolean {
+  return value !== undefined && Number.isSafeInteger(value) && value > 0;
 }

@@ -8,16 +8,19 @@ import type { NotificationSummary } from "../../api/types";
 import type { Tone } from "../../lib/phase";
 
 export type DeliveryStatus = NonNullable<NotificationSummary["lastDeliveryStatus"]>;
+export type Attempt = NonNullable<NotificationSummary["recentDeliveries"]>[number];
 
 /** listNotification for one organization, all pages up to collectPages' cap. */
-export function loadNotifications(client: ApiClient, orgId: string, signal: AbortSignal): Promise<Collected<NotificationSummary>> {
-  return collectPages((pageToken) =>
+export async function loadNotifications(client: ApiClient, orgId: string, signal: AbortSignal): Promise<Collected<NotificationSummary>> {
+  const page = await collectPages<NotificationSummary>((pageToken) =>
     client.get("/api/v1/organizations/{orgId}/notifications", {
       path: { orgId },
       query: { pageSize: 100, pageToken },
       signal,
     }),
   );
+  const channels = new Map(page.items.map((channel) => [channel.uid, channel]));
+  return { items: [...channels.values()], complete: page.complete && channels.size === page.items.length };
 }
 
 export function loadChannel(client: ApiClient, orgId: string, notificationId: string, signal: AbortSignal) {
@@ -29,7 +32,63 @@ export function loadChannel(client: ApiClient, orgId: string, notificationId: st
 
 export function channelHistory(detail: NotificationSummary, uid: string) {
   if (uid !== detail.uid) return;
-  return (detail.recentDeliveries ?? []).slice(0, 10);
+  // The API returns newest first. A repeated row is not another attempt.
+  const seen = new Set<string>();
+  const attempts: Attempt[] = [];
+  for (const row of detail.recentDeliveries ?? []) {
+    const key = `${row.eventId}/${row.attempt}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    attempts.push(row);
+    if (attempts.length === 10) break;
+  }
+  return attempts;
+}
+
+export type AttemptState = DeliveryStatus | "superseded" | "retry";
+
+/** A retry timestamp is eligibility, not proof that another attempt ran. */
+export function attemptState(row: Attempt, rows: readonly Attempt[], enabled: boolean): AttemptState {
+  if (rows.some((other) => other.eventId === row.eventId && other.attempt > row.attempt)) return "superseded";
+  if (row.status === "failed" && enabled && row.eventType !== "example.codename.notification.test" &&
+      row.nextRetryAt && Number.isFinite(Date.parse(row.nextRetryAt))) return "retry";
+  return row.status;
+}
+
+export function deliveryInProgress(channel: NotificationSummary): boolean {
+  const rows = channelHistory(channel, channel.uid) ?? [];
+  return channel.lastDeliveryStatus === "pending" || rows.some((row) => {
+    const state = attemptState(row, rows, isEnabled(channel));
+    return state === "retry" || state === "pending";
+  });
+}
+
+/** Only the documented failure categories are fit for the operator view. */
+export function failureCode(row: Attempt): string | undefined {
+  const code = row.failureCode;
+  return row.status === "failed" && code &&
+    /^(http-[1345][0-9]{2}|credential|destination|invalid-request|network|timeout|lease-expired|result-unknown)$/.test(code)
+    ? code : undefined;
+}
+
+export function failureAdvice(code: string | undefined) {
+  switch (code) {
+    case "credential":
+    case "http-401":
+    case "http-403":
+      return "credential";
+    case "http-429":
+      return "rateLimit";
+    case "network":
+    case "timeout":
+    case "lease-expired":
+    case "result-unknown":
+    case "http-408":
+      return "confirmReceipt";
+    default:
+      if (code?.startsWith("http-5")) return "receiver";
+      return "destination";
+  }
 }
 
 export const DELIVERY_TONES: Readonly<Record<DeliveryStatus, Tone>> = {
@@ -62,7 +121,7 @@ export function summarize(channels: readonly NotificationSummary[]): ChannelSumm
   return {
     total: channels.length,
     enabled: channels.filter(isEnabled).length,
-    failing: channels.filter((c) => c.lastDeliveryStatus === "failed").length,
+    failing: channels.filter((c) => isEnabled(c) && c.lastDeliveryStatus === "failed").length,
     untested: channels.filter((c) => isEnabled(c) && c.lastDeliveryStatus === undefined).length,
   };
 }
@@ -71,5 +130,6 @@ export function summarize(channels: readonly NotificationSummary[]): ChannelSumm
 export const EVENTS_SHOWN = 3;
 
 export function splitEvents(events: readonly string[]): { shown: string[]; rest: string[] } {
-  return { shown: events.slice(0, EVENTS_SHOWN), rest: events.slice(EVENTS_SHOWN) };
+  const unique = [...new Set(events)];
+  return { shown: unique.slice(0, EVENTS_SHOWN), rest: unique.slice(EVENTS_SHOWN) };
 }

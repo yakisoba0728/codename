@@ -2,6 +2,7 @@
 // revision, per-placement and per-target state, timing and how to roll back.
 // Read-only: the rollback is shown as the CLI commands, never as a button.
 import { Info, Layers, Package, RotateCcw, Server } from "lucide-react";
+import { useState } from "react";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -19,14 +20,18 @@ import { Section, SectionBody, SectionNote } from "@/components/Section";
 import { TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
-import { Dash, YesNo } from "@/components/Values";
+import { Dash, NotObserved, YesNo } from "@/components/Values";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli, rollbackTarget, routeScope, type RollbackTarget } from "@/lib/cli";
-import { loadReleaseDetail, placementNames, rollbackCandidates, type ReleaseDetail } from "./app";
-import { RevisionRef } from "./parts";
+import { cli, routeScope, type RollbackTarget } from "@/lib/cli";
+import { endpointSummary, loadReleaseDetail, placementNames, rollbackCandidates, servingOther, type ReleaseDetail } from "./app";
+import { useAppLabels } from "./labels";
+import { RevisionRef, VersionNotes, VersionStamp } from "./parts";
+import { ResultList, selectClass } from "./ResultList";
+import { RevisionComparison } from "./RevisionComparison";
+import { inEnvironment, matchesApplication, revisionFields, validRef } from "./versions";
 
 type ReleaseParams = PageProps<"release">["params"];
 
@@ -58,10 +63,12 @@ export function ReleasePage({ params }: PageProps<"release">) {
 
 function ReleaseBody({ detail, params }: { detail: ReleaseDetail; params: ReleaseParams }) {
   const { t, formatNumber } = useI18n();
-  const { release, app, revision } = detail;
-  // revisionNames lists every revision of the app, so placements that run an older revision resolve too.
-  const names = detail.revisionNames;
-  const candidates = rollbackCandidates(release);
+  const labels = useAppLabels();
+  const { release, app, versions } = detail;
+  const revision = versions.revisions.get(release.spec.revisionRef);
+  const matches = release.kind === "Release" && release.metadata.uid === params.release &&
+    validRef(params.app) && inEnvironment(release, params) && (!app || matchesApplication(app, params));
+  const candidates = matches ? rollbackCandidates(release, app) : [];
 
   return (
     <>
@@ -81,17 +88,28 @@ function ReleaseBody({ detail, params }: { detail: ReleaseDetail; params: Releas
                 <Ident key="app" value={params.app} />
               ),
             ],
-            [t("release.revision"), <RevisionRef key="revision" uid={release.spec.revisionRef} names={names} />],
+            [t("release.revision"), <RevisionRef key="revision" uid={release.spec.revisionRef} names={versions.names} />],
             [t("release.placementCount"), <span key="placements" className="tabular-nums">{formatNumber(release.spec.placementRefs.length)}</span>],
             [t("release.sourceSha"), revision?.spec.sourceSha ? <Ident key="sha" value={revision.spec.sourceSha} /> : undefined],
             [t("release.specDigest"), revision ? <Ident key="digest" value={revision.spec.specDigest} /> : undefined],
             [
               t("release.artifacts"),
-              revision ? (
+              revision?.spec.artifactRefs.length ? (
                 <span key="artifacts" className="flex flex-wrap gap-x-2">
-                  {revision.spec.artifactRefs.map((a) => (
-                    <Ident key={a} value={a} />
-                  ))}
+                  {revision.spec.artifactRefs.map((uid) => {
+                    const artifact = versions.artifacts.get(uid);
+                    return (
+                      <span key={uid} className="flex min-w-0 flex-col gap-1">
+                        <Ident value={uid} />
+                        {artifact ? (
+                          <>
+                            <span className="text-xs text-muted-foreground">{t("planBox.digest")} · {artifact.spec.platforms.join(", ")}</span>
+                            <code className="select-all font-mono text-xs [overflow-wrap:anywhere]">{artifact.spec.digest}</code>
+                          </>
+                        ) : null}
+                      </span>
+                    );
+                  })}
                 </span>
               ) : undefined,
             ],
@@ -106,20 +124,24 @@ function ReleaseBody({ detail, params }: { detail: ReleaseDetail; params: Releas
           ]}
         />
         {app === undefined ? <PartialNote>{t("release.detailUnavailable")}</PartialNote> : null}
+        {release.status.observedGeneration < release.metadata.generation ? <PartialNote>{labels.stale}</PartialNote> : null}
+        {!revision && versions.revisionCoverage === "complete" ? <PartialNote>{labels.missingRevision}</PartialNote> : null}
+        <VersionNotes versions={versions} />
       </Section>
 
       <ConditionsSection conditions={release.status.conditions} title={t("release.conditionsTitle")} />
-      <PlacementsSection detail={detail} />
+      <PlacementsSection detail={detail} candidates={candidates} />
       <TargetsSection detail={detail} params={params} />
-      <RollbackSection candidates={candidates} params={params} />
+      <RollbackSection detail={detail} candidates={candidates} params={params} matches={matches} />
     </>
   );
 }
 
-function PlacementsSection({ detail }: { detail: ReleaseDetail }) {
+function PlacementsSection({ detail, candidates }: { detail: ReleaseDetail; candidates: readonly RollbackTarget[] }) {
   const { t } = useI18n();
   const states = detail.release.status.placements ?? [];
   const names = placementNames(detail.app);
+  const destinations = new Map(candidates.map((target) => [target.placement, target.revision]));
   return (
     <Section
       icon={Layers}
@@ -145,27 +167,27 @@ function PlacementsSection({ detail }: { detail: ReleaseDetail }) {
           ]}
         >
           {states.map((state) => {
-            const differs = state.lastHealthyRevision !== undefined && state.lastHealthyRevision !== state.activeRevision;
+            const comparable = state.activeRevision !== undefined && state.lastHealthyRevision !== undefined;
             return (
               <TableRow key={state.placementRef}>
                 <TableCell>
                   <PlacementRef uid={state.placementRef} name={names.get(state.placementRef)} />
                 </TableCell>
                 <TableCell>
-                  {differs ? (
+                  {!comparable ? <NotObserved /> : state.lastHealthyRevision !== state.activeRevision ? (
                     <ToneBadge tone="warn">{t("release.differs")}</ToneBadge>
                   ) : (
                     <ToneBadge tone="neutral">{t("release.same")}</ToneBadge>
                   )}
                 </TableCell>
                 <TableCell>
-                  <RevisionRef uid={state.activeRevision} names={detail.revisionNames} />
+                  <VersionStamp uid={state.activeRevision} versions={detail.versions} />
                 </TableCell>
                 <TableCell>
-                  <RevisionRef uid={state.lastHealthyRevision} names={detail.revisionNames} />
+                  <RevisionRef uid={state.lastHealthyRevision} names={detail.versions.names} />
                 </TableCell>
                 <TableCell>
-                  <RevisionRef uid={rollbackTarget(state)?.revision} names={detail.revisionNames} />
+                  <VersionStamp uid={destinations.get(state.placementRef)} versions={detail.versions} />
                 </TableCell>
               </TableRow>
             );
@@ -177,8 +199,11 @@ function PlacementsSection({ detail }: { detail: ReleaseDetail }) {
 }
 
 function TargetsSection({ detail, params }: { detail: ReleaseDetail; params: ReleaseParams }) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
+  const labels = useAppLabels();
   const endpoints = detail.release.status.targets ?? [];
+  const totals = endpointSummary(detail.release);
+  const desired = detail.release.spec.revisionRef;
   return (
     <Section
       icon={Server}
@@ -192,95 +217,152 @@ function TargetsSection({ detail, params }: { detail: ReleaseDetail; params: Rel
           <SectionNote>{t("release.targetsEmpty")}</SectionNote>
         </SectionBody>
       ) : (
-        <DataTable
-          caption={t("release.targetsTitle")}
-          minWidth="min-w-[48rem]"
-          columns={[
-            { label: t("release.colTarget") },
-            { label: t("release.colEndpointPhase") },
-            { label: t("release.colReady") },
-            { label: t("release.colServing") },
-            { label: t("release.colEndpointRevision") },
-            { label: t("release.colObserved") },
-          ]}
-        >
-          {endpoints.map((endpoint) => {
-            const target = detail.targets.get(endpoint.targetRef);
-            const serverRef = target?.spec.serverRef;
-            const clusterRef = target?.spec.clusterRef;
-            return (
-              <TableRow key={endpoint.targetRef}>
-                <TableCell className="whitespace-normal">
-                  <span className="flex flex-col gap-1">
-                    {serverRef !== undefined ? (
-                      <span className="flex items-start gap-1.5">
-                        <span className="pt-px text-xs text-muted-foreground">{t("release.kindServer")}</span>
-                        <NamedRef
-                          uid={serverRef}
-                          name={target?.metadata.name}
-                          source="server"
-                          to={{ name: "server", params: { org: params.org, server: serverRef } }}
-                        />
-                      </span>
-                    ) : clusterRef !== undefined ? (
-                      <span className="flex items-start gap-1.5">
-                        <span className="pt-px text-xs text-muted-foreground">{t("release.kindCluster")}</span>
-                        <NamedRef
-                          uid={clusterRef}
-                          name={target?.metadata.name}
-                          source="cluster"
-                          to={{ name: "cluster", params: { org: params.org, cluster: clusterRef } }}
-                        />
-                      </span>
-                    ) : (
-                      <>
-                        <span className="text-xs text-muted-foreground">{t("release.targetUnresolved")}</span>
-                        <Ident value={endpoint.targetRef} className="text-xs text-muted-foreground" />
-                      </>
-                    )}
-                  </span>
-                </TableCell>
-                <TableCell>{endpoint.phase ? <PhaseBadge phase={endpoint.phase} /> : <Dash />}</TableCell>
-                <TableCell>
-                  <YesNo value={endpoint.ready} yes={t("release.ready")} no={t("release.notReady")} />
-                </TableCell>
-                <TableCell>
-                  <YesNo value={endpoint.serving} yes={t("release.serving")} no={t("release.notServing")} />
-                </TableCell>
-                <TableCell>
-                  <RevisionRef uid={endpoint.revisionRef} names={detail.revisionNames} />
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  <Time value={endpoint.observedAt} mode="relative" />
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </DataTable>
+        <>
+          <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
+            <ToneBadge tone={endpoints.length === totals.ready ? "ok" : "warn"}>
+              {labels.readyCount(formatNumber(totals.ready), formatNumber(endpoints.length))}
+            </ToneBadge>
+            {totals.unknown < endpoints.length ? <ToneBadge tone="neutral">{labels.servingCount(formatNumber(totals.serving))}</ToneBadge> : null}
+            {totals.unknown ? <ToneBadge tone="neutral">{labels.unknownTraffic(formatNumber(totals.unknown))}</ToneBadge> : null}
+            {totals.other ? <span className="text-sm text-warning">{labels.servingOther(formatNumber(totals.other))}</span> : null}
+          </div>
+          <ResultList
+            rows={endpoints}
+            searchLabel={labels.searchTargets}
+            fields={(e) => {
+              const target = detail.targets.get(e.targetRef);
+              return [
+                e.targetRef, e.phase, target?.metadata.name, target?.spec.serverRef, target?.spec.clusterRef,
+                ...(e.revisionRef ? revisionFields(detail.versions, e.revisionRef) : []),
+              ];
+            }}
+            filters={[
+              { key: "not-ready", label: t("release.notReady"), matches: (e) => !e.ready },
+              { key: "failed", label: labels.failed, matches: (e) => e.phase === "Failed" },
+              { key: "not-serving", label: t("release.notServing"), matches: (e) => e.serving === false },
+              { key: "unknown", label: labels.noTrafficInfo, matches: (e) => e.serving === undefined },
+              { key: "other", label: labels.otherRevision, matches: (e) => servingOther(e, desired) },
+            ]}
+          >
+            {(shown) => (
+              <DataTable
+                caption={t("release.targetsTitle")}
+                minWidth="min-w-[48rem]"
+                columns={[
+                  { label: t("release.colTarget") },
+                  { label: t("release.colEndpointPhase") },
+                  { label: t("release.colReady") },
+                  { label: t("release.colServing") },
+                  { label: t("release.colEndpointRevision") },
+                  { label: t("release.colObserved") },
+                ]}
+              >
+                {shown.map((endpoint, index) => {
+                  const target = detail.targets.get(endpoint.targetRef);
+                  const serverRef = target?.spec.serverRef;
+                  const clusterRef = target?.spec.clusterRef;
+                  return (
+                    <TableRow key={`${endpoint.targetRef}/${index}`}>
+                      <TableCell className="whitespace-normal">
+                        <span className="flex flex-col gap-1">
+                          {serverRef !== undefined ? (
+                            <span className="flex items-start gap-1.5">
+                              <span className="pt-px text-xs text-muted-foreground">{t("release.kindServer")}</span>
+                              <NamedRef
+                                uid={serverRef}
+                                name={target?.metadata.name}
+                                source="server"
+                                to={{ name: "server", params: { org: params.org, server: serverRef } }}
+                              />
+                            </span>
+                          ) : clusterRef !== undefined ? (
+                            <span className="flex items-start gap-1.5">
+                              <span className="pt-px text-xs text-muted-foreground">{t("release.kindCluster")}</span>
+                              <NamedRef
+                                uid={clusterRef}
+                                name={target?.metadata.name}
+                                source="cluster"
+                                to={{ name: "cluster", params: { org: params.org, cluster: clusterRef } }}
+                              />
+                            </span>
+                          ) : (
+                            <>
+                              <span className="text-xs text-muted-foreground">{t("release.targetUnresolved")}</span>
+                              <Ident value={endpoint.targetRef} className="text-xs text-muted-foreground" />
+                            </>
+                          )}
+                        </span>
+                      </TableCell>
+                      <TableCell>{endpoint.phase ? <PhaseBadge phase={endpoint.phase} /> : <Dash />}</TableCell>
+                      <TableCell>
+                        <YesNo value={endpoint.ready} yes={t("release.ready")} no={t("release.notReady")} />
+                      </TableCell>
+                      <TableCell>
+                        {endpoint.serving === undefined ? <NotObserved /> : (
+                          <YesNo value={endpoint.serving} yes={t("release.serving")} no={t("release.notServing")} />
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <VersionStamp uid={endpoint.revisionRef} versions={detail.versions} />
+                        {servingOther(endpoint, desired) ? <span className="text-xs text-warning">{labels.otherRevision}</span> : null}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        <Time value={endpoint.observedAt} mode="relative" />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </DataTable>
+            )}
+          </ResultList>
+        </>
       )}
     </Section>
   );
 }
 
-function RollbackSection({ candidates, params }: { candidates: readonly RollbackTarget[]; params: ReleaseParams }) {
+function RollbackSection({ detail, candidates, params, matches }: {
+  detail: ReleaseDetail;
+  candidates: readonly RollbackTarget[];
+  params: ReleaseParams;
+  matches: boolean;
+}) {
   const { t, formatNumber } = useI18n();
+  const labels = useAppLabels();
+  const [placement, setPlacement] = useState("");
+  const names = placementNames(detail.app);
+  const target = candidates.length === 1 ? candidates[0] : candidates.find((item) => item.placement === placement);
+  const active = detail.release.status.placements?.find((state) => state.placementRef === target?.placement)?.activeRevision;
   return (
     <Section icon={RotateCcw} title={t("release.rollbackTitle")} description={t("release.rollbackHint")}>
       <Alert role="note" className="border-info/30 bg-info/5">
         <Info />
         <AlertDescription className="text-foreground">
-          {candidates.length > 0
+          {!matches ? labels.scopeMismatch : candidates.length > 0
             ? t("release.rollbackCandidates", { count: formatNumber(candidates.length) })
             : t("release.rollbackNoCandidates")}
         </AlertDescription>
       </Alert>
-      {candidates.length > 0 ? (
+      {candidates.length > 1 ? (
+        <label className="flex min-w-0 flex-col gap-2 text-sm font-medium">
+          {t("planBox.placement")}
+          <select className={selectClass} value={placement} onChange={(e) => setPlacement(e.currentTarget.value)}>
+            <option value="">{t("planBox.choose")}</option>
+            {candidates.map(({ placement: ref }) => (
+              <option key={ref} value={ref}>{names.get(ref) ?? t("app.placement")} · {ref}</option>
+            ))}
+          </select>
+          <span className="text-xs font-normal text-muted-foreground">{labels.rollbackOne}</span>
+        </label>
+      ) : null}
+      {target ? (
         <ol className="flex min-w-0 flex-col gap-4 text-sm">
           <li className="flex min-w-0 flex-col items-start gap-2">
             {t("release.rollbackStep1")}
-            {candidates.map((target) => (
-              <Command key={target.placement}>{cli.releaseRollback(params.app, routeScope(params), target)}</Command>
-            ))}
+            <PlacementRef uid={target.placement} name={names.get(target.placement)} />
+            <RevisionComparison versions={detail.versions} active={active ? [active] : []}
+              destination={target.revision} title={t("release.colRollback")} />
+            <Command key={target.placement}>{cli.releaseRollback(params.app, routeScope(params), target)}</Command>
             <span className="text-xs text-muted-foreground">{t("release.rollbackPlaceholder")}</span>
           </li>
           <li className="flex min-w-0 flex-col items-start gap-2">

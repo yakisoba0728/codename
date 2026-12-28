@@ -1,5 +1,6 @@
 // Parts the SC-04 server and cluster pages share: role badges, the capability
 // table, the exclusion list and the CLI next steps.
+import { useState } from "react";
 import { ShieldCheck, TriangleAlert } from "lucide-react";
 import { DataTable } from "@/components/DataTable";
 import { NextStep, NextSteps as NextStepList } from "@/components/NextStep";
@@ -7,9 +8,28 @@ import { Section, SectionBody, SectionNote } from "@/components/Section";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Code, Dash, YesNo } from "@/components/Values";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n/I18nProvider";
 import { sortedCapabilities, type Capabilities, type ExclusionReason } from "./servers";
+import { inventoryText } from "./inventoryText";
+
+/** Avoid mounting hundreds of badges and date formatters per keypress. Search still covers every loaded row. */
+export function useInventoryRows<T>(rows: readonly T[], filters: unknown) {
+  const { locale, formatNumber } = useI18n();
+  const [expanded, setExpanded] = useState<{ filters: unknown; count: number }>();
+  const count = expanded && expanded.filters === filters ? expanded.count : 50;
+  return {
+    visible: rows.slice(0, count),
+    more: rows.length <= count ? null : (
+      <div className="flex justify-center border-t px-5 py-3">
+        <Button variant="outline" size="sm" type="button" onClick={() => setExpanded({ filters, count: count + 50 })}>
+          {inventoryText[locale].more} · {formatNumber(count)} / {formatNumber(rows.length)}
+        </Button>
+      </div>
+    ),
+  };
+}
 
 /** Role names are machine values (workload, edge, ...). */
 export function RoleBadges({ roles }: { roles: readonly string[] }) {

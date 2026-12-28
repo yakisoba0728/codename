@@ -1,7 +1,7 @@
 // The operation rows shared by SC-05 (the full list) and SC-01 (recent
 // operations of one organization), so both render the same columns and links.
 import { ListChecks } from "lucide-react";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import type { Operation } from "@/api/types";
 import { DataTable } from "@/components/DataTable";
 import { Ident } from "@/components/Ident";
@@ -23,9 +23,11 @@ interface TableProps {
   aside?: ReactNode;
   /** Leaves out the elapsed column, for a summary beside other content. */
   compact?: boolean;
+  /** Scope and phase to restore from the operation's back link. */
+  listQuery?: Record<string, string>;
 }
 
-export function OperationTable({ items, title, description, aside, compact = false }: TableProps) {
+export const OperationTable = memo(function OperationTable({ items, title, description, aside, compact = false, listQuery }: TableProps) {
   const { t } = useI18n();
   const now = Date.now();
   return (
@@ -44,20 +46,20 @@ export function OperationTable({ items, title, description, aside, compact = fal
         ]}
       >
         {items.map((op) => (
-          <OperationRow key={op.metadata.uid} op={op} now={now} compact={compact} />
+          <OperationRow key={op.metadata.uid} op={op} now={now} compact={compact} listQuery={listQuery} />
         ))}
       </DataTable>
     </Section>
   );
-}
+});
 
-function OperationRow({ op, now, compact }: { op: Operation; now: number; compact: boolean }) {
+function OperationRow({ op, now, compact, listQuery }: { op: Operation; now: number; compact: boolean; listQuery?: Record<string, string> }) {
   const { t } = useI18n();
   const { org, project, environment } = op.metadata;
   const subject = op.spec.subjectRef;
   const running = !isTerminal(op.status.phase);
   const units = { d: t("operation.unitDay"), h: t("operation.unitHour"), m: t("operation.unitMinute"), s: t("operation.unitSecond") };
-  const to = { name: "operation", params: { operation: op.metadata.uid } } as const;
+  const to = { name: "operation", params: { operation: op.metadata.uid }, query: listQuery } as const;
   return (
     <TableRow>
       <TableCell>

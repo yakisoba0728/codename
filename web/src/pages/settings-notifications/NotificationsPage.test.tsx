@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NotificationSummary } from "../../api/types";
-import { json, problem } from "../../../test/fake-fetch";
+import { json, pageNumber, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { notification, ORG_ID } from "../../../test/fixtures";
 import { NotificationsPage } from "./NotificationsPage";
@@ -52,9 +52,51 @@ describe("notifications screen", () => {
 
   it("offers a test of the failing channel and the set command", async () => {
     const page = await render({ [LIST]: json({ items: [channel(1, "ok", { lastDeliveryStatus: "delivered" }), channel(2, "bad", { lastDeliveryStatus: "failed" })] }) });
-    expect(page.text()).toContain(`codename notification test ${id(2)} --dry-run --from-stdin --org ${ORG_ID} < test.json`);
+    expect(page.text()).toContain(`codename notification test ${id(2)} --base-generation 1 --dry-run --org ${ORG_ID}`);
     expect(page.text()).toContain(`codename notification set --dry-run --from-stdin --org ${ORG_ID} < notification.json`);
     expect(page.text()).toContain("codename plan apply");
+  });
+
+  it("refreshes the row, summary and test generation with the latest attempt, keeping earlier attempts historical", async () => {
+    const failed = {
+      eventId: id(7), eventType: "example.codename.backup.failed", attempt: 1, status: "failed" as const,
+      attemptedAt: "2026-12-14T22:00:00Z", failureCode: "timeout", nextRetryAt: "2026-12-14T22:00:10Z",
+    };
+    const retry = { ...failed, attempt: 2, status: "delivered" as const, attemptedAt: "2026-12-14T22:00:15Z" };
+    let recovered = false;
+    const page = await render({
+      [LIST]: json({ items: [channel(1, "ops", { lastDeliveryStatus: "failed" })] }),
+      [`${LIST}/${id(1)}`]: () => json(channel(1, "ops", {
+        generation: 2, lastDeliveryStatus: recovered ? "delivered" : "failed",
+        recentDeliveries: recovered ? [retry, failed] : [failed, failed],
+      })),
+    });
+    await click(page.container.querySelector("button[aria-expanded]")!);
+    expect(page.container.querySelectorAll("ol > li")).toHaveLength(1);
+    expect(page.text()).toContain("자동 재시도 대기");
+    expect(page.text()).toContain("수신 기록에서 사건 ID");
+    expect(page.text()).not.toContain("codename notification test");
+    recovered = true;
+    await click([...page.container.querySelectorAll("button")].find((button) => button.textContent === "이력 새로 고침")!);
+    expect(page.container.querySelectorAll("ol > li")).toHaveLength(2);
+    expect(page.text()).toContain("이후 시도 있음");
+    expect(page.text()).not.toContain("재시도 가능 시각");
+    expect(page.text()).toContain("마지막 전달 실패0");
+    expect(page.text()).toContain(`codename notification test ${id(1)} --base-generation 2`);
+    await click(page.container.querySelector("button[aria-expanded]")!);
+    expect(page.text()).not.toContain(`codename notification test ${id(1)}`);
+    expect(page.calls.every(({ method }) => method === "GET")).toBe(true);
+  });
+
+  it("rejects another channel’s detail and leaves a way to retry", async () => {
+    const page = await render({
+      [LIST]: json({ items: [channel(1, "ops", { lastDeliveryStatus: "failed" })] }),
+      [`${LIST}/${id(1)}`]: json(channel(2, "wrong channel", { generation: 8 })),
+    });
+    await click(page.container.querySelector("button[aria-expanded]")!);
+    expect(page.text()).toContain("이력 새로 고침");
+    expect(page.text()).not.toContain("wrong channel");
+    expect(page.text()).not.toContain("codename notification test");
   });
 
   it("uses a placeholder for the test when no channel failed, and renders names as text", async () => {
@@ -66,7 +108,7 @@ describe("notifications screen", () => {
 
   it("says so when the list was cut off at the page cap", async () => {
     const page = await render({
-      [LIST]: (request) => json({ items: [channel(request.url.length, "n")], nextPageToken: `t${request.url.length}` }),
+      [LIST]: (request) => json({ items: [channel(pageNumber(request), "n")], nextPageToken: `t${pageNumber(request)}` }),
     });
     expect(page.text()).toContain("앞쪽");
   });

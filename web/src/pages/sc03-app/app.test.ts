@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeRevisions,
   currentRelease,
   currentRevisions,
+  endpointSummary,
   envSummary,
   placementReview,
   replicaTotals,
   rollbackCandidates,
   serviceHealth,
 } from "./app";
-import { application, ASSIGNMENTS, newRelease, oldRelease, PLACEMENT_API, PLACEMENT_WORKER, REV_NEW, REV_OLD } from "../../../test/fixtures";
+import { application, ASSIGNMENTS, newRelease, oldRelease, PLACEMENT_API, PLACEMENT_WORKER, REV_NEW, REV_OLD, TARGET_ID } from "../../../test/fixtures";
 
 describe("placementReview", () => {
   it("lists the placements of the releases, newest release first, with their names, assignments and revisions", () => {
@@ -51,6 +53,24 @@ describe("placementReview", () => {
       [PLACEMENT_WORKER, "worker-seoul", true],
       ["00000000-0000-4000-8000-0000000000d8", undefined, false],
     ]);
+  });
+
+  it("keeps other declared placements visible after a one-placement rollback without filling gaps in its own report", () => {
+    const latest = newRelease({ placements: [{ placementRef: PLACEMENT_API, activeRevision: REV_OLD }] });
+    latest.spec.placementRefs = [PLACEMENT_API];
+    const earlier = newRelease({
+      placements: [
+        { placementRef: PLACEMENT_API, activeRevision: REV_NEW, lastHealthyRevision: REV_OLD },
+        { placementRef: PLACEMENT_WORKER, activeRevision: REV_NEW, lastHealthyRevision: REV_NEW, rollbackRevision: REV_OLD },
+      ],
+    });
+    earlier.metadata.uid = oldRelease().metadata.uid;
+    const rows = placementReview(application(), [latest, earlier], []);
+    expect(activeRevisions(rows)).toEqual({ active: [REV_OLD, REV_NEW], mixed: true });
+    expect(rows[0]?.lastHealthyRevision).toBeUndefined();
+    expect(rows[0]?.rollbackRevision).toBeUndefined();
+    expect(rows[1]?.rollbackRevision).toBe(REV_OLD);
+    expect(rows[1]?.releaseRef).toBe(earlier.metadata.uid);
   });
 });
 
@@ -102,6 +122,29 @@ describe("release helpers", () => {
     expect(candidates(REV_OLD)).toEqual([{ placement: PLACEMENT_API, revision: REV_OLD }]);
     expect(candidates(REV_NEW)).toEqual([]);
     expect(candidates("unusable")).toEqual([]);
+  });
+
+  it("does not offer an ambiguous, removed, out-of-release or zero rollback target", () => {
+    const state = { placementRef: PLACEMENT_API, activeRevision: REV_NEW, lastHealthyRevision: REV_OLD };
+    expect(rollbackCandidates(newRelease({ placements: [state, state] }))).toEqual([]);
+    expect(rollbackCandidates(newRelease(), application({ placements: [] }))).toEqual([]);
+    const other = newRelease({ placements: [state] });
+    other.spec.placementRefs = [PLACEMENT_WORKER];
+    expect(rollbackCandidates(other)).toEqual([]);
+    const zero = "00000000-0000-0000-0000-000000000000";
+    expect(rollbackCandidates(newRelease({ placements: [{ ...state, rollbackRevision: zero }] }))).toEqual([]);
+  });
+
+  it("counts observed traffic independently of ready state, including shared targets", () => {
+    const release = newRelease({
+      targets: [
+        { targetRef: TARGET_ID, ready: false, serving: true, revisionRef: REV_OLD, phase: "Prepare" },
+        { targetRef: TARGET_ID, ready: true, serving: false, revisionRef: REV_OLD },
+        { targetRef: TARGET_ID, ready: true },
+        { targetRef: TARGET_ID, ready: true, serving: true, revisionRef: REV_NEW },
+      ],
+    });
+    expect(endpointSummary(release)).toEqual({ ready: 3, serving: 2, unknown: 1, other: 1 });
   });
 
   it("splits env into plain values and secret references, names only", () => {

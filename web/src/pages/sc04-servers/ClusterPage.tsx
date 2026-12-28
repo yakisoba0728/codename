@@ -20,12 +20,13 @@ import { Code, NotObserved } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
+import { inventoryText } from "./inventoryText";
 import { CapabilitiesTable, ExclusionsList, NextSteps } from "./parts";
 import { clusterExclusionReasons, clusterNextSteps, clusterRuntime, loadCluster } from "./servers";
 
 export function ClusterPage({ params }: PageProps<"cluster">) {
   const { client } = useAppContext();
-  const { t, formatNumber } = useI18n();
+  const { t, formatNumber, locale } = useI18n();
   const { org, cluster: clusterId } = params;
   const detail = useApi((signal) => loadCluster(client, org, clusterId, signal), [client, org, clusterId]);
   const loaded = detail.status === "ready" ? detail.data : undefined;
@@ -54,6 +55,9 @@ export function ClusterPage({ params }: PageProps<"cluster">) {
               />
 
               <Section icon={Info} title={t("cluster.overviewTitle")}>
+                {status.observedGeneration > 0 && status.observedGeneration < metadata.generation ? (
+                  <SectionNote className="text-warning">{inventoryText[locale].lag}</SectionNote>
+                ) : null}
                 <Facts
                   items={[
                     [t("cluster.runtime"), <Code key="runtime">{clusterRuntime(cluster)}</Code>],
@@ -107,7 +111,7 @@ export function ClusterPage({ params }: PageProps<"cluster">) {
                 reasons={clusterExclusionReasons(cluster)}
                 title={t("cluster.exclusionsTitle")}
                 description={t("cluster.exclusionsHint")}
-                noneText={t("server.exclusionsNone")}
+                noneText={Object.keys(status.capabilities ?? {}).length ? t("server.exclusionsNone") : t("server.supportNone")}
               />
 
               <ConditionsSection

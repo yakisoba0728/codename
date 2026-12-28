@@ -101,11 +101,12 @@ describe("SC-12 tunnel detail", () => {
   });
 
   it("says when only the first environments were scanned", async () => {
+    let cursor = 0;
     const page = await render({
       [TUNNEL]: json(tunnelWith(TUNNEL_ID, "t", "Connected", { connectorCount: 1 })),
       [ACCOUNT]: json(accountWith()),
       ...scan,
-      [ROUTES]: (request) => json({ items: [edge], nextPageToken: `t${request.url.length}` }),
+      [ROUTES]: () => json({ items: [routeWith({ uid: `edge-${cursor}` })], nextPageToken: `t${++cursor}` }),
     });
     expect(page.text()).toContain("앞쪽");
   });

@@ -64,14 +64,29 @@ function nonEmpty(value: string | undefined): string | undefined {
 export const PAGE_SIZE = 50;
 export const MAX_PAGES = 4;
 
+/** Local lookup within the pages the operator is allowed to read. Keep IDs
+ * searchable even though the table displays abbreviated references. */
+export function filterOperations(items: readonly Operation[], search: string, kind: string): Operation[] {
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return items.filter(({ metadata, spec, status }) => {
+    if (kind && spec.type !== kind) return false;
+    if (!terms.length) return true;
+    const fields = [
+      metadata.name, metadata.uid, spec.type, spec.subjectRef.kind, spec.subjectRef.uid, spec.planRef,
+      status.phase, status.releaseRef, status.failureClass, status.reason, status.problem?.code,
+    ].join("\n").toLowerCase();
+    return terms.every((term) => fields.includes(term));
+  });
+}
+
 /** Reads the filtered list newest first, up to MAX_PAGES pages; `complete: false` when more exist. */
-export function loadOperations(
+export async function loadOperations(
   client: ApiClient,
   filters: OperationFilters,
   signal: AbortSignal,
 ): Promise<Collected<Operation>> {
   const phase = PHASE_GROUPS[filters.group];
-  return collectPages(
+  const result = await collectPages(
     (pageToken) =>
       client.get("/api/v1/operations", {
         query: {
@@ -85,6 +100,15 @@ export function loadOperations(
       }),
     MAX_PAGES,
   );
+  // A moving list can repeat the last row across a page boundary. Keep the
+  // first (newest) copy and count only the rows that can actually be opened.
+  const seen = new Set<string>();
+  const items = result.items.filter(({ metadata }) => {
+    if (seen.has(metadata.uid)) return false;
+    seen.add(metadata.uid);
+    return true;
+  });
+  return { items, complete: result.complete };
 }
 
 // ---------------------------------------------------------------------------
@@ -95,6 +119,34 @@ export function elapsedMs(op: Operation, now: number): number {
   const start = Date.parse(op.metadata.createdAt);
   const end = isTerminal(op.status.phase) ? Date.parse(op.metadata.updatedAt) : now;
   return Number.isNaN(start) || Number.isNaN(end) ? 0 : Math.max(0, end - start);
+}
+
+/** A default stream covers just 15 minutes. Include the operation's earlier
+ * steps, up to the server's 24 hour bound. A historical terminal operation
+ * has a fixed end, while an active operation must keep following. */
+export function operationWindow(op: Operation, now: number): { from?: string; until?: string } {
+  const created = Date.parse(op.metadata.createdAt);
+  const updated = Date.parse(op.metadata.updatedAt);
+  if (!Number.isFinite(created) || created >= now) return {};
+  const until = isTerminal(op.status.phase) && updated >= created && updated + 1000 < now ? updated + 1000 : undefined;
+  // Leave room for the request to reach the server when it supplies the end.
+  const start = Math.max(created, (until ?? now + 60_000) - 86_400_000);
+  return { from: new Date(start).toISOString(), ...(until ? { until: new Date(until).toISOString() } : {}) };
+}
+
+/** Replay still populates the timeline. It must not undo a newer snapshot
+ * (especially a final result) or leave an earlier step on the next phase. */
+export function applyProgress(op: Operation, record: ProgressRecord): Operation {
+  if (record.operationRef !== op.metadata.uid || isTerminal(op.status.phase) ||
+      Date.parse(record.at) < Date.parse(op.metadata.updatedAt)) return op;
+  const samePhase = op.status.phase === record.phase;
+  const step = record.step ?? (samePhase ? op.status.step : undefined);
+  if (samePhase && op.status.step === step) return op;
+  return {
+    ...op,
+    metadata: { ...op.metadata, updatedAt: record.at },
+    status: { ...op.status, phase: record.phase, step },
+  };
 }
 
 export interface DurationParts {
@@ -154,9 +206,15 @@ export function buildTimeline(phase: OperationPhase, records: readonly ProgressR
   const seen = new Map<OperationPhase, string>();
   let lastSeen = -1;
   for (const record of records) {
-    if (!seen.has(record.phase)) seen.set(record.phase, record.at);
     const index = PIPELINE.indexOf(record.phase);
-    if (index > lastSeen) lastSeen = index;
+    if (index < 0) continue;
+    if (index < lastSeen) {
+      // A retry can return to an earlier step. Later timestamps then belong
+      // to the previous attempt, not to the pending steps on this one.
+      for (const later of PIPELINE.slice(index + 1)) seen.delete(later);
+    }
+    seen.set(record.phase, record.at);
+    lastSeen = index;
   }
   const recordsFromStart = records.length > 0 && records[0]?.phase === "Queued";
   const inPipeline = PIPELINE.indexOf(phase);

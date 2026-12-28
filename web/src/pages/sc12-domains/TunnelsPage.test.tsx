@@ -48,8 +48,9 @@ describe("SC-12 tunnel list", () => {
   });
 
   it("says so when the list was cut off at the page cap", async () => {
+    let cursor = 0;
     const page = await render({
-      [TUNNELS_PATH]: (request) => json({ items: [tunnelWith(`t${request.url.length}`, "t", "Connected")], nextPageToken: `n${request.url.length}` }),
+      [TUNNELS_PATH]: () => json({ items: [tunnelWith(`t${cursor}`, "t", "Connected")], nextPageToken: `n${++cursor}` }),
       [ACCOUNTS_PATH]: json({ items: [] }),
     });
     expect(page.text()).toContain("항목이 많아 앞쪽");

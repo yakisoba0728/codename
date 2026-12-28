@@ -1,39 +1,58 @@
 // SC-04 server and cluster lists (docs/design/05-ux.md §9): phase, roles,
 // runtime and last observation of every server and cluster of the
 // organization, with links to the detail pages.
+import { useMemo, useState } from "react";
 import { Boxes, Server, ServerOff } from "lucide-react";
 import type { Cluster, Server as ServerResource } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
-import { AsyncContent } from "@/components/AsyncContent";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { Ident } from "@/components/Ident";
+import { Loading } from "@/components/Loading";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
 import { PartialNote } from "@/components/PartialNote";
-import { PhaseBadge } from "@/components/PhaseBadge";
+import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
+import { ProblemCard } from "@/components/ProblemCard";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section, SectionBody, SectionNote } from "@/components/Section";
 import { RowLink, TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
-import { Code, Dash } from "@/components/Values";
+import { Code, Dash, NotObserved } from "@/components/Values";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cli, serverAddBody } from "@/lib/cli";
 import { cn } from "@/lib/utils";
-import { RoleBadges } from "./parts";
-import { clusterRuntime, latestCondition, loadInventory, serverRuntime, sortByPhase } from "./servers";
+import { RoleBadges, useInventoryRows } from "./parts";
+import { EnrollmentPanel } from "./EnrollmentPanel";
+import { inventoryText } from "./inventoryText";
+import {
+  clusterRuntime, filterInventory, formatBytes, formatMillicores, initialInventoryFilters, inventoryIndex,
+  loadClusters, loadServers, serverRuntime, type InventoryFilters,
+} from "./servers";
 
+const selectClass = "h-9 min-w-0 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:ring-2 focus-visible:ring-ring";
+const example = { file: "server.json", body: serverAddBody() };
 
-export function ServersPage({ params }: PageProps<"servers">) {
+export function ServersPage({ params: { org } }: PageProps<"servers">) {
   const { client } = useAppContext();
-  const { t, formatNumber } = useI18n();
-  const org = params.org;
-  const inventory = useApi((signal) => loadInventory(client, org, signal), [client, org]);
-
+  const { t, formatNumber, locale } = useI18n();
+  const copy = inventoryText[locale];
+  const servers = useApi((signal) => loadServers(client, org, signal), [client, org]);
+  const clusters = useApi((signal) => loadClusters(client, org, signal), [client, org]);
+  const [filters, setFilters] = useState(initialInventoryFilters);
+  const serverList = servers.status === "ready" ? servers.data : undefined;
+  const clusterList = clusters.status === "ready" ? clusters.data : undefined;
+  const empty = serverList?.complete && clusterList?.complete && !serverList.items.length && !clusterList.items.length;
+  const partial = serverList?.complete === false || clusterList?.complete === false;
+  const total = (serverList?.items.length ?? 0) + (clusterList?.items.length ?? 0);
+  const history = serverList?.items.some((s) => s.status.phase === "Decommissioned")
+    || clusterList?.items.some((c) => c.status.phase === "Decommissioned");
   return (
     <>
       <PageHeader
@@ -41,40 +60,71 @@ export function ServersPage({ params }: PageProps<"servers">) {
         screen="SC-04"
         icon={Server}
         description={t("servers.description")}
-        actions={<RefreshButton onClick={inventory.reload} />}
+        actions={<RefreshButton onClick={() => { servers.reload(); clusters.reload(); }} />}
       />
-      <AsyncContent
-        state={inventory}
-        isEmpty={(data) => data.servers.items.length === 0 && data.clusters.items.length === 0}
-        empty={
-          <EmptyState icon={ServerOff} command={cli.serverAdd({ org })} example={{ file: "server.json", body: serverAddBody() }}>
-            {t("servers.emptyAll")}
-          </EmptyState>
-        }
-      >
-        {(data) => (
-          <>
-            <NextStep command={cli.serverAdd({ org })}>{t("servers.nextAdd")}</NextStep>
-            {data.servers.complete && data.clusters.complete ? null : (
-              <PartialNote>
-                {t("app.partialCount", { count: formatNumber(data.servers.items.length + data.clusters.items.length) })}
-              </PartialNote>
-            )}
-            <ServersTable org={org} servers={data.servers.items} />
-            <ClustersTable org={org} clusters={data.clusters.items} />
-            {[...data.servers.items, ...data.clusters.items].some((r) => r.status.phase === "Decommissioned") ? (
-              <SectionNote className="text-xs">{t("servers.history")}</SectionNote>
-            ) : null}
-          </>
-        )}
-      </AsyncContent>
+      {empty ? (
+        <EmptyState icon={ServerOff} command={cli.serverAdd({ org })} example={example}>
+          {t("servers.emptyAll")}
+        </EmptyState>
+      ) : (
+        <>
+          <NextStep command={cli.serverAdd({ org })} example={example}>{t("servers.nextAdd")}</NextStep>
+          {partial ? <PartialNote>{t("app.partialCount", { count: formatNumber(total) })}</PartialNote> : null}
+          {total > 0 ? (
+            <div className="flex flex-wrap gap-2" role="search" aria-label={copy.search}>
+              <Input className="min-w-0 basis-64 flex-1" type="search" autoComplete="off" aria-label={copy.search}
+                placeholder={copy.searchHint} value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.currentTarget.value })} />
+              <select className={selectClass} aria-label={t("servers.colPhase")} value={filters.phase}
+                onChange={(e) => setFilters({ ...filters, phase: e.currentTarget.value })}>
+                <option value="">{copy.allPhases}</option>
+                <option value="attention">{copy.attention}</option>
+                <option value="missing">{copy.missing}</option>
+                {["Lost", "Degraded", "Diverged", "Unknown", "Pending", "Progressing", "Reconciled", "Ready", "Decommissioned"].map((phase) =>
+                  <option key={phase} value={phase}>{phase}</option>)}
+              </select>
+              <select className={selectClass} aria-label={t("servers.colRoles")} value={filters.role}
+                onChange={(e) => setFilters({ ...filters, role: e.currentTarget.value })}>
+                <option value="">{copy.allRoles}</option>
+                {["workload", "edge", "builder", "cluster-connector"].map((role) => <option key={role}>{role}</option>)}
+              </select>
+              <select className={selectClass} aria-label={copy.sort} value={filters.sort}
+                onChange={(e) => setFilters({ ...filters, sort: e.currentTarget.value as InventoryFilters["sort"] })}>
+                <option value="phase">{copy.priority}</option>
+                <option value="name">{t("servers.colName")}</option>
+                <option value="oldest">{copy.oldest}</option>
+                <option value="cpuMillicores">{copy.cpu}</option>
+                <option value="memoryBytes">{copy.memory}</option>
+                <option value="diskBytes">{copy.disk}</option>
+              </select>
+              <Button variant="outline" type="button" onClick={() => setFilters(initialInventoryFilters)}>{copy.reset}</Button>
+            </div>
+          ) : null}
+          {servers.status === "loading" ? <Loading /> : servers.status === "error" ? (
+            <Section title={t("servers.serversTitle")} icon={Server}>
+              <ProblemCard error={servers.error} onRetry={servers.reload} headingLevel={3} />
+            </Section>
+          ) : <ServersTable org={org} servers={servers.data.items} filters={filters} />}
+          {clusters.status === "loading" ? (servers.status === "loading" ? null : <Loading />) : clusters.status === "error" ? (
+            <Section title={t("servers.clustersTitle")} icon={Boxes}>
+              <ProblemCard error={clusters.error} onRetry={clusters.reload} headingLevel={3} />
+            </Section>
+          ) : !filters.role && filters.phase !== "missing" ? (
+            <ClustersTable org={org} clusters={clusters.data.items} filters={filters} />
+          ) : null}
+          {history ? <SectionNote className="text-xs">{t("servers.history")}</SectionNote> : null}
+        </>
+      )}
+      <EnrollmentPanel org={org} servers={serverList?.items ?? []} clusters={clusterList?.items ?? []} />
     </>
   );
 }
 
-function ServersTable({ org, servers }: { org: string; servers: readonly ServerResource[] }) {
-  const { t } = useI18n();
-  const rows = sortByPhase(servers);
+function ServersTable({ org, servers, filters }: { org: string; servers: readonly ServerResource[]; filters: InventoryFilters }) {
+  const { t, locale } = useI18n();
+  const copy = inventoryText[locale];
+  const indexed = useMemo(() => inventoryIndex(servers), [servers]);
+  const rows = useMemo(() => filterInventory(indexed, filters), [indexed, filters]);
+  const { visible, more } = useInventoryRows(rows, filters);
   return (
     <Section
       icon={Server}
@@ -85,7 +135,7 @@ function ServersTable({ org, servers }: { org: string; servers: readonly ServerR
     >
       {rows.length === 0 ? (
         <SectionBody>
-          <SectionNote>{t("servers.emptyServers")}</SectionNote>
+          <SectionNote>{servers.length ? copy.noResults : t("servers.emptyServers")}</SectionNote>
         </SectionBody>
       ) : (
         <DataTable
@@ -97,11 +147,13 @@ function ServersTable({ org, servers }: { org: string; servers: readonly ServerR
             { label: t("servers.colRoles") },
             { label: t("servers.colRuntime") },
             { label: t("servers.colAddress") },
+            { label: copy.reports },
             { label: t("servers.colLastSeen") },
             { label: t("servers.openServer"), hidden: true },
           ]}
         >
-          {rows.map((server) => {
+          {visible.map(({ resource: server }) => {
+            const metrics = server.status.metrics;
             const runtime = serverRuntime(server);
             const to = { name: "server", params: { org, server: server.metadata.uid } } as const;
             return (
@@ -112,7 +164,12 @@ function ServersTable({ org, servers }: { org: string; servers: readonly ServerR
                   </TextLink>
                 </TableCell>
                 <TableCell>
-                  <PhaseBadge phase={server.status.phase} />
+                  <div className="flex flex-col items-start gap-1">
+                    <PhaseBadge phase={server.status.phase} />
+                    {server.status.dataReachable === false ? <ToneBadge tone="bad">{copy.unreachable}</ToneBadge> : null}
+                    {server.status.conditions.some((c) => c.type === "Schedulable" && c.status === "False")
+                      ? <ToneBadge tone="warn">{copy.blocked}</ToneBadge> : null}
+                  </div>
                 </TableCell>
                 <TableCell>
                   <RoleBadges roles={server.spec.roles} />
@@ -122,6 +179,20 @@ function ServersTable({ org, servers }: { org: string; servers: readonly ServerR
                 </TableCell>
                 <TableCell>
                   <Ident value={server.spec.network.privateAddress} />
+                </TableCell>
+                <TableCell className="tabular-nums">
+                  {metrics ? (
+                    <>
+                      <Code>{[
+                        metrics.cpuMillicores === undefined ? "—" : formatMillicores(metrics.cpuMillicores),
+                        metrics.memoryBytes === undefined ? "—" : formatBytes(metrics.memoryBytes),
+                        metrics.diskBytes === undefined ? "—" : formatBytes(metrics.diskBytes),
+                      ].join(" · ")}</Code>
+                      <div className="text-xs text-muted-foreground">
+                        {t("server.observedAt")} <Time value={metrics.observedAt} mode="relative" />
+                      </div>
+                    </>
+                  ) : <NotObserved />}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   <Time value={server.status.lastSeenAt} mode="relative" />
@@ -134,13 +205,16 @@ function ServersTable({ org, servers }: { org: string; servers: readonly ServerR
           })}
         </DataTable>
       )}
+      {more}
     </Section>
   );
 }
 
-function ClustersTable({ org, clusters }: { org: string; clusters: readonly Cluster[] }) {
-  const { t, formatNumber } = useI18n();
-  const rows = sortByPhase(clusters);
+function ClustersTable({ org, clusters, filters }: { org: string; clusters: readonly Cluster[]; filters: InventoryFilters }) {
+  const { t, formatNumber, locale } = useI18n();
+  const indexed = useMemo(() => inventoryIndex(clusters), [clusters]);
+  const rows = useMemo(() => filterInventory(indexed, filters), [indexed, filters]);
+  const { visible, more } = useInventoryRows(rows, filters);
   return (
     <Section
       icon={Boxes}
@@ -151,7 +225,7 @@ function ClustersTable({ org, clusters }: { org: string; clusters: readonly Clus
     >
       {rows.length === 0 ? (
         <SectionBody>
-          <SectionNote>{t("servers.emptyClusters")}</SectionNote>
+          <SectionNote>{clusters.length ? inventoryText[locale].noResults : t("servers.emptyClusters")}</SectionNote>
         </SectionBody>
       ) : (
         <DataTable
@@ -167,8 +241,7 @@ function ClustersTable({ org, clusters }: { org: string; clusters: readonly Clus
             { label: t("servers.openCluster"), hidden: true },
           ]}
         >
-          {rows.map((cluster) => {
-            const condition = latestCondition(cluster.status.conditions);
+          {visible.map(({ resource: cluster, condition }) => {
             const to = { name: "cluster", params: { org, cluster: cluster.metadata.uid } } as const;
             return (
               <TableRow key={cluster.metadata.uid} className={cn(cluster.status.phase === "Decommissioned" && "opacity-70")}>
@@ -184,7 +257,7 @@ function ClustersTable({ org, clusters }: { org: string; clusters: readonly Clus
                   <Code>{clusterRuntime(cluster)}</Code>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {formatNumber((cluster.status.nodes ?? []).length)}
+                  {cluster.status.nodes?.length ? formatNumber(cluster.status.nodes.length) : <NotObserved />}
                 </TableCell>
                 <TableCell>{condition ? <Code muted>{`${condition.type}=${condition.status}`}</Code> : <Dash />}</TableCell>
                 <TableCell className="text-muted-foreground">
@@ -198,6 +271,7 @@ function ClustersTable({ org, clusters }: { org: string; clusters: readonly Clus
           })}
         </DataTable>
       )}
+      {more}
     </Section>
   );
 }

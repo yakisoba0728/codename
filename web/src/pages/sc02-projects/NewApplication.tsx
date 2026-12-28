@@ -98,7 +98,7 @@ function Draft({ path, view, options, reload }: Props & { options: LaunchOptions
         <p className="text-sm text-muted-foreground">{t("environment.launch.ready")}</p>
         <RefreshButton onClick={reload} />
       </div>
-      {partial ? <PartialNote>{t("environment.launch.partial")}</PartialNote> : null}
+      {partial || !view.apps.complete ? <PartialNote>{t("environment.launch.partial")}</PartialNote> : null}
       <div className={row}>
         <label className={label}>{t("environment.launch.name")}
           <Input placeholder="hello" value={name} maxLength={63} onChange={(e) => setName(e.currentTarget.value)} />

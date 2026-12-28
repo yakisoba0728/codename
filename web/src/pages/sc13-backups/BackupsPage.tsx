@@ -4,9 +4,12 @@
 // needs local re-trust on the install host, so it is guidance and commands,
 // never a button.
 import { ArchiveRestore, Database, DatabaseBackup, HardDrive, ListChecks, RotateCcw, Server, ShieldCheck } from "lucide-react";
+import { useState } from "react";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
+import { Command } from "@/components/Command";
+import { Button } from "@/components/ui/button";
 import { ConditionsSection } from "@/components/ConditionsTable";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
@@ -16,6 +19,7 @@ import { NextStep, NextSteps } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
+import { ProblemCard } from "@/components/ProblemCard";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section, SectionBody, SectionNote } from "@/components/Section";
 import { RowLink, TextLink } from "@/components/TextLink";
@@ -27,32 +31,38 @@ import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import {
   backupFromQuery,
+  backupScope,
   backupsOfScope,
+  canVerify,
   destinationName,
   destinationState,
   destinationUse,
+  isCurrentlyVerified,
   isFailedBackup,
   lastCompleted,
   lastVerified,
+  loadBackup,
   loadBackups,
   policiesOfScope,
   policyName,
   problemOf,
+  recoveryInProgress,
   restoreSource,
   STALE_DAYS,
   type BackupsData,
   type Scope,
 } from "./backups";
+import { backupMessages } from "./backupMessages";
 import type { Backup, BackupDestinationSummary, BackupPolicy } from "@/api/types";
 import { backupCli, restoreCli } from "@/lib/cli";
 
-/** How many backups of one group the table lists; the rest is in the CLI. */
+/** Number of rows revealed at a time within the loaded history. */
 const BACKUP_ROWS = 20;
 
 const backupRoute = (uid: string) => ({ name: "backups", query: { backup: uid } }) as const;
 
 export function BackupsPage({ query }: PageProps<"backups">) {
-  const { client } = useAppContext();
+  const { client, access } = useAppContext();
   const { t, formatNumber } = useI18n();
   const data = useApi((signal) => loadBackups(client, signal), [client]);
   const selected = backupFromQuery(query);
@@ -66,9 +76,10 @@ export function BackupsPage({ query }: PageProps<"backups">) {
         description={t("backups.description")}
         actions={<RefreshButton onClick={data.reload} />}
       />
+      {recoveryInProgress(access) ? <RecoveryProgress /> : null}
       <AsyncContent
         state={data}
-        isEmpty={(d) => d.policies.items.length === 0 && d.backups.items.length === 0 && d.destinations.items.length === 0}
+        isEmpty={(d) => !selected && [d.policies, d.backups, d.destinations].every((list) => list.complete && list.items.length === 0)}
         empty={
           <EmptyState icon={DatabaseBackup} command={backupCli.destinationList()}>
             {t("backups.emptyAll")}
@@ -77,21 +88,85 @@ export function BackupsPage({ query }: PageProps<"backups">) {
       >
         {(d) => (
           <>
-            {d.policies.complete && d.backups.complete && d.destinations.complete ? null : (
+            {([["backups.policiesTitle", d.policies], ["backups.backupsTitle", d.backups],
+              ["backups.destinationsTitle", d.destinations]] as const).map(([label, list]) =>
+              "error" in list ? (
+                <div key={label} className="flex flex-col gap-2">
+                  <strong className="text-sm">{t(label)}</strong>
+                  <ProblemCard error={list.error} onRetry={data.reload} />
+                </div>
+              ) : null,
+            )}
+            {[d.policies, d.backups, d.destinations].some((list) => !list.complete && !("error" in list)) ? (
               <PartialNote>
                 {t("app.partialCount", {
                   count: formatNumber(d.policies.items.length + d.backups.items.length + d.destinations.items.length),
                 })}
               </PartialNote>
-            )}
-            {selected ? <BackupDetail id={selected} data={d} /> : null}
-            <ScopeSection scope="cp" data={d} />
-            <ScopeSection scope="app" data={d} />
-            <DestinationsSection data={d} />
-            <RestoreSection data={d} selected={selected} />
+            ) : null}
+            <BackupContent key={selected} selected={selected} initial={d} />
           </>
         )}
       </AsyncContent>
+    </>
+  );
+}
+
+function RecoveryProgress() {
+  const { access } = useAppContext();
+  const { t, locale } = useI18n();
+  const copy = backupMessages[locale];
+  const stage = access.recovery?.stage;
+  return (
+    <Section icon={RotateCcw} title={t("backups.restoreTitle")} aside={<ToneBadge tone="warn">{t("security.restoreLocked")}</ToneBadge>}>
+      {access.recovery?.emergency ? <SectionNote className="text-warning">{copy.emergency}</SectionNote> : null}
+      {stage && stage !== "unlocked" ? (
+        <SectionNote><Code>{stage}</Code> · {copy[stage]}</SectionNote>
+      ) : null}
+      <NextStep command={restoreCli.status()}>{copy.resume}</NextStep>
+    </Section>
+  );
+}
+
+function BackupContent({ initial, selected }: { initial: BackupsData; selected: string | undefined }) {
+  const { client, access } = useAppContext();
+  const { locale } = useI18n();
+  const copy = backupMessages[locale];
+  const detail = useApi<Backup | undefined>(
+    (signal) => selected ? loadBackup(client, selected, signal) : Promise.resolve(undefined),
+    [client, selected],
+  );
+  // Only the requested detail can populate commands. It may have changed
+  // since the list was read, or fall beyond the list's page cap.
+  const chosen = detail.status === "ready" ? detail.data : undefined;
+  const data = chosen ? {
+    ...initial,
+    backups: {
+      ...initial.backups,
+      items: [chosen, ...initial.backups.items.filter((row) => row.metadata.uid !== chosen.metadata.uid)],
+    },
+  } : initial;
+  const unresolved = backupsOfScope(data.backups.items, data.policies.items, undefined);
+  return (
+    <>
+      {selected ? (
+        <AsyncContent state={detail}>
+          {(backup) => backup ? <BackupDetail backup={backup} data={data} /> : null}
+        </AsyncContent>
+      ) : null}
+      {"error" in data.policies ? null : (
+        <>
+          <ScopeSection scope="cp" data={data} />
+          <ScopeSection scope="app" data={data} />
+        </>
+      )}
+      {unresolved.length ? (
+        <Section title={copy.unclassified} description={copy.unknown} icon={HardDrive}>
+          <BackupsTable backups={unresolved} policies={data.policies.items} complete={data.backups.complete} />
+        </Section>
+      ) : null}
+      {"error" in data.destinations ? null : <DestinationsSection data={data} />}
+      {recoveryInProgress(access) ? null : <RestoreSection data={data} selected={selected} chosen={chosen} />}
     </>
   );
 }
@@ -100,12 +175,27 @@ export function BackupsPage({ query }: PageProps<"backups">) {
 // CP and app data: last verification, policies and backups of one group
 
 function ScopeSection({ scope, data }: { scope: Scope; data: BackupsData }) {
-  const { t, formatNumber } = useI18n();
+  const { access } = useAppContext();
+  const { t, formatNumber, locale } = useI18n();
+  const copy = backupMessages[locale];
   const policies = policiesOfScope(data.policies.items, scope);
   const backups = backupsOfScope(data.backups.items, data.policies.items, scope);
   const verified = lastVerified(backups);
   const completed = lastCompleted(backups);
-  const failed = backups.filter(isFailedBackup);
+  const complete = data.policies.complete && data.backups.complete;
+  const latest = new Map<string, Backup>();
+  for (const backup of backups) {
+    if (!latest.has(backup.spec.policyRef)) latest.set(backup.spec.policyRef, backup);
+  }
+  const latestRuns = [...latest.values()];
+  const failed = latestRuns.find(isFailedBackup);
+  const hasUnverified = latestRuns.some((row) => !isCurrentlyVerified(row));
+  const verifiedPolicies = new Set(backups.filter(isCurrentlyVerified).map((row) => row.spec.policyRef));
+  const hasScheduleIssue = policies.some((p) =>
+    p.status.conditions.some((condition) => condition.type === "ScheduledBackup" && condition.status === "False"));
+  const attention = !complete || hasUnverified || (verified !== undefined && verifiedPolicies.size < policies.length) ||
+    (scope === "cp" && access.drEvidenceConfigured === false) ||
+    policies.some((p) => problemOf(p.status.conditions) !== undefined);
   const cpPolicies = scope === "cp" ? policies : [];
   const checkpointIds = [
     ...new Set(cpPolicies.map((p) => p.spec.recoveryCheckpoint?.destinationRef).filter((v): v is string => v !== undefined)),
@@ -118,8 +208,8 @@ function ScopeSection({ scope, data }: { scope: Scope; data: BackupsData }) {
       title={t(scope === "cp" ? "backups.cpTitle" : "backups.appTitle")}
       description={t(scope === "cp" ? "backups.cpHint" : "backups.appHint")}
       aside={
-        <ToneBadge tone={verified ? "ok" : "warn"}>
-          {t(verified ? "backups.scopeVerified" : "backups.scopeUnverified")}
+        <ToneBadge tone={verified && !attention ? "ok" : "warn"}>
+          {attention ? copy.needsAttention : t(verified ? "backups.scopeVerified" : "backups.scopeUnverified")}
         </ToneBadge>
       }
     >
@@ -135,20 +225,29 @@ function ScopeSection({ scope, data }: { scope: Scope; data: BackupsData }) {
                 </TextLink>
               </span>
             ) : (
-              <span className="text-warning">{t("backups.noneVerified")}</span>
+              <span className="text-warning">{complete ? t("backups.noneVerified") : t("app.notObserved")}</span>
             ),
           ],
           [
             t("backups.lastCompleted"),
-            completed ? <Time value={completed.status.completedAt} mode="both" /> : <span className="text-muted-foreground">{t("backups.noneCompleted")}</span>,
+            completed ? (
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <Time value={completed.status.completedAt} mode="both" />
+                <BackupPhase backup={completed} />
+                <TextLink to={backupRoute(completed.metadata.uid)}>
+                  <UntrustedText text={completed.metadata.name} source="backup" />
+                </TextLink>
+              </span>
+            ) : <span className="text-muted-foreground">{complete ? t("backups.noneCompleted") : t("app.notObserved")}</span>,
           ],
           [t("backups.policyCount"), <span className="tabular-nums">{formatNumber(policies.length)}</span>],
+          [copy.current, complete && policies.length ? `${formatNumber(verifiedPolicies.size)} / ${formatNumber(policies.length)}` : <Dash />],
           ...(scope === "cp"
             ? ([
                 [
                   t("backups.checkpoint"),
                   checkpointIds.length === 0 ? (
-                    <span className="text-warning">—</span>
+                    access.drEvidenceConfigured ? <span>{t("security.drEvidenceYes")}</span> : <Dash />
                   ) : (
                     <span className="flex flex-col gap-1">
                       {checkpointIds.map((id) => {
@@ -167,18 +266,25 @@ function ScopeSection({ scope, data }: { scope: Scope; data: BackupsData }) {
             : []),
         ]}
       />
-      {scope === "cp" && checkpointIds.length === 0 ? <SectionNote className="text-warning">{t("backups.checkpointNone")}</SectionNote> : null}
-      <PoliciesTable policies={policies} destinations={data.destinations.items} />
-      <BackupsTable backups={backups} policies={data.policies.items} />
-      {failed.length > 0 ? (
-        <NextStep command={backupCli.show(failed[0]?.metadata.uid)}>{t("backups.nextFailed")}</NextStep>
+      {!complete ? <PartialNote>{copy.partial}</PartialNote> : null}
+      {verified && hasUnverified ? <SectionNote className="text-warning">{copy.previousOnly}</SectionNote> : null}
+      {scope === "cp" && data.policies.complete && checkpointIds.length === 0 && !access.drEvidenceConfigured ? (
+        <SectionNote className="text-warning">{t("backups.checkpointNone")}</SectionNote>
+      ) : null}
+      {data.policies.complete || policies.length > 0 ? <PoliciesTable policies={policies} destinations={data.destinations.items} /> : null}
+      {hasScheduleIssue ? <NextStep command={backupCli.policyList()}>{copy.scheduleNext}</NextStep> : null}
+      {complete || backups.length > 0 ? (
+        <BackupsTable backups={backups} policies={data.policies.items} complete={data.backups.complete} />
+      ) : null}
+      {failed ? (
+        <NextStep command={backupCli.show(failed.metadata.uid)}>{t("backups.nextFailed")}</NextStep>
       ) : null}
     </Section>
   );
 }
 
 function PoliciesTable({ policies, destinations }: { policies: readonly BackupPolicy[]; destinations: readonly BackupDestinationSummary[] }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <Section icon={ListChecks} title={t("backups.policiesTitle")} count={policies.length} level={3} flush>
       {policies.length === 0 ? (
@@ -193,6 +299,7 @@ function PoliciesTable({ policies, destinations }: { policies: readonly BackupPo
             { label: t("backups.colName") },
             { label: t("backups.colPhase") },
             { label: t("backups.colSchedule") },
+            { label: backupMessages[locale].policyOutcome },
             { label: t("backups.colRetention"), align: "right" },
             { label: t("backups.colDestination") },
             { label: t("backups.colTarget") },
@@ -210,6 +317,9 @@ function PoliciesTable({ policies, destinations }: { policies: readonly BackupPo
                 </TableCell>
                 <TableCell>
                   <Code>{policy.spec.schedule}</Code>
+                </TableCell>
+                <TableCell className="min-w-48 whitespace-normal">
+                  <PolicyOutcome policy={policy} />
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {t("backups.retentionDays", { count: policy.spec.retentionDays })}
@@ -233,11 +343,80 @@ function PoliciesTable({ policies, destinations }: { policies: readonly BackupPo
   );
 }
 
-function BackupsTable({ backups, policies }: { backups: readonly Backup[]; policies: readonly BackupPolicy[] }) {
-  const { t, formatNumber } = useI18n();
-  const rows = backups.slice(0, BACKUP_ROWS);
+function PolicyOutcome({ policy }: { policy: BackupPolicy }) {
+  const { locale } = useI18n();
+  const copy = backupMessages[locale];
+  const outcomes = policy.status.conditions.filter((row) => row.type === "BackupSucceeded" || row.status !== "True");
+  if (!outcomes.length) return <Dash />;
   return (
-    <Section icon={HardDrive} title={t("backups.backupsTitle")} count={backups.length} level={3} flush>
+    <div className="flex flex-col gap-2">
+      {outcomes.map((row) => (
+        <div key={row.type} className="flex flex-col items-start gap-1 text-xs">
+          {row.status === "True" ? <span>{copy.lastSuccess}</span> : (
+            <>
+              <span className="font-medium text-warning">
+                {row.type === "ScheduledBackup" ? copy.scheduleIssue : row.type === "RecoveryEvidence" ? copy.evidence : row.type}
+              </span>
+              <Code>{row.reason}</Code>
+              {row.message ? <UntrustedText text={row.message} source="condition" /> : null}
+            </>
+          )}
+          <Time value={row.lastTransitionTime} mode="relative" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function BackupPhase({ backup }: { backup: Backup }) {
+  const phase = backup.status.phase;
+  if (phase === "Running") return <ToneBadge tone="progress">{phase}</ToneBadge>;
+  if (phase === "Verified" && !isCurrentlyVerified(backup)) return <ToneBadge tone="warn">{phase}</ToneBadge>;
+  return <PhaseBadge phase={phase} />;
+}
+
+function VerificationTime({ backup, detail = false }: { backup: Backup; detail?: boolean }) {
+  const { t, locale } = useI18n();
+  const copy = backupMessages[locale];
+  const { phase, verifiedAt } = backup.status;
+  const time = verifiedAt && Number.isFinite(Date.parse(verifiedAt))
+    ? <Time value={verifiedAt} mode={detail ? "both" : "relative"} /> : undefined;
+  if (isCurrentlyVerified(backup)) return time ?? <span>{t("app.notObserved")}</span>;
+  if (phase === "Failed" || phase === "Running") return <Dash />;
+  return (
+    <span className="flex flex-col items-start gap-1 text-xs">
+      <span className="text-warning">
+        {phase === "VerifyFailed" ? copy.failedVerification : phase === "Succeeded" ? t("backups.notVerifiedYet") : copy.pendingVerification}
+      </span>
+      {time ? <span>{copy.earlier} {time}</span> : null}
+    </span>
+  );
+}
+
+interface BackupsTableProps {
+  backups: readonly Backup[];
+  policies: readonly BackupPolicy[];
+  complete: boolean;
+}
+
+function BackupsTable({ backups, policies, complete }: BackupsTableProps) {
+  const { t, formatNumber, locale } = useI18n();
+  const copy = backupMessages[locale];
+  const [onlyFailures, setOnlyFailures] = useState(false);
+  const [limit, setLimit] = useState(BACKUP_ROWS);
+  const failed = backups.filter(isFailedBackup);
+  const filtering = onlyFailures && failed.length > 0;
+  const filtered = filtering ? failed : backups;
+  const rows = filtered.slice(0, limit);
+  return (
+    <Section icon={HardDrive} title={t("backups.backupsTitle")} count={filtered.length} level={3} flush
+      aside={failed.length > 0 && failed.length < backups.length ? (
+        <Button type="button" size="sm" variant={filtering ? "secondary" : "outline"} aria-pressed={filtering}
+          onClick={() => { setOnlyFailures(!filtering); setLimit(BACKUP_ROWS); }}>
+          {copy.failures} ({formatNumber(failed.length)})
+        </Button>
+      ) : null}
+    >
       {rows.length === 0 ? (
         <SectionBody>
           <SectionNote>{t("backups.noBackups")}</SectionNote>
@@ -268,7 +447,7 @@ function BackupsTable({ backups, policies }: { backups: readonly Backup[]; polic
                     </TextLink>
                   </TableCell>
                   <TableCell>
-                    <PhaseBadge phase={backup.status.phase} />
+                    <BackupPhase backup={backup} />
                   </TableCell>
                   <TableCell>
                     {policy !== undefined ? (
@@ -278,13 +457,13 @@ function BackupsTable({ backups, policies }: { backups: readonly Backup[]; polic
                     )}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    <Time value={backup.status.completedAt} mode="relative" />
+                    <Time value={backup.status.phase === "Running" ? undefined : backup.status.completedAt} mode="relative" />
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {backup.status.verifiedAt ? <Time value={backup.status.verifiedAt} mode="relative" /> : t("backups.notVerifiedYet")}
+                    <VerificationTime backup={backup} />
                   </TableCell>
                   <TableCell className="min-w-48 whitespace-normal">
-                    {problem?.message ? <UntrustedText text={problem.message} source="condition" /> : <Dash />}
+                    {problem ? <UntrustedText text={problem.message || problem.reason} source="condition" /> : <Dash />}
                   </TableCell>
                   <TableCell className="text-right">
                     <RowLink to={backupRoute(backup.metadata.uid)}>{t("backups.openBackup")}</RowLink>
@@ -293,7 +472,13 @@ function BackupsTable({ backups, policies }: { backups: readonly Backup[]; polic
               );
             })}
           </DataTable>
-          {backups.length > rows.length ? (
+          {filtered.length > rows.length ? (
+            <div className="flex justify-center border-t p-3">
+              <Button type="button" size="sm" variant="outline" onClick={() => setLimit((n) => n + BACKUP_ROWS)}>
+                {copy.showMore} ({formatNumber(rows.length)} / {formatNumber(filtered.length)})
+              </Button>
+            </div>
+          ) : !complete && !filtering ? (
             <SectionNote className="border-t px-5 py-3 text-xs">
               {t("backups.moreBackups", { shown: formatNumber(rows.length) })}
             </SectionNote>
@@ -320,10 +505,11 @@ function DestinationBadge({ destination, now }: { destination: BackupDestination
 }
 
 function DestinationsSection({ data }: { data: BackupsData }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = backupMessages[locale];
   const destinations = data.destinations.items;
   const now = Date.now();
-  const needsCheck = destinations.filter((d) => destinationState(d, now) !== "verified");
+  const needsCheck = destinations.some((d) => destinationState(d, now) !== "verified");
   return (
     <>
       <Section
@@ -335,7 +521,7 @@ function DestinationsSection({ data }: { data: BackupsData }) {
       >
         {destinations.length === 0 ? (
           <SectionBody>
-            <SectionNote>{t("backups.noDestinations")}</SectionNote>
+            <SectionNote>{data.destinations.complete ? t("backups.noDestinations") : copy.partial}</SectionNote>
           </SectionBody>
         ) : (
           <DataTable
@@ -351,6 +537,7 @@ function DestinationsSection({ data }: { data: BackupsData }) {
           >
             {destinations.map((destination) => {
               const use = destinationUse(destination, data.policies.items);
+              const state = destinationState(destination, now);
               return (
                 <TableRow key={destination.uid}>
                   <TableCell className="font-medium">
@@ -361,15 +548,22 @@ function DestinationsSection({ data }: { data: BackupsData }) {
                       <UntrustedText text={`${destination.bucket}${destination.prefix ? `/${destination.prefix}` : ""}`} source="destination" />
                     </Code>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="max-w-80 whitespace-normal">
                     <DestinationBadge destination={destination} now={now} />
+                    {state !== "verified" ? (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-xs">{copy.inspectDestination}</summary>
+                        <Command className="mt-2">{backupCli.destinationVerify(destination.uid)}</Command>
+                      </details>
+                    ) : null}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {destination.checkedAt ? <Time value={destination.checkedAt} mode="both" /> : t("backups.neverChecked")}
+                    {!destination.checkedAt ? t("backups.neverChecked") : state === "unverified"
+                      ? copy.invalidCheck : <Time value={destination.checkedAt} mode="both" />}
                   </TableCell>
                   <TableCell className="whitespace-normal">
                     {use.policies.length + use.checkpoints.length === 0 ? (
-                      <span className="text-muted-foreground">{t("backups.unused")}</span>
+                      <span className="text-muted-foreground">{data.policies.complete ? t("backups.unused") : t("app.notObserved")}</span>
                     ) : (
                       <span className="flex flex-col gap-0.5">
                         {use.policies.map((p) => (
@@ -391,9 +585,7 @@ function DestinationsSection({ data }: { data: BackupsData }) {
           </DataTable>
         )}
       </Section>
-      {needsCheck.length > 0 ? (
-        <NextStep command={backupCli.destinationVerify(needsCheck[0]?.uid)}>{t("backups.nextVerifyDestination")}</NextStep>
-      ) : null}
+      {needsCheck ? <SectionNote>{t("backups.nextVerifyDestination")}</SectionNote> : null}
       {destinations.length > 0 ? <SectionNote className="text-xs">{t("backups.staleNote", { days: STALE_DAYS })}</SectionNote> : null}
     </>
   );
@@ -402,73 +594,89 @@ function DestinationsSection({ data }: { data: BackupsData }) {
 // ---------------------------------------------------------------------------
 // One backup (?backup=<id>)
 
-function BackupDetail({ id, data }: { id: string; data: BackupsData }) {
-  const { client } = useAppContext();
-  const { t } = useI18n();
-  const state = useApi((signal) => client.get("/api/v1/backups/{backupId}", { path: { backupId: id }, signal }), [client, id]);
+function BackupDetail({ backup, data }: { backup: Backup; data: BackupsData }) {
+  const { access } = useAppContext();
+  const { t, locale } = useI18n();
+  const copy = backupMessages[locale];
+  const scope = backupScope(backup, data.policies.items);
+  const policy = policyName(data.policies.items, backup.spec.policyRef);
+  const running = backup.status.phase === "Running";
   return (
-    <AsyncContent state={state}>
-      {(backup) => {
-        const scope: Scope = backupsOfScope([backup], data.policies.items, "cp").length > 0 ? "cp" : "app";
-        const policy = policyName(data.policies.items, backup.spec.policyRef);
-        return (
+    <>
+      <Section
+        icon={HardDrive}
+        title={<UntrustedText text={t("backups.detailTitle", { name: backup.metadata.name })} source="backup" />}
+        aside={
           <>
-            <Section
-              icon={HardDrive}
-              title={<UntrustedText text={t("backups.detailTitle", { name: backup.metadata.name })} source="backup" />}
-              aside={
-                <>
-                  <PhaseBadge phase={backup.status.phase} />
-                  <TextLink to={{ name: "backups" }} className="text-sm">
-                    {t("backups.detailClose")}
-                  </TextLink>
-                </>
-              }
-            >
-              <Facts
-                items={[
-                  [t("backups.factScope"), t(scope === "cp" ? "backups.scopeCp" : "backups.scopeApp")],
-                  [
-                    t("backups.factPolicy"),
-                    policy !== undefined ? <UntrustedText text={policy} source="backup-policy" /> : <Ident value={backup.spec.policyRef} />,
-                  ],
-                  [t("backups.factTarget"), <Ident value={backup.spec.targetRef} />],
-                  [t("backups.factCreated"), <Time value={backup.metadata.createdAt} mode="both" />],
-                  [t("backups.colCompleted"), <Time value={backup.status.completedAt} mode="both" />],
-                  [t("backups.colVerified"), backup.status.verifiedAt ? <Time value={backup.status.verifiedAt} mode="both" /> : <span className="text-muted-foreground">{t("backups.notVerifiedYet")}</span>],
-                  [t("backups.factDigest"), <Ident value={backup.status.artifactDigest} className="max-w-[40ch]" />],
-                ]}
-              />
-              {backup.status.phase === "Succeeded" || backup.status.phase === "VerifyFailed" ? (
-                <NextStep command={backupCli.verify(backup.metadata.uid)}>{t("backups.nextVerifyBackup")}</NextStep>
-              ) : null}
-            </Section>
-            <ConditionsSection
-              conditions={backup.status.conditions}
-              title={t("backups.conditionsTitle")}
-              none={t("backups.conditionsNone")}
-            />
+            <BackupPhase backup={backup} />
+            <TextLink to={{ name: "backups" }} className="text-sm">
+              {t("backups.detailClose")}
+            </TextLink>
           </>
-        );
-      }}
-    </AsyncContent>
+        }
+      >
+        <Facts
+          items={[
+            [t("backups.factScope"), scope ? t(scope === "cp" ? "backups.scopeCp" : "backups.scopeApp") : t("app.notObserved")],
+            [
+              t("backups.factPolicy"),
+              policy !== undefined ? <UntrustedText text={policy} source="backup-policy" /> : <Ident value={backup.spec.policyRef} />,
+            ],
+            [t("backups.factTarget"), <Ident value={backup.spec.targetRef} />],
+            [t("backups.factCreated"), <Time value={backup.metadata.createdAt} mode="both" />],
+            [t("backups.colCompleted"), <Time value={running ? undefined : backup.status.completedAt} mode="both" />],
+            [t("backups.colVerified"), <VerificationTime backup={backup} detail />],
+            [t("backups.factDigest"), <Ident value={backup.status.artifactDigest} className="max-w-[40ch]" />],
+          ]}
+        />
+        {running ? <PartialNote>{copy.incomplete}</PartialNote> : null}
+        {canVerify(backup) && !recoveryInProgress(access) ? (
+          !isCurrentlyVerified(backup) ? (
+            <NextStep command={backupCli.verify(backup.metadata.uid)} example={verifyExample(backup)}>
+              {t("backups.nextVerifyBackup")}
+            </NextStep>
+          ) : null
+        ) : (
+          <NextStep command={backupCli.show(backup.metadata.uid)}>{copy.inspect}</NextStep>
+        )}
+      </Section>
+      <ConditionsSection
+        conditions={backup.status.conditions}
+        title={t("backups.conditionsTitle")}
+        none={t("backups.conditionsNone")}
+      />
+    </>
   );
+}
+
+function verifyExample(backup: Backup) {
+  return { file: "verify.json", body: JSON.stringify({ baseGeneration: backup.metadata.generation }) };
 }
 
 // ---------------------------------------------------------------------------
 // Restore: guidance and commands only
 
-function RestoreSection({ data, selected }: { data: BackupsData; selected: string | undefined }) {
-  const { t } = useI18n();
-  const source = restoreSource(data, selected);
-  const chosen = selected ? data.backups.items.find((b) => b.metadata.uid === selected) : undefined;
-  const chosenIsApp = chosen !== undefined && backupsOfScope([chosen], data.policies.items, "app").length > 0;
+interface RestoreSectionProps {
+  data: BackupsData;
+  selected: string | undefined;
+  chosen: Backup | undefined;
+}
+
+function RestoreSection({ data, selected, chosen }: RestoreSectionProps) {
+  const { t, locale } = useI18n();
+  const copy = backupMessages[locale];
+  const source = chosen && restoreSource(data, chosen.metadata.uid);
+  const scope = chosen && backupScope(chosen, data.policies.items);
+  const app = chosen && scope === "app" && canVerify(chosen) ? chosen : undefined;
   return (
     <Section icon={RotateCcw} title={t("backups.restoreTitle")} description={t("backups.restoreHint")}>
       <SectionNote>{t("backups.restoreWhy")}</SectionNote>
       <h3 className="text-sm font-semibold">{t("backups.restoreCpTitle")}</h3>
       {selected && !source ? (
-        <SectionNote className="text-warning">{t(chosenIsApp ? "backups.restoreCpNotSourceApp" : "backups.restoreCpNotSourceUnverified")}</SectionNote>
+        <SectionNote className="text-warning">
+          {!chosen ? copy.unavailable : !scope ? copy.unknown
+            : t(scope === "app" ? "backups.restoreCpNotSourceApp" : "backups.restoreCpNotSourceUnverified")}
+        </SectionNote>
       ) : null}
       <NextSteps label={t("backups.restoreCpTitle")}>
         <NextStep command={restoreCli.restore(source?.status.artifactDigest, true)}>{t("backups.restoreCpDrill")}</NextStep>
@@ -482,7 +690,11 @@ function RestoreSection({ data, selected }: { data: BackupsData; selected: strin
       <SectionNote className="text-xs">{t("backups.restoreCpDigestHint")}</SectionNote>
       <h3 className="text-sm font-semibold">{t("backups.restoreAppTitle")}</h3>
       <SectionNote>{t("backups.restoreAppBody")}</SectionNote>
-      <NextStep command={backupCli.verify(chosenIsApp ? selected : undefined)}>{t("backups.restoreAppVerify")}</NextStep>
+      {app && !isCurrentlyVerified(app) ? null : (
+        <NextStep command={backupCli.verify(app?.metadata.uid)} example={app ? verifyExample(app) : undefined}>
+          {t("backups.restoreAppVerify")}
+        </NextStep>
+      )}
     </Section>
   );
 }
