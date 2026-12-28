@@ -669,8 +669,14 @@ WHERE (org_id,operation_id,step_no)=($1,$2,$3)`, n.OrganizationID, work.ID(n.Ope
 		return settleStep(ctx, q, next.Key, sqlgen.OperationPhaseSucceeded, "")
 	}))
 	requireOK(t, apply(first, "Accepted"))
-	requireOK(t, gateway.InsertReceipt(ctx, n.OrganizationID, []byte("duplicate completion")))
+	duplicate := []byte("duplicate completion")
+	requireOK(t, gateway.InsertReceipt(ctx, n.OrganizationID, duplicate))
+	// Rejection audits use the inbox ID as their request ID. A timestamp
+	// window can include an earlier test's denial if the wall clock steps.
+	var inboxID string
 	processed, err := worker.WithReceipt(ctx, scopeA, func(ctx context.Context, tx ports.TenantTx, frame []byte) error {
+		requireOK(t, tx.(*tenantTx).raw.QueryRow(ctx, `SELECT id::text FROM receipt_inbox
+WHERE org_id=$1 AND frame=$2 AND processed_at IS NULL`, n.OrganizationID, duplicate).Scan(&inboxID))
 		return fixtureNodeReceipt(ctx, tx, next, "Completed", frame)
 	})
 	requireOK(t, err)
@@ -701,10 +707,10 @@ SELECT s.completed_at IS NOT NULL AND s.attempt=2 AND s.lease_holder IS NULL AND
     (SELECT count(*) FROM audit_events a WHERE (a.org_id,a.operation_id)=(s.org_id,s.operation_id) AND a.action='operation.result-confirmed'
         AND a.safe_fields->>'receipt_attempt'='1' AND a.safe_fields->>'settled_attempt'='2'),
     (SELECT count(*) FROM audit_events a WHERE a.org_id=s.org_id AND a.action='agent.receipt' AND a.result='denied'
-        AND a.occurred_at >= s.completed_at)
+        AND a.request_id=$4::uuid AND a.safe_fields->>'code'='E-AGENT-003')
 FROM operation_steps s JOIN operations o ON (o.org_id,o.id)=(s.org_id,s.operation_id)
 WHERE (s.org_id,s.operation_id,s.step_no)=($1,$2,$3)`,
-			n.OrganizationID, work.ID(n.OperationID), int32(first.Key.Step)).Scan(&settled, &completed, &receipts, &confirmations, &denials)
+			n.OrganizationID, work.ID(n.OperationID), int32(first.Key.Step), inboxID).Scan(&settled, &completed, &receipts, &confirmations, &denials)
 		if err == nil && (!settled || completed != 1 || receipts != 4 || confirmations != 1 || denials != 1) {
 			t.Fatalf("settled=%t completed=%d receipts=%d confirmations=%d denials=%d", settled, completed, receipts, confirmations, denials)
 		}
