@@ -125,6 +125,14 @@ func TestScaleDownRetriesOnlyOutstandingDrains(t *testing.T) {
 	start(t, &state, plan)
 	complete(t, &state)
 	first := step(t, &state, Drain, Succeeded)
+	reloaded := scaleDownPlan(initial, 2)
+	original := reloaded.Deployments[0].Targets
+	reloaded.Deployments[0].Targets = []Target{original[0], original[2]}
+	if err := state.Start(reloaded); !errors.Is(err, errcode.WORK001) {
+		t.Fatalf("accepted a renumbered removal: %v", err)
+	}
+	reloaded.Deployments[0].Targets[1].RemovalGap = 1
+	start(t, &state, reloaded)
 	last := step(t, &state, Drain, Failed)
 	if state.Run.Status != PartiallyApplied {
 		t.Fatalf("expected a partial scale-down, got %v", state.Run.Status)

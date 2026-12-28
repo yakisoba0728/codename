@@ -26,17 +26,18 @@ func prepareLiveScale(ctx context.Context, tx *tenantTx, evaluation *PlanEvaluat
 		return unknownOperation(err)
 	}
 	if placement.Runtime == "docker" && replicas == input.Replicas && replicas > 0 {
-		slots, err := tx.queries.ReadAssignmentReservations(ctx, sqlgen.ReadAssignmentReservationsParams{
-			OrgID: tx.org(), PlacementID: placement.ID,
-		})
+		// Active slots are positive and unique per placement. An equal count
+		// is a retry only when every kept slot is present and extras remain.
+		var active, kept, highest int32
+		err := tx.raw.QueryRow(ctx, `
+SELECT count(*), count(*) FILTER (WHERE slot <= $3), coalesce(max(slot),0)
+FROM assignments WHERE (org_id,placement_id)=($1,$2) AND retired_at IS NULL`,
+			tx.org(), placement.ID, replicas).Scan(&active, &kept, &highest)
 		if err != nil {
 			return databaseError("could not check pending Docker removals", err)
 		}
-		// Only outstanding removals can turn a same-count request into a
-		// change. Show the actual remaining count in the reviewed diff.
-		if len(slots) > int(replicas) && len(slots) <= maxInitialDockerReplicas && validScaleSlots(slots, replicas) {
-			replicas = int32(len(slots))
-			fence.Replicas = replicas
+		if active > replicas && kept == replicas && highest <= maxInitialDockerReplicas {
+			replicas, fence.Replicas = active, active
 		}
 	}
 	if err := validateLiveScale(placement, replicas, input.Replicas); err != nil {

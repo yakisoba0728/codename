@@ -324,7 +324,7 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID,
 			return nil, errcode.PLAN003
 		}
 		result[i] = releases.Target{ResourceID: slot.ID.Bytes, HostID: slot.ServerID.Bytes,
-			RemovalGap: work.StepNumber(slot.Slot - previous - 1),
+			RemovalGap: work.StepNumber(unsignedStepNumber(slot.Slot - previous - 1)),
 			Exclusive:  p.Availability != "replicated", Removed: i >= int(p.DesiredReplicas),
 			Ref: work.TargetRef{Kind: kind, TargetID: slot.TargetID.Bytes, AgentID: agent}}
 		previous = slot.Slot
