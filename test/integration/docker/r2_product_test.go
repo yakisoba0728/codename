@@ -582,17 +582,23 @@ func (f *r2Fixture) startAgentWithReturn(socket string, expiredReturn bool) func
 
 func (f *r2Fixture) startR2Agent(rt r2Config, expiredReturn bool) func() {
 	f.t.Helper()
+	return f.startWorkloadAgent(rt, "", expiredReturn)
+}
+
+func (f *r2Fixture) startWorkloadAgent(rt r2Config, directory string, expiredReturn bool) func() {
+	f.t.Helper()
+	root := filepath.Join(f.root, directory)
 	public := ed25519.NewKeyFromSeed(f.signSeed[:]).Public().(ed25519.PublicKey)
-	session := r2Config{"InstallationID": r2Installation, "OrganizationID": r2Org, "AgentID": r2Agent, "TargetID": r2Target,
-		"Certificate": filepath.Join(f.root, "node.pem"), "Identity": filepath.Join(f.root, "node.key"), "CA": filepath.Join(f.root, "ca.pem"),
-		"CAFingerprint": f.caDigest.String(), "Journal": filepath.Join(f.root, "journal.db"), "EnrollmentGeneration": 2,
+	session := r2Config{"InstallationID": r2Installation, "OrganizationID": r2Org, "AgentID": rt["agentId"], "TargetID": rt["targetId"],
+		"Certificate": filepath.Join(root, "node.pem"), "Identity": filepath.Join(root, "node.key"), "CA": filepath.Join(f.root, "ca.pem"),
+		"CAFingerprint": f.caDigest.String(), "Journal": filepath.Join(root, "journal.db"), "EnrollmentGeneration": 2,
 		"TrustGeneration": 1, "SigningKeyID": "work-test", "SigningPublicKey": hex.EncodeToString(public)}
 	if expiredReturn {
 		session["EnrollmentAddress"] = "https://" + f.enrollment
-		session["ReturnDirectory"] = filepath.Join(f.root, "return")
+		session["ReturnDirectory"] = filepath.Join(root, "return")
 	}
-	f.write("session.json", must(json.Marshal(session)), 0o600)
-	return f.runAgent(filepath.Join(f.root, "session.json"), rt, filepath.Join(f.root, "agent.log"))
+	f.write(filepath.Join(directory, "session.json"), must(json.Marshal(session)), 0o600)
+	return f.runAgent(filepath.Join(root, "session.json"), rt, filepath.Join(root, "agent.log"))
 }
 
 // runAgent starts the shipped agent with the supplied runtime and session configurations.

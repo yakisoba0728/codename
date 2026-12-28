@@ -446,7 +446,9 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	if input.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {
 		return input, err
 	}
-	if err = finishDockerStepSecrets(ctx, tx, key, rows, &input); err != nil || input.Stage != StagePrepare || input.PullDelivery || input.Reclaim {
+	// Verify and Shift reconstruct the signed Prepare digest when matching
+	// readiness reports. They need the same pinned mounts and availability.
+	if err = finishDockerStepSecrets(ctx, tx, key, rows, &input); err != nil || input.Stage == StageDrain || input.PullDelivery || input.Reclaim {
 		return input, err
 	}
 	input.Volumes, err = readDockerVolumes(ctx, tx, key.OrganizationID, input.Environment, input.Service, input.Target)

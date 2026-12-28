@@ -58,10 +58,8 @@ type r4Edge struct {
 	ca               *x509.CertPool
 }
 
-func (f *r2Fixture) startR4Edge(lab testkit.DinDNode, configured bool) r4Edge {
+func (f *r2Fixture) r4Uplink(host *client.Client, lab testkit.DinDNode) (string, string) {
 	f.t.Helper()
-	host := must(client.New(client.FromEnv))
-	f.t.Cleanup(func() { check(f.t, host.Close()) })
 	network := lab.Name + "-net"
 	settings := must(host.ContainerInspect(f.ctx, lab.Name, client.ContainerInspectOptions{})).Container.NetworkSettings
 	address := settings.Networks[network].IPAddress
@@ -69,7 +67,18 @@ func (f *r2Fixture) startR4Edge(lab testkit.DinDNode, configured bool) r4Edge {
 	if !address.IsValid() || !peer.IsValid() {
 		f.t.Fatal("the fixture workload network needs a host gateway")
 	}
+	return address.String(), peer.String()
+}
 
+func (f *r2Fixture) startR4Edge(lab testkit.DinDNode, configured bool, additional ...string) r4Edge {
+	f.t.Helper()
+	host := must(client.New(client.FromEnv))
+	f.t.Cleanup(func() { check(f.t, host.Close()) })
+	address, peer := f.r4Uplink(host, lab)
+	var peers []r2Config
+	for _, ip := range append([]string{address}, additional...) {
+		peers = append(peers, r2Config{"address": ip, "first": 32768, "last": 65535})
+	}
 	root := filepath.Join(f.root, "r4-edge")
 	check(f.t, os.MkdirAll(filepath.Join(root, "dynamic"), 0o755))
 	ca, _ := pem.Decode([]byte(f.source(filepath.Join(f.root, "ca.pem"))))
@@ -90,13 +99,13 @@ func (f *r2Fixture) startR4Edge(lab testkit.DinDNode, configured bool) r4Edge {
 	tunnelAPI, tunnelListener := f.startR4Traefik(host, tunnelRoot, "tunnel")
 
 	issuer := must(pki.New(ca.Bytes, rootKey))
-	public := f.issueR4EdgeSession(address.String(), issuer, ca.Bytes)
+	public := f.issueR4EdgeSession(address, issuer, ca.Bytes)
 	workKey := ed25519.NewKeyFromSeed(f.signSeed[:]).Public().(ed25519.PublicKey)
 	config := r2Config{"role": "edge", "runtime": "docker", "installationId": r2Installation, "targetId": r4EdgeTarget, "agentId": r4EdgeAgent,
 		"journalPath": root + "/agent.db", "edge": r2Config{
 			"directory": root, "listener": listener, "traefikApi": api, "entryPoint": "websecure", "acmeResolver": "fixture",
 			"tunnel":              r2Config{"directory": tunnelRoot, "listener": tunnelListener, "traefikApi": tunnelAPI, "entryPoint": "tunnel"},
-			"probeTimeoutSeconds": 8, "peerRanges": []r2Config{{"address": address.String(), "first": 32768, "last": 65535}},
+			"probeTimeoutSeconds": 8, "peerRanges": peers,
 		}}
 	env := []string{"CODENAME_AGENT_EDGE_SESSION_FILE=" + root + "/session.json"}
 	if configured {
@@ -120,7 +129,7 @@ func (f *r2Fixture) startR4Edge(lab testkit.DinDNode, configured bool) r4Edge {
 		check(f.t, err)
 		leaf := must(x509.ParseCertificates(cert.ChainDER))[0]
 		f.sql("UPDATE agents SET revoked_at=now() WHERE id=$1", r4EdgeAgent)
-		f.seedR4EdgeIdentity(agent, public, leaf, cert.ChainDER)
+		f.seedR4Identity(agent, r4EdgeTarget, "edge", public, leaf, cert.ChainDER)
 		f.write("r4-edge/replacement.pem", append(r2PEM("CERTIFICATE", leaf.Raw), r2PEM("CERTIFICATE", ca.Bytes)...), 0o600)
 		f.write("r4-edge/replacement.key", r2PEM("PRIVATE KEY", must(x509.MarshalPKCS8PrivateKey(private))), 0o600)
 		key := sha256.Sum256(public)
@@ -136,7 +145,7 @@ func (f *r2Fixture) startR4Edge(lab testkit.DinDNode, configured bool) r4Edge {
 	roots.AddCert(rootCert)
 	return r4Edge{replace: replace, disconnect: func() { stop() }, reconnect: func() {
 		stop = f.runR4Edge(config, env, root, "reconnected.log")
-	}, workload: address.String(), peer: peer.String(), listener: netip.MustParseAddrPort(listener),
+	}, workload: address, peer: peer, listener: netip.MustParseAddrPort(listener),
 		tunnel: netip.MustParseAddrPort(tunnelListener), key: public, ca: roots}
 }
 
@@ -229,16 +238,16 @@ func (f *r2Fixture) seedR4Edge(address string, public ed25519.PublicKey, leaf *x
 	f.sql("UPDATE servers SET private_address=$2 WHERE id=(SELECT server_id FROM targets WHERE id=$1)", r2Target, address)
 	f.sql("INSERT INTO servers (org_id,id,name,roles,network_provider) VALUES ($1,$2,'r4-edge','{edge}','byo')", r2Org, r4EdgeServer)
 	f.sql("INSERT INTO targets (org_id,id,runtime,server_id) VALUES ($1,$2,'docker',$3)", r2Org, r4EdgeTarget, r4EdgeServer)
-	f.seedR4EdgeIdentity(r4EdgeAgent, public, leaf, chain)
+	f.seedR4Identity(r4EdgeAgent, r4EdgeTarget, "edge", public, leaf, chain)
 	f.sql("UPDATE placement_groups SET edge_server_id=$1 WHERE name='group-a'", r4EdgeServer)
 	f.sql(`INSERT INTO placement_group_targets(org_id,group_id,target_id,runtime)
 SELECT org_id,id,$1,'docker' FROM placement_groups WHERE name='group-a'`, r4EdgeTarget)
 }
 
-func (f *r2Fixture) seedR4EdgeIdentity(agent string, public ed25519.PublicKey, leaf *x509.Certificate, chain []byte) {
+func (f *r2Fixture) seedR4Identity(agent, target, role string, public ed25519.PublicKey, leaf *x509.Certificate, chain []byte) {
 	f.t.Helper()
 	f.sql(`INSERT INTO agents (org_id,id,target_id,approved_roles,public_key_fingerprint,delivery_public_key,enrollment_generation,trust_generation,approved_at)
-VALUES ($1,$2,$3,'{edge}',sha256($4),$4,2,1,now())`, r2Org, agent, r4EdgeTarget, []byte(public))
+VALUES ($1,$2,$3,ARRAY[$5::agent_role],sha256($4),$4,2,1,now())`, r2Org, agent, target, []byte(public), role)
 	f.sql("INSERT INTO agent_certificates (org_id,agent_id,serial,trust_generation,enrollment_generation,certificate_chain_der,issued_at,expires_at) VALUES ($1,$2,$3,1,2,$4,$5,$6)",
 		r2Org, agent, leaf.SerialNumber.Bytes(), chain, leaf.NotBefore, leaf.NotAfter)
 	f.sql("INSERT INTO agent_sealing_keys (org_id,agent_id,enrollment_generation,key_id,public_key) VALUES ($1,$2,2,sha256($3),$3)",
@@ -311,6 +320,11 @@ func (f *r2Fixture) assertR4Shifts(edge r4Edge, operation string, generation uin
 
 func (f *r2Fixture) assertR4Shift(edge r4Edge, operation, routeID, host string, step int, generation uint64) {
 	f.t.Helper()
+	f.assertR4ShiftSize(edge, operation, routeID, host, step, generation, 1)
+}
+
+func (f *r2Fixture) assertR4ShiftSize(edge r4Edge, operation, routeID, host string, step int, generation uint64, replicas int) {
+	f.t.Helper()
 	var signed, signature, input []byte
 	f.query(`SELECT r.report_signing_bytes
 FROM work_receipts r JOIN step_signing_intents i USING (org_id,operation_id,step_no,sequence_no)
@@ -321,7 +335,8 @@ WHERE r.operation_id=$1 AND r.step_no=$2 AND r.phase='Completed'`, &input, opera
 	receipt := must(agentwire.DecodeCommittedReceipt(signed, signature))
 	route := must(agentwire.DecodeEnvelopeInput(input)).GetApplyRoute()
 	if !ed25519.Verify(edge.key, signed, signature) || receipt.ObservedGeneration != generation || receipt.AgentId != r4EdgeAgent || receipt.Step != uint32(step) ||
-		route.GetRouteId() != routeID || len(route.GetBackends()) != 1 || route.Backends[0].GetPrivateAddress() != edge.workload {
+		route.GetRouteId() != routeID || len(route.GetBackends()) != replicas ||
+		!slices.ContainsFunc(route.GetBackends(), func(b *agentv1.BackendEndpoint) bool { return b.GetPrivateAddress() == edge.workload }) {
 		f.t.Fatalf("incorrect edge confirmation: generation=%d agent=%s route=%v", receipt.ObservedGeneration, receipt.AgentId, route)
 	}
 	var observed uint64
@@ -428,6 +443,11 @@ func (f *r2Fixture) assertR4RouteObservation(edge r4Edge, operation, route strin
 
 func (f *r2Fixture) assertR4RouteTransitionBinding(edge r4Edge, operation, revision, placement string) {
 	f.t.Helper()
+	f.assertR4BoundBackends(edge, operation, revision, placement, 2, []string{r2Target})
+}
+
+func (f *r2Fixture) assertR4BoundBackends(edge r4Edge, operation, revision, placement string, step int, targets []string) {
+	f.t.Helper()
 	var input, signed, signature []byte
 	check(f.t, f.admin.QueryRow(f.ctx, `
 SELECT i.canonical_input,o.report_signing_bytes,o.report_signature
@@ -435,25 +455,28 @@ FROM codename.step_signing_intents i
 JOIN codename.signed_envelopes s USING (org_id,operation_id,step_no,sequence_no)
 JOIN codename.resource_observations o ON (o.org_id,o.target_id,o.agent_id)=(i.org_id,i.target_id,i.agent_id)
  AND o.observation->>'resource_id'=i.resource_id::text
-WHERE i.operation_id=$1 AND i.resource_id=$2 AND i.authorized_action='ApplyRoute'`, operation, r4EdgeRoute).
+WHERE i.operation_id=$1 AND i.resource_id=$2 AND i.authorized_action='ApplyRoute' AND i.step_no=$3`, operation, r4EdgeRoute, step).
 		Scan(&input, &signed, &signature))
 	action := new(agentwire.WorkInput)
 	check(f.t, agentwire.Decode(input, action))
 	endpoints := action.GetApplyRoute().GetBackends()
-	if len(endpoints) != 1 || endpoints[0].GetRevisionId() != revision || endpoints[0].GetPlacementId() != placement ||
-		endpoints[0].GetWorkloadTargetId() != r2Target {
-		f.t.Fatal("the signed edge work does not bind the approved workload")
-	}
 	if !ed25519.Verify(edge.key, signed, signature) {
 		f.t.Fatal("the edge observation is missing a valid node signature")
 	}
 	observation := must(agentwire.DecodeCommittedObservation(signed, signature))
 	bound := observation.GetResources()[0].GetRouteTransitionEvidence()
 	backends := bound.GetBackends()
-	if len(backends) != 1 || backends[0].GetBackendId() != endpoints[0].GetUid() ||
-		backends[0].GetPrivateAddress() != endpoints[0].GetPrivateAddress() || backends[0].GetPort() != endpoints[0].GetPort() ||
-		backends[0].GetRevisionId() != revision || backends[0].GetPlacementId() != placement || backends[0].GetWorkloadTargetId() != r2Target {
-		f.t.Fatal("the edge report does not match the bound backend loaded by Traefik")
+	if len(endpoints) != len(targets) || len(backends) != len(targets) {
+		f.t.Fatalf("expected %d backends, signed %d observed %d", len(targets), len(endpoints), len(backends))
+	}
+	for _, target := range targets {
+		i := slices.IndexFunc(endpoints, func(b *agentv1.BackendEndpoint) bool { return b.GetWorkloadTargetId() == target })
+		j := slices.IndexFunc(backends, func(b *agentv1.RouteTransitionBackend) bool { return b.GetWorkloadTargetId() == target })
+		if i < 0 || j < 0 || endpoints[i].GetRevisionId() != revision || endpoints[i].GetPlacementId() != placement ||
+			backends[j].GetBackendId() != endpoints[i].GetUid() || backends[j].GetPrivateAddress() != endpoints[i].GetPrivateAddress() ||
+			backends[j].GetPort() != endpoints[i].GetPort() || backends[j].GetRevisionId() != revision || backends[j].GetPlacementId() != placement {
+			f.t.Fatalf("the signed route and Traefik observation must both bind target %s", target)
+		}
 	}
 }
 

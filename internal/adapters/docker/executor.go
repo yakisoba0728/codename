@@ -207,7 +207,7 @@ func (e *Executor) applyWork(ctx context.Context, envelope runtime.VerifiedEnvel
 		return receipt(input.Resource, err)
 	}
 	defer func() { _ = root.Close(); _ = lock.Close() }()
-	if err := e.apply(ctx, root, input, credential, values); err != nil {
+	if err := e.apply(ctx, root, key, input, credential, values); err != nil {
 		return receipt(input.Resource, err)
 	}
 	if e.appliedReader == nil {
@@ -216,7 +216,7 @@ func (e *Executor) applyWork(ctx context.Context, envelope runtime.VerifiedEnvel
 	return receipt(input.Resource, nil)
 }
 
-func (e *Executor) apply(ctx context.Context, root *os.Root, input runtime.ResolvedPlacement, credential secretvalue.Value,
+func (e *Executor) apply(ctx context.Context, root *os.Root, key work.WorkKey, input runtime.ResolvedPlacement, credential secretvalue.Value,
 	values []runtime.DockerSecretValue) error {
 	caps, err := e.Capabilities(ctx, e.target)
 	if err != nil {
@@ -232,15 +232,15 @@ func (e *Executor) apply(ctx context.Context, root *os.Root, input runtime.Resol
 	if err = checkReplicas(owned, input); err != nil {
 		return err
 	}
-	if err := e.recordFence(root, input); err != nil {
+	applied, err := e.applied(ctx, root, input.Resource.ID)
+	if err != nil {
+		return err
+	}
+	if err := e.recordWorkFence(root, input, key, applied); err != nil {
 		return err
 	}
 	switch input.Docker.Operation {
 	case runtime.DockerEnsure:
-		applied, err := e.applied(ctx, root, input.Resource.ID)
-		if err != nil {
-			return err
-		}
 		return e.ensureRevision(ctx, input, applied, credential, values)
 	case runtime.DockerRetire:
 		return e.retire(ctx, input)

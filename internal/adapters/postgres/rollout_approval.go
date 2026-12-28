@@ -274,6 +274,19 @@ func (db *tenantTx) approvedRolloutPlacements(ctx context.Context, org, app, rel
 			return nil, err
 		}
 		deployments[i] = releases.Deployment{PlacementID: p.ID.Bytes, Revision: revision, Targets: targets}
+		if scale && p.GRuntime == "docker" {
+			// New slots have no TargetState yet. Read their ordinal from the
+			// same immutable approval as the worker and signer.
+			var ordinal int64
+			err := db.raw.QueryRow(ctx, `
+SELECT CASE WHEN min(restart_ordinal)=max(restart_ordinal) THEN min(restart_ordinal) ELSE 0 END
+FROM approved_docker_placement_members WHERE (org_id,operation_id,placement_id)=($1,$2,$3)`,
+				org, release, p.ID).Scan(&ordinal)
+			if err != nil {
+				return nil, databaseError("could not read the approved Docker scale ordinal", err)
+			}
+			deployments[i].RestartOrdinal = unsignedCounter(ordinal)
+		}
 	}
 	return deployments, nil
 }

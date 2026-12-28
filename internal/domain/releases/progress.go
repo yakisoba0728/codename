@@ -37,6 +37,10 @@ func (s *State) Next(operation work.ID) (Command, bool, error) {
 		ordinal = r.RestartOrdinals[deployment.PlacementID]
 	} else if previous == deployment.Revision {
 		ordinal = previousOrdinal
+	} else if previous == (Revision{}) && target.Ref.Kind == work.RuntimeDocker {
+		// On scale-up a new slot joins the instance approved for the
+		// placement. Existing slots always keep their own applied ordinal.
+		ordinal = deployment.RestartOrdinal
 	}
 	ref := work.ResourceRef{ID: target.ResourceID, Generation: r.Plan.Generation, Fence: r.Plan.Fence}
 	command := Command{

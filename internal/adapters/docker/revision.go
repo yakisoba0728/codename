@@ -18,7 +18,12 @@ import (
 
 func (e *Executor) ensureRevision(ctx context.Context, input runtime.ResolvedPlacement, applied runtime.AppliedResource,
 	credential secretvalue.Value, values []runtime.DockerSecretValue) error {
-	if input.RestartOrdinal != 0 && applied.RevisionID != input.RevisionID {
+	// A new replicated slot can join a placement after it was restarted.
+	// A replacement of a live or exclusive instance still needs its own
+	// applied revision, and the resource fence checks retired instances.
+	newSlot := applied.RevisionID == (runtime.ID{}) && input.Docker.Slot > 1 &&
+		input.Docker.PlacementID != (runtime.ID{}) && !input.Docker.StopBeforeStart()
+	if input.RestartOrdinal != 0 && applied.RevisionID != input.RevisionID && !newSlot {
 		return conflict()
 	}
 	if applied.RevisionID == input.RevisionID && input.RestartOrdinal < applied.RestartOrdinal {

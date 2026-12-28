@@ -149,6 +149,13 @@ func startR4DockerFixture(t *testing.T, configuredEdge, directRoute bool) (*r2Fi
 func startR4DockerImages(t *testing.T, configuredEdge, directRoute bool, extra ...*container.Config) (*r2Fixture, r4Edge,
 	*client.Client, work.Digest, work.Digest, []work.Digest) {
 	t.Helper()
+	f, edge, nodes, first, second, images := startR4DockerCluster(t, configuredEdge, directRoute, 1, extra...)
+	return f, edge, nodes[0].engine, first, second, images
+}
+
+func startR4DockerCluster(t *testing.T, configuredEdge, directRoute bool, workloads int, extra ...*container.Config) (*r2Fixture, r4Edge,
+	[3]node, work.Digest, work.Digest, []work.Digest) {
+	t.Helper()
 	if os.Getenv("CODENAME_TEST_R4_WORKER") != "1" || os.Getenv("CODENAME_TEST_POSTGRES") != "1" {
 		t.Skip("CODENAME_TEST_R4_WORKER=1 CODENAME_TEST_POSTGRES=1")
 	}
@@ -167,7 +174,9 @@ func startR4DockerImages(t *testing.T, configuredEdge, directRoute bool, extra .
 	}
 	first := loadFixture(t, ctx, nodes, labs[0].ImageID, health(time.Second))
 	// The fixture tag moves to the second image, so the first keeps a name of its own.
-	must(nodes[0].engine.ImageTag(ctx, client.ImageTagOptions{Source: fixtureRepo + "@sha256:" + first.String(), Target: fixtureRepo + ":first"}))
+	for _, n := range nodes[:workloads] {
+		must(n.engine.ImageTag(ctx, client.ImageTagOptions{Source: fixtureRepo + "@sha256:" + first.String(), Target: fixtureRepo + ":first"}))
+	}
 	second := loadFixture(t, ctx, nodes, labs[0].ImageID, health(2*time.Second))
 	for _, image := range []work.Digest{first, second} {
 		must(nodes[0].engine.ImageInspect(ctx, fixtureRepo+"@sha256:"+image.String()))
@@ -186,7 +195,17 @@ func startR4DockerImages(t *testing.T, configuredEdge, directRoute bool, extra .
 	f.sql("UPDATE environments SET protected=false WHERE id='00000000-0000-4000-8000-0000000000a3'")
 	f.removeSeedR4Slot()
 	f.startRolesWithWorker(r2Config{"ReleaseRollouts": true}, nil)
-	edge := f.startR4Edge(labs[0], configuredEdge)
+	var peers []string
+	if workloads > 1 {
+		host := must(client.New(client.FromEnv))
+		defer host.Close()
+		for i := 1; i < workloads; i++ {
+			address, peer := f.r4Uplink(host, labs[i])
+			peers = append(peers, address)
+			f.startScaleNode(i, nodes[i].engine, address, peer, first)
+		}
+	}
+	edge := f.startR4Edge(labs[0], configuredEdge, peers...)
 	workload := r2Config{
 		"role": "workload", "runtime": "docker", "installationId": r2Installation, "targetId": r2Target, "agentId": r2Agent,
 		"dockerSocket": strings.TrimPrefix(nodes[0].engine.DaemonHost(), "unix://"),
@@ -205,15 +224,14 @@ AND active_session_id::text<>$2 AND docker_workload_lease_until>statement_timest
 			return connected
 		})
 	}
-	engine := nodes[0].engine
-	f.wait("the rollout target has a Docker workload lease", func() bool {
-		var leased bool
-		f.query(`SELECT coalesce((SELECT docker_workload_lease_until>statement_timestamp()
-FROM agent_progress_checkpoints WHERE agent_id=$1),false)`, &leased, r2Agent)
-		return leased
+	f.wait("all rollout targets have Docker workload leases", func() bool {
+		var leased int
+		f.query(`SELECT count(*) FROM agent_progress_checkpoints c JOIN agents a ON (a.org_id,a.id)=(c.org_id,c.agent_id)
+WHERE 'workload'=ANY(a.approved_roles) AND c.docker_workload_capable AND c.docker_workload_lease_until>statement_timestamp()`, &leased)
+		return leased == workloads
 	})
 
-	return f, edge, engine, first, second, images
+	return f, edge, nodes, first, second, images
 }
 
 func TestR4ProductDockerDisconnectedTunnelShift(t *testing.T) {

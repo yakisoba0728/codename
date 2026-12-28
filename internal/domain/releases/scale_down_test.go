@@ -87,6 +87,43 @@ func TestScaleDownFailedDrainKeepsTheRemovedSlot(t *testing.T) {
 	}
 }
 
+func TestScaleUpJoinsTheApprovedRestartedInstance(t *testing.T) {
+	state, initial := servingDockerState(t, revision(1))
+	start(t, &state, scaleDownPlan(initial, 2))
+	complete(t, &state)
+	step(t, &state, Drain, Succeeded)
+	step(t, &state, Drain, Succeeded)
+
+	restart := clonePlan(initial)
+	restart.Deployments[0].Targets = restart.Deployments[0].Targets[:1]
+	restart.Restart, restart.Deployments[0].RestartOrdinal = true, 7
+	restart.OperationID, restart.Generation, restart.Fence = work.ID{3}, 3, 3
+	start(t, &state, restart)
+	complete(t, &state)
+	// A later issued ordinal never went live. Scale must use the applied
+	// ordinal on the surviving copy and the newly reserved slots alike.
+	restart.OperationID, restart.Generation, restart.Fence = work.ID{4}, 4, 4
+	restart.Deployments[0].RestartOrdinal = 8
+	start(t, &state, restart)
+	step(t, &state, Prepare, Failed)
+	grow := clonePlan(initial)
+	grow.OperationID, grow.Generation, grow.Fence = work.ID{5}, 5, 5
+	grow.Deployments[0].RestartOrdinal = 7
+	start(t, &state, grow)
+	for slot := range 3 {
+		start(t, &state, grow)
+		for _, phase := range []Phase{Prepare, Verify, Shift, Drain} {
+			cmd := step(t, &state, phase, Succeeded)
+			if cmd.Restart || cmd.Ordinal != 7 || (slot == 0) != (cmd.Previous == revision(1)) {
+				t.Fatalf("slot %d did not converge on the applied instance: %+v", slot+1, cmd)
+			}
+		}
+	}
+	if state.Run.Status != Successful || len(state.Placements[work.ID{10}].Targets) != 3 {
+		t.Fatal("restarted placement did not grow to three copies")
+	}
+}
+
 func TestScaleDownRejectsUnsafeShapes(t *testing.T) {
 	state, initial := servingDockerState(t, revision(1))
 

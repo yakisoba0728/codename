@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +12,10 @@ import (
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 )
+
+func (e *Executor) recordFence(root *os.Root, input runtime.ResolvedPlacement) error {
+	return e.recordWorkFence(root, input, work.WorkKey{}, runtime.AppliedResource{})
+}
 
 func TestFenceSurvivesRetirement(t *testing.T) {
 	in := testPlacement()
@@ -65,10 +70,15 @@ func commitStandaloneInstance(t *testing.T, e *Executor, in runtime.ResolvedPlac
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close(); _ = lock.Close() }()
-	if err := e.recordFence(root, in); err != nil {
+	env := operationEnvelope(t, in, operation)
+	current, err := e.applied(t.Context(), root, in.Resource.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.recordApplied(root, in, operationEnvelope(t, in, operation)); err != nil {
+	if err := e.recordWorkFence(root, in, env.Key(), current); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.recordApplied(root, in, env); err != nil {
 		t.Fatal(err)
 	}
 	state, err := e.readFence(root, in.Resource.ID)
@@ -76,6 +86,58 @@ func commitStandaloneInstance(t *testing.T, e *Executor, in runtime.ResolvedPlac
 		t.Fatal(err)
 	}
 	return state.Applied
+}
+
+func TestRemovedSlotStaysFencedUntilAnotherInstanceApplies(t *testing.T) {
+	for _, ordinal := range []uint64{0, 3} {
+		e := fakeExecutor(t)
+		in := testPlacement()
+		in.RestartOrdinal = ordinal
+		in.Docker.PlacementID, in.Docker.Slot = work.ID{10}, 2
+		commitStandaloneInstance(t, e, in, work.ID{1})
+		in.Resource.Generation++
+		in.Resource.Fence++
+		in.Docker.Operation = runtime.DockerRetire
+		for range 2 {
+			if got := commitStandaloneInstance(t, e, in, work.ID{2}); got.RevisionID != (work.ID{}) {
+				t.Fatalf("removed instance still serving: %+v", got)
+			}
+		}
+
+		in.Docker.Operation = runtime.DockerEnsure
+		// Reopen the on-disk fence as a restarted agent would. Even a failed
+		// attempt to start another revision cannot revive the removed one.
+		removed := in.RevisionID
+		for _, tc := range []struct {
+			revision work.ID
+			ordinal  uint64
+			want     error
+		}{
+			{removed, ordinal, errcode.AGENT003},
+			{work.ID{20}, 0, nil},
+			{removed, ordinal, errcode.AGENT003},
+			{removed, 0, errcode.AGENT003},
+			{removed, ordinal + 1, nil},
+		} {
+			in.RevisionID, in.RestartOrdinal = tc.revision, tc.ordinal
+			in.Resource.Generation++
+			in.Resource.Fence++
+			root, lock, err := e.lock(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = e.recordWorkFence(root, in, work.WorkKey{OperationID: work.ID{3}}, runtime.AppliedResource{})
+			_ = root.Close()
+			_ = lock.Close()
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("removed ordinal %d, request %+v: %v", ordinal, tc, err)
+			}
+		}
+		got := commitStandaloneInstance(t, e, in, work.ID{3})
+		if got.RevisionID != removed || got.RestartOrdinal != ordinal+1 {
+			t.Fatalf("failed to apply a fresh instance: %+v", got)
+		}
+	}
 }
 
 func TestStandaloneFenceRestoresOnlyItsOwnDiscardedCandidate(t *testing.T) {

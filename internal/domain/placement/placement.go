@@ -38,9 +38,12 @@ type Claim struct {
 }
 
 type Request struct {
-	PlacementID  work.ID
-	Runtime      work.RuntimeKind
-	Replicas     uint32
+	PlacementID work.ID
+	Runtime     work.RuntimeKind
+	Replicas    uint32
+	// ScaleUp keeps running copies in place. Only newly filled slots need
+	// capacity because there is no replacement to drain on the existing hosts.
+	ScaleUp      bool
 	ServerPin    work.ID
 	SingleWriter bool
 	Claims       []work.ID
@@ -86,7 +89,7 @@ func Resolve(request Request, snapshot Snapshot) (Plan, error) {
 	}
 	if request.PlacementID == (work.ID{}) || snapshot.Generation == 0 ||
 		request.Replicas == 0 || request.Replicas > 100 || len(request.Claims) > 16 ||
-		(exclusive && request.ServerPin == (work.ID{})) ||
+		(exclusive && request.ServerPin == (work.ID{})) || (request.ScaleUp && request.ServerPin != (work.ID{})) ||
 		(request.ServerPin != (work.ID{}) && request.Replicas != 1) {
 		return Plan{}, errcode.RUN002
 	}
@@ -149,12 +152,12 @@ func (p *Plan) keep(request Request, slot Slot, members map[work.ID]Candidate, o
 		slot.Allocated.CPUMillis += demand.CPUMillis
 		slot.Allocated.MemoryBytes += demand.MemoryBytes
 	}
-	if !eligible(member) || !member.canReserve(demand) {
+	if !eligible(member) || (!request.ScaleUp && !member.canReserve(demand)) {
 		return errcode.RUN002
 	}
 	occupied[slot.HostID] = true
 	p.Slots[slot.Number-1] = slot
-	if !exclusive || demand != (Capacity{}) {
+	if !request.ScaleUp && (!exclusive || demand != (Capacity{})) {
 		p.Reservations = append(p.Reservations, Reservation{Slot: slot, Capacity: demand, Temporary: !exclusive})
 	}
 	return nil

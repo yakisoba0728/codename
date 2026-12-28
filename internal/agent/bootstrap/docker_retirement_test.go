@@ -13,19 +13,28 @@ import (
 	"github.com/codename-dev/codename/internal/workcodec"
 )
 
-func TestConfiguredDockerSessionBindsSignedRetirement(t *testing.T) {
+func dockerSessionKeys(t *testing.T) (sessionConfig, ed25519.PrivateKey) {
+	t.Helper()
 	public, signingKey, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := sessionConfig{
+	return sessionConfig{
 		InstallationID: work.ID{1}, OrganizationID: work.ID{2}, AgentID: work.ID{3}, TargetID: work.ID{4},
 		SigningKeyID: "cp", SigningPublicKey: hex.EncodeToString(public),
-	}
+	}, signingKey
+}
+
+func TestConfiguredDockerSessionBindsSignedRetirement(t *testing.T) {
+	config, signingKey := dockerSessionKeys(t)
 	session := config.session(nil, nil, nil, signingKey)
 	retirement := workcodec.DockerRetirementInput{
 		Application: work.ID{5}, Service: work.ID{6}, Revision: work.ID{7},
 		RestartOrdinal: 2, DrainTimeout: 5 * time.Second,
+	}
+	input, _, err := workcodec.PrepareDockerRetirement(retirement)
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, test := range []struct {
 		name      string
@@ -37,7 +46,7 @@ func TestConfiguredDockerSessionBindsSignedRetirement(t *testing.T) {
 		{name: "untrusted signature", resource: retirement.Service, badSigner: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			message := signedRetirementEnvelope(t, config, signingKey, retirement, test.resource, test.badSigner)
+			message := signedDockerEnvelope(t, config, signingKey, input, test.resource, 3, test.badSigner)
 			bound, err := session.Executor.(executor.Executor).Bind(t.Context(), message)
 			if test.badSigner || test.resource != retirement.Service {
 				if !errors.Is(err, workcodec.ErrWorkDenied) {
@@ -58,13 +67,9 @@ func TestConfiguredDockerSessionBindsSignedRetirement(t *testing.T) {
 	}
 }
 
-func signedRetirementEnvelope(t *testing.T, config sessionConfig, signingKey ed25519.PrivateKey,
-	retirement workcodec.DockerRetirementInput, resource work.ID, invalidSignature bool) *workcodec.SignedEnvelope {
+func signedDockerEnvelope(t *testing.T, config sessionConfig, signingKey ed25519.PrivateKey,
+	input workcodec.SignerInput, resource work.ID, step work.StepNumber, invalidSignature bool) *workcodec.SignedEnvelope {
 	t.Helper()
-	input, _, err := workcodec.PrepareDockerRetirement(retirement)
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now()
 	envelope, err := workcodec.PrepareSignerEnvelope(workcodec.SignerEnvelope{
 		InstallationID: config.InstallationID, OrganizationID: config.OrganizationID,
@@ -73,7 +78,7 @@ func signedRetirementEnvelope(t *testing.T, config sessionConfig, signingKey ed2
 		WorkAuthorization: workcodec.WorkAuthorization{
 			WorkAttempt: workcodec.WorkAttempt{
 				OperationID: work.ID{11}, AgentID: config.AgentID, TargetID: config.TargetID,
-				Step: 3, Sequence: 1, Attempt: 1, TrustGeneration: 1, EnrollmentGeneration: 1,
+				Step: step, Sequence: 1, Attempt: 1, TrustGeneration: 1, EnrollmentGeneration: 1,
 				ResourceGeneration: 2, ResourceFence: 3, LeaseFence: 1,
 			},
 			KeyID: config.SigningKeyID, PolicyGeneration: 1, InputDigest: input.Digest, ExpiresAt: now.Add(time.Minute),

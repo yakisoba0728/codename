@@ -47,6 +47,28 @@ func TestResolveReservesDeterministicSlotsAndSurge(t *testing.T) {
 	}
 }
 
+func TestScaleUpReservesOnlyNewSlots(t *testing.T) {
+	kept, next := candidate(1, 11), candidate(2, 21)
+	kept.Free = Capacity{}
+	demand := Capacity{100, 200}
+	slot := Slot{Number: 1, HostID: kept.Target.NodeID, Target: kept.Target.Ref, Allocated: demand}
+	snap := Snapshot{Generation: 2, Members: []Candidate{kept, next}, Assigned: []Slot{slot}}
+	req := Request{PlacementID: work.ID{3}, Runtime: work.RuntimeDocker, Replicas: 2, Demand: demand, ScaleUp: true}
+	plan, err := Resolve(req, snap)
+	if err != nil || len(plan.Slots) != 2 || plan.Slots[0] != slot || plan.Slots[1].Target != next.Target.Ref ||
+		!slices.Equal(plan.Reservations, []Reservation{{Slot: plan.Slots[1], Capacity: demand}}) {
+		t.Fatalf("증설 시 새 슬롯만 예약해야 함: %+v, %v", plan, err)
+	}
+	snap.Assigned = plan.Slots
+	if replay, err := Resolve(req, snap); err != nil || len(replay.Reservations) != 0 {
+		t.Fatalf("증설 재시도로 예약이 늘어남: %+v, %v", replay, err)
+	}
+	snap.Members[0].Eligible = false
+	if _, err := Resolve(req, snap); !errors.Is(err, errcode.RUN002) {
+		t.Fatalf("기존 호스트가 단절된 상태에서 증설: %v", err)
+	}
+}
+
 func TestResolvePinsSingleWriterAndNeverRehomesIt(t *testing.T) {
 	a, b := candidate(1, 11), candidate(2, 21)
 	claim := Claim{PlacementID: work.ID{3}, ID: work.ID{5}, HostID: a.Target.NodeID, TargetID: a.Target.Ref.TargetID}
