@@ -26,19 +26,78 @@ export COSIGN_YES=true
 verify_flags=(--certificate-identity "$identity" --certificate-oidc-issuer "$issuer")
 
 cd -- "$bundle"
+unexpected=$(find . ! -type d ! -type f -print -quit)
+[[ -z $unexpected ]] || fail "번들에 일반 파일이 아닌 항목이 있습니다. $unexpected"
 [[ $(<SOURCE_COMMIT) == "$source" && $(<CHANNEL) == "$channel" && $(<VERSION) == "$version" ]] ||
     fail '번들의 소스·채널·버전이 계획과 다릅니다.'
+for output in attestations CONNECTOR_IMAGE PACKAGE_OCI PACKAGE_BLOB_DIGEST SHA256SUMS SHA256SUMS.sigstore.json; do
+    [[ ! -e $output ]] || fail "서명 전 번들에 출시 결과물이 있습니다. $output"
+done
+
+bom_digest() {
+    local digest
+    digest=$(awk -F '\t' -v platform="$1" -v name="$2" '
+        $1 == platform && $2 == name { rows++; if (NF == 3) print $3 }
+        END { exit rows != 1 }' BOM.tsv) || fail "BOM에 대상 행이 하나여야 합니다. $1 $2"
+    [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] || fail "BOM의 digest가 올바르지 않습니다. $1 $2"
+    printf '%s\n' "$digest"
+}
+
+check_digest() {
+    [[ $2 =~ ^sha256:[a-f0-9]{64}$ && -f $1 && -s $1 ]] || fail "파일 또는 digest가 올바르지 않습니다. $1"
+    printf '%s  %s\n' "${2#sha256:}" "$1" | sha256sum --check --strict --quiet ||
+        fail "파일과 digest가 일치하지 않습니다. $1"
+}
+
+# Syft records the scanned file or platform manifest on the document's root package.
+check_spdx() {
+    jq -e --arg name "$1" --arg purpose "$2" --arg version "$3" --arg sha "${4#sha256:}" '
+        [.relationships[] | select(.spdxElementId == "SPDXRef-DOCUMENT" and .relationshipType == "DESCRIBES")
+         | .relatedSpdxElement] as $roots |
+        [.packages[] | select(.SPDXID == $roots[0])] as $packages |
+        .name == $name and ($roots | length == 1) and ($packages | length == 1) and
+        ($packages[0] | .name == $name and .primaryPackagePurpose == $purpose and .versionInfo == $version
+         and [.checksums[] | select(.algorithm == "SHA256") | .checksumValue] == [$sha])
+    ' "sbom/$1.spdx.json" >/dev/null || fail "SBOM과 서명 대상이 일치하지 않습니다. $1"
+}
+
 binaries=(codename codename-server codename-agent goose)
 for name in "${binaries[@]}"; do
-    [[ -x linux-amd64/$name && -s sbom/$name.spdx.json ]] || fail "실행 파일 또는 SBOM이 없습니다. $name"
-    read -r digest _ < <(sha256sum -- "linux-amd64/$name")
-    awk -F '\t' -v name="$name" -v hash="sha256:$digest" \
-        '$1 == "linux/amd64" && $2 == name { rows++; if ($3 == hash && NF == 3) matched++ } END { exit !(rows == 1 && matched == 1) }' \
-        BOM.tsv || fail "실행 파일과 BOM이 일치하지 않습니다. $name"
+    file=linux-amd64/$name
+    [[ -x $file && ! -e $file.sigstore.json ]] || fail "서명 전 실행 파일을 확인하세요. $file"
+    # Match the updater's maxArtifact and maxBundle (internal/platform/update/repository.go).
+    (( $(stat -c %s -- "$file") <= 256 * 1024 * 1024 )) || fail "실행 파일이 너무 큽니다. $file"
+    digest=$(bom_digest linux/amd64 "$name")
+    check_digest "$file" "$digest"
+    revision=$source
+    if [[ $name == goose ]]; then
+        revision=$(awk -F '|' '$1 == "tool" && $2 == "goose" {print $4}' tools/versions.lock)
+        [[ -n $revision ]] || fail 'goose 잠금 버전이 없습니다.'
+    fi
+    check_spdx "$name" FILE "$revision" "$digest"
 done
-index_digest=$(awk -F '\t' '$1 == "index" && $2 == "codename/connector" {print $3}' BOM.tsv)
-manifest_digest=$(awk -F '\t' '$1 == "linux/amd64" && $2 == "codename/connector" {print $3}' BOM.tsv)
-[[ $index_digest =~ ^sha256:[a-f0-9]{64}$ && $manifest_digest =~ ^sha256:[a-f0-9]{64}$ ]] || fail 'BOM의 커넥터 digest가 올바르지 않습니다.'
+
+# Check the platform's membership in the index before signing either digest.
+index_digest=$(bom_digest index codename/connector)
+manifest_digest=$(bom_digest linux/amd64 codename/connector)
+manifest=oci/blobs/sha256/${manifest_digest#sha256:}
+jq -e '.imageLayoutVersion == "1.0.0"' oci/oci-layout >/dev/null || fail '커넥터 OCI 레이아웃을 확인하세요.'
+check_digest oci/index.json "$index_digest"
+check_digest "$manifest" "$manifest_digest"
+jq -e --arg digest "$manifest_digest" --argjson size "$(stat -c %s -- "$manifest")" '
+    .schemaVersion == 2 and (.manifests | length == 1) and
+    (.manifests[0] | .platform.os == "linux" and .platform.architecture == "amd64" and
+     .digest == $digest and .size == $size)
+' oci/index.json >/dev/null || fail '커넥터의 OCI 인덱스와 플랫폼 매니페스트가 일치하지 않습니다.'
+jq -er '(.config, .layers[]) | [.digest, .size] | @tsv' "$manifest" | while IFS=$'\t' read -r digest size; do
+    blob=oci/blobs/sha256/${digest#sha256:}
+    check_digest "$blob" "$digest"
+    [[ $(stat -c %s -- "$blob") == "$size" ]] || fail "커넥터의 OCI blob 크기가 다릅니다. $digest"
+done
+config_digest=$(jq -er '.config.digest' "$manifest")
+jq -e '.os == "linux" and .architecture == "amd64"' "oci/blobs/sha256/${config_digest#sha256:}" >/dev/null ||
+    fail '커넥터의 플랫폼이 linux/amd64가 아닙니다.'
+check_spdx codename-connector CONTAINER "$manifest_digest" "$manifest_digest"
 
 # SLSA v1 provenance: who built what from which source, linked to the run (06 §9.3).
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -62,59 +121,73 @@ jq -n --arg repo "$server/$repository" --arg identity "$identity" --arg source "
         runDetails: {builder: {id: $identity}, metadata: {invocationId: $run, startedOn: $now}}
     }' > "$RUNNER_TEMP/provenance.json"
 
-# --- connector image: publish the built layout, then sign and attest by digest ---
+# Finish all local signing and verification before the first registry write. The
+# connector reference is known from the checked layout, even before it is pushed.
 image=ghcr.io/$repository/connector
+printf '%s\n' "$image@$index_digest" > CONNECTOR_IMAGE
+
+# The updater verifies the raw executable. Neither a checksum signature nor a
+# DSSE attestation is a substitute for the matching sibling Sigstore bundle.
+mkdir attestations
+for name in "${binaries[@]}"; do
+    file=linux-amd64/$name
+    "$cosign" sign-blob --bundle "$file.sigstore.json" "$file"
+    "$cosign" attest-blob --type slsaprovenance1 --predicate "$RUNNER_TEMP/provenance.json" \
+        --bundle "attestations/$name.provenance.sigstore.json" "$file"
+    "$cosign" attest-blob --type spdxjson --predicate "sbom/$name.spdx.json" \
+        --bundle "attestations/$name.spdx.sigstore.json" "$file"
+done
+
+sign_manifest() {
+    find . -type f ! -path ./SHA256SUMS ! -path ./SHA256SUMS.sigstore.json -printf '%P\0' |
+        LC_ALL=C sort -z | xargs -0 -r sha256sum -- > SHA256SUMS
+    "$cosign" sign-blob --bundle SHA256SUMS.sigstore.json SHA256SUMS
+}
+
+verify_files() {
+    local name file
+    [[ -s SHA256SUMS.sigstore.json ]] || fail '체크섬 목록 서명이 없습니다.'
+    "$cosign" verify-blob "${verify_flags[@]}" --bundle SHA256SUMS.sigstore.json SHA256SUMS
+    sha256sum --check --strict --quiet SHA256SUMS
+    for name in "${binaries[@]}"; do
+        file=linux-amd64/$name
+        [[ -f $file.sigstore.json && -s $file.sigstore.json && -s attestations/$name.provenance.sigstore.json &&
+           -s attestations/$name.spdx.sigstore.json ]] || fail "실행 파일의 서명 또는 증명이 없습니다. $file"
+        (( $(stat -c %s -- "$file.sigstore.json") <= 1024 * 1024 )) || fail "서명 번들이 너무 큽니다. $file"
+        "$cosign" verify-blob "${verify_flags[@]}" --bundle "$file.sigstore.json" "$file"
+        "$cosign" verify-blob-attestation "${verify_flags[@]}" --type slsaprovenance1 \
+            --bundle "attestations/$name.provenance.sigstore.json" "$file"
+        "$cosign" verify-blob-attestation "${verify_flags[@]}" --type spdxjson \
+            --bundle "attestations/$name.spdx.sigstore.json" "$file"
+    done
+}
+sign_manifest
+verify_files
+package=$RUNNER_TEMP/candidate-linux-amd64.tar.gz
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$package" .
+
+# --- connector image: publish the built layout, then sign and attest by digest ---
 pushed=$(cd -- "$GITHUB_WORKSPACE" && GOFLAGS=-mod=readonly go run scripts/release/publish-layout.go \
     "$bundle/oci" "$image:$source" "$index_digest")
 [[ $pushed == "$image@$index_digest" ]] || fail "게시한 커넥터 digest가 다릅니다. $pushed"
 for digest in "$index_digest" "$manifest_digest"; do
     target=$image@$digest
     "$cosign" sign -a "source=$source" -a "version=$version" -a "channel=$channel" "$target"
-    "$cosign" verify "${verify_flags[@]}" -a "source=$source" "$target" >/dev/null
+    "$cosign" verify "${verify_flags[@]}" -a "source=$source" -a "version=$version" -a "channel=$channel" "$target" >/dev/null
 done
 "$cosign" attest --type slsaprovenance1 --predicate "$RUNNER_TEMP/provenance.json" "$image@$index_digest"
 "$cosign" attest --type spdxjson --predicate sbom/codename-connector.spdx.json "$image@$index_digest"
 "$cosign" verify-attestation --type slsaprovenance1 "${verify_flags[@]}" "$image@$index_digest" >/dev/null
 "$cosign" verify-attestation --type spdxjson "${verify_flags[@]}" "$image@$index_digest" >/dev/null
-printf '%s\n' "$image@$index_digest" > CONNECTOR_IMAGE
-
-# --- files: one signed checksum manifest, plus a provenance and an SBOM attestation per binary ---
-sign_manifest() {
-    find . -type f ! -path ./SHA256SUMS ! -path ./SHA256SUMS.sigstore.json -printf '%P\0' |
-        LC_ALL=C sort -z | xargs -0 -r sha256sum -- > SHA256SUMS
-    "$cosign" sign-blob --bundle SHA256SUMS.sigstore.json SHA256SUMS
-}
-mkdir attestations
-for name in "${binaries[@]}"; do
-    file=linux-amd64/$name
-    "$cosign" attest-blob --type slsaprovenance1 --predicate "$RUNNER_TEMP/provenance.json" \
-        --bundle "attestations/$name.provenance.sigstore.json" "$file"
-    "$cosign" attest-blob --type spdxjson --predicate "sbom/$name.spdx.json" \
-        --bundle "attestations/$name.spdx.sigstore.json" "$file"
-done
-sign_manifest
-verify_files() {
-    "$cosign" verify-blob "${verify_flags[@]}" --bundle SHA256SUMS.sigstore.json SHA256SUMS
-    sha256sum --check --strict --quiet SHA256SUMS
-    for name in "${binaries[@]}"; do
-        "$cosign" verify-blob-attestation "${verify_flags[@]}" --type slsaprovenance1 \
-            --bundle "attestations/$name.provenance.sigstore.json" "linux-amd64/$name"
-        "$cosign" verify-blob-attestation "${verify_flags[@]}" --type spdxjson \
-            --bundle "attestations/$name.spdx.sigstore.json" "linux-amd64/$name"
-    done
-}
-verify_files
 
 # --- install package: the whole signed directory as one OCI blob, signed the same way ---
-package=$RUNNER_TEMP/candidate-linux-amd64.tar.gz
-tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$package" .
 package_repo=ghcr.io/$repository/install
 package_ref=$("$cosign" upload blob --ct application/vnd.codename.release.v1.tar+gzip \
     -f "$package:linux/amd64" "$package_repo:$source")
 [[ ${package_ref%@*} == "$package_repo" && ${package_ref##*@} =~ ^sha256:[a-f0-9]{64}$ ]] ||
     fail "패키지 참조가 올바르지 않습니다. $package_ref"
 "$cosign" sign -a "source=$source" -a "version=$version" -a "channel=$channel" "$package_ref"
-"$cosign" verify "${verify_flags[@]}" -a "source=$source" "$package_ref" >/dev/null
+"$cosign" verify "${verify_flags[@]}" -a "source=$source" -a "version=$version" -a "channel=$channel" "$package_ref" >/dev/null
 printf '%s\n' "$package_ref" > PACKAGE_OCI
 read -r package_digest _ < <(sha256sum -- "$package")
 printf 'sha256:%s\n' "$package_digest" > PACKAGE_BLOB_DIGEST

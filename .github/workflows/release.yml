@@ -183,6 +183,8 @@ jobs:
         with:
           name: release-signed
           path: ${{ runner.temp }}/bundle
+          # ci-build.sh가 복사한 docs/design/blueprint/.redocly.lint-ignore.yaml도 SHA256SUMS에 있다.
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
 

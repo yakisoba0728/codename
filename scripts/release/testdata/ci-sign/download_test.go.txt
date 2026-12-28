@@ -1,0 +1,86 @@
+// Loaded by test-ci-sign.sh alongside the updater's existing TUF fixtures.
+package update
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/codename-dev/codename/internal/platform/execargv"
+)
+
+func TestCISignDownload(t *testing.T) {
+	dir := os.Getenv("CI_SIGN_FIXTURE")
+	read := func(name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	policy := KeylessPolicy{
+		Executable:  installExecutable(t, os.Getenv("CODENAME_TEST_COSIGN"), "cosign"),
+		Identity:    string(read("identity")),
+		Issuer:      string(read("issuer")),
+		TrustedRoot: filepath.Join(dir, "trusted-root.json"),
+	}
+	wrongID, wrongIssuer := policy, policy
+	wrongID.Identity += "-other"
+	wrongIssuer.Issuer = "https://other.codename-lab.test"
+	const prefix = "pass/bundle/linux-amd64/"
+	for component, other := range map[string]string{Server: Agent, Agent: Server} {
+		binary := read(prefix + component)
+		proof := read(prefix + component + ".sigstore.json")
+		for _, tc := range []struct {
+			name   string
+			proof  []byte
+			policy KeylessPolicy
+			want   error
+		}{
+			{"matching", proof, policy, nil},
+			{"swapped", read(prefix + other + ".sigstore.json"), policy, execargv.ErrRun},
+			{"missing", nil, policy, ErrPolicy},
+			{"identity", proof, wrongID, execargv.ErrRun},
+			{"issuer", proof, wrongIssuer, execargv.ErrRun},
+		} {
+			t.Run(component+"/"+tc.name, func(t *testing.T) {
+				got, err := downloadCISigned(t, component, binary, tc.proof, tc.policy)
+				if !errors.Is(err, tc.want) || (err == nil && !bytes.Equal(got, binary)) || (err != nil && got != nil) {
+					t.Fatalf("download returned %d bytes and %v, expected %v", len(got), err, tc.want)
+				}
+			})
+		}
+	}
+}
+
+func downloadCISigned(t *testing.T, component string, binary, proof []byte, policy KeylessPolicy) ([]byte, error) {
+	t.Helper()
+	f := newFixture(t, component)
+	version := f.release.Version
+	assets := map[string]string{"latest": string(binary), version: string(binary)}
+	if proof != nil {
+		assets[version+".sigstore.json"] = string(proof)
+	}
+	// Sign even the swapped pair in TUF. Only keyless verification can reject it.
+	targets := f.describedTargets(t, 1, nil, assets, f.target[0])
+	f.publish(t, 1, targets)
+	cfg := f.repository(t, nil).policy
+	cfg.Keyless = policy
+	repo, err := NewRepository(cfg, f.lookup.GetRelease, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := repo.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pin *Pin
+	if component == Agent {
+		pin = &Pin{Version: version, BinarySHA256: digestFor(binary)["sha256"], TargetsSHA256: digestFor(targets)["sha256"]}
+	}
+	return view.Download(t.Context(), version, pin)
+}

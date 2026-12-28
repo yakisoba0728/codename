@@ -1,0 +1,33 @@
+// Loaded by test-ci-sign.sh as a test-only overlay to reuse the lab's in-memory
+// CA, CT and Rekor keys. No release identity or public signing service is used.
+package agentupgrade
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestCISignFixture(t *testing.T) {
+	dir := os.Getenv("CI_SIGN_FIXTURE")
+	if !filepath.IsAbs(dir) {
+		t.Fatal("CI_SIGN_FIXTURE must point to the private test directory")
+	}
+	lab := newLabSigstore(t)
+	write := func(name string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("trusted-root.json", lab.trustedRoot(t))
+	write("identity", []byte(labIdentity))
+	write("issuer", []byte(labIssuer))
+	for _, name := range []string{"codename", "codename-server", "codename-agent", "goose"} {
+		raw, err := os.ReadFile(filepath.Join(dir, "unsigned", "linux-amd64", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(name+".sigstore.json", lab.bundle(t, raw, signing{identity: labIdentity, issuer: labIssuer}))
+	}
+}

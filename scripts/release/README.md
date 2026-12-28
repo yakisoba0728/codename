@@ -41,15 +41,28 @@ docker rm -fv "$(cat "$BUNDLE/REGISTRY_ID")"
 
 실행은 Actions 탭의 「Release」를 `main`에서 `workflow_dispatch`로 한다. 입력은 `publish`(기본값 `false`), `channel`(`rc`·`nightly`), `version`(`vX.Y.Z-rc.N`), `source`다. `source`를 비우면 `main`의 실행 커밋이고, N-1 백포트는 이 저장소의 보호 브랜치에 있는 커밋을 40자리 SHA로 준다. 유지 보수 브랜치에서 실행하지 않는다. 신원이 달라 설치 쪽이 거부한다. nightly는 같은 워크플로를 `schedule`로도 실행한다.
 
-공식 출시의 결과물은 `ghcr.io/<저장소>/connector@<index digest>`(서명, SLSA 출처 증명, SPDX SBOM), `ghcr.io/<저장소>/install@<digest>`(설치 패키지, 서명), 실행 요약의 digest 목록, `release-signed` 아티팩트(서명한 `SHA256SUMS`와 `attestations/`의 바이너리별 증명)다. 서명 뒤에 소스 커밋에 같은 이름의 태그가 생긴다. 아티팩트는 다음처럼 확인한다.
+공식 출시의 결과물은 `ghcr.io/<저장소>/connector@<index digest>`(서명, SLSA 출처 증명, SPDX SBOM), `ghcr.io/<저장소>/install@<digest>`(설치 패키지, 서명), 실행 요약의 digest 목록, `release-signed` 아티팩트다. 서명 잡이 성공한 뒤에만 소스 커밋에 태그를 만든다.
+
+`ci-sign.sh`는 `BOM.tsv`를 실행 파일·OCI 인덱스·linux/amd64 매니페스트와 대조하고 Syft의 SPDX 문서가 같은 파일이나 매니페스트를 가리키는지 확인한다. `codename`, `codename-server`, `codename-agent`, `goose` 각각에 대해 `linux-amd64/<이름>` 원본을 서명하고 바로 옆에 `<이름>.sigstore.json`을 둔다. `attestations/`에는 파일별 SLSA 출처와 SPDX 증명을 따로 둔다. 서명·증명·체크섬 검증을 모두 통과해야 첫 레지스트리 게시를 시작한다. 이후 단계에서 실패해도 후속 게시와 태그 생성은 멈춘다. 이미 게시한 OCI 객체는 자동 삭제하지 않는다.
+
+설치 패키지와 `release-signed`의 `SHA256SUMS`에는 네 원본과 서명 번들, 증명이 모두 들어간다. `release-signed`의 목록에는 패키지 게시 뒤에 확정된 `PACKAGE_OCI`와 `PACKAGE_BLOB_DIGEST`도 들어가므로 다시 서명한다. 채널 게시 도구는 서버·에이전트 각각의 원본과 번들을 같은 바이트로 `targets/<채널>/linux/amd64/<이름>/<버전>`과 `<버전>.sigstore.json`에 대응시킨다. 업데이트 클라이언트는 원본 256 MiB, 번들 1 MiB까지 받는다.
+
+아티팩트 루트에서 다음과 같이 확인한다.
 
 ```sh
 IDENTITY=https://github.com/codename-dev/codename/.github/workflows/release.yml@refs/heads/main
 ISSUER=https://token.actions.githubusercontent.com
 cosign verify-blob --bundle SHA256SUMS.sigstore.json --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" SHA256SUMS
 sha256sum --check --strict SHA256SUMS
+for name in codename codename-server codename-agent goose; do
+    file="linux-amd64/$name"
+    cosign verify-blob --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" \
+        --bundle "$file.sigstore.json" "$file" || exit 1
+done
 cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$(cat CONNECTOR_IMAGE)"
 ```
+
+Linux amd64에서 Go 모듈 캐시와 고정 Cosign을 준비한 뒤 `scripts/release/test-ci-sign.sh "$(scripts/lab/install-tool cosign)"`으로 오프라인 계약 시험을 실행한다. CI 서명 서비스와 레지스트리 호출은 대역으로 바꾼다. 시험마다 만든 격리 Sigstore·TUF 키로 서버·에이전트의 정상 번들, 서로 바꾼 번들, 누락된 번들을 시험한다. [업데이트 다운로드](../../internal/platform/update/repository.go)와 [오프라인 검증](../../internal/platform/update/keyless.go)은 실제 코드와 고정 Cosign을 사용한다.
 
 ### 워크플로 밖의 단계
 
