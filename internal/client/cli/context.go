@@ -123,6 +123,7 @@ func (s *session) scopes(saved SavedContext) map[string]string {
 }
 
 func (s *session) addContexts(ctx context.Context, root *cobra.Command) {
+	s.addScopeCommand(ctx, root)
 	list := ensureCommand(root, "context list")
 	list.RunE = func(cmd *cobra.Command, _ []string) error {
 		return s.localContext(func() (any, error) {

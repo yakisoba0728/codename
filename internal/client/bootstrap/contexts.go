@@ -37,14 +37,17 @@ type contextFile struct {
 }
 
 type contextEntry struct {
-	SSH           *cli.SSHConnection `json:"ssh,omitempty"`
-	Server        string             `json:"server"`
-	Organization  string             `json:"organization,omitempty"`
-	Project       string             `json:"project,omitempty"`
-	Environment   string             `json:"environment,omitempty"`
-	Output        string             `json:"output,omitempty"`
-	CredentialRef string             `json:"credentialRef,omitempty"`
-	CAFile        string             `json:"caFile,omitempty"`
+	SSH    *cli.SSHConnection `json:"ssh,omitempty"`
+	Server string             `json:"server"`
+	// Organization is part of the keyring account. A scope selected after an
+	// unscoped login must leave that account and its credential untouched.
+	Organization        string `json:"organization,omitempty"`
+	DefaultOrganization string `json:"defaultOrganization,omitempty"`
+	Project             string `json:"project,omitempty"`
+	Environment         string `json:"environment,omitempty"`
+	Output              string `json:"output,omitempty"`
+	CredentialRef       string `json:"credentialRef,omitempty"`
+	CAFile              string `json:"caFile,omitempty"`
 }
 
 type contextStore struct {
@@ -55,13 +58,20 @@ type contextStore struct {
 	sessionCA []byte
 }
 
+func (entry contextEntry) scopeOrganization() string {
+	if entry.Organization != "" {
+		return entry.Organization
+	}
+	return entry.DefaultOrganization
+}
+
 func (entry contextEntry) saved(name string) cli.SavedContext {
 	var ssh cli.SSHConnection
 	if entry.SSH != nil {
 		ssh = *entry.SSH
 	}
 	return cli.SavedContext{SSH: ssh,
-		Name: name, Server: entry.Server, Organization: entry.Organization, Project: entry.Project,
+		Name: name, Server: entry.Server, Organization: entry.scopeOrganization(), Project: entry.Project,
 		Environment: entry.Environment, Output: entry.Output, CredentialRef: entry.CredentialRef,
 	}
 }
@@ -137,6 +147,30 @@ func (store *contextStore) saveSSH(ctx context.Context, saved cli.SavedContext, 
 	if store.selected.SSH != nil && *store.selected.SSH == ssh {
 		return nil
 	}
+	entry := store.selected
+	entry.SSH = &ssh
+	return store.replaceSelected(ctx, saved, entry)
+}
+
+// Save only resource defaults. Never replace the login, CA, SSH settings,
+// credential reference, active context or another command's newer selection.
+func (store *contextStore) saveScope(ctx context.Context, saved, next cli.SavedContext) error {
+	entry := store.selected
+	if next.Organization == "" || next.Project == "" && next.Environment != "" ||
+		saved.Organization != "" && !strings.EqualFold(saved.Organization, next.Organization) {
+		return errContext
+	}
+	if entry.Organization == "" {
+		entry.DefaultOrganization = next.Organization
+	}
+	entry.Project, entry.Environment = next.Project, next.Environment
+	if !entry.valid() || entry.saved(saved.Name) != next {
+		return errContext
+	}
+	return store.replaceSelected(ctx, saved, entry)
+}
+
+func (store *contextStore) replaceSelected(ctx context.Context, saved cli.SavedContext, replacement contextEntry) error {
 	root, err := store.open()
 	if err != nil {
 		return err
@@ -144,11 +178,10 @@ func (store *contextStore) saveSSH(ctx context.Context, saved cli.SavedContext, 
 	defer func() { _ = root.Close() }()
 	file, err := readContexts(ctx, root)
 	entry, found := file.Contexts[saved.Name]
-	if err != nil || !found || !reflect.DeepEqual(entry, store.selected) {
+	if err != nil || !found || !reflect.DeepEqual(entry, store.selected) || entry.saved(saved.Name) != saved {
 		return errContext
 	}
-	entry.SSH = &ssh
-	file.Contexts[saved.Name] = entry
+	file.Contexts[saved.Name] = replacement
 	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil || len(data)+1 > maxContextBytes {
 		return errContext
@@ -213,7 +246,10 @@ func (entry contextEntry) valid() bool {
 	if entry.CredentialRef != "" && !validContextKey(entry.CredentialRef) {
 		return false
 	}
-	for _, scope := range []string{entry.Organization, entry.Project, entry.Environment} {
+	if entry.Organization != "" && entry.DefaultOrganization != "" {
+		return false
+	}
+	for _, scope := range []string{entry.scopeOrganization(), entry.Project, entry.Environment} {
 		if scope != "" && validate.UUID(scope) != nil {
 			return false
 		}
@@ -392,10 +428,13 @@ func (store *contextStore) saveSession(ctx context.Context, saved cli.SavedConte
 
 func (store *contextStore) sessionEntry(ctx context.Context, root *os.Root, link cli.Connection) (contextEntry, error) {
 	entry := store.selected
-	if entry.Server != "" && (entry.Server != link.Origin || entry.Organization != "" && !strings.EqualFold(entry.Organization, link.Organization)) {
+	if entry.Server != "" && (entry.Server != link.Origin || entry.scopeOrganization() != "" && !strings.EqualFold(entry.scopeOrganization(), link.Organization)) {
 		return contextEntry{}, errContext
 	}
-	entry.Server, entry.Organization = link.Origin, link.Organization
+	entry.Server = link.Origin
+	if entry.DefaultOrganization == "" {
+		entry.Organization = link.Organization
+	}
 	if link.SSH.Endpoint != "" {
 		ssh, err := storedSSH(link.SSH)
 		if err != nil {

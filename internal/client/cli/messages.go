@@ -8,6 +8,10 @@ import (
 type translation struct{ en, ko string }
 
 var messages = map[string]translation{
+	"scope.unknown":                   {"The selected ID is unavailable in this scope.", "선택한 범위에서 해당 ID를 확인할 수 없습니다."},
+	"scope.session":                   {"Use a saved human login without CODENAME_TOKEN to select a default scope.", "CODENAME_TOKEN을 해제하고 사람 계정으로 로그인한 컨텍스트에서 기본 범위를 선택하세요."},
+	"scope.environment":               {"A CODENAME_* scope variable would override this selection. Clear the conflicting variable first.", "CODENAME_* 환경 변수가 새 범위보다 우선합니다. 충돌하는 변수를 먼저 해제하세요."},
+	"scope.organization":              {"This context already belongs to another organization. Choose a different login context.", "이 컨텍스트에 다른 조직이 지정돼 있습니다. 별도 로그인 컨텍스트를 사용하세요."},
 	"ref.choice":                      {"Select one resource by name or ID.", "이름 또는 ID 중 하나만 지정하세요."},
 	"ref.retry":                       {"Use immutable IDs when replaying a request with a fixed key.", "같은 요청 키로 재시도할 때는 리소스 ID를 사용하세요."},
 	"ref.missing":                     {"No exact match in the selected scope. Check the resource list and context.", "현재 범위에서 일치하는 이름을 찾지 못했습니다. 리소스 목록과 컨텍스트를 확인하세요."},

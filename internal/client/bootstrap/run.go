@@ -116,6 +116,7 @@ func (options Options) cliWiring(store *contextStore, credentials credentialStor
 		Stdin: options.Stdin, Stdout: options.Stdout, Stderr: options.Stderr,
 		StdinTTY: terminal(options.Stdin),
 		Getenv:   options.Getenv, Contexts: store, Version: options.Version, PrepareLogin: store.prepareLogin,
+		SaveScope: store.saveScope,
 		SaveSession: func(ctx context.Context, saved cli.SavedContext, link cli.Connection, value secretvalue.Value) error {
 			return store.saveSession(ctx, saved, link, credentials, value)
 		},
@@ -316,7 +317,7 @@ func (options Options) mcpOrigin(saved string) (string, error) {
 func (options Options) mcpCredential(ctx context.Context, selected contextEntry, credentials credentialStore) (secretvalue.Value, error) {
 	token := options.Getenv(tokenEnv)
 	org := options.Getenv("CODENAME_ORG")
-	if org != "" && selected.Organization != "" && !strings.EqualFold(org, selected.Organization) {
+	if org != "" && selected.scopeOrganization() != "" && !strings.EqualFold(org, selected.scopeOrganization()) {
 		return secretvalue.Value{}, errCredential
 	}
 	if token == "" {

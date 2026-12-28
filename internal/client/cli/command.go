@@ -49,6 +49,7 @@ type Options struct {
 	Getenv           func(string) string
 	Contexts         ContextStore
 	PrepareLogin     func(context.Context, string) (SavedContext, error)
+	SaveScope        func(context.Context, SavedContext, SavedContext) error
 	LoadCredential   func(context.Context, string) (secretvalue.Value, error)
 	NewClient        func(context.Context, Connection) (client.ClientInterface, error)
 	CanPrompt        bool

@@ -55,6 +55,8 @@ func (s *session) resolveNames(ctx context.Context, api client.ClientInterface, 
 
 func (ref namedReference) list(ctx context.Context, api client.ClientInterface, ids []client.UID, token *string, lang string) (reply, error) {
 	switch ref.kind {
+	case "org", "project", "environment":
+		return ref.listScope(ctx, api, ids, token, lang)
 	case "app":
 		response, err := api.ListApp(ctx, ids[0], ids[1], ids[2], &client.ListAppParams{
 			PageSize: new(100), PageToken: token, AcceptLanguage: &lang,
@@ -102,6 +104,12 @@ type namedResource struct {
 func (r namedResource) identity(kind string, ids []client.UID) (string, client.UID, bool) {
 	m := r.Metadata
 	switch kind {
+	case "org":
+		return m.Name, m.Uid, r.Kind == "Organization"
+	case "project":
+		return m.Name, m.Uid, r.Kind == "Project" && m.Org == ids[0]
+	case "environment":
+		return m.Name, m.Uid, r.Kind == "Environment" && m.Org == ids[0] && m.Project == ids[1]
 	case "app":
 		return m.Name, m.Uid, r.Kind == "Application" && m.Org == ids[0] && m.Project == ids[1] && m.Environment == ids[2]
 	case "group":
@@ -124,7 +132,7 @@ func (ref namedReference) match(items []namedResource, ids []client.UID, found c
 		if !ok || !nonzeroID(id) || name == "" {
 			return client.UID{}, issue(errcode.PLATFORM001, "response", "")
 		}
-		if name != ref.name {
+		if ref.name != "" && name != ref.name || ref.name == "" && id != *ref.target {
 			continue
 		}
 		if nonzeroID(found) {
@@ -167,6 +175,9 @@ func (ref namedReference) resolve(ctx context.Context, api client.ClientInterfac
 		cursor = page.Next
 	}
 	if !nonzeroID(found) {
+		if ref.name == "" {
+			return issue(errcode.RES001, "scope.unknown", "--"+ref.kind)
+		}
 		return issue(errcode.RES001, "ref.missing", "--"+ref.kind+"-name")
 	}
 	*ref.target = found
