@@ -254,10 +254,10 @@ func (s *State) checkStart(plan Plan) (bool, error) {
 		return false, nil
 	}
 	previous := s.Run.Plan
-	if plan.OperationID == previous.OperationID && samePlan(plan, previous) {
-		return true, nil
-	}
 	if plan.OperationID == previous.OperationID {
+		if samePlan(plan, previous) || samePlan(plan, s.Run.remainingPlan()) {
+			return true, nil
+		}
 		return false, errcode.WORK001
 	}
 	generation, fence := previous.Generation, previous.Fence
@@ -402,6 +402,34 @@ func clonePlan(plan Plan) Plan {
 	plan.Deployments = slices.Clone(plan.Deployments)
 	for i := range plan.Deployments {
 		plan.Deployments[i].Targets = slices.Clone(plan.Deployments[i].Targets)
+	}
+	return plan
+}
+
+// remainingPlan mirrors the worker's active assignments when it reloads a
+// running operation. Only a successful removal can disappear. Keep the
+// original plan and progress intact so an outstanding Drain never moves.
+func (r *Run) remainingPlan() Plan {
+	plan := clonePlan(r.Plan)
+	index := 0
+	for i, deployment := range plan.Deployments {
+		active := deployment.Targets[:0]
+		var gap work.StepNumber
+		for _, target := range deployment.Targets {
+			if index >= len(r.Progress) {
+				return Plan{}
+			}
+			progress := r.Progress[index]
+			index++
+			if target.Removed && progress.Phase == Drain && progress.Effect == Succeeded {
+				gap += target.RemovalGap + 1
+				continue
+			}
+			target.RemovalGap += gap
+			gap = 0
+			active = append(active, target)
+		}
+		plan.Deployments[i].Targets = active
 	}
 	return plan
 }
