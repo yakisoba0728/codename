@@ -335,6 +335,8 @@ type stepIntent struct {
 	Target, Agent, Resource        ports.ID
 	Generation, Policy, Enrollment uint64
 	Role, Action                   string
+	// Delivery is set for a secret delivery; a held retry must reuse the same one.
+	Delivery heldDeliveryBinding
 }
 
 // insertStepIntent claims the resource fence and records the proposal for the signer.

@@ -52,6 +52,10 @@ type DockerSecretStage struct {
 	// Unaccepted means the node journal proved, after the envelope expired,
 	// that it never accepted this delivery.
 	Unaccepted bool
+	WorkDigest work.Digest
+	// RetryApproved means a human retry release is applied for this attempt, so
+	// the same step key takes a new attempt. Only the worker's read sets it.
+	RetryApproved bool
 }
 
 func (store *Store) DockerSecretStages(ctx context.Context, key ports.StepKey, count int) ([]DockerSecretStage, bool, error) {
@@ -68,7 +72,10 @@ SELECT EXISTS (SELECT FROM step_signing_intents intent JOIN signed_envelopes USI
 			return databaseError("could not check the runtime secret consumer", err)
 		}
 		stages, err = readDockerSecretStages(ctx, tx, key, count, false)
-		return err
+		if err != nil {
+			return err
+		}
+		return markApprovedDeliveryRetries(ctx, sqlgen.New(tx), key, stages)
 	})
 	return stages, issued, err
 }
@@ -100,7 +107,7 @@ SELECT i.item_index,i.step_no,i.attempt,i.delivery_key_id,c.active_session_id,
        coalesce(terminal.phase,'pending'),coalesce(terminal.result_code,''),
        coalesce(accepted.committed_at > statement_timestamp() - make_interval(secs => $9),false),
        i.expires_at <= statement_timestamp() - interval '120 seconds',
-       coalesce((`+provedUnacceptedIntent+`),false)
+       coalesce((`+provedUnacceptedIntent+`),false),i.work_digest::bytea
 FROM latest i
 LEFT JOIN work_receipts accepted ON (accepted.org_id,accepted.operation_id,accepted.step_no,accepted.sequence_no)
     =(i.org_id,i.operation_id,i.step_no,i.sequence_no) AND accepted.phase='Accepted'
@@ -119,20 +126,41 @@ LEFT JOIN agent_progress_checkpoints c ON (c.org_id,c.agent_id,c.enrollment_gene
 	for rows.Next() {
 		var index, physical, attempt int32
 		var session pgtype.UUID
-		var seal []byte
+		var seal, digest []byte
 		var stage DockerSecretStage
 		if err := rows.Scan(&index, &physical, &attempt, &seal, &session, &stage.Proof.Input,
 			&stage.Accepted.SigningBytes, &stage.Accepted.Signature, &stage.Proof.SigningBytes, &stage.Proof.Signature,
-			&stage.Phase, &stage.Code, &stage.Fresh, &stage.Expired, &stage.Unaccepted); err != nil {
+			&stage.Phase, &stage.Code, &stage.Fresh, &stage.Expired, &stage.Unaccepted, &digest); err != nil {
 			return nil, databaseError("could not read Docker runtime secret stage", err)
 		}
-		if index < 0 || int(index) >= count || len(seal) != len(stage.Seal) {
+		if index < 0 || int(index) >= count || len(seal) != len(stage.Seal) || len(digest) != len(stage.WorkDigest) {
 			return nil, errcode.SECRET001
 		}
 		stage.Step, stage.Attempt, stage.Session, stage.Seal = work.StepNumber(unsignedStepNumber(physical)), unsignedStepNumber(attempt), session.Bytes, work.Digest(seal)
+		stage.WorkDigest = work.Digest(digest)
 		stages[index] = stage
 	}
 	return stages, databaseError("could not finish Docker runtime secret stages", rows.Err())
+}
+
+// markApprovedDeliveryRetries marks the unfinished deliveries whose human retry
+// release was applied. The review itself decided that the release is allowed;
+// the worker only needs to know that a new attempt on the step key is approved.
+func markApprovedDeliveryRetries(ctx context.Context, q *sqlgen.Queries, key ports.StepKey, stages []DockerSecretStage) error {
+	for index := range stages {
+		stage := &stages[index]
+		if stage.Phase != "pending" && stage.Phase != "ResultUnknown" {
+			continue
+		}
+		stepKey := key
+		stepKey.Step = stage.Step
+		retry, err := appliedHeldRetry(ctx, q, stepKey, signedStepNumber(stage.Attempt), stage.WorkDigest)
+		if err != nil {
+			return err
+		}
+		stage.RetryApproved = retry.Attempt != 0 && retry.Action == work.ActionDeliverSecret
+	}
+	return nil
 }
 
 func (store *Store) DockerSecretDraft(ctx context.Context, key ports.StepKey, binding DockerSecretBinding, seal work.Digest) ([]byte, error) {
@@ -250,7 +278,7 @@ WHERE (s.org_id,s.operation_id,s.step_no)=($1,$2,$3) AND s.completed_at IS NULL
       AND r.phase IN ('Completed','Rejected'))
   AND (($4::boolean AND EXISTS (SELECT FROM work_receipts r
           WHERE (r.org_id,r.operation_id,r.step_no,r.sequence_no)=(i.org_id,i.operation_id,i.step_no,i.sequence_no)))
-       OR (`+provedUnacceptedIntent+`))`,
+       OR (`+provedUnacceptedIntent+`) OR `+endedSessionIntent+`)`,
 		postgresID(key.OrganizationID), postgresID(work.ID(key.OperationID)), signedStepNumber(uint32(key.Step)), endedSession)
 	return result.RowsAffected() == 1, databaseError("could not settle a superseded runtime delivery", err)
 }

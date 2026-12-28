@@ -679,8 +679,10 @@ func (m *mcpSession) tools() map[string]bool {
 	for {
 		reply := m.rpc("tools/list", map[string]any{"cursor": cursor})
 		for _, tool := range reply.Result.Tools {
-			if names[tool.Name] || tool.Annotations.ReadOnlyHint == tool.Annotations.DestructiveHint {
-				m.t.Fatalf("도구 중복 또는 주석 불일치: %s", tool.Name)
+			// Plan-creating tools are neither read-only nor destructive; only the two hints must not both be set.
+			// Errorf, not Fatalf: m.t is the parent test, which a subtest must not FailNow.
+			if names[tool.Name] || tool.Annotations.ReadOnlyHint && tool.Annotations.DestructiveHint {
+				m.t.Errorf("도구 중복 또는 주석 불일치: %s", tool.Name)
 			}
 			names[tool.Name] = true
 		}
