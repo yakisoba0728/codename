@@ -852,8 +852,10 @@ WHERE org_id=$1 AND action='applyChangePlan' AND operation_id=$2`, s.orgID(), ap
 func (s *surfaces) operationStream(t *testing.T) {
 	operation := s.ids["operationId"]
 	// Every event of the operation precedes until, so both streams end with "complete" instead of following.
+	// Keep subsecond precision. Rounding the upper bound down can exclude
+	// the operation we just applied when the clocks differ slightly.
 	time.Sleep(1100 * time.Millisecond)
-	until := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+	until := time.Now().UTC().Format(time.RFC3339Nano)
 	rest, restCursors := s.restStream(t, operation, until, "")
 	printed, cliCursors := s.cliStream(t, operation, until, "")
 	last := len(rest) - 1
