@@ -28,6 +28,8 @@ type failure struct {
 	args                             []any
 	firstAvailableCursor             string
 	status, retryAfter               int
+	// retryable is a registered case of the code, not its default.
+	retryable bool
 }
 
 func (f *failure) Error() string { return string(f.code) }
@@ -203,7 +205,7 @@ func (s *session) report(err error) int {
 func problemFields(problem *failure, entry errcode.Entry, link, label, detail string) map[string]any {
 	fields := map[string]any{
 		"type": link, "title": label, "detail": detail,
-		"code": problem.code, "retryable": entry.Retryable,
+		"code": problem.code, "retryable": entry.Retryable || problem.retryable,
 	}
 	if status := problem.status; status != 0 {
 		fields["status"] = status
@@ -280,6 +282,7 @@ type wireProblem struct {
 	RequestID            string
 	OperationRef         string
 	FirstAvailableCursor string
+	Retryable            bool
 }
 
 func readProblem(response reply, guard protector) error {
@@ -314,6 +317,12 @@ func problemFailure(problem wireProblem, guard protector) *failure {
 	result := &failure{code: problem.Code, status: problem.Status}
 	if problem.Code == errcode.AUTH003 {
 		result.text = "mfa"
+	}
+	// The wire only says retryable; the case text and remedy are the CLI's own.
+	if entry, _ := errcode.Lookup(problem.Code); problem.Retryable && !entry.Retryable {
+		if id, _, ok := errcode.RetryableCase(problem.Code); ok {
+			result.retryable, result.text, result.remedy = true, "case."+string(id)+".cause", "case."+string(id)+".remedy"
+		}
 	}
 	if problem.Code == errcode.STREAM001 && validCursor(problem.FirstAvailableCursor) && guard.safeText(problem.FirstAvailableCursor) {
 		result.firstAvailableCursor = problem.FirstAvailableCursor
