@@ -376,7 +376,7 @@ export function testBody(): string {
 export type NewApp = {
   name: string;
   repository: string;
-  registry: { id: string } | { name: string };
+  registry: { id: string; generation?: number | undefined } | { name: string };
   group: { id: string } | { name: string; server: string; edge?: string };
   digest: string;
   port: string;
@@ -388,7 +388,7 @@ export type NewApp = {
 export type FirstStep = "register" | "group" | "create" | "submit" | "deploy" | "route";
 type FirstAppResult =
   | { error: "scope" | "name" | "image" | "port" | "health" | "replicas" | "digest" | "hostname" | "group" | "registry" }
-  | { steps: { kind: FirstStep; command: string }[]; status: string };
+  | { steps: { kind: FirstStep; command: string }[]; status: string; approval: { action: "sign" | "lookup"; command: string } };
 
 const portNumber = (raw: string) => /^[1-9][0-9]{0,4}$/.test(raw) && Number(raw) <= 65535;
 const dns = (raw: string) => raw.length <= 253 && raw.split(".").every((part) => NAME.test(part));
@@ -405,11 +405,14 @@ export function isRepository(value: string): boolean {
 
 /** Each command previews exactly one change. The next one requires the preceding plan to have been applied. */
 export function firstAppCommands(scope: CliScope, form: NewApp): FirstAppResult {
-  if (!isUuid(scope.org) || !isUuid(scope.project) || !isUuid(scope.environment)) return { error: "scope" };
+  if (!resourceId(scope.org) || !resourceId(scope.project) || !resourceId(scope.environment)) return { error: "scope" };
   if (!NAME.test(form.name)) return { error: "name" };
   if (!isRepository(form.repository)) return { error: "image" };
   if (!portNumber(form.port)) return { error: "port" };
-  if (form.health && !/^\/[a-zA-Z0-9._\/-]{0,1023}$/.test(form.health)) return { error: "health" };
+  if (form.health && (!/^\/[a-zA-Z0-9._\/-]{0,1023}$/.test(form.health) ||
+    form.health.includes("//") || form.health.split("/").some((part) => part === "." || part === ".."))) {
+    return { error: "health" };
+  }
   if (!/^(?:[1-9][0-9]?|100)$/.test(form.replicas)) return { error: "replicas" };
   if (!DIGEST.test(form.digest) || /^sha256:0+$/.test(form.digest)) return { error: "digest" };
   const host = form.hostname;
@@ -421,7 +424,7 @@ export function firstAppCommands(scope: CliScope, form: NewApp): FirstAppResult 
   const { registry, group, name, repository, digest } = form;
   let registryFlag: string;
   if ("id" in registry) {
-    if (!isUuid(registry.id)) return { error: "registry" };
+    if (!resourceId(registry.id)) return { error: "registry" };
     registryFlag = `--registry-id ${registry.id}`;
   } else {
     if (!NAME.test(registry.name)) return { error: "registry" };
@@ -430,23 +433,36 @@ export function firstAppCommands(scope: CliScope, form: NewApp): FirstAppResult 
   }
   let groupFlag: string;
   if ("id" in group) {
-    if (!isUuid(group.id)) return { error: "group" };
+    if (!resourceId(group.id)) return { error: "group" };
     groupFlag = `--group-id ${group.id}`;
   } else {
-    if (!NAME.test(group.name) || !isUuid(group.server) || (group.edge !== undefined && !isUuid(group.edge))) return { error: "group" };
+    if (!NAME.test(group.name) || !resourceId(group.server) || (group.edge !== undefined && !resourceId(group.edge))) return { error: "group" };
     if (form.replicas !== "1") return { error: "replicas" };
     if (host && !group.edge) return { error: "group" };
     const edge = group.edge ? ` --edge-server-id ${group.edge}` : "";
     groupFlag = `--group-name ${group.name}`;
-    add("group", `placement-group set --name ${group.name} --server-id ${group.server}${edge}`, org(scope));
+    add("group", `placement-group apply --name ${group.name} --server-id ${group.server}${edge}`, environment(scope));
   }
   const flags = environment(scope);
   const health = form.health ? ` --health-path ${form.health}` : "";
   add("create", `app create ${name} --image ${repository} ${groupFlag} --port ${form.port} --replicas ${form.replicas}${health}`, flags);
   add("submit", `artifact submit --app-name ${name} ${registryFlag} --digest ${digest}`, flags);
-  add("deploy", `app deploy --app-name ${name} --digest ${digest}`, flags);
+  add("deploy", `app deploy --app-name ${name} ${registryFlag} --digest ${digest}`, flags);
   if (host) add("route", `route set --name ${name} --host ${host} --app-name ${name} ${groupFlag}`, flags);
-  return { steps, status: `codename app status --app-name ${name} ${flags}` };
+  const approval = "id" in registry && Number.isSafeInteger(registry.generation) && (registry.generation ?? 0) > 0
+    ? {
+      action: "sign" as const,
+      command: `codename artifact sign ${org(scope)} --registry-id ${registry.id} --registry-generation ${registry.generation}` +
+        ` --image ${repository} --digest ${digest} --platform "$TARGET_PLATFORM" --ci-key-file "$CI_KEY_FILE"` +
+        ' --annotation-file "$ANNOTATION_FILE" --trust-file "$TRUST_FILE" -o json',
+    }
+    : {
+      action: "lookup" as const,
+      command: "id" in registry
+        ? `codename registry show ${org(scope)} --registry-id ${registry.id} -o json`
+        : `codename registry list ${org(scope)} -o json`,
+    };
+  return { steps, status: `codename app status --app-name ${name} ${flags}`, approval };
 }
 
 export type RollbackTarget = { placement: string; revision: string };

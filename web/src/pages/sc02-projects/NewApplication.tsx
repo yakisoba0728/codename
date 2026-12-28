@@ -80,7 +80,7 @@ function Draft({ path, view, options, reload }: Props & { options: LaunchOptions
     replicas: newGroup ? "1" : replicas,
     hostname: routeEnabled ? host : "",
     repository: newRegistry ? image : registry ? registryPath(registry) : "",
-    registry: newRegistry ? { name: registryName || name } : { id: registry?.uid ?? "" },
+    registry: newRegistry ? { name: registryName || name } : { id: registry?.uid ?? "", generation: registry?.generation },
     group: newGroup ? { name: groupName || name, server: worker, ...(edge ? { edge } : {}) } : { id: group?.metadata.uid ?? "" },
   };
   const meta = view.environment.metadata;
@@ -178,6 +178,14 @@ function Draft({ path, view, options, reload }: Props & { options: LaunchOptions
             {plan.steps.map(({ kind, command }, index) => (
               <li key={kind} className="flex min-w-0 flex-col gap-1.5">
                 <span className="text-sm">{formatNumber(index + 1)}. {t(`environment.launch.step.${kind}`)}</span>
+                {kind === "submit" ? (
+                  <div className="mb-1 flex min-w-0 flex-col gap-2 border-l-2 border-primary/60 pl-3">
+                    <span className="text-sm font-medium">{t("environment.launch.approval.title")}</span>
+                    <p className="text-sm text-muted-foreground">{t(`environment.launch.approval.${plan.approval.action}`)}</p>
+                    <Command className="justify-between">{plan.approval.command}</Command>
+                    <p className="text-sm text-muted-foreground">{t("environment.launch.approval.publish")}</p>
+                  </div>
+                ) : null}
                 <Command className="justify-between">{command}</Command>
               </li>
             ))}

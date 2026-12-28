@@ -24,12 +24,13 @@ describe("preparing the first app", () => {
     if ("error" in plan) throw new Error(plan.error);
     expect(plan.steps.map((s) => s.command)).toEqual([
       `codename registry set --name images --image ${draft.repository} --dry-run ${org}`,
-      `codename placement-group set --name primary --server-id ${SERVER_ID} --edge-server-id ${SERVER_ID} --dry-run ${org}`,
+      `codename placement-group apply --name primary --server-id ${SERVER_ID} --edge-server-id ${SERVER_ID} --dry-run ${env}`,
       `codename app create hello --image ${draft.repository} --group-name primary --port 8080 --replicas 1 --health-path /ready --dry-run ${env}`,
       `codename artifact submit --app-name hello --registry-name images --digest ${digest} --dry-run ${env}`,
-      `codename app deploy --app-name hello --digest ${digest} --dry-run ${env}`,
+      `codename app deploy --app-name hello --registry-name images --digest ${digest} --dry-run ${env}`,
       `codename route set --name hello --host app.example.test --app-name hello --group-name primary --dry-run ${env}`,
     ]);
+    expect(plan.approval).toEqual({ action: "lookup", command: `codename registry list ${org} -o json` });
     expect(plan.status).toBe(`codename app status --app-name hello ${env}`);
   });
 
@@ -41,6 +42,21 @@ describe("preparing the first app", () => {
     expect(plan.steps.map((s) => s.kind)).toEqual(["create", "submit", "deploy"]);
     expect(plan.steps[0]?.command).toContain(`--group-id ${GROUP_ID} --port 8080 --replicas 2 --dry-run`);
     expect(plan.steps[1]?.command).toContain(`--registry-id ${SERVER_ID}`);
+  });
+
+  it("binds offline signing to the selected registry generation, with no implicit key or platform", () => {
+    const plan = firstAppCommands(scope, { ...draft, registry: { id: SERVER_ID, generation: 11 } });
+    if ("error" in plan) throw new Error(plan.error);
+    expect(plan.approval.action).toBe("sign");
+    expect(plan.approval.command).toBe(
+      `codename artifact sign ${org} --registry-id ${SERVER_ID} --registry-generation 11 --image ${draft.repository} --digest ${digest}` +
+      ' --platform "$TARGET_PLATFORM" --ci-key-file "$CI_KEY_FILE" --annotation-file "$ANNOTATION_FILE" --trust-file "$TRUST_FILE" -o json',
+    );
+    for (const generation of [undefined, -1, 0, 2.5, Number.MAX_SAFE_INTEGER + 1]) {
+      const stale = firstAppCommands(scope, { ...draft, registry: { id: SERVER_ID, generation } });
+      if ("error" in stale) throw new Error(stale.error);
+      expect(stale.approval).toEqual({ action: "lookup", command: `codename registry show ${org} --registry-id ${SERVER_ID} -o json` });
+    }
   });
 
   it("only accepts canonical host and repository pairs", () => {
@@ -56,6 +72,7 @@ describe("preparing the first app", () => {
   it("withholds every command if a field is unsafe, inconsistent or incomplete", () => {
     const changes: Partial<NewApp>[] = [
       { name: "bad name" }, { repository: "r.example/app;echo" }, { port: "65536" }, { replicas: "2" },
+      { health: "/bad//path" }, { health: "/a/../ready" }, { health: "/./" },
       { health: "/ok?x=$(echo)" }, { digest: `sha256:${"0".repeat(64)}` }, { hostname: "127.0.0.1" },
       { hostname: "hello.example;ls" }, { group: { name: "api", server: SERVER_ID } }, { registry: { id: "bad" } },
       { group: { name: "bad!!", server: SERVER_ID } }, { registry: { name: "--help" } }, { group: { id: "no" } },
