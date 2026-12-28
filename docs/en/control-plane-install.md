@@ -1,11 +1,45 @@
 # Single-host control plane installation
 
-`codename-server install control-plane` is run directly from a verified server binary. It prepares the four roles of a new installation and a dedicated PostgreSQL 18 database, and finishes by checking the local status of the management API. The server embeds the [role deployment files](../../deploy/roles/README.md), so the installation host needs neither a source tree nor the development VM scripts.
+The [candidate installer](../../deploy/install/install.py) verifies a signed v0.1 candidate and prepares the server, CLI, goose and a dedicated PostgreSQL database. It invokes the existing `codename-server install control-plane plan|preflight|apply` commands to install and start the four roles, run migrations and check the local management API. The server embeds the [role deployment files](../../deploy/roles/README.md).
+
+## Start from a signed candidate
+
+Use a dedicated Ubuntu 24.04 LTS amd64 host with systemd, Python 3.12, iproute2 and the system tools listed below. Bundled PostgreSQL requires a local Docker Engine, `/usr/bin/docker` and the standard `/run/docker.sock` socket. The external database path makes no Docker calls.
+
+1. Unpack the [candidate](../../scripts/release/README.md) into its own directory, here `/root/candidate`. Obtain `/root/install.py` from a separately trusted source. Do not run scripts or binaries from the package before verification.
+2. Place Linux amd64 cosign v3.1.6 in `/usr/local/bin/cosign`, or use `--cosign /absolute/path`. The installer checks the SHA-256 pinned in the source repository's `tools/runner-tool-releases.lock` (`318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6`). Root must own the installer, tools, inputs, candidate files and parent directories. Disallow links and group or other write access. Preserve executable permissions on the candidate binaries.
+3. For a local test, set `SHA` to the 40-character lowercase source commit supplied independently by the builder. Place the independently trusted cosign **public key** in `/root/candidate-trust.pub`. Do not derive trust from the package's public key or `SOURCE_COMMIT`.
+
+Run this command to install the evaluation profile with a database on the same host. Review the plan and type `install` at the terminal. Omit `--apply` for verification, host checks and a plan only. Use `--apply --yes` for a reviewed unattended installation.
+
+```bash
+sudo /usr/bin/python3 -I /root/install.py --bundle /root/candidate \
+  --source "$SHA" --local-key /root/candidate-trust.pub \
+  --bundled --isolation evaluation --apply
+```
+
+For external PostgreSQL 18, prepare the dedicated database and administrator file described below. To accept connections from nodes on a private network, set `--gateway-ip` to this host's actual private IPv4 address from the start.
+
+```bash
+sudo /usr/bin/python3 -I /root/install.py --bundle /root/candidate \
+  --source "$SHA" --local-key /root/candidate-trust.pub \
+  --database-admin-dsn-file /root/codename-db-admin.dsn --gateway-ip 10.0.0.5 --apply
+```
+
+- Local tests require `CHANNEL=local`, `VERSION=local-<SHA>` and the test key. For an official RC, replace `--local-key ...` with the expected version, for example `--version v0.1.0-rc.1`. This mode requires `CHANNEL=rc` and the [release workflow identity and issuer](../../scripts/release/README.md). It never falls back to local keys. Public channel promotion and TUF acceptance are separate steps.
+- The installer checks `SHA256SUMS.sigstore.json` and `linux-amd64/<binary>.sigstore.json` for the manifest, server, CLI, agent and goose. It compares the complete file inventory, checksums, BOM, tool pins and executable versions. Follow [node installation](node-install.md) to install the agent separately.
+- `--bundled` pins the [D-008 PostgreSQL 18.7 image](../../tools/versions.lock) by digest. If it is missing, the installer checks DNS and Docker Hub HTTPS access, then pulls the image after confirmation. The private bridge and container are both named `codename-pg-<installation UUID>`. The host connects on `127.0.0.1:15432`. Use `--postgres-port` from the start to choose another port. The container uses `--restart unless-stopped`. On 1 GiB, evaluation supports prebuilt image deployments only.
+- The first apply generates the UUID unless you supply `--installation UUID`. **After an interruption, repeat the same command with the original package.** Root-only records in `/var/lib/codename-install` bind the package, options and Docker resource IDs. The installer refuses to overwrite a different installation or changed files. It never automatically deletes existing databases, Docker resources or partially prepared data.
+- Bundled database files live in `/var/lib/codename-install/data`. The administrator URL `admin.dsn` and the read-only mounted `postgres.password` are root-owned `0400` files in the parent directory. **The container needs the password file on restart.** Preserve the installation records and data. If the database is stopped, check why and start the recorded container manually. Do not replace it.
+
+On success, continue to [handover](#handover-after-installation). Server `preflight` and `apply` complete database access, privilege and startup checks during application of the plan.
 
 ## What to prepare first
 
+The bundled option creates the dedicated database and administrator URL file. The manual database preparation below applies only to external PostgreSQL.
+
 - Boot a dedicated Ubuntu 24.04 LTS amd64 host with systemd. `systemctl`, `systemd-sysusers`, `systemd-tmpfiles`, `df` and `ss` must be in `/usr/bin`. A new installation must not have an existing `/etc/codename`, `/run/codename`, service accounts with the same names, or custom units.
-- After verifying the release signature and checksum separately, install `codename-server` at `/usr/local/bin/codename-server`, owned by root with mode `0755`. Place goose v3.30.2 from the [pinned tool list](../../tools/versions.lock) at `/usr/local/libexec/codename/goose`. If you use another location, pass `--goose /absolute/path` to every step. The tools and their parent directories must be writable only by root.
+- The candidate installer places `/usr/local/bin/codename-server`, `/usr/local/bin/codename` and [pinned](../../tools/versions.lock) goose v3.30.2 at `/usr/local/libexec/codename/goose`, all owned by root with mode `0755`. Prepare separately verified binaries in advance only if running the individual commands directly. The tools and their parent directories must be writable only by root.
 - Create an empty dedicated database on a writable PostgreSQL 18 server beforehand. This automated installation path supports a cluster that has no existing Codename-based roles. The administrator needs database ownership and role-creation privileges. It must be able to grant `BYPASSRLS` to the backup role and to create per-role logins and memberships. Use the initial administrator of a dedicated cluster. For environments where a DBA has created the roles in advance, and for restores, follow the [existing individual commands](../../deploy/roles/README.md).
 - Put one administrator PostgreSQL URL in a root-owned `0400` regular file such as `/root/codename-db-admin.dsn`. The parent path is managed by root and contains no symbolic links. Keep this input and goose outside the installation directories. Do not put the password in arguments or shell history. The URL format is `postgresql://USER:PASSWORD@db.internal:5432/codename?sslmode=verify-full&sslrootcert=/etc/ssl/certs/db-ca.pem`. URL-encode special characters. Specify the user and the database, and use a single host only. `connect_timeout` is the only additional option allowed. If you specify `sslrootcert`, use the absolute path of a public CA file that the four roles and goose can read. `sslmode=disable` is allowed only for loopback IP literals.
 - The management API is fixed at `https://127.0.0.1:7400`. By default the gateway uses operational mTLS on `127.0.0.1:7443/tcp` and registration/return TLS on `7444/tcp`. To connect nodes on other hosts, pass an RFC 1918 IPv4 address assigned to this host in `--gateway-ip` from the start, and prepare the network in advance so that only the nodes that need access can reach those two ports. The management address stays the same.
@@ -13,14 +47,7 @@
 
 ## Installation steps
 
-If you use a local release candidate, set the directory that has finished [candidate verification](../../scripts/release/README.md) as `BUNDLE` and install as follows. A new candidate includes the same goose version as the lock file.
-
-```bash
-sudo install -d -m 0755 /usr/local/libexec/codename
-sudo install -m 0755 "$BUNDLE/linux-amd64/goose" /usr/local/libexec/codename/goose
-sudo install -m 0755 "$BUNDLE/linux-amd64/codename-server" /usr/local/bin/codename-server
-sudo install -m 0755 "$BUNDLE/linux-amd64/codename" /usr/local/bin/codename
-```
+These are the steps the candidate installer runs. If you used the installer, do not start a new installation with this example.
 
 Generate and record the installation UUID exactly once. Replace the example address with a real private IP, or omit `--gateway-ip` when you only evaluate on the same host. The following is a Bash example.
 
@@ -57,7 +84,7 @@ When the initial setup is finished, check the files of the four roles with [loca
 
 ## Re-running after an interruption
 
-Re-run `preflight` and `apply` from the release that started the installation, with the same UUID and the same arguments. Do not re-run the UUID generation line. `/etc/codename/control-plane-install.json` is a root-only progress record; do not edit it by hand. After the `database` step has been recorded, keep passing the original administrator DSN and goose path as arguments, but you do not need to prepare the two files again.
+If you started with the candidate installer, repeat the same command. It also verifies the installed executables again. When using the server commands directly, re-run `preflight` and `apply` from the original release with the same UUID and arguments. Do not re-run the UUID generation line. Never edit the root-only progress record `/etc/codename/control-plane-install.json` by hand. After the `database` step has been recorded, the individual server commands still take the original administrator DSN and goose paths as arguments, but no longer require those two files.
 
 | Last completed step | Behavior on re-run |
 | --- | --- |
@@ -80,7 +107,8 @@ sudo "$server" init --resume --installation "$installation_id" \
 ## Supported scope and limits
 
 - The default `standard` isolation separates workloads from the host and is sized for a 2 GiB environment. `evaluation` is for a single trusted team. On 1 GiB, use image deployments only. Allowing for kernel reservations, the lower bounds on `MemTotal` are 1,800 MiB and 900 MiB respectively. At least 64 MiB and 512 inodes are checked on each of `/etc`, `/run` and the temporary paths. These bounds are headroom for installation work; storage for the database, logs and builds is sized separately.
-- It does not install PostgreSQL itself, download container images, change Docker or clusters, configure firewalls, DNS or private networks, check registry reachability, or create cloud resources. Whether the database accounts and privileges can really be created is finally confirmed at apply time. Automatic takeover of a manual installation, upgrades, restores, public management access and Tailscale enrollment are not supported.
+- Filesystems holding the installed executables and progress records must support Linux `O_TMPFILE`. The candidate installer checks space for the executables, an additional 512 MiB for bundled data and, when the image is missing, 1 GiB for Docker storage.
+- The individual server commands do not install PostgreSQL or use Docker. The candidate installer uses Docker only for the bundled database. Configuring firewalls, DNS or private networks, creating cloud resources, adopting manual installations, upgrades, restores, public management access and Tailscale enrollment are outside this procedure.
 - It includes the supply intake, edge relay and provider intake IPC and the worker release rollout configuration. Per-organization OCI trust keys, provider credentials, node registration and backup targets are configured separately. The initial server certificate and the job-signing key are valid for 365 days; the node CA for 5 years. The management CA private key is discarded right after issuance. Automatic renewal and merging of manual changes are outside the scope of the installation command.
 
 ## Basis for external product behavior

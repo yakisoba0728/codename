@@ -1,0 +1,375 @@
+"""Run with python3 -IB deploy/install/test_install.py. No root or daemon needed."""
+
+import contextlib
+import copy
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import socket
+import tempfile
+import unittest
+from unittest import mock
+
+
+spec = importlib.util.spec_from_file_location("candidate", Path(__file__).with_name("install.py"))
+app = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(app)
+run_command = app.run
+SHA = "a" * 40
+ID = "00000000-0000-4000-8000-000000000001"
+CANARY = "never-print-this-password"
+
+
+class CandidateTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.bundle = self.root / "bundle"
+        self.inputs = ["--bundle", str(self.bundle), "--source", SHA, "--local-key", str(self.root / "trust"),
+                       "--cosign", str(self.root / "cosign")]
+        self.args = app.parse_args(self.inputs + ["--bundled", "--installation", ID])
+        self.calls = []
+        for name in ("cosign", "trust", "install.py"):
+            (self.root / name).write_text(name)
+        self.enterContext(mock.patch.multiple(
+            app, __file__=str(self.root / "install.py"), COSIGN_SHA=app.digest(self.args.cosign),
+            STATE=self.root / "state", CONFIG=self.root / "etc", LOCK=self.root / "lock",
+            TARGETS={name: self.root / "bin" / name for name in app.TARGETS}))
+
+        def test_parents(path):
+            # Exercise the production checks inside the fixture, stopping at
+            # its private root rather than trusting the shared /tmp directory.
+            for parent in path.parents:
+                if parent == self.root:
+                    break
+                if app.exists(parent):
+                    app.trusted(parent, directory=True)
+
+        self.enterContext(mock.patch.object(app, "parents", test_parents))
+        self.enterContext(mock.patch.object(app, "run", self.command))
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.fixture()
+
+    def write(self, path, content):
+        path = self.bundle / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    def fixture(self):
+        for key, value in (("SOURCE_COMMIT", SHA), ("VERSION", self.args.version), ("RELEASE", "v0.1"),
+                           ("CHANNEL", "local"), ("SHA256SUMS.sigstore.json", "signature"),
+                           ("deploy/roles/codename.conf", "u codename-api"), ("docs/control-plane-install.md", "cp"),
+                           ("docs/first-admin.md", "admin"), ("docs/node-install.md", "node")):
+            self.write(key, value + "\n")
+        for path in ("versions.lock", "tools/versions.lock"):
+            self.write(path, "tool|goose|github.com/pressly/goose/v3/cmd/goose|v3.30.2\n"
+                       "tool|cosign|github.com/sigstore/cosign/v3/cmd/cosign|v3.1.6\n"
+                       "reference|postgres|18.7\nimage|postgres|" + app.POSTGRES + "|" + app.PG_DIGEST + "\n")
+        rows = []
+        for name in app.BINARIES:
+            path = self.bundle / "linux-amd64" / name
+            self.write(path, name)
+            path.chmod(0o755)
+            self.write(str(path) + ".sigstore.json", "signature")
+            self.write(f"sbom/{name}.spdx.json", "{}")
+            rows.append(f"linux/amd64\t{name}\tsha256:{app.digest(path)}\n")
+        self.write("BOM.tsv", "".join(rows))
+        self.seal()
+
+    def seal(self):
+        self.write("SHA256SUMS", "".join(
+            f"{app.digest(p)}  {p.relative_to(self.bundle)}\n" for p in sorted(self.bundle.rglob("*"))
+            if p.is_file() and not p.name.startswith("SHA256SUMS")))
+
+    def command(self, argv, error, **kwargs):
+        self.calls.append(argv)
+        name = argv[0].name
+        if name == "cosign":
+            self.assertEqual(argv[1], "verify-blob")
+            self.assertEqual(argv[-2], Path(str(argv[-1]) + ".sigstore.json"))
+            if argv[-2].read_text().strip() != "signature":
+                raise app.Failure(error)
+            return ""
+        if argv[1] == "install":
+            self.assertEqual(argv[2], "control-plane")
+            return "review"
+        if name == "goose":
+            return "goose version: v3.30.2"
+        return name + " " + self.args.version + (" (abc, go1.27.5, linux/amd64)" if name == "codename" else "")
+
+    def test_verify_all_signatures_before_candidate_execution(self):
+        app.verify(self.args)
+        self.assertEqual([call[-1].name for call in self.calls[:5]], ["SHA256SUMS", *app.BINARIES])
+        for command in self.calls[:5]:
+            self.assertIn("--insecure-ignore-tlog", command)
+            self.assertIn(self.args.local_key, command)
+        self.assertEqual([cmd[0].name for cmd in self.calls[5:]], list(app.BINARIES))
+
+    def test_official_release_does_not_accept_local_trust(self):
+        self.args = app.parse_args(self.inputs[:4] + self.inputs[6:] + ["--version", "v0.1.0-rc.2", "--bundled"])
+        with self.assertRaisesRegex(app.Failure, "CHANNEL"):
+            app.verify(self.args)
+        self.write("CHANNEL", "rc\n")
+        self.write("VERSION", self.args.version + "\n")
+        self.seal()
+        app.verify(self.args)
+        for command in self.calls[:6]:
+            self.assertEqual(command[2:6], ["--certificate-identity", app.IDENTITY,
+                                           "--certificate-oidc-issuer", app.ISSUER])
+            self.assertNotIn("--insecure-ignore-tlog", command)
+            self.assertNotIn("--key", command)
+
+    def test_unsigned_or_corrupt_input_never_runs(self):
+        for file in ("SHA256SUMS.sigstore.json", "linux-amd64/goose.sigstore.json",
+                     "SOURCE_COMMIT", "CHANNEL", "VERSION", "RELEASE", "BOM.tsv", "tools/versions.lock"):
+            with self.subTest(file=file):
+                self.fixture()
+                self.write(file, "other")
+                self.seal()
+                with self.assertRaises(app.Failure):
+                    app.verify(self.args)
+        self.fixture()
+        self.write("unexpected", "stowaway")
+        with self.assertRaisesRegex(app.Failure, "manifest"):
+            app.verify(self.args)
+        self.assertTrue(all(call[0] == self.args.cosign for call in self.calls))
+
+    def test_versions_and_independent_paths(self):
+        with mock.patch.object(app, "run", return_value="codename-server dev"):
+            with self.assertRaisesRegex(app.Failure, "version"):
+                app.verify(self.args)
+        self.args.local_key = self.bundle / "key"
+        with self.assertRaisesRegex(app.Failure, "independent"):
+            app.verify(self.args)
+        alias = self.bundle / "alias"
+        alias.symlink_to(self.root / "cosign")
+        with self.assertRaises(app.Failure):
+            app.inventory(self.bundle)
+        alias.unlink()
+        alias.hardlink_to(self.bundle / "CHANNEL")
+        with self.assertRaises(app.Failure):
+            app.inventory(self.bundle)
+
+    def test_bad_arguments_and_private_diagnostics(self):
+        errors = io.StringIO()
+        for extra in (["--postgres-port", "0"], ["--gateway-ip", "0.0.0.0"], ["--installation", ""],
+                      ["--installation", "00000000-0000-0000-0000-000000000000"],
+                      ["--yes"], ["--version", "v0.1.0-rc.4"], ["--cosign", "/root/../bin/cosign"],
+                      ["--database-admin-dsn-file", CANARY], ["--unknown", CANARY]):
+            with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit) as exc:
+                app.parse_args(self.inputs + ["--bundled"] + extra)
+            self.assertEqual(exc.exception.code, 2)
+        self.assertNotIn(CANARY, errors.getvalue())
+        private = self.root / "admin"
+        private.write_text(f"postgresql://owner:{CANARY}@[broken/db")
+        private.chmod(0o400)
+        with self.assertRaises(app.Failure) as exc:
+            app.external_host(private)
+        self.assertNotIn(CANARY, str(exc.exception))
+
+    def test_child_environment_and_failed_output_are_isolated(self):
+        result = app.subprocess.CompletedProcess(["program"], 1, CANARY.encode(), CANARY.encode())
+        with mock.patch.dict(os.environ, {"PGPASSWORD": CANARY, "DOCKER_HOST": CANARY, "COSIGN_PASSWORD": CANARY}), \
+                mock.patch.object(app.subprocess, "run", return_value=result) as execute:
+            with self.assertRaisesRegex(app.Failure, "^step failed$"):
+                run_command(["program"], "step failed")
+        self.assertNotIn(CANARY, str(execute.call_args))
+        self.assertEqual(execute.call_args.kwargs["stderr"], app.subprocess.DEVNULL)
+        result.stderr = b"database connection failed: " + CANARY.encode()
+        with mock.patch.object(app.subprocess, "run", return_value=result), mock.patch.object(app, "run", run_command):
+            with self.assertRaisesRegex(app.Failure, "TLS trust") as exc:
+                app.control_plane(self.args, "preflight")
+        self.assertNotIn(CANARY, str(exc.exception))
+
+    def test_platform_and_storage_boundaries(self):
+        with mock.patch.object(app.platform, "freedesktop_os_release", return_value={"ID": "ubuntu", "VERSION_ID": "24.04"}), \
+                mock.patch.object(app.platform, "machine", return_value="aarch64"):
+            with self.assertRaisesRegex(app.Failure, "Ubuntu"):
+                app.check_platform()
+        with mock.patch.object(os, "statvfs") as stats:
+            info = stats.return_value
+            info.f_flag, info.f_favail, info.f_bavail, info.f_frsize = 0, 512, 64, app.MIB
+            app.check_space(self.root)
+            with self.assertRaises(app.Failure):
+                app.check_space(self.root, 1)
+            info.f_favail = 511
+            with self.assertRaises(app.Failure):
+                app.check_space(self.root)
+            info.f_favail, info.f_flag = 512, os.ST_RDONLY
+            with self.assertRaises(app.Failure):
+                app.check_space(self.root)
+
+    def test_busy_port_and_failed_dns(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            with self.assertRaisesRegex(app.Failure, "port ownership"):
+                app.port_available(*listener.getsockname())
+        with mock.patch.object(socket, "getaddrinfo", side_effect=socket.gaierror(CANARY)):
+            with self.assertRaisesRegex(app.Failure, "DNS") as exc:
+                app.resolve("invalid.example")
+            self.assertNotIn(CANARY, str(exc.exception))
+
+    def test_plan_interruption_and_retry_for_external_database(self):
+        args = app.parse_args(self.inputs + ["--database-admin-dsn-file", str(self.root / "admin")])
+        self.enterContext(mock.patch.object(app, "check_host"))
+        self.enterContext(mock.patch.object(app, "docker", side_effect=AssertionError("accessed Docker")))
+        app.install(args)
+        self.assertFalse(app.STATE.exists() or app.LOCK.exists() or app.TARGETS["codename"].exists())
+        args.apply = args.yes = True
+        with mock.patch.object(app, "control_plane", side_effect=["review", app.Failure("interrupted")]):
+            with self.assertRaisesRegex(app.Failure, "interrupted"):
+                app.install(args)
+        self.assertFalse((app.STATE / "applied").exists())
+        old = {name: path.stat().st_ino for name, path in app.TARGETS.items()}
+        saved_id = args.installation
+        args.installation = None
+        app.install(args)
+        self.assertEqual(args.installation, saved_id)
+        self.assertEqual([c[3] for c in self.calls if c[1] == "install"], ["plan", "plan", "preflight", "apply"])
+        self.assertEqual(old, {name: path.stat().st_ino for name, path in app.TARGETS.items()})
+        self.assertFalse((app.STATE / "admin.dsn").exists())
+        args.isolation = "evaluation"
+        with self.assertRaisesRegex(app.Failure, "original signed package"):
+            app.select(args)
+
+    def test_no_implicit_confirmation_or_parallel_apply(self):
+        args = app.parse_args(self.inputs + ["--database-admin-dsn-file", str(self.root / "admin"), "--apply"])
+        self.enterContext(mock.patch.object(app, "check_host"))
+        with mock.patch.object(app.sys.stdin, "isatty", return_value=False):
+            with self.assertRaisesRegex(app.Failure, "terminal"):
+                app.install(args)
+        self.assertFalse(app.LOCK.exists() or app.STATE.exists())
+        args.yes = True
+        app.LOCK.touch(mode=0o600)
+        with app.LOCK.open("rb") as held:
+            app.fcntl.flock(held, app.fcntl.LOCK_EX)
+            with self.assertRaisesRegex(app.Failure, "in progress"):
+                app.install(args)
+        self.assertFalse(app.STATE.exists())
+
+    def test_atomic_publication_never_replaces_or_publishes_changed_bytes(self):
+        path = self.root / "published"
+        with self.assertRaisesRegex(app.Failure, "changed"):
+            app.publish(path, source=self.root / "trust", sha="0" * 64)
+        self.assertFalse(path.exists())
+        app.publish(path, data=b"original")
+        with self.assertRaises(FileExistsError):
+            app.publish(path, data=b"replacement")
+        self.assertEqual(app.private(path), b"original")
+        self.assertEqual(path.stat().st_nlink, 1)
+
+    def test_refuse_unmanaged_configuration_and_changed_executables(self):
+        app.CONFIG.mkdir()
+        with self.assertRaisesRegex(app.Failure, "takeover"):
+            app.select(self.args)
+        hashes = app.verify(self.args)
+        target = app.TARGETS["codename-server"]
+        target.parent.mkdir()
+        target.write_text("pre-existing")
+        target.chmod(0o755)
+        with self.assertRaisesRegex(app.Failure, "Conflicting"):
+            app.install_binaries(self.args, hashes)
+        self.assertEqual(target.read_text(), "pre-existing")
+        target.unlink()
+        target.symlink_to(self.root / "missing")
+        with self.assertRaises(app.Failure):
+            app.install_binaries(self.args, hashes)
+
+    def test_bundled_credentials_and_binding_survive_retry(self):
+        selection, _ = app.select(self.args)
+        app.prepare_state(selection)
+        password = app.private(app.STATE / "postgres.password")
+        app.trusted(app.STATE, directory=True, mode=0o700)
+        app.trusted(app.STATE / "data", directory=True, mode=0o711)
+        self.assertEqual(app.private(app.STATE / "data/.owner").decode(), selection["owner"])
+        self.assertNotIn(password, app.private(app.STATE / "selection.json"))
+        self.assertEqual(app.private(app.STATE / "admin.dsn"), app.admin_url(password, 15432))
+        app.prepare_state(app.select(self.args)[0])
+        self.assertEqual(password, app.private(app.STATE / "postgres.password"))
+        self.args.postgres_port += 1
+        with self.assertRaises(app.Failure):
+            app.select(self.args)
+
+    def test_recover_just_created_container_without_replacing_it(self):
+        selection, _ = app.select(self.args)
+        app.prepare_state(selection)
+        database = app.Postgres(selection)
+        image, cid = "sha256:" + "f" * 64, "1" * 64
+        network = {"Id": "2" * 64}
+        container = {"Id": cid, "Image": image, "State": {"Status": "created"}}
+        calls = []
+
+        def docker(*args, **kwargs):
+            calls.append(args)
+            if args[:2] == ("container", "create"):
+                raise app.Failure("interruption before recording container ID")
+            if "psql" in args:
+                return "180007"
+            return ""
+
+        self.enterContext(mock.patch.object(app, "docker", docker))
+        self.enterContext(mock.patch.object(database, "inspect", side_effect=[
+            (network, None, image), (network, container, image)]))
+        self.enterContext(mock.patch.object(database, "resource", return_value=container))
+        with self.assertRaisesRegex(app.Failure, "interruption"):
+            database.ensure("")
+        database.ensure("")
+        self.assertEqual(app.private(app.STATE / "container.id").decode(), cid)
+        self.assertEqual([args[1] for args in calls], ["create", "start", "exec", "exec"])
+        self.assertIn("127.0.0.1:15432:5432", calls[0])
+        self.assertIn("POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password", calls[0])
+        self.assertNotIn(app.private(app.STATE / "postgres.password").decode(), str(calls))
+        self.assertNotIn("POSTGRES_PASSWORD=", str(calls))
+
+    def test_refuse_foreign_or_missing_recorded_docker_resources(self):
+        selection, _ = app.select(self.args)
+        database = app.Postgres(selection)
+        for kind in ("container", "network"):
+            with mock.patch.object(app, "docker", return_value=database.name) as command:
+                with self.assertRaisesRegex(app.Failure, "Conflicting"):
+                    database.resource(kind)
+                self.assertEqual(command.call_count, 1)
+        app.prepare_state(selection)
+        app.publish(app.STATE / "network.id", data=b"a" * 64)
+        for response in ({"Id": "a" * 64, "Labels": {}}, {"Id": "b" * 64, "Labels": database.labels}):
+            with mock.patch.object(app, "docker", side_effect=[database.name, json.dumps([response])]):
+                with self.assertRaisesRegex(app.Failure, "Conflicting"):
+                    database.resource("network")
+        with mock.patch.object(app, "docker", return_value=""):
+            with self.assertRaisesRegex(app.Failure, "Missing recorded"):
+                database.resource("network")
+
+    def test_recorded_container_must_keep_private_network_mounts_and_configuration(self):
+        selection, _ = app.select(self.args)
+        app.prepare_state(selection)
+        db = app.Postgres(selection)
+        network, cid = "a" * 64, "b" * 64
+        app.publish(app.STATE / "network.id", data=network.encode())
+        app.publish(app.STATE / "container.id", data=cid.encode())
+        info = {
+            "Id": cid, "State": {"Status": "running"},
+            "Config": {"Labels": db.labels, "Image": app.IMAGE, "Entrypoint": ["docker-entrypoint.sh"],
+                       "Cmd": db.command, "Env": db.environment},
+            "HostConfig": {"PortBindings": db.binding, "RestartPolicy": {"Name": "unless-stopped"},
+                           "NetworkMode": db.name, "Privileged": False},
+            "Mounts": [{"Type": "bind", "Source": src, "Destination": dst, "RW": rw}
+                       for dst, (src, rw) in db.mounts.items()],
+            "NetworkSettings": {"Ports": db.binding, "Networks": {db.name: {"NetworkID": network}}},
+        }
+        with mock.patch.object(app, "docker", side_effect=[db.name, json.dumps([info])]):
+            self.assertEqual(db.resource("container")["Id"], cid)
+        for group, field, wrong in (("Config", "Image", "postgres:latest"), ("Config", "Env", []),
+                                    ("HostConfig", "Privileged", True), ("HostConfig", "PortBindings", {}),
+                                    ("NetworkSettings", "Networks", {db.name: {"NetworkID": "x"}}),
+                                    ("NetworkSettings", "Ports", {}), ("Mounts", 1, info["Mounts"][0])):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(info)
+                changed[group][field] = wrong
+                with mock.patch.object(app, "docker", side_effect=[db.name, json.dumps([changed])]):
+                    with self.assertRaises(app.Failure):
+                        db.resource("container")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,11 +1,45 @@
 # 단일 호스트 컨트롤 플레인 설치
 
-`codename-server install control-plane`은 검증한 서버 바이너리에서 직접 실행한다. 새 설치의 네 역할과 전용 PostgreSQL 18 데이터베이스를 준비하고, 관리 API의 로컬 상태 조회까지 확인한다. 서버에 [역할별 배포 파일](../deploy/roles/README.md)이 내장되므로 설치 호스트에 소스 트리나 개발용 VM 스크립트가 필요하지 않다.
+[후보 설치기](../deploy/install/install.py)는 서명한 v0.1 후보를 확인하고 서버·CLI·goose와 전용 PostgreSQL을 준비한다. 네 역할 설치와 기동, 이관, 관리 API의 로컬 상태 조회에는 기존 `codename-server install control-plane plan|preflight|apply`를 사용한다. 서버에 [역할별 배포 파일](../deploy/roles/README.md)이 내장되어 있다.
+
+## 서명한 후보에서 시작하기
+
+Ubuntu 24.04 LTS amd64 전용 호스트에 systemd, Python 3.12, iproute2와 아래의 시스템 도구를 준비한다. 번들 DB에는 이 호스트의 Docker Engine과 `/usr/bin/docker`, 표준 소켓 `/run/docker.sock`이 필요하다. 외부 DB를 고르면 Docker를 호출하지 않는다.
+
+1. [후보 패키지](../scripts/release/README.md)를 별도 디렉터리(예시에서는 `/root/candidate`)에 푼다. 설치기 `/root/install.py`는 별도로 신뢰한 소스에서 준비한다. 검증 전에는 패키지 안의 스크립트나 실행 파일을 실행하지 않는다.
+2. Linux amd64 cosign v3.1.6을 `/usr/local/bin/cosign`에 준비한다. 다른 위치는 `--cosign /절대/경로`로 지정한다. 설치기는 소스의 `tools/runner-tool-releases.lock`에 고정된 SHA-256(`318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6`)을 확인한다. 설치기와 도구, 입력 파일, 후보와 상위 디렉터리는 모두 root 소유로 두고 그룹·기타 쓰기 권한과 링크를 허용하지 않는다. 후보 실행 파일의 실행 권한은 보존한다.
+3. 로컬 시험에서는 빌드 담당자에게 별도로 받은 40자리 소문자 커밋 SHA를 `SHA`에 지정하고, 별도로 신뢰한 cosign **공개 키**를 `/root/candidate-trust.pub`에 둔다. 패키지 안의 공개 키나 `SOURCE_COMMIT`을 신뢰 근거로 사용하지 않는다.
+
+다음 한 명령으로 같은 호스트에 평가용 DB와 컨트롤 플레인을 설치한다. 계획을 확인한 뒤 터미널에 `install`을 입력한다. `--apply`를 빼면 서명 검증과 호스트 점검, 계획 출력까지만 수행한다. 자동화에서는 검토한 명령에 `--apply --yes`를 사용한다.
+
+```bash
+sudo /usr/bin/python3 -I /root/install.py --bundle /root/candidate \
+  --source "$SHA" --local-key /root/candidate-trust.pub \
+  --bundled --isolation evaluation --apply
+```
+
+외부 PostgreSQL 18을 사용하려면 아래의 전용 DB와 관리자 파일을 먼저 준비한다. 사설망의 노드가 접속할 주소가 필요하면 처음부터 이 호스트의 실제 사설 IPv4로 `--gateway-ip`를 지정한다.
+
+```bash
+sudo /usr/bin/python3 -I /root/install.py --bundle /root/candidate \
+  --source "$SHA" --local-key /root/candidate-trust.pub \
+  --database-admin-dsn-file /root/codename-db-admin.dsn --gateway-ip 10.0.0.5 --apply
+```
+
+- 로컬 시험은 `CHANNEL=local`, `VERSION=local-<SHA>`와 시험 키를 사용한다. 공식 RC는 `--local-key ...`를 `--version v0.1.0-rc.1`처럼 예상 RC 버전으로 바꾼다. 이 모드는 `CHANNEL=rc`와 [출시 워크플로의 신원·발급자](../scripts/release/README.md)를 요구한다. 로컬 키로 대체하지 않는다. 이 절차는 후보 설치용이며 공개 채널 승격·TUF 판정을 대신하지 않는다.
+- 설치기는 `SHA256SUMS.sigstore.json` 및 `linux-amd64/<실행 파일>.sigstore.json`으로 매니페스트와 서버·CLI·에이전트·goose를 검증하고, 전체 파일 목록·체크섬·BOM·도구 잠금·버전 출력을 대조한다. 에이전트 설치는 [노드 설치](node-install.md)에서 진행한다.
+- `--bundled`는 [D-008의 PostgreSQL 18.7 이미지](../tools/versions.lock)를 digest로 고정한다. 이미지가 없으면 DNS와 Docker Hub HTTPS를 점검하고 확인 후 내려받는다. 전용 브리지와 컨테이너 이름은 `codename-pg-<설치 UUID>`다. DB는 호스트의 `127.0.0.1:15432`로 연결하며 다른 포트는 `--postgres-port`로 처음부터 지정한다. `--restart unless-stopped`를 사용한다. 1 GiB 평가는 미리 빌드한 이미지 배포 전용이다.
+- 설치기가 첫 적용 시 UUID를 생성한다. 따로 관리하려면 처음부터 `--installation UUID`를 준다. **중단 후에는 원래 패키지와 같은 명령으로 재실행한다.** `/var/lib/codename-install`의 root 전용 기록이 패키지·옵션과 Docker 자원 ID를 고정한다. 다른 설치나 변경된 파일을 덮어쓰지 않는다. 기존 DB·Docker 자원이나 실패한 단계의 데이터를 자동 삭제하지 않는다.
+- 번들 DB의 데이터는 `/var/lib/codename-install/data`에 있다. 관리자 URL `admin.dsn`과 읽기 전용으로 마운트하는 `postgres.password`는 같은 상위 디렉터리의 root 소유 `0400` 파일이다. **컨테이너를 다시 시작할 때도 비밀번호 파일이 필요하다.** 기록과 데이터를 임의로 수정하거나 제거하지 않는다. 중지된 DB는 원인을 확인한 뒤 기록된 컨테이너를 직접 기동한다. 새 컨테이너로 대체하지 않는다.
+
+성공하면 [설치 후 인계](#설치-후-인계)로 이동한다. 관리자 DB 접속·권한과 실제 기동 검사는 적용 중 실행하는 서버 `preflight`, `apply` 단계에서 완료한다.
 
 ## 먼저 준비할 항목
 
+번들 DB를 선택하면 전용 DB와 관리자 URL 파일은 설치기가 만든다. 다음 목록의 수동 DB 준비는 외부 DB를 사용할 때만 필요하다.
+
 - Ubuntu 24.04 LTS amd64 전용 호스트를 systemd로 부팅한다. `systemctl`, `systemd-sysusers`, `systemd-tmpfiles`, `df`, `ss`가 `/usr/bin`에 있어야 한다. 신규 설치에는 기존 `/etc/codename`, `/run/codename`, 같은 이름의 서비스 계정이나 사용자 지정 유닛을 사용하지 않는다.
-- 릴리스 서명과 체크섬을 별도로 확인한 뒤 `codename-server`를 `/usr/local/bin/codename-server`에 root 소유 `0755`로 설치한다. [고정 도구 목록](../tools/versions.lock)의 goose v3.30.2를 `/usr/local/libexec/codename/goose`에 둔다. 다른 위치를 쓰면 모든 단계에 `--goose /절대/경로`를 지정한다. 도구와 상위 디렉터리는 root만 변경할 수 있어야 한다.
+- 후보 설치기가 `/usr/local/bin/codename-server`, `/usr/local/bin/codename`과 [고정 도구 목록](../tools/versions.lock)의 goose v3.30.2를 `/usr/local/libexec/codename/goose`에 root 소유 `0755`로 배치한다. 개별 명령을 직접 쓸 때만 별도로 검증한 실행 파일을 미리 준비한다. 도구와 상위 디렉터리는 root만 변경할 수 있어야 한다.
 - 쓰기 가능한 PostgreSQL 18 서버에 비어 있는 전용 DB를 먼저 만든다. 이 자동 설치 경로는 클러스터에 기존 Codename 기반 역할이 없는 상태를 지원한다. 관리자에게는 DB 소유권과 역할 생성 권한이 필요하다. 백업 역할에 `BYPASSRLS`를 부여할 수 있어야 하며, 역할별 로그인과 멤버십도 생성할 수 있어야 한다. 전용 클러스터의 초기 관리자를 사용한다. DBA가 미리 역할을 만든 환경이나 복원은 [기존 개별 명령](../deploy/roles/README.md)을 따른다.
 - 관리자 PostgreSQL URL 하나를 `/root/codename-db-admin.dsn` 같은 root 소유 `0400` 일반 파일에 둔다. 상위 경로는 root가 관리하며 심볼릭 링크를 두지 않는다. 이 입력과 goose는 설치 디렉터리 밖에 둔다. 비밀번호를 인자나 셸 이력에 넣지 않는다. URL 형식은 `postgresql://USER:PASSWORD@db.internal:5432/codename?sslmode=verify-full&sslrootcert=/etc/ssl/certs/db-ca.pem`이다. 특수 문자는 URL 인코딩한다. 사용자와 DB를 명시하고 단일 호스트만 쓴다. 추가 옵션은 `connect_timeout`을 허용한다. `sslrootcert`를 지정한다면 네 역할과 goose가 읽을 수 있는 공개 CA 절대 경로를 쓴다. 루프백 IP 리터럴에만 `sslmode=disable`을 허용한다.
 - 관리 API는 `https://127.0.0.1:7400`으로 고정한다. 게이트웨이는 기본 `127.0.0.1`의 운영 mTLS `7443/tcp`와 등록·복귀 TLS `7444/tcp`를 쓴다. 다른 호스트의 노드를 연결하려면 처음부터 `--gateway-ip`에 이 호스트에 할당된 RFC 1918 IPv4 주소를 지정한다. 접근할 노드만 해당 두 포트에 닿도록 네트워크를 미리 준비한다. 관리 주소는 그대로 유지된다.
@@ -13,14 +47,7 @@
 
 ## 설치 순서
 
-로컬 출시 후보를 사용한다면 [후보 검증](../scripts/release/README.md)을 마친 디렉터리를 `BUNDLE`로 지정하고 다음과 같이 설치한다. 새 후보에는 잠금 파일과 같은 버전의 goose가 들어 있다.
-
-```bash
-sudo install -d -m 0755 /usr/local/libexec/codename
-sudo install -m 0755 "$BUNDLE/linux-amd64/goose" /usr/local/libexec/codename/goose
-sudo install -m 0755 "$BUNDLE/linux-amd64/codename-server" /usr/local/bin/codename-server
-sudo install -m 0755 "$BUNDLE/linux-amd64/codename" /usr/local/bin/codename
-```
+후보 설치기가 실행하는 각 단계는 다음과 같다. 후보 설치기를 사용했다면 이 예시로 새 설치를 시작하지 않는다.
 
 설치 UUID는 한 번만 생성해 기록한다. 예시의 주소는 실제 사설 IP로 바꾸거나, 같은 호스트에서만 평가할 때는 `--gateway-ip`를 생략한다. 아래는 Bash 예시다.
 
@@ -59,7 +86,7 @@ sudo "$server" install control-plane apply "${options[@]}"
 
 ## 중단 후 재실행
 
-설치를 시작한 릴리스에서 같은 UUID와 같은 인자로 `preflight`, `apply`를 다시 실행한다. UUID 생성 줄은 다시 실행하지 않는다. `/etc/codename/control-plane-install.json`은 root 전용 진행 기록이다. 직접 편집하지 않는다. `database` 단계가 기록된 뒤에는 원래의 관리자 DSN과 goose 경로를 인자로 유지하되 두 파일을 다시 준비할 필요는 없다.
+후보 설치기로 시작했다면 위의 한 명령을 다시 사용한다. 설치기 자체는 이미 배치한 실행 파일도 다시 검사한다. 개별 서버 명령을 쓰는 경우에는 설치를 시작한 릴리스에서 같은 UUID와 같은 인자로 `preflight`, `apply`를 다시 실행한다. UUID 생성 줄은 다시 실행하지 않는다. `/etc/codename/control-plane-install.json`은 root 전용 진행 기록이다. 직접 편집하지 않는다. `database` 단계가 기록된 뒤 개별 서버 명령에는 원래의 관리자 DSN과 goose 경로를 인자로 유지하되 두 파일을 다시 준비할 필요는 없다.
 
 | 마지막 완료 단계 | 재실행 동작 |
 | --- | --- |
@@ -82,7 +109,8 @@ sudo "$server" init --resume --installation "$installation_id" \
 ## 지원 범위와 한계
 
 - 기본 `standard`는 워크로드와 호스트를 분리하며 2 GiB 환경을 기준으로 한다. `evaluation`은 신뢰하는 단일 팀용이다. 1 GiB에서는 이미지 배포만 사용한다. 커널 예약분을 고려해 `MemTotal` 기준 하한을 각각 1,800 MiB와 900 MiB로 두었다. `/etc`, `/run`, 임시 경로 각각에서 최소 64 MiB와 512개 inode를 확인한다. 이 하한은 설치 작업용 여유 공간이며 DB·로그·빌드 저장 공간은 별도로 산정한다.
-- PostgreSQL 자체 설치, 컨테이너 이미지 다운로드, Docker·클러스터 변경, 방화벽·DNS·사설망 설정, 레지스트리 도달성 검사, 클라우드 자원 생성은 수행하지 않는다. DB 계정과 권한의 실제 생성 가능 여부는 적용 시 최종 확인한다. 수동 설치의 자동 인수, 업그레이드, 복원, 공개 관리 접속 및 Tailscale 가입은 지원하지 않는다.
+- 후보 설치기의 실행 파일과 진행 기록을 놓는 파일시스템은 Linux `O_TMPFILE`을 지원해야 한다. 실행 파일 크기 외에 번들 데이터 경로에 512 MiB, 이미지가 없으면 Docker 저장소에 1 GiB의 여유 공간을 추가로 검사한다.
+- 개별 서버 명령은 PostgreSQL 자체 설치나 Docker 작업을 수행하지 않는다. 후보 설치기는 번들 DB를 선택한 경우에만 Docker를 사용한다. 방화벽·DNS·사설망 설정, 클라우드 자원 생성, 수동 설치의 자동 인수, 업그레이드, 복원, 공개 관리 접속 및 Tailscale 가입은 지원하지 않는다.
 - 공급 접수·에지 중계·공급자 접수 IPC와 worker 릴리스 롤아웃 설정을 포함한다. 조직별 OCI 신뢰 키·공급자 자격·노드 등록·백업 대상은 별도로 구성한다. 최초 서버 인증서와 작업 서명 키의 유효 기간은 365일, 노드 CA는 5년이다. 관리 CA 개인키는 발급 직후 폐기한다. 자동 갱신 및 수동 변경의 병합은 설치 명령 범위 밖이다.
 
 ## 외부 제품 동작의 근거
