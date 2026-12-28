@@ -30,6 +30,8 @@ type formAPI struct {
 	body                               []byte
 	wrongScope, multiple               bool
 	readResult, postedPath, postResult string
+	postedKey                          string
+	serverPages                        []string
 }
 
 func (f *formAPI) Do(r *http.Request) (*http.Response, error) {
@@ -42,10 +44,11 @@ func (f *formAPI) Do(r *http.Request) (*http.Response, error) {
 		data, status = f.read(r), http.StatusOK
 	case "POST":
 		f.postedPath = r.URL.Path
+		f.postedKey = r.Header.Get("Idempotency-Key")
 		if f.postResult != "" {
 			data = f.postResult
 		}
-		if f.body != nil || r.Header.Get("Idempotency-Key") == "" || strings.HasSuffix(r.URL.Path, "/apply") {
+		if f.body != nil || f.postedKey == "" || strings.HasSuffix(r.URL.Path, "/apply") {
 			f.t.Fatalf("unexpected additional or unkeyed request %s", r.URL.Path)
 		}
 		var err error
@@ -90,6 +93,7 @@ func TestPlanOptions(t *testing.T) {
 		{"env create --name staging --protected=false", 0, `{"name":"staging","baseGeneration":0,"protected":false}`},
 		{"registry set --name images --image registry.example.test/team/hello:release", 0, `{"name":"images","baseGeneration":0,"origin":"https://registry.example.test","repository":"team/hello"}`},
 		{"placement-group set --name lab --server-id " + formTarget, 0, `{"name":"lab","baseGeneration":0,"spec":{"runtime":"docker","targetRefs":[{"kind":"Server","uid":"` + formTarget + `"}]}}`},
+		{"placement-group set --name lab --cluster-id " + formTarget, 0, `{"name":"lab","baseGeneration":0,"spec":{"runtime":"kubernetes","targetRefs":[{"kind":"Cluster","uid":"` + formTarget + `"}]}}`},
 		{"app create hello --group-id " + formGroup + " --image registry.example.test/team/hello:release --port 3000", 0,
 			`{"baseGenerations":{"Application/hello":0},"documents":[{"apiVersion":"codename.example/v1alpha1","kind":"Application","metadata":{"name":"hello"},"spec":{"source":{"image":"registry.example.test/team/hello:release"},"services":{"web":{"type":"web","availability":"replicated","ports":[{"name":"http","protocol":"http","port":3000}]}},"placements":[{"name":"default","groupRef":"` + formGroup + `","replicas":1,"service":"web"}]}}]}`},
 		{"app deploy " + formApp + " --digest " + digest, 1, `{"baseGeneration":7,"oci":{"digest":"` + digest + `"}}`},
@@ -168,6 +172,9 @@ func TestPlanOptionsRejectAmbiguousTargets(t *testing.T) {
 
 func (f *formAPI) read(r *http.Request) string {
 	f.t.Helper()
+	if f.serverPages != nil {
+		return f.readServerPage(r)
+	}
 	if f.readResult != "" {
 		return f.readResult
 	}

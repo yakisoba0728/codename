@@ -45,10 +45,18 @@ func (s *session) resolveNames(ctx context.Context, api client.ClientInterface, 
 	if err != nil {
 		return err
 	}
+	var servers []namedReference
 	for _, ref := range input.names {
+		if ref.kind == "server" || ref.kind == "edge-server" {
+			servers = append(servers, ref)
+			continue
+		}
 		if err := ref.resolve(ctx, api, ids, s.language, guard); err != nil {
 			return err
 		}
+	}
+	if len(servers) > 0 {
+		return resolvePlacementServers(ctx, api, ids[0], servers, s.language, guard)
 	}
 	return nil
 }
@@ -121,58 +129,64 @@ func (r namedResource) identity(kind string, ids []client.UID) (string, client.U
 	}
 }
 
-type namedPage struct {
-	Items []namedResource `json:"items"`
-	Next  *string         `json:"nextPageToken"`
-}
-
-func (ref namedReference) match(items []namedResource, ids []client.UID, found client.UID) (client.UID, error) {
-	for _, item := range items {
-		name, id, ok := item.identity(ref.kind, ids)
-		if !ok || !nonzeroID(id) || name == "" {
-			return client.UID{}, issue(errcode.PLATFORM001, "response", "")
-		}
-		if ref.name != "" && name != ref.name || ref.name == "" && id != *ref.target {
-			continue
-		}
-		if nonzeroID(found) {
-			return client.UID{}, issue(errcode.CLI001, "ref.ambiguous", "--"+ref.kind+"-id")
-		}
-		found = id
-	}
-	return found, nil
+type namedPage[T any] struct {
+	Items []T     `json:"items"`
+	Next  *string `json:"nextPageToken"`
 }
 
 // Finish scanning even after a match. A duplicate, malformed page or repeated
 // cursor must never turn an ambiguous lookup into a change.
-func (ref namedReference) resolve(ctx context.Context, api client.ClientInterface, ids []client.UID, lang string, guard protector) error {
-	var found client.UID
+func scanNamedPages[T any](guard protector, list func(*string) (reply, error), visit func(T) error) error {
 	var cursor *string
 	seen := map[string]bool{}
 	for {
-		response, err := ref.list(ctx, api, ids, cursor, lang)
+		response, err := list(cursor)
 		if err != nil {
 			return executionError(err)
 		}
-		page, err := reviewedResource[namedPage](response, guard)
+		page, err := reviewedResource[namedPage[T]](response, guard)
 		if err != nil {
 			return err
 		}
-		if page.Items == nil {
+		if page.Items == nil || len(page.Items) > 100 {
 			return issue(errcode.PLATFORM001, "response", "")
 		}
-		found, err = ref.match(page.Items, ids, found)
-		if err != nil {
-			return err
+		for _, item := range page.Items {
+			if err := visit(item); err != nil {
+				return err
+			}
 		}
 		if page.Next == nil {
-			break
+			return nil
 		}
-		if *page.Next == "" || !validCursor(*page.Next) || seen[*page.Next] {
+		if !validCursor(*page.Next) || seen[*page.Next] {
 			return issue(errcode.PLATFORM001, "response", "")
 		}
 		seen[*page.Next] = true
 		cursor = page.Next
+	}
+}
+
+func (ref namedReference) resolve(ctx context.Context, api client.ClientInterface, ids []client.UID, lang string, guard protector) error {
+	var found client.UID
+	err := scanNamedPages(guard, func(token *string) (reply, error) {
+		return ref.list(ctx, api, ids, token, lang)
+	}, func(item namedResource) error {
+		name, id, ok := item.identity(ref.kind, ids)
+		if !ok || !nonzeroID(id) || name == "" {
+			return issue(errcode.PLATFORM001, "response", "")
+		}
+		if ref.name != "" && name != ref.name || ref.name == "" && id != *ref.target {
+			return nil
+		}
+		if nonzeroID(found) {
+			return issue(errcode.CLI001, "ref.ambiguous", "--"+ref.kind+"-id")
+		}
+		found = id
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if !nonzeroID(found) {
 		if ref.name == "" {
