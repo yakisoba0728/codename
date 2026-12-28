@@ -46,7 +46,7 @@ type sessionConfig struct {
 	EnrollmentAddress    string
 	ReturnDirectory      string
 	LogSpool             *logSpoolConfig
-	// WorkloadLogBytes bounds each Docker workload log spool; zero leaves Docker workload log collection off.
+	// WorkloadLogBytes overrides the runtime bound; zero keeps the runtime setting and WorkloadLogsOff disables collection.
 	WorkloadLogBytes int
 }
 
@@ -73,7 +73,7 @@ func runConfiguredSession(ctx context.Context, gateway, path string, runtime run
 	defer func() { _ = j.Close() }()
 	if workloads != nil && cfg.WorkloadLogBytes != 0 {
 		bounded := *workloads
-		bounded.maxBytes = cfg.WorkloadLogBytes
+		bounded.maxBytes = resolveWorkloadLogBytes(cfg.WorkloadLogBytes)
 		workloads = &bounded
 	}
 	logs, stop := workloads.start(ctx, j, cfg.Journal)

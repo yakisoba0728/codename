@@ -679,8 +679,10 @@ func (m *mcpSession) tools() map[string]bool {
 	for {
 		reply := m.rpc("tools/list", map[string]any{"cursor": cursor})
 		for _, tool := range reply.Result.Tools {
-			if names[tool.Name] || tool.Annotations.ReadOnlyHint == tool.Annotations.DestructiveHint {
-				m.t.Fatalf("도구 중복 또는 주석 불일치: %s", tool.Name)
+			// Plan-creating tools are neither read-only nor destructive; only the two hints must not both be set.
+			// Errorf, not Fatalf: m.t is the parent test, which a subtest must not FailNow.
+			if names[tool.Name] || tool.Annotations.ReadOnlyHint && tool.Annotations.DestructiveHint {
+				m.t.Errorf("도구 중복 또는 주석 불일치: %s", tool.Name)
 			}
 			names[tool.Name] = true
 		}
@@ -850,8 +852,10 @@ WHERE org_id=$1 AND action='applyChangePlan' AND operation_id=$2`, s.orgID(), ap
 func (s *surfaces) operationStream(t *testing.T) {
 	operation := s.ids["operationId"]
 	// Every event of the operation precedes until, so both streams end with "complete" instead of following.
+	// Keep subsecond precision. Rounding the upper bound down can exclude
+	// the operation we just applied when the clocks differ slightly.
 	time.Sleep(1100 * time.Millisecond)
-	until := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+	until := time.Now().UTC().Format(time.RFC3339Nano)
 	rest, restCursors := s.restStream(t, operation, until, "")
 	printed, cliCursors := s.cliStream(t, operation, until, "")
 	last := len(rest) - 1

@@ -323,7 +323,7 @@ func (s nodeInstallConfig) valid(c sessionConfig) bool {
 	switch s.Role {
 	case "workload":
 		return nodePath(s.DockerSocket) && len(s.Kubernetes) == 0 &&
-			(s.WorkloadLogBytes == 0 || s.WorkloadLogBytes >= spool.MinBytes && s.WorkloadLogBytes <= spool.MaxBytes)
+			(s.WorkloadLogBytes == 0 || s.WorkloadLogBytes == WorkloadLogsOff || s.WorkloadLogBytes >= spool.MinBytes && s.WorkloadLogBytes <= spool.MaxBytes)
 	case clusterConnector:
 		var kube KubernetesRuntimeConfig
 		if s.DockerSocket != "" || s.WorkloadLogBytes != 0 || json.Unmarshal(s.Kubernetes, &kube, json.RejectUnknownMembers(true)) != nil {

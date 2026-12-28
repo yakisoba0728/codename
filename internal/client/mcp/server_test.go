@@ -496,3 +496,17 @@ func TestConfiguredTextBudgetPreservesUTF8(t *testing.T) {
 		t.Fatalf("truncated text is %d bytes", len(text))
 	}
 }
+
+// N9 R-4: the retryable E-RUN-002 case reaches the agent as the server sent it.
+func TestProblemResultKeepsRetryableCase(t *testing.T) {
+	schema, err := document{}.compile(object{"type": "object", "required": []any{"status", "retryable", "detail"},
+		"properties": object{"status": object{"type": "integer"}, "retryable": object{"type": "boolean"}, "detail": object{"type": "string"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := decodeObject([]byte(`{"status":422,"code":"E-RUN-002","retryable":true,"detail":"노드 관측이 아직 저장되지 않았습니다. 잠시 뒤 같은 계획을 다시 적용하세요."}`))
+	result, err := problemResult(payload, 422, schema)
+	if err != nil || !result.IsError || payload["retryable"] != true || payload["code"] != "E-RUN-002" {
+		t.Fatalf("retryable case changed: %v %v", payload, err)
+	}
+}
