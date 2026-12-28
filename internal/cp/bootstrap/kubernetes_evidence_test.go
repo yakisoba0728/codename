@@ -945,3 +945,24 @@ func TestConnectorRestartRequiresSignedServingRevisionAndOrdinal(t *testing.T) {
 		}
 	})
 }
+
+// The reissue of a rejected discard is a second attempt of the same step. Its
+// approval reads the node's own reports, so it equals the first attempt's
+// (failed-candidate follow-up ruling R-1).
+func TestConnectorReissuedDiscardIsApprovedLikeTheFirstAttempt(t *testing.T) {
+	first, second := restartEvidenceID(0x70), restartEvidenceID(0x72)
+	lab := newConnectorLab(t)
+	lab.step.Retire = true
+	lab.step.Input = lab.retirement(t, second)
+	lab.step.Lease.Key.Step = 5
+	lab.add(connectorWork{operation: restartEvidenceID(0x11), step: 2, stage: runtime.KubernetesShift, revision: first, phase: completed})
+	lab.add(connectorWork{operation: restartEvidenceID(0x20), step: 0, stage: runtime.KubernetesPrepare, revision: second, phase: completed})
+	want, _, _ := agentwire.PrepareKubernetesRetirement(newConnectorLab(t).step.Service, second, connectorNamespace, 4*time.Second)
+	lab.step.Lease.Attempt = 1
+	one, _, err := lab.history().approvedInput()
+	lab.step.Lease.Attempt = 2
+	two, _, retryErr := lab.history().approvedInput()
+	if err != nil || retryErr != nil || one.Digest != want.Digest || two.Digest != want.Digest {
+		t.Fatalf("attempts approve different discards: %+v %v / %+v %v", one, err, two, retryErr)
+	}
+}

@@ -148,10 +148,10 @@ type Command struct {
 	// is also a Discard. The retired instance is Retiring at ReclaimOrdinal.
 	Reclaim        bool   `json:",omitzero"`
 	ReclaimOrdinal uint64 `json:",omitzero"`
-	// Reissued marks a Docker discard or reclaim the node rejected once. The
-	// rejection had no effect, so the same step is issued once more with the
-	// current policy generation. A second rejection settles it
-	// (failed-candidate follow-up ruling R-1).
+	// Reissued marks a discard or reclaim, on Docker or Kubernetes, the node
+	// rejected once. The rejection had no effect, so the same step is issued
+	// once more with the current policy generation. A second rejection settles
+	// it (failed-candidate follow-up ruling R-1).
 	Reissued bool `json:",omitzero"`
 }
 

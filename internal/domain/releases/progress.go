@@ -342,12 +342,11 @@ func (s *State) recordCurrent(result Result) {
 	s.advance(command)
 }
 
-// reissuable reports a first rejection of a Docker discard or reclaim. A
-// rejected command had no effect, unlike one the node completed with a failure
-// code, and it is reissued only once.
+// reissuable reports a first rejection of a discard or reclaim, on Docker or
+// Kubernetes. A rejected command had no effect, unlike one the node completed
+// with a failure code, and it is reissued only once.
 func reissuable(command Command, result Result) bool {
-	return command.Discard && !command.Reissued && command.Token.Target.Kind == work.RuntimeDocker &&
-		result.Effect == Failed && !result.Completed && !result.PreviousStopped
+	return command.Discard && !command.Reissued && result.Effect == Failed && !result.Completed && !result.PreviousStopped
 }
 
 // Reissuing reports that the command last recorded is open again for its single
