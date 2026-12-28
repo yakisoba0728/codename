@@ -67,6 +67,13 @@ func (w Worker) Advance(ctx context.Context, app Application, operation model.Op
 	if !validApplication(app) {
 		return false, errcode.RUN002
 	}
+	if store, ok := w.Store.(interface {
+		BackfillRetained(context.Context, Application) error
+	}); ok {
+		if err := store.BackfillRetained(ctx, app); err != nil {
+			return false, err
+		}
+	}
 	var command releases.Command
 	var submit bool
 	err := w.Store.Update(ctx, app, func(state *releases.State) error {
