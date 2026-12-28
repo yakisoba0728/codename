@@ -169,6 +169,8 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 ## 비대화식 사용
 
+외부 CI에서 이미지를 배포할 때는 [OCI 이미지 승인 절차](oci-approval.md)에 따라 `artifact keygen`과 `artifact sign`으로 승인 파일을 준비한다. 이 두 명령은 로그인 없이 로컬에서 실행하며, 레지스트리 확인과 `artifact submit`은 관리 API에 연결한다.
+
 - 비대화식 CLI는 `--from-stdin`, `--step-up-stdin`, `--totp-stdin` 또는 명령의 별도 입력 플래그로 지정한 경우에만 stdin을 읽는다.
 - 일반 계획은 TTY에서 확인하거나 `--yes`를 사용한다. 파괴적 계획은 서버가 계획에 결속한 대상 이름과 정확히 일치해야 한다. 비대화식에서는 `--confirm <대상 이름>`을 사용한다.
 - 동작별 MFA가 필요한 적용은 `E-AUTH-003`(종료 3)으로 끝난다. 일회 MFA 증거(43자)가 있으면 `--step-up-stdin`으로 stdin에서 넘긴다.

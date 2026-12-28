@@ -111,10 +111,11 @@ codename context show
 codename server list -o json
 ```
 
-`node-2`가 `workload` 역할이고 연결 상태가 `Ready`이면 그룹 계획을 만들고 적용합니다.
+`node-2`가 `workload` 역할이고 연결 상태가 `Ready`이면 선택한 환경에서 그룹 계획을 만들고 적용합니다.
+`placement-group apply`로 새 그룹을 만들면 해당 환경에 사용 권한이 생깁니다. 조직에만 등록된 그룹과 이름이 겹치면 새 이름을 정해 이후 명령에도 사용하세요.
 
 ```bash
-codename placement-group set --name primary --server-name node-2 --dry-run
+codename placement-group apply --name primary --server-name node-2 --dry-run
 ```
 
 여러 노드를 포함하면 `--server-name node-2 --server-name node-3`처럼 반복합니다.
@@ -134,7 +135,7 @@ codename registry set --name images --image "$IMAGE" --dry-run
 저장소 등록을 적용한 뒤 `codename registry list -o json`에서 원본과 저장소를 대조합니다.
 이미 등록했다면 생성 명령은 건너뛰고 이후 `--registry-name`에 기존 이름을 사용하세요.
 
-**첫 이미지 배포 전에는 OCI 승인 설정도 필요합니다.** [외부 CI의 OCI 서명 절차](../deploy/systemd/README.md#외부-ci의-oci-digest-배포)에 따라
+**첫 이미지 배포 전에는 OCI 승인 설정도 필요합니다.** [외부 CI의 OCI 서명 절차](oci-approval.md)에 따라
 API와 worker에 해당 조직·레지스트리·세대의 신뢰 공개 키를 설정하세요. CI에서 이미지 다이제스트와 플랫폼 정보에
 서명하고 승인 산출물을 같은 저장소에 게시합니다. 설치기가 이 키를 구성하거나 `artifact submit`이 서명을 만들지는 않습니다.
 
@@ -179,7 +180,7 @@ codename app logs hello --service web --limit 100 -o json
 
 ```bash
 read -r -p 'primary의 현재 generation: ' GROUP_GENERATION
-codename placement-group set --name primary --base-generation "$GROUP_GENERATION" \
+codename placement-group apply --name primary --base-generation "$GROUP_GENERATION" \
   --server-name node-2 --edge-server-name edge-1 --dry-run
 ```
 

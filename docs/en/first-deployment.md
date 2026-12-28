@@ -102,15 +102,18 @@ codename placement-group list -o json
 codename registry list -o json
 ```
 
-If the group already exists, check its members and skip creation. Otherwise, review and apply this plan.
+If this environment already has access to a group, check its members and skip creation.
+Registering a group in the organization with `placement-group set` does not grant environment access.
+Use `placement-group apply` to create a group in the selected environment. If the name is taken,
+choose another name and use it in the remaining steps.
 
 ```bash
-codename placement-group set --name primary --server-name node-2 --dry-run
+codename placement-group apply --name primary --server-name node-2 --dry-run
 ```
 
 - To select up to 100 Docker members, repeat `--server-name` or repeat `--server-id`. Choose one form.
   Use the server's `metadata.uid` for IDs. Kubernetes groups use `--cluster-id` alone.
-- A Docker group can also have one edge selected independently by `--edge-server-name` or `--edge-server-id`.
+- The 100-server limit includes a dedicated edge. A dual-role server counts once. Select the edge with `--edge-server-name` or `--edge-server-id`.
   If you've already [enrolled the edge](../edge-install.md) (Korean), add `--edge-server-name edge-1` now.
 - The CLI checks every server page in the organization for exact names and verifies the required roles.
   If a name is missing or ambiguous, check `server list` and your context. For retries with a fixed
@@ -133,7 +136,7 @@ Apply the plan and compare `origin` and `repository` in `codename registry list 
 If the repository is already registered, skip `registry set` and replace `images` below with its existing name.
 
 **The first revision requires a signed OCI approval.** The installer leaves per-organization trust keys
-to the operator. Follow the [external CI signing procedure](../../deploy/systemd/README.md#외부-ci의-oci-digest-배포)
+to the operator. Follow the [external CI signing procedure](../oci-approval.md)
 (Korean) to configure `CODENAME_OCI_TRUST_KEYS_FILE` on both the API and worker with the same public key for
 this organization, registry and registry generation. Have CI sign the digest and platforms and publish the
 approval artifact in the same repository. The `artifact submit` command does not create that signature.
@@ -204,7 +207,7 @@ members and region. Include the full desired configuration in the update. This e
 
 ```bash
 read -r -p 'Current generation of primary: ' GROUP_GENERATION
-codename placement-group set --name primary --base-generation "$GROUP_GENERATION" \
+codename placement-group apply --name primary --base-generation "$GROUP_GENERATION" \
   --server-name node-2 --edge-server-name edge-1 --dry-run
 ```
 

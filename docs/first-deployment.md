@@ -99,15 +99,17 @@ codename placement-group list -o json
 codename registry list -o json
 ```
 
-기존 그룹을 사용한다면 멤버를 확인한 뒤 아래 생성 단계를 건너뜁니다. 새 그룹은 다음 계획을 검토하고 적용하세요.
+현재 환경에 사용 권한이 있는 그룹이라면 멤버를 확인한 뒤 생성 단계를 건너뜁니다.
+`placement-group set`으로 조직에 등록한 그룹에는 환경 사용 권한이 자동으로 생기지 않습니다.
+새 그룹은 이 환경에서 `placement-group apply`로 만드세요. 같은 이름의 그룹이 이미 있다면 다른 이름을 정하고 이후 명령에도 같은 이름을 사용합니다.
 
 ```bash
-codename placement-group set --name primary --server-name node-2 --dry-run
+codename placement-group apply --name primary --server-name node-2 --dry-run
 ```
 
 - Docker 멤버는 `--server-name`을 반복하거나 `--server-id`를 반복해 최대 100개까지 지정합니다.
   두 방식과 Kubernetes용 `--cluster-id` 중 하나를 고릅니다. ID를 쓸 때는 서버의 `metadata.uid`를 사용합니다.
-- Docker 에지는 별도로 `--edge-server-name` 또는 `--edge-server-id` 중 하나를 지정합니다.
+- 에지 전용 서버도 100개 한도에 포함되며 두 역할을 겸한 서버는 한 번만 셉니다. Docker 에지는 `--edge-server-name` 또는 `--edge-server-id` 중 하나를 지정합니다.
   이미 [에지를 등록](edge-install.md)했다면 위 명령에 `--edge-server-name edge-1`을 추가할 수 있습니다.
 - CLI는 선택한 조직의 모든 서버 페이지에서 정확히 일치하는 이름과 역할을 확인합니다.
   이름이 없거나 모호하면 `server list`와 컨텍스트를 확인하세요. 고정 `--idempotency-key`로 재시도할 때는
@@ -129,7 +131,7 @@ codename registry set --name images --image "$IMAGE" --dry-run
 이미 등록했다면 생성 명령은 생략하고 이후 `images`를 해당 이름으로 바꿉니다.
 
 **첫 리비전을 만들려면 OCI 승인 서명이 필요합니다.** 설치기가 조직별 신뢰 키를 설정하지는 않습니다.
-[외부 CI의 OCI 서명 절차](../deploy/systemd/README.md#외부-ci의-oci-digest-배포)에 따라 API와 worker의
+[외부 CI의 OCI 서명 절차](oci-approval.md)에 따라 API와 worker의
 `CODENAME_OCI_TRUST_KEYS_FILE`에 같은 조직·레지스트리·세대의 공개 키를 설정하세요. CI에서 배포할
 다이제스트와 플랫폼 정보에 서명하고 승인 산출물을 같은 저장소에 게시해야 합니다. `artifact submit`은 이 서명을 만들지 않습니다.
 
@@ -197,7 +199,7 @@ codename release rollback hello --previous --dry-run
 
 ```bash
 read -r -p 'primary의 현재 generation: ' GROUP_GENERATION
-codename placement-group set --name primary --base-generation "$GROUP_GENERATION" \
+codename placement-group apply --name primary --base-generation "$GROUP_GENERATION" \
   --server-name node-2 --edge-server-name edge-1 --dry-run
 ```
 

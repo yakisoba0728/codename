@@ -113,17 +113,18 @@ exec codename-agent --gateway "$CODENAME_GATEWAY"
 
 ## 앱 공개와 확인
 
-두 서버가 연결되면 관리 호스트에서 다음 배치 그룹 계획을 검토해 적용한다. 이미 같은 이름으로 만든 그룹이 있다면 현재 서버 목록과 에지부터 확인한다.
-
-```sh
-codename placement-group set --name primary --server-name node-2 \
-  --edge-server-name edge-1 --dry-run
-```
-
-조직만 선택하면 이전에 저장했던 프로젝트와 환경은 지워진다. [빠른 시작](quickstart.md)에서 프로젝트와 환경을 만든 뒤 실제 이름으로 다시 선택한다.
+두 서버가 연결되면 관리 호스트에서 대상 환경을 먼저 선택한다. 조직만 선택하면 이전에 저장했던 프로젝트와 환경은 지워진다. [빠른 시작](quickstart.md)에서 프로젝트와 환경을 만든 뒤 실제 이름을 사용한다.
 
 ```sh
 codename context set-scope --org-name default --project-name storefront --environment-name staging
+codename placement-group list -o json
+```
+
+선택한 환경에서 사용할 수 있는 그룹이 이미 있으면 현재 서버 목록과 에지를 확인한다. 기존 그룹에 에지를 추가하려면 [그룹 변경 절차](first-deployment.md#선택-사항--도메인과-https)를 따른다. 새 그룹은 아래 계획을 검토하고 적용한다. 조직에만 등록된 그룹과 이름이 겹치면 다른 이름을 정해 이후 명령에도 사용한다.
+
+```sh
+codename placement-group apply --name primary --server-name node-2 \
+  --edge-server-name edge-1 --dry-run
 ```
 
 [첫 앱 배포](first-deployment.md)에서 그룹 이름으로 `primary`를 사용한다. 배포 후 [도메인 연결](domains.md)에 따라 실제 도메인으로 라우트 계획을 만들고 소유권 TXT를 등록한 뒤 적용한다.
