@@ -513,6 +513,11 @@ func (s *session) fields(w io.Writer, fields map[string]any) error {
 }
 
 func (s *session) rows(w io.Writer, items []any) error {
+	if len(items) != 0 {
+		if entry, ok := items[0].(map[string]any); ok && entry["kind"] == "SecretRef" {
+			return s.secretRows(w, items)
+		}
+	}
 	if _, err := fmt.Fprintln(w, s.t("ui.name-tid-tstatus")); err != nil {
 		return err
 	}
@@ -522,8 +527,9 @@ func (s *session) rows(w io.Writer, items []any) error {
 		status, _ := object["status"].(map[string]any)
 		name := first(textField(metadata, "name"), textField(object, "name"), cell(item))
 		uid, phase := cell(metadata["uid"]), cell(status["phase"])
-		if metadata == nil && object["eventTypes"] != nil {
-			uid, phase = cell(object["uid"]), cell(object["lastDeliveryStatus"])
+		if metadata == nil {
+			uid = cell(object["uid"])
+			phase = first(cell(object["lastDeliveryStatus"]), cell(object["phase"]), cell(object["status"]))
 		}
 		if _, err := fmt.Fprintln(w, cell(name)+"\t"+uid+"\t"+phase); err != nil {
 			return err

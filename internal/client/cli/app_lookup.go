@@ -41,8 +41,12 @@ func (s *session) resolveNames(ctx context.Context, api client.ClientInterface, 
 			return cliConnectionError(err)
 		}
 	}
+	ids, err := input.lookupIDs(link)
+	if err != nil {
+		return err
+	}
 	for _, ref := range input.names {
-		if err := ref.resolve(ctx, api, input.ids, s.language, guard); err != nil {
+		if err := ref.resolve(ctx, api, ids, s.language, guard); err != nil {
 			return err
 		}
 	}

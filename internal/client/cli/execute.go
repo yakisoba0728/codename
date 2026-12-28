@@ -218,7 +218,7 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 		defer clear(input.body)
 	}
 	if input.appPlan != nil {
-		data, err := s.resolveAppPlan(ctx, api, input, guard)
+		data, err := s.resolveAppPlan(ctx, api, link, input, guard)
 		if err != nil {
 			return err
 		}
@@ -658,6 +658,9 @@ func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, 
 	var err error
 	if op.ID == "getChangePlan" {
 		return s.showPlan(data, guard, link, &input.ids[0])
+	}
+	if op.ID == "getSecret" && s.output == "table" {
+		return s.showSecret(data, guard, input.ids)
 	}
 	if op.ID == "getRelease" && s.output == "table" {
 		return s.showRelease(data, guard, input.ids)

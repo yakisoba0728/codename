@@ -33,6 +33,8 @@ func (s *session) planOptions(cmd *cobra.Command, id string) *planForm {
 	switch id {
 	case "planAppDeploy", "planArtifactSubmit", "planAppScale", "planAppRestart", "planReleaseRollback":
 		example = s.appPlanOptions(cmd, f, id)
+	case "planSecretBind", "planSecretRevoke":
+		example = s.secretPlanOptions(cmd, f, id)
 	case "planProjectCreate", "planEnvironmentCreate", "planPlacementGroupSet", "planRegistrySet", "planRouteSet":
 		example = s.resourcePlanOptions(f, id)
 	default:

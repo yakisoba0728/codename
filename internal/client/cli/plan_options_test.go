@@ -25,10 +25,11 @@ const (
 )
 
 type formAPI struct {
-	t                    *testing.T
-	reads                int
-	body                 []byte
-	wrongScope, multiple bool
+	t                                  *testing.T
+	reads                              int
+	body                               []byte
+	wrongScope, multiple               bool
+	readResult, postedPath, postResult string
 }
 
 func (f *formAPI) Do(r *http.Request) (*http.Response, error) {
@@ -40,6 +41,10 @@ func (f *formAPI) Do(r *http.Request) (*http.Response, error) {
 		f.reads++
 		data, status = f.read(r), http.StatusOK
 	case "POST":
+		f.postedPath = r.URL.Path
+		if f.postResult != "" {
+			data = f.postResult
+		}
 		if f.body != nil || r.Header.Get("Idempotency-Key") == "" || strings.HasSuffix(r.URL.Path, "/apply") {
 			f.t.Fatalf("unexpected additional or unkeyed request %s", r.URL.Path)
 		}
@@ -55,8 +60,11 @@ func (f *formAPI) Do(r *http.Request) (*http.Response, error) {
 }
 
 func (f *formAPI) run(line string) (int, string) {
+	return f.invoke(append(strings.Fields(line), "--dry-run", "--output", "json")...)
+}
+
+func (f *formAPI) invoke(args ...string) (int, string) {
 	var out bytes.Buffer
-	args := append(strings.Fields(line), "--dry-run", "--output", "json")
 	exit := cli.Run(f.t.Context(), args, cli.Options{Stdout: &out, Stderr: &out, Getenv: func(k string) string {
 		return map[string]string{"CODENAME_SERVER": stepUpOrigin, "CODENAME_TOKEN": "test-token", "CODENAME_ORG": formOrg, "CODENAME_PROJECT": formProject, "CODENAME_ENVIRONMENT": formEnv}[k]
 	}, NewClient: func(context.Context, cli.Connection) (client.ClientInterface, error) {
@@ -74,6 +82,11 @@ func TestPlanOptions(t *testing.T) {
 		json  string
 	}{
 		{"project create --name demo", 0, `{"name":"demo","baseGeneration":0}`},
+		{"secret bind " + formTarget + " --app-name hello --key DATABASE_URL --version 2", 3,
+			`{"applicationRef":"` + formApp + `","baseGeneration":7,"service":"web","key":"DATABASE_URL","version":2,"delivery":"file"}`},
+		{"secret bind " + formTarget + " --app-id " + formApp + " --base-generation 4 --service worker --key JOB_KEY --version 1 --delivery compat", 0,
+			`{"applicationRef":"` + formApp + `","baseGeneration":4,"service":"worker","key":"JOB_KEY","version":1,"delivery":"compat"}`},
+		{"secret revoke " + formTarget + " --base-generation 3", 0, `{"baseGeneration":3}`},
 		{"env create --name staging --protected=false", 0, `{"name":"staging","baseGeneration":0,"protected":false}`},
 		{"registry set --name images --image registry.example.test/team/hello:release", 0, `{"name":"images","baseGeneration":0,"origin":"https://registry.example.test","repository":"team/hello"}`},
 		{"placement-group set --name lab --server-id " + formTarget, 0, `{"name":"lab","baseGeneration":0,"spec":{"runtime":"docker","targetRefs":[{"kind":"Server","uid":"` + formTarget + `"}]}}`},
@@ -155,6 +168,9 @@ func TestPlanOptionsRejectAmbiguousTargets(t *testing.T) {
 
 func (f *formAPI) read(r *http.Request) string {
 	f.t.Helper()
+	if f.readResult != "" {
+		return f.readResult
+	}
 	var data string
 	if r.URL.Path == "/api/v1/organizations/"+formOrg+"/placement-groups" {
 		org := formOrg

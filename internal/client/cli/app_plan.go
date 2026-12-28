@@ -14,8 +14,9 @@ import (
 // Resolve only missing values. A pinned retry must reproduce its original
 // request without reading a newer generation or choosing a new placement.
 type appPlanInput struct {
-	generation int64
-	build      func(int64, *client.Application) (any, error)
+	generation  int64
+	application *client.UID // referenced in the body instead of the request path
+	build       func(int64, *client.Application) (any, error)
 }
 
 func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) string {
@@ -67,12 +68,32 @@ func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) str
 	return example
 }
 
-func (s *session) resolveAppPlan(ctx context.Context, api client.ClientInterface, input request, guard protector) ([]byte, error) {
+// An organization-scoped binding addresses the secret in the path. Resolve
+// its application separately, using the selected project and environment.
+func (input request) lookupIDs(link Connection) ([]client.UID, error) {
+	if input.appPlan == nil || input.appPlan.application == nil {
+		return input.ids, nil
+	}
+	project, err := requiredID(link.Project, "--project-id")
+	if err != nil {
+		return nil, err
+	}
+	env, err := requiredID(link.Environment, "--environment-id")
+	if err != nil {
+		return nil, err
+	}
+	return []client.UID{input.ids[0], project, env, *input.appPlan.application}, nil
+}
+
+func (s *session) resolveAppPlan(ctx context.Context, api client.ClientInterface, link Connection, input request, guard protector) ([]byte, error) {
 	form := input.appPlan
 	generation := form.generation
 	var app *client.Application
 	if generation == 0 {
-		ids := input.ids
+		ids, err := input.lookupIDs(link)
+		if err != nil {
+			return nil, err
+		}
 		if len(ids) != 4 {
 			return nil, issue(errcode.CLI001, "arguments", "")
 		}
