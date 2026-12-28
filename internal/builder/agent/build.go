@@ -35,12 +35,15 @@ type buildHost interface {
 }
 
 func (b Build) Run(ctx context.Context, githubClient buildSource, host buildHost, send outboundRequest) (digest work.Digest, resultErr error) {
+	if err := ctx.Err(); err != nil {
+		return work.Digest{}, err
+	}
 	target, err := url.Parse(b.Repository)
-	if err != nil || target.Scheme != "https" || target.User != nil || target.RawQuery != "" ||
+	if err != nil || githubClient == nil || host == nil || send == nil || target.Scheme != "https" || target.User != nil || target.RawQuery != "" ||
 		target.Fragment != "" || target.EscapedPath() != target.Path {
 		return work.Digest{}, buildkit.ErrInput
 	}
-	registryClient, err := ociregistry.New(target.Scheme+"://"+target.Host, strings.TrimPrefix(target.Path, "/"), send)
+	registryClient, err := ociregistry.New(target.Scheme+"://"+target.Host, strings.TrimPrefix(target.Path, "/"), publishRequests(send))
 	if err != nil {
 		return work.Digest{}, buildkit.ErrInput
 	}
@@ -61,6 +64,9 @@ func (b Build) Run(ctx context.Context, githubClient buildSource, host buildHost
 	}
 	if err := githubClient.CheckoutWithReadToken(ctx, b.RepositoryID, b.Branch, b.SourceToken, b.Commit, b.Context, b.Request.ContextDir); err != nil {
 		return work.Digest{}, buildStageError(ctx, "checkout source", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return work.Digest{}, err
 	}
 	artifact, err := host.Build(ctx, b.Request)
 	if err != nil {
@@ -86,6 +92,17 @@ func buildStageError(ctx context.Context, stage string, err error) error {
 }
 
 type outboundRequest = func(context.Context, string, string, string, map[string][]string, []byte) (int, map[string][]string, []byte, error)
+
+// Publication is a sequence of probes, chunk uploads and a manifest commit.
+// Even a successful late reply must not start the next remote operation.
+func publishRequests(send outboundRequest) outboundRequest {
+	return func(ctx context.Context, scope, method, address string, headers map[string][]string, body []byte) (int, map[string][]string, []byte, error) {
+		if err := ctx.Err(); err != nil {
+			return 0, nil, nil, err
+		}
+		return send(ctx, scope, method, address, headers, body)
+	}
+}
 
 func publishBuild(ctx context.Context, client *ociregistry.Client, artifact buildkit.Artifact, push secretvalue.Value) (work.Digest, error) {
 	digest := work.Digest(artifact.Digest)

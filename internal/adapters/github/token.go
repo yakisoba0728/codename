@@ -27,6 +27,9 @@ type tokenResponse struct {
 // WithReadToken exposes installation material only after checking the approved
 // repository identity with the scoped token. The token is destroyed on return.
 func (c *Client) WithReadToken(ctx context.Context, source Source, appJWT secretvalue.Value, use func(secretvalue.Value, time.Time) error) error {
+	if use == nil {
+		return ErrInput
+	}
 	return c.withReadToken(ctx, source, appJWT, func(_ Repository, value secretvalue.Value, expires time.Time) error {
 		return use(value, expires)
 	})
@@ -40,8 +43,11 @@ func (c *Client) withReadToken(ctx context.Context, source Source, appJWT secret
 // the implied metadata) of the approved repository.
 func (c *Client) withScopedToken(ctx context.Context, source Source, appJWT secretvalue.Value, scope string,
 	use func(Repository, secretvalue.Value, time.Time) error) error {
-	if !source.valid() {
+	if c == nil || c.send == nil || !source.valid() || use == nil {
 		return ErrInput
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	address := fmt.Sprintf("%s/app/installations/%d/access_tokens", githubread.APIOrigin, source.InstallationID)
 	body, err := json.Marshal(tokenRequest{
@@ -51,10 +57,9 @@ func (c *Client) withScopedToken(ctx context.Context, source Source, appJWT secr
 	if err != nil {
 		return err
 	}
-	response, err := githubread.Request(ctx, c.send, address, address, "POST", appJWT, "", body)
-	if err != nil || ctx.Err() != nil {
-		clear(response.Body)
-		return errors.Join(err, ctx.Err())
+	response, err := githubread.Request(ctx, c.sendRequest, address, address, "POST", appJWT, "", body)
+	if err != nil {
+		return err
 	}
 	var issued tokenResponse
 	if err := githubread.Decode(response, 201, &issued); err != nil {
@@ -106,6 +111,9 @@ func (c *Client) WithBuildReadToken(ctx context.Context, source Source, claim, c
 var ErrRepositoryClaim = errors.New("GitHub repository differs from the approved source claim")
 
 func (c *Client) CheckBuildReadToken(ctx context.Context, source Source, claim, commit string, token secretvalue.Value) error {
+	if c == nil || c.send == nil || !source.valid() || !githubread.ValidCommit(commit) {
+		return ErrInput
+	}
 	repo, err := c.reader.Repository(ctx, source.RepositoryID, token)
 	if err != nil {
 		return err

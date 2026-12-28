@@ -3,6 +3,7 @@ package supply
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -144,11 +145,17 @@ func (lookup GitHubLookup) read(ctx context.Context, branch GitHubBranch, fence 
 	if err != nil {
 		return PolledHead{}, err
 	}
+	// Report invalid provider data as a failed read under this fence. A
+	// malformed success would be rejected by intake before it closes the
+	// fence, delaying subsequent deliveries until expiry.
+	if len(head.ETag) > 1024 || strings.ContainsAny(head.ETag, "\x00\r\n") {
+		return PolledHead{}, errcode.RUN002
+	}
 	if head.NotModified {
 		if fence.ETag == "" || head.ETag != fence.ETag || head.Commit != "" {
 			return PolledHead{}, errcode.RUN002
 		}
-	} else if head.Commit == "" {
+	} else if !domain.ValidCommit(head.Commit) {
 		return PolledHead{}, errcode.RUN002
 	}
 	return head, nil

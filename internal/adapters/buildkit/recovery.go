@@ -34,7 +34,7 @@ func (b *Builder) checkStage() (string, error) {
 	return stage, nil
 }
 
-func (b *Builder) cleanSessions(ctx context.Context) (failure error) {
+func (b *Builder) cleanSessions(ctx context.Context, startup bool) (failure error) {
 	stage, err := b.checkStage()
 	if err != nil {
 		return err
@@ -63,10 +63,10 @@ func (b *Builder) cleanSessions(ctx context.Context) (failure error) {
 			return err
 		}
 	}
-	return b.removeStaleStages(filepath.Base(stage))
+	return b.removeStaleFiles(ctx, filepath.Base(stage), startup)
 }
 
-func (b *Builder) removeStaleStages(current string) error {
+func (b *Builder) removeStaleFiles(ctx context.Context, current string, startup bool) error {
 	root, err := os.OpenRoot(b.artifactDir)
 	if err != nil {
 		return err
@@ -77,14 +77,29 @@ func (b *Builder) removeStaleStages(current string) error {
 		return err
 	}
 	for _, child := range children {
-		if child.Name() == current || !child.IsDir() || !sessionStage.MatchString(child.Name()) {
-			continue
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if err := root.RemoveAll(child.Name()); err != nil {
+		name := child.Name()
+		switch {
+		case name != current && child.IsDir() && sessionStage.MatchString(name):
+			err = root.RemoveAll(name)
+		case startup && child.Type().IsRegular() && b.sessionExport(name):
+			// Uploads outlive the build slot. Only startup recovery, before
+			// accepting work, can know the publisher is no longer using a file.
+			err = root.Remove(name)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (b *Builder) sessionExport(name string) bool {
+	session, ok := strings.CutSuffix(name, ".oci.tar")
+	suffix, owned := strings.CutPrefix(session, b.prefix)
+	return ok && owned && sessionSuffix.MatchString(suffix)
 }
 
 func (session buildSession) removeSessions(ctx context.Context, kind string, bridges map[string]bool) error {

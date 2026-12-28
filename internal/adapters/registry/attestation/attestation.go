@@ -53,13 +53,19 @@ func OCIApprovalMessage(job ports.SupplyJob, platforms []string) ([]byte, error)
 // VerifyPinned resolves the exact bytes before requesting their signed provenance.
 func VerifyPinned(ctx context.Context, client *registry.Client, job ports.SupplyJob, credential secretvalue.Value,
 	proof func(context.Context, registry.PinnedImage) (ports.OCIApproval, error)) (ports.OCIApproval, error) {
-	if client == nil || proof == nil || job.Source.Git != nil ||
-		job.Source.Repository != client.Repository() || job.Source.Image == (work.Digest{}) {
+	if proof == nil {
 		return ports.OCIApproval{}, registry.ErrReference
 	}
-	image, err := client.Resolve(ctx, "sha256:"+job.Source.Image.String(), credential)
+	manifest, err := inspectSubject(ctx, client, job, credential)
 	if err != nil {
 		return ports.OCIApproval{}, err
 	}
-	return proof(ctx, image)
+	return proof(ctx, manifest.Image())
+}
+
+func inspectSubject(ctx context.Context, client *registry.Client, job ports.SupplyJob, credential secretvalue.Value) (registry.PinnedManifest, error) {
+	if client == nil || job.Source.Git != nil || job.Source.Repository != client.Repository() {
+		return registry.PinnedManifest{}, registry.ErrReference
+	}
+	return client.InspectPinned(ctx, job.Source.Image, credential)
 }

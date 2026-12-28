@@ -55,20 +55,7 @@ func (b GitBuild) Execute(ctx context.Context, job ports.SupplyJob) (evidence wo
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return work.ID{}, err
 	}
-	if err := b.checkout(ctx, job, dir); err != nil {
-		return work.ID{}, err
-	}
-	secrets, err := b.buildSecrets(ctx, job)
-	defer destroyBuildSecrets(secrets)
-	if err != nil {
-		return work.ID{}, err
-	}
-	artifact, err := b.Builder.Build(ctx, buildkit.Request{
-		Trusted: true, ContextDir: dir, Dockerfile: git.Build.Dockerfile, Platform: git.Platform,
-		CacheScope: buildkit.CacheScope{Installation: job.Scope.InstallationID, Organization: job.Scope.OrganizationID,
-			Project: job.Scope.ProjectID, Environment: job.Scope.EnvironmentID, TrustGeneration: job.Ref.TrustGeneration},
-		Target: git.Build.Target, Arguments: git.Build.Args, Secrets: secrets,
-	})
+	artifact, err := b.build(ctx, job, dir)
 	if err != nil {
 		return work.ID{}, err
 	}
@@ -77,8 +64,14 @@ func (b GitBuild) Execute(ctx context.Context, job ports.SupplyJob) (evidence wo
 			resultErr = errors.Join(resultErr, err)
 		}
 	}()
+	if err := ctx.Err(); err != nil {
+		return work.ID{}, err
+	}
 	image, err := b.Publish(ctx, job, artifact)
 	if err != nil {
+		return work.ID{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return work.ID{}, err
 	}
 	if image.Digest != work.Digest(artifact.Digest) || "https://"+image.Repository != job.Source.Repository {
@@ -87,17 +80,45 @@ func (b GitBuild) Execute(ctx context.Context, job ports.SupplyJob) (evidence wo
 	return b.Report(ctx, job, b.Host, image)
 }
 
+// Release build-only credentials before acquiring a registry credential.
+func (b GitBuild) build(ctx context.Context, job ports.SupplyJob, dir string) (buildkit.Artifact, error) {
+	if err := b.checkout(ctx, job, dir); err != nil {
+		return buildkit.Artifact{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return buildkit.Artifact{}, err
+	}
+	secrets, err := b.buildSecrets(ctx, job)
+	defer destroyBuildSecrets(secrets)
+	if err != nil {
+		return buildkit.Artifact{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return buildkit.Artifact{}, err
+	}
+	git := job.Source.Git
+	return b.Builder.Build(ctx, buildkit.Request{
+		Trusted: true, ContextDir: dir, Dockerfile: git.Build.Dockerfile, Platform: git.Platform,
+		CacheScope: buildkit.CacheScope{Installation: job.Scope.InstallationID, Organization: job.Scope.OrganizationID,
+			Project: job.Scope.ProjectID, Environment: job.Scope.EnvironmentID, TrustGeneration: job.Ref.TrustGeneration},
+		Target: git.Build.Target, Arguments: git.Build.Args, Secrets: secrets,
+	})
+}
+
 func (b GitBuild) checkout(ctx context.Context, job ports.SupplyJob, destination string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	git := job.Source.Git
 	branch, ok := strings.CutPrefix(string(git.Revision.Ref), "refs/heads/")
 	if !ok {
 		return errcode.WORK001
 	}
 	jwt, err := b.AppJWT(ctx, job)
+	defer jwt.Destroy()
 	if err != nil {
 		return err
 	}
-	defer jwt.Destroy()
 	return b.Client.Checkout(ctx, github.Source{InstallationID: git.Installation, RepositoryID: git.Repository, Branch: branch},
 		jwt, git.Revision.Commit, git.Build.Context, destination)
 }
@@ -146,11 +167,14 @@ func PublishBuildArchive(client *registry.Client, credential func(context.Contex
 		if client == nil || client.Repository() != job.Source.Repository || credential == nil {
 			return registry.PinnedImage{}, errcode.WORK001
 		}
+		if err := ctx.Err(); err != nil {
+			return registry.PinnedImage{}, err
+		}
 		push, err := credential(ctx, job)
+		defer push.Destroy()
 		if err != nil {
 			return registry.PinnedImage{}, err
 		}
-		defer push.Destroy()
 		var image registry.PinnedImage
 		err = artifact.WithOCI(ctx, func(manifest []byte, open func(runtime.Digest, int64) (io.Reader, error)) error {
 			var err error
@@ -159,6 +183,9 @@ func PublishBuildArchive(client *registry.Client, credential func(context.Contex
 			}, push)
 			return err
 		})
-		return image, err
+		if err != nil {
+			return registry.PinnedImage{}, err
+		}
+		return image, nil
 	}
 }

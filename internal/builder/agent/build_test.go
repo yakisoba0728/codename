@@ -10,6 +10,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/adapters/buildkit"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
+	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 )
 
@@ -56,5 +57,23 @@ func TestRunClassifiesInvalidArchiveDuringPublishAsPlatformFailure(t *testing.T)
 	if err == nil || !strings.Contains(err.Error(), "publish OCI export: "+buildkit.ErrArchive.Error()) ||
 		errors.Is(err, buildkit.ErrArchive) || errors.Is(err, buildkit.ErrBuildInterrupted) {
 		t.Fatalf("publish returned %v", err)
+	}
+}
+
+func TestRunDiscardsRegistrySuccessAfterCancellation(t *testing.T) {
+	artifact := ociArtifact(t, t.TempDir())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	send := func(ctx context.Context, scope, method, address string, header map[string][]string, body []byte) (int, map[string][]string, []byte, error) {
+		cancel()
+		return registryHolding(artifact.Digest)(ctx, scope, method, address, header, body)
+	}
+	build := Build{Repository: "https://registry.example.test/fixture/app"}
+	digest, err := build.Run(ctx, checkedOutSource{}, exportedArtifact(artifact), send)
+	if !errors.Is(err, context.Canceled) || digest != (work.Digest{}) {
+		t.Fatalf("late publication = %v, %v", digest, err)
+	}
+	if _, err := os.Stat(artifact.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("export survived cancellation: %v", err)
 	}
 }

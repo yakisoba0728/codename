@@ -4,16 +4,48 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/transport/egress/ociregistry"
 )
 
-// Platforms verifies the pinned manifest and reports the supported Linux architectures it advertises.
-func (client *Client) Platforms(ctx context.Context, digest work.Digest, credential secretvalue.Value) ([]string, error) {
+// PinnedManifest holds a digest-verified response for one inspection. No
+// credentials or results from another job are cached.
+type PinnedManifest struct {
+	client *Client
+	image  PinnedImage
+	body   []byte
+}
+
+func (m PinnedManifest) Image() PinnedImage { return m.image }
+
+func (client *Client) InspectPinned(ctx context.Context, digest work.Digest, credential secretvalue.Value) (PinnedManifest, error) {
+	if client == nil || client.Repository() == "" || digest == (work.Digest{}) {
+		return PinnedManifest{}, ErrReference
+	}
 	manifest, err := client.ReadPinnedManifest(ctx, digest, credential)
 	if err != nil {
+		return PinnedManifest{}, err
+	}
+	image := PinnedImage{Repository: strings.TrimPrefix(client.Repository(), "https://"), Digest: digest}
+	return PinnedManifest{client: client, image: image, body: slices.Clone(manifest)}, nil
+}
+
+// Platforms verifies the pinned manifest and reports the supported Linux architectures it advertises.
+func (client *Client) Platforms(ctx context.Context, digest work.Digest, credential secretvalue.Value) ([]string, error) {
+	manifest, err := client.InspectPinned(ctx, digest, credential)
+	if err != nil {
+		return nil, err
+	}
+	return manifest.Platforms(ctx, credential)
+}
+
+// Platforms uses the same verified bytes even when a referrer was fetched
+// between inspecting the image and checking the signed platform list.
+func (m PinnedManifest) Platforms(ctx context.Context, credential secretvalue.Value) ([]string, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var descriptor struct {
@@ -23,7 +55,7 @@ func (client *Client) Platforms(ctx context.Context, digest work.Digest, credent
 			Platform imagePlatform
 		}
 	}
-	if json.Unmarshal(manifest, &descriptor) != nil {
+	if json.Unmarshal(m.body, &descriptor) != nil {
 		return nil, ErrManifest
 	}
 	platforms := make([]string, 0, 2)
@@ -33,7 +65,7 @@ func (client *Client) Platforms(ctx context.Context, digest work.Digest, credent
 		}
 	}
 	if descriptor.Config != nil && len(descriptor.Manifests) == 0 {
-		value, err := client.configPlatform(ctx, descriptor.Config.Digest, credential)
+		value, err := m.client.configPlatform(ctx, descriptor.Config.Digest, credential)
 		if err != nil {
 			return nil, err
 		}

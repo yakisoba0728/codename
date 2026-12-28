@@ -61,9 +61,18 @@ type pushPayload struct {
 
 func AcceptGitHubPush(ctx context.Context, inbox PushInbox, hook GitHubHook, receipt WebhookReceipt, secret secretvalue.Value,
 	resolve ResolveHead, admit AdmitRevision) error {
+	if inbox == nil {
+		return ErrDelivery
+	}
 	return AcceptGitHubSignal(ctx, hook, receipt, secret, inbox.AcceptPush, func(ctx context.Context) error {
+		if resolve == nil || admit == nil {
+			return ErrDelivery
+		}
 		head, err := resolve(ctx, hook)
 		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if !ValidCommit(head) {
@@ -75,11 +84,22 @@ func AcceptGitHubPush(ctx context.Context, inbox PushInbox, hook GitHubHook, rec
 
 func AcceptGitHubSignal(ctx context.Context, hook GitHubHook, receipt WebhookReceipt, secret secretvalue.Value,
 	acceptPush func(context.Context, ports.VerifiedDelivery, func(context.Context) error) (bool, error), signal func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if acceptPush == nil || signal == nil {
+		return ErrDelivery
+	}
 	delivery, err := verifyGitHubPush(hook, receipt, secret)
 	if err != nil {
 		return err
 	}
-	accepted, err := acceptPush(ctx, delivery, signal)
+	accepted, err := acceptPush(ctx, delivery, func(call context.Context) error {
+		if err := call.Err(); err != nil {
+			return err
+		}
+		return signal(call)
+	})
 	if err != nil {
 		return err
 	}

@@ -37,6 +37,9 @@ func checkArchiveSize(root *os.Root, outputMax int64) error {
 }
 
 func archiveDigest(ctx context.Context, dir string, outputMax int64) (runtime.Digest, error) {
+	if err := ctx.Err(); err != nil {
+		return runtime.Digest{}, err
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return runtime.Digest{}, err
@@ -51,26 +54,10 @@ func archiveDigest(ctx context.Context, dir string, outputMax int64) (runtime.Di
 	}
 	defer func() { _ = file.Close() }()
 
-	var index struct {
-		SchemaVersion int
-		Manifests     []descriptor
-	}
-	if err := archiveEntry(ctx, file, "index.json", func(body io.Reader, size int64) error {
-		if size > 1<<20 {
-			return ErrArchive
-		}
-		raw, err := io.ReadAll(body)
-		if err != nil || json.Unmarshal(raw, &index) != nil {
-			return ErrArchive
-		}
-		return nil
-	}); err != nil {
+	desc, err := archiveDescriptor(ctx, file)
+	if err != nil {
 		return runtime.Digest{}, err
 	}
-	if index.SchemaVersion != 2 || len(index.Manifests) != 1 {
-		return runtime.Digest{}, ErrArchive
-	}
-	desc := index.Manifests[0]
 	digest, err := parseDescriptor(desc)
 	if err != nil {
 		return runtime.Digest{}, err
@@ -94,6 +81,32 @@ func archiveDigest(ctx context.Context, dir string, outputMax int64) (runtime.Di
 	return digest, nil
 }
 
+func archiveDescriptor(ctx context.Context, file io.ReadSeeker) (descriptor, error) {
+	var index struct {
+		SchemaVersion int
+		Manifests     []descriptor
+	}
+	if err := archiveEntry(ctx, file, "index.json", func(body io.Reader, size int64) error {
+		if size > 1<<20 {
+			return ErrArchive
+		}
+		raw, err := io.ReadAll(body)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil || json.Unmarshal(raw, &index) != nil {
+			return ErrArchive
+		}
+		return nil
+	}); err != nil {
+		return descriptor{}, err
+	}
+	if index.SchemaVersion != 2 || len(index.Manifests) != 1 {
+		return descriptor{}, ErrArchive
+	}
+	return index.Manifests[0], nil
+}
+
 func parseDescriptor(desc descriptor) (runtime.Digest, error) {
 	var digest runtime.Digest
 	raw, ok := strings.CutPrefix(desc.Digest, "sha256:")
@@ -107,14 +120,24 @@ func parseDescriptor(desc descriptor) (runtime.Digest, error) {
 	return digest, nil
 }
 
-func archiveEntry(ctx context.Context, file *os.File, name string, visit func(io.Reader, int64) error) error {
+// Keep the seek capability when checking cancellation. Otherwise tar.Next
+// reads every skipped layer in full on both the index and manifest pass.
+type archiveReader struct {
+	contextReader
+	io.Seeker
+}
+
+func archiveEntry(ctx context.Context, file io.ReadSeeker, name string, visit func(io.Reader, int64) error) error {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	reader := tar.NewReader(contextReader{ctx: ctx, reader: file})
+	reader := tar.NewReader(archiveReader{contextReader{ctx: ctx, reader: file}, file})
 	found := false
 	for {
 		header, err := reader.Next()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if errors.Is(err, io.EOF) && found {
 			return nil
 		}
@@ -152,6 +175,9 @@ func (a Artifact) WithOCI(ctx context.Context, consume func([]byte, func(runtime
 	if consume == nil || a.Digest == (runtime.Digest{}) {
 		return ErrInput
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	root, err := os.OpenRoot(filepath.Dir(a.Path))
 	if err != nil {
 		return err
@@ -170,38 +196,54 @@ func (a Artifact) WithOCI(ctx context.Context, consume func([]byte, func(runtime
 	if err != nil {
 		return err
 	}
+	manifest, err := blobs[blobPath(a.Digest)].manifest(ctx, file, a.Digest)
+	if err != nil {
+		return err
+	}
 	open := func(digest runtime.Digest, size int64) (io.Reader, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		blob, found := blobs[blobPath(digest)]
 		if !found || (size >= 0 && blob.size != size) {
 			return nil, ErrArchive
 		}
-		return contextReader{ctx: ctx, reader: io.NewSectionReader(file, blob.offset, blob.size)}, nil
+		return blob.reader(ctx, file), nil
 	}
-	entry, ok := blobs[blobPath(a.Digest)]
-	if !ok || entry.size <= 0 || entry.size > 1<<20 {
-		return ErrArchive
-	}
-	body, err := open(a.Digest, entry.size)
-	if err != nil {
+	if err := consume(manifest, open); err != nil {
 		return err
 	}
-	manifest, err := io.ReadAll(body)
-	if err != nil || sha256.Sum256(manifest) != a.Digest {
-		return ErrArchive
-	}
-	return consume(manifest, open)
+	return ctx.Err()
 }
 
 type archiveBlob struct{ offset, size int64 }
 
+func (blob archiveBlob) reader(ctx context.Context, file io.ReaderAt) io.Reader {
+	return contextReader{ctx: ctx, reader: io.NewSectionReader(file, blob.offset, blob.size)}
+}
+
+func (blob archiveBlob) manifest(ctx context.Context, file io.ReaderAt, digest runtime.Digest) ([]byte, error) {
+	if blob.size <= 0 || blob.size > 1<<20 {
+		return nil, ErrArchive
+	}
+	manifest, err := io.ReadAll(blob.reader(ctx, file))
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil || int64(len(manifest)) != blob.size || sha256.Sum256(manifest) != digest {
+		return nil, ErrArchive
+	}
+	return manifest, nil
+}
+
 func indexOCIBlobs(ctx context.Context, file *os.File, length int64) (map[string]archiveBlob, error) {
 	blobs := make(map[string]archiveBlob)
-	reader := tar.NewReader(file)
+	reader := tar.NewReader(archiveReader{contextReader{ctx: ctx, reader: file}, file})
 	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
 		header, err := reader.Next()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if errors.Is(err, io.EOF) {
 			return blobs, nil
 		}

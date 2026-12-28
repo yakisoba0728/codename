@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,4 +162,69 @@ func TestLateFailureCannotEvictReplacementWithSameExpiry(t *testing.T) {
 		t.Fatal("late failure evicted a newer cache entry")
 	}
 	client.evictPollToken(key, current)
+}
+
+func TestPollRenewsRejectedCachedTokenOnceAndRechecksRepository(t *testing.T) {
+	const base = "https://api.github.com"
+	const ref = base + "/repos/example/repo/git/ref/heads/main"
+	const etag = `"accepted"`
+	for _, retryStatus := range []int{304, 401} {
+		sequence := []struct {
+			method, address, token string
+			status                 int
+			body                   string
+		}{
+			{"GET", ref, "fixture", 401, ""},
+			{"POST", base + "/app/installations/2/access_tokens", "app.jwt", 201,
+				`{"token":"replacement","expires_at":"` + time.Now().Add(time.Minute).UTC().Format(time.RFC3339) + `","permissions":{"contents":"read"}}`},
+			{"GET", base + "/installation/repositories?per_page=2", "replacement", 200,
+				`{"total_count":1,"repositories":[{"id":3,"full_name":"example/repo","default_branch":"main"}]}`},
+			{"GET", ref, "replacement", retryStatus, ""},
+		}
+		calls := 0
+		client := New(func(_ context.Context, _, method, target string, headers map[string][]string, _ []byte) (int, map[string][]string, []byte, error) {
+			if calls >= len(sequence) {
+				t.Fatal("refreshed a second time")
+			}
+			want := sequence[calls]
+			calls++
+			if method != want.method || target != want.address || !slices.Equal(headers["Authorization"], []string{"Bearer " + want.token}) ||
+				(target == ref && !slices.Equal(headers["If-None-Match"], []string{etag})) {
+				t.Fatalf("unexpected call %d: %s %s", calls, method, target)
+			}
+			return want.status, nil, []byte(want.body), nil
+		})
+		source := cacheFixturePollToken(t, client)
+		jwt := secretvalue.New([]byte("app.jwt"))
+		result, err := client.Poll(t.Context(), source, jwt, etag)
+		jwt.Destroy()
+		if calls != 4 || (retryStatus == 401 && !errors.Is(err, ErrResponse)) ||
+			(retryStatus == 304 && (err != nil || !result.NotModified || result.ETag != etag)) {
+			t.Fatalf("retry=%d calls=%d result=%+v error=%v", retryStatus, calls, result, err)
+		}
+		for _, entry := range client.pollTokens {
+			entry.token.Destroy()
+		}
+	}
+}
+
+func TestPollTemporaryFailureKeepsVerifiedToken(t *testing.T) {
+	statuses := []int{429, 503, 304}
+	client := New(func(_ context.Context, _, method, _ string, _ map[string][]string, _ []byte) (int, map[string][]string, []byte, error) {
+		if method != "GET" {
+			t.Fatal("issued another token during a transient outage")
+		}
+		status := statuses[0]
+		statuses = statuses[1:]
+		return status, nil, nil, nil
+	})
+	source := cacheFixturePollToken(t, client)
+	for range 2 {
+		if _, err := client.Poll(t.Context(), source, secretvalue.Value{}, `"accepted"`); !errors.Is(err, ErrResponse) {
+			t.Fatalf("temporary failure = %v", err)
+		}
+	}
+	if result, err := client.Poll(t.Context(), source, secretvalue.Value{}, `"accepted"`); err != nil || !result.NotModified {
+		t.Fatalf("recovery poll=%+v error=%v", result, err)
+	}
 }
