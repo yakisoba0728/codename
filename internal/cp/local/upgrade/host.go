@@ -17,6 +17,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/platform/execargv"
 	"github.com/codename-dev/codename/internal/platform/update"
+	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 )
@@ -74,7 +75,9 @@ func ReadConfig(path string) (Config, error) {
 	return cfg, nil
 }
 
-func absolute(path string) bool { return filepath.IsAbs(path) && filepath.Clean(path) == path }
+func absolute(path string) bool {
+	return path != "/" && filepath.IsAbs(path) && filepath.Clean(path) == path && validate.Text(path, 4096) == nil
+}
 
 type SystemHost struct {
 	binary, journal, candidate, initial string
@@ -212,7 +215,7 @@ func (h SystemHost) Activate(binary []byte) error {
 func (h SystemHost) Load() (Journal, error) {
 	j, err := h.load()
 	if err == nil {
-		h.progress.record(j)
+		h.recordRuntime(j)
 	}
 	return j, err
 }
@@ -226,13 +229,16 @@ func (h SystemHost) load() (Journal, error) {
 		return Journal{}, err
 	}
 	var result Journal
-	if err := json.Unmarshal(raw, &result); err != nil || !update.ValidVersion(result.Current) {
-		return Journal{}, update.ErrPolicy
+	if err := json.Unmarshal(raw, &result); err != nil || !result.valid() {
+		return Journal{}, fmt.Errorf("%w: check the upgrade transition journal before retrying", update.ErrPolicy)
 	}
 	return result, nil
 }
 
 func (h SystemHost) Save(j Journal) error {
+	if !j.valid() {
+		return fmt.Errorf("%w: refusing an inconsistent upgrade transition journal", update.ErrPolicy)
+	}
 	raw, err := json.Marshal(j)
 	if err != nil {
 		return err
@@ -240,8 +246,23 @@ func (h SystemHost) Save(j Journal) error {
 	if err := update.WriteFile(h.journal, raw, 0600); err != nil {
 		return err
 	}
-	h.progress.record(j)
+	h.recordRuntime(j)
 	return nil
+}
+
+// The check timer shares the host lock with transitions. Once a transition
+// settles, stop offering the installed release even if the next check is hours
+// away. Loading a settled journal also covers a crash after its durable rename.
+func (h SystemHost) recordRuntime(j Journal) {
+	h.progress.record(j)
+	if j.Attempt.ID != (work.ID{}) {
+		return
+	}
+	path := filepath.Join(filepath.Dir(h.progress.path), filepath.Base(NoticePath))
+	notice := ReadNotice(path, time.Now())
+	if notice.Version != "" && update.CompareVersion(notice.Version, j.Current) <= 0 {
+		_ = RemoveRuntimeFile(path)
+	}
 }
 
 // KeepAlive refreshes the progress file every minute until stop is called.
@@ -261,7 +282,13 @@ func (h SystemHost) KeepAlive(ctx context.Context) (stop func()) {
 			}
 		}
 	}()
-	return func() { cancel(); <-done }
+	return func() {
+		cancel()
+		<-done
+		// A clean exit can leave the attempt open for the next run. Only a
+		// killed process needs the expiry timeout to clear its live status.
+		h.progress.record(Journal{})
+	}
 }
 
 // Progress tells the API that a live root tool holds writes for an attempt
@@ -315,7 +342,8 @@ func ReadProgress(path string, now time.Time) bool {
 	raw, err := update.ReadFile(path, 4096)
 	var progress Progress
 	return err == nil && json.Unmarshal(raw, &progress) == nil && progress.Attempt != (work.ID{}) &&
-		update.ValidVersion(progress.Version) && now.Before(progress.ExpiresAt) && !progress.ExpiresAt.After(now.Add(progressLifetime))
+		update.ValidVersion(progress.Version) && validStage(progress.Stage) &&
+		now.Before(progress.ExpiresAt) && !progress.ExpiresAt.After(now.Add(progressLifetime))
 }
 
 type Notice struct {
@@ -340,13 +368,19 @@ func PublishNotice(path string, latest update.Release, expiresAt time.Time, inst
 // PrepareRuntime creates the directory of the files that the API reads. It
 // opens the mode explicitly, so that no umask of a manual run hides them.
 func PrepareRuntime(path string) error {
-	if err := os.Mkdir(path, 0o700); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return nil
-		}
+	if !absolute(path) || !execargv.TrustedDirectory(filepath.Dir(path)) {
+		return update.ErrPolicy
+	}
+	if err := os.Mkdir(path, 0o700); err == nil {
+		return os.Chmod(path, 0o755)
+	} else if !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	return os.Chmod(path, 0o755)
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode() != os.ModeDir|0o755 || !execargv.TrustedDirectory(path) {
+		return fmt.Errorf("%w: expected a trusted 0755 upgrade runtime directory", update.ErrPolicy)
+	}
+	return nil
 }
 
 // RemoveRuntimeFile removes the release notice or the progress file. A
@@ -362,7 +396,8 @@ func ReadNotice(path string, now time.Time) Notice {
 	raw, err := update.ReadFile(path, 4096)
 	var notice Notice
 	if err != nil || json.Unmarshal(raw, &notice) != nil || !now.Before(notice.ExpiresAt) ||
-		!update.ValidVersion(notice.Version) || !update.ValidVersion(notice.MinSafeVersion) {
+		!update.ValidVersion(notice.Version) || !update.ValidVersion(notice.MinSafeVersion) ||
+		update.CompareVersion(notice.MinSafeVersion, notice.Version) > 0 {
 		return Notice{}
 	}
 	return notice

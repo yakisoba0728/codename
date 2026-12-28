@@ -93,10 +93,20 @@ class CandidateTest(unittest.TestCase):
             return ""
         if argv[1] == "install":
             self.assertEqual(argv[2], "control-plane")
+            if argv[3] == "apply":
+                self.record_phase("running")
             return "review"
         if name == "goose":
             return "goose version: v3.30.2"
         return name + " " + self.args.version + (" (abc, go1.27.5, linux/amd64)" if name == "codename" else "")
+
+    def record_phase(self, phase):
+        selection = app.installation_record(app.STATE / "selection.json")
+        app.CONFIG.mkdir(exist_ok=True)
+        app.CONFIG.chmod(0o755)
+        path = app.CONFIG / "control-plane-install.json"
+        path.unlink(missing_ok=True)
+        app.publish(path, data=json.dumps({"Options": selection["options"], "Phase": phase}).encode())
 
     def test_verify_all_signatures_before_candidate_execution(self):
         app.verify(self.args)
@@ -155,7 +165,8 @@ class CandidateTest(unittest.TestCase):
         errors = io.StringIO()
         for extra in (["--postgres-port", "0"], ["--gateway-ip", "0.0.0.0"], ["--installation", ""],
                       ["--installation", "00000000-0000-0000-0000-000000000000"],
-                      ["--yes"], ["--version", "v0.1.0-rc.4"], ["--cosign", "/root/../bin/cosign"],
+                      ["--yes"], ["--dry-run", "--yes"], ["--apply", "--dry-run"],
+                      ["--version", "v0.1.0-rc.4"], ["--cosign", "/root/../bin/cosign"],
                       ["--database-admin-dsn-file", CANARY], ["--unknown", CANARY]):
             with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit) as exc:
                 app.parse_args(self.inputs + ["--bundled"] + extra)
@@ -167,6 +178,31 @@ class CandidateTest(unittest.TestCase):
         with self.assertRaises(app.Failure) as exc:
             app.external_host(private)
         self.assertNotIn(CANARY, str(exc.exception))
+
+    def test_external_dry_run_matches_server_url_policy_before_dns(self):
+        private = self.root / "admin"
+        resolve = self.enterContext(mock.patch.object(app, "resolve"))
+
+        def check_url(target):
+            private.unlink(missing_ok=True)
+            private.write_text(f"postgresql://owner:{CANARY}@{target}\n")
+            private.chmod(0o400)
+            app.external_host(private)
+
+        for target in ("db.example/db", "db.example/db?sslmode=disable", "localhost/db?sslmode=disable",
+                       "db.example/db?sslmode=verify-full&sslmode=disable", "db.example/db?sslmode=verify-full&x=1",
+                       "db.example/db?sslmode=verify-full#ignored", "db.example/db%2Fother?sslmode=verify-full",
+                       "db.example/db?sslmode=verify-full&sslrootcert=%2Froot%2Fca",
+                       "db.example/db?sslmode=verify-full&sslrootcert=./ca",
+                       "db.example/db?sslmode=verify-full&sslrootcert=/etc/../tmp/ca"):
+            with self.subTest(target=target), self.assertRaises(app.Failure) as exc:
+                check_url(target)
+            self.assertNotIn(CANARY, str(exc.exception))
+        resolve.assert_not_called()
+        check_url("127.0.0.1/db?sslmode=disable")
+        check_url("[::1]/db?sslmode=disable")
+        check_url("db.example/db?sslmode=verify-full&sslrootcert=/etc/ca.pem&connect_timeout=5")
+        self.assertEqual([c.args[0] for c in resolve.call_args_list], ["127.0.0.1", "::1", "db.example"])
 
     def test_child_environment_and_failed_output_are_isolated(self):
         result = app.subprocess.CompletedProcess(["program"], 1, CANARY.encode(), CANARY.encode())
@@ -232,6 +268,60 @@ class CandidateTest(unittest.TestCase):
         args.isolation = "evaluation"
         with self.assertRaisesRegex(app.Failure, "original signed package"):
             app.select(args)
+
+    def test_dry_run_shows_remaining_work_and_preserves_records(self):
+        args = app.parse_args(self.inputs + ["--dry-run", "--database-admin-dsn-file", str(self.root / "admin")])
+        self.enterContext(mock.patch.object(app, "check_host"))
+        self.enterContext(mock.patch.object(app, "docker", side_effect=AssertionError("accessed Docker")))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            app.install(args)
+        self.assertIn("--installation " + args.installation, out.getvalue())
+        self.assertFalse(app.STATE.exists() or app.LOCK.exists())
+        app.prepare_state(app.select(args)[0])
+        for phase, hint in (("configured", "Retry database"), ("database", "Continue initial setup"),
+                            ("setup", "Resume service"), ("running", "will not be restarted"),
+                            ("stopped", "Re-enable")):
+            self.record_phase(phase)
+            with self.subTest(phase=phase), contextlib.redirect_stdout(io.StringIO()) as out:
+                app.install(args)
+                self.assertIn("phase " + phase, out.getvalue())
+                self.assertIn(hint, out.getvalue())
+                self.assertNotIn("review", out.getvalue())
+                self.assertEqual(app.select(args)[1], phase)
+                self.assertFalse(app.LOCK.exists() or (app.STATE / "applied").exists())
+        self.record_phase("stopping")
+        with self.assertRaisesRegex(app.Failure, "uninstall control-plane apply --installation " + args.installation):
+            app.install(args)
+        self.assertTrue(all(c[3] == "plan" for c in self.calls if c[1] == "install"))
+
+    def test_missing_or_malformed_selection_does_not_start_a_new_installation(self):
+        app.STATE.mkdir(mode=0o700)
+        path = app.STATE / "selection.json"
+        for raw in (None, b"null", b"{}", b"[]", b"{", b'{"owner":"a","owner":"b"}',
+                    json.dumps({"options": {"ID": CANARY}, "owner": "a" * 32}).encode()):
+            path.unlink(missing_ok=True)
+            if raw is not None:
+                app.publish(path, data=raw)
+            self.args.installation = None
+            with self.assertRaisesRegex(app.Failure, "selection.json") as exc:
+                app.select(self.args)
+            self.assertIsNone(self.args.installation)
+            self.assertNotIn(CANARY, str(exc.exception))
+
+    def test_confirmation_cannot_recreate_missing_state_or_mark_unrecorded_success(self):
+        args = app.parse_args(self.inputs + ["--apply", "--yes", "--database-admin-dsn-file", str(self.root / "admin")])
+        self.enterContext(mock.patch.object(app, "check_host"))
+        app.prepare_state(app.select(args)[0])
+        saved = self.root / "saved"
+        with mock.patch.object(app, "confirm", side_effect=lambda _: app.STATE.rename(saved)):
+            with self.assertRaisesRegex(app.Failure, "Installation changed"):
+                app.install(args)
+        self.assertFalse(app.STATE.exists() or app.TARGETS["codename"].exists())
+        saved.rename(app.STATE)
+        with mock.patch.object(app, "control_plane", return_value="review"):
+            with self.assertRaisesRegex(app.Failure, "startup was not recorded"):
+                app.install(args)
+        self.assertFalse((app.STATE / "applied").exists())
 
     def test_no_implicit_confirmation_or_parallel_apply(self):
         args = app.parse_args(self.inputs + ["--database-admin-dsn-file", str(self.root / "admin"), "--apply"])

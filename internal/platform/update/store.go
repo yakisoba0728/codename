@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/codename-dev/codename/internal/platform/execargv"
+	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
 
@@ -28,6 +29,9 @@ const (
 // OpenStateDirectory pins an existing state directory without following a
 // replacement symlink or creating a new lock file.
 func OpenStateDirectory(path string) (*os.File, error) {
+	if !validPath(path) || !execargv.TrustedDirectory(path) {
+		return nil, ErrPolicy
+	}
 	return os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 }
 
@@ -44,7 +48,10 @@ func TryExclusiveLock(lock *os.File) error {
 
 // Lock serializes all state changes in a private, persistent host directory.
 func Lock(directory string) (func(), error) {
-	if !filepath.IsAbs(directory) || filepath.Clean(directory) != directory {
+	if !validPath(directory) {
+		return nil, ErrPolicy
+	}
+	if _, err := os.Lstat(directory); errors.Is(err, os.ErrNotExist) && !execargv.TrustedDirectory(filepath.Dir(directory)) {
 		return nil, ErrPolicy
 	}
 	if err := os.Mkdir(directory, 0700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -59,9 +66,16 @@ func Lock(directory string) (func(), error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	lock, err := root.OpenFile("lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	// Removal takes this same lock without creating it. Both operations must
+	// agree on which existing file represents the installation.
+	lock, err := root.OpenFile("lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
 		return nil, err
+	}
+	info, err = lock.Stat()
+	if err != nil || info.Mode() != 0o600 || !validate.OwnedByUser(info) {
+		_ = lock.Close()
+		return nil, ErrPolicy
 	}
 	if err := TryExclusiveLock(lock); err != nil {
 		_ = lock.Close()
@@ -278,15 +292,34 @@ func (s metadataStore) floor(root metadata.RootType, notice io.Writer) (*release
 		return nil, err
 	}
 	var floor releaseFloor
-	if err := json.Unmarshal(raw, &floor); err != nil {
-		return nil, ErrPolicy
+	if err := json.Unmarshal(raw, &floor); err != nil || !floor.valid() || floor.Root > root.Version {
+		return nil, fmt.Errorf("%w: check the stored release floor before retrying", ErrPolicy)
 	}
 	if !floor.trustedBy(root) {
+		if floor.Root == root.Version {
+			return nil, fmt.Errorf("%w: stored release signers disagree with the same trusted root", ErrPolicy)
+		}
 		_, _ = fmt.Fprintf(notice, "release floor %s dropped: root version %d no longer trusts the targets keys that signed it\n",
 			floor.Release.Version, root.Version)
 		return nil, s.remove(floorFile)
 	}
 	return &floor, nil
+}
+
+// A damaged local record is not evidence of a key rotation. In particular,
+// missing signers must never cause the last verified release to be forgotten.
+func (f releaseFloor) valid() bool {
+	if f.Root < 1 || len(f.Signers) == 0 || !ValidVersion(f.Release.Version) ||
+		!ValidVersion(f.Release.MinSafeVersion) || CompareVersion(f.Release.MinSafeVersion, f.Release.Version) > 0 {
+		return false
+	}
+	for _, signer := range f.Signers {
+		raw, err := hex.DecodeString(signer)
+		if err != nil || len(raw) != sha256.Size || hex.EncodeToString(raw) != signer {
+			return false
+		}
+	}
+	return true
 }
 
 func (f releaseFloor) trustedBy(root metadata.RootType) bool {
@@ -328,6 +361,9 @@ func (candidate releaseFloor) follows(previous releaseFloor) bool {
 // ResetFloor forgets the last verified release and says so on notice. The
 // caller holds Lock.
 func ResetFloor(stateDir string, notice io.Writer) error {
+	if !validPath(stateDir) || !execargv.TrustedDirectory(stateDir) {
+		return ErrPolicy
+	}
 	if err := metadataStore(stateDir).remove(floorFile); err != nil {
 		return err
 	}

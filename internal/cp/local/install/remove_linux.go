@@ -37,6 +37,9 @@ func serviceLink(base, role string, remove bool) error {
 		return errors.New("unknown control-plane service")
 	}
 	wants := filepath.Join(base, "multi-user.target.wants")
+	if missing(wants) && execargv.TrustedDirectory(base) {
+		return nil
+	}
 	if !execargv.TrustedDirectory(wants) {
 		return errors.New("check multi-user.target.wants directory ownership")
 	}
@@ -57,10 +60,9 @@ func serviceLink(base, role string, remove bool) error {
 	if err != nil {
 		return err
 	}
-	if !filepath.IsAbs(to) {
-		to = filepath.Join(wants, to)
-	}
-	if filepath.Clean(to) != filepath.Join(base, unit("")) {
+	// Cleaning a link containing "dir/.." can change its meaning when dir
+	// is itself a symlink. Only accept the two forms systemd creates.
+	if to != "../"+unit("") && to != filepath.Join(base, unit("")) {
 		return fmt.Errorf("unexpected boot link for %s", name)
 	}
 	if !remove {

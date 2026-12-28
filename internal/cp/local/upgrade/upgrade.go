@@ -38,7 +38,7 @@ const (
 )
 
 var (
-	ErrLocked        = errors.New("upgrade-failed: local recovery is required")
+	ErrLocked        = errors.New("upgrade-failed: writes remain held. Run codename-server upgrade --revert within the signed compatibility window or use the installation recovery procedure")
 	ErrCompatibility = errors.New("upgrade rollback is outside the signed compatibility window")
 	ErrClock         = errors.New("system clock is behind the last release observation")
 	ErrInterrupted   = errors.New("closed an upgrade attempt that an earlier run left open; run the command again")
@@ -148,6 +148,68 @@ type Journal struct {
 	// Rejected is the last audited refusal; an identical repeat is not audited again.
 	Rejected string  `json:"rejected,omitempty"`
 	Attempt  Attempt `json:"attempt,omitzero"`
+}
+
+func validStage(stage string) bool {
+	switch stage {
+	case stageBegin, stageBackup, stageExpand, stageActivate, stageRollback:
+		return true
+	}
+	return false
+}
+
+// A journal drives recovery, including binary replacement and releasing the
+// write hold. Reject incomplete attempts before advertising or replaying them.
+func (j Journal) valid() bool {
+	if !update.ValidVersion(j.Current) || (j.Prior == (Target{})) != j.CompatibleUntil.IsZero() {
+		return false
+	}
+	for _, target := range []Target{j.Prior, j.Held, j.Seen.Target} {
+		if target != (Target{}) && !update.ValidVersion(target.Version) {
+			return false
+		}
+	}
+	if (j.Seen.Target == (Target{})) != j.Seen.First.IsZero() || j.Seen.First.After(j.Seen.Last) {
+		return false
+	}
+	a := j.Attempt
+	if a.ID == (work.ID{}) {
+		return a == (Attempt{})
+	}
+	if !validStage(a.Stage) || !update.ValidVersion(a.Target.Version) || a.From.Version != j.Current ||
+		a.CompatibleUntil.IsZero() || (a.Stage != stageBegin && a.BeginXact == 0) || (a.Resume && !a.Revert) {
+		return false
+	}
+	if a.Revert && (a.Target != j.Prior || !a.CompatibleUntil.Equal(j.CompatibleUntil) ||
+		(a.Stage != stageBegin && a.Stage != stageActivate)) {
+		return false
+	}
+	if a.Outcome == (Outcome{}) {
+		return a.FinishXact == 0
+	}
+	return a.BeginXact != 0 && a.validOutcome()
+}
+
+func (a Attempt) validOutcome() bool {
+	o := a.Outcome
+	restored := (o.Action == RolledBack && !o.Lock) || (o.Action == Failed && o.Lock)
+	switch a.Stage {
+	case stageBegin:
+		return o == (Outcome{Action: Failed, Stage: stageBegin, Lock: a.Resume})
+	case stageBackup:
+		return o.Action == Failed && !o.Lock && (o.Stage == stageBackup || o.Stage == "verification")
+	case stageExpand:
+		// A busy executor or rejected candidate ran no DDL and releases the hold.
+		return o.Action == Failed && (o.Stage == stageExpand || o.Stage == "verification")
+	case stageActivate:
+		if a.Revert {
+			return restored && o.Stage == "revert"
+		}
+		return o == (Outcome{Action: Succeeded, Stage: "health"}) || (restored && o.Stage == stageActivate)
+	case stageRollback:
+		return restored && (o.Stage == stageActivate || o.Stage == stageRollback || o.Stage == "health")
+	}
+	return false
 }
 
 type Coordinator struct {
@@ -323,7 +385,10 @@ func (c Coordinator) restore(ctx context.Context, view ReleaseView, target Targe
 }
 
 func (c Coordinator) fetch(ctx context.Context, view ReleaseView, target Target, until time.Time) ([]byte, error) {
-	if target.Version == "" || !c.Now().Before(until) {
+	if target.Version == "" {
+		return nil, fmt.Errorf("%w: no prior release is recorded for this installation", ErrCompatibility)
+	}
+	if !c.Now().Before(until) {
 		return nil, ErrCompatibility
 	}
 	digest, err := view.Digest(target.Version)
@@ -421,7 +486,7 @@ func (c Coordinator) commit(ctx context.Context, j Journal, recorded Transaction
 	case TransactionCommitted:
 	case TransactionForgotten:
 		err = fmt.Errorf("%w: terminal event of attempt %s", ErrForgotten, a.ID)
-	case TransactionAborted, TransactionInProgress:
+	case TransactionAborted:
 		event := Audit{ID: a.ID, Action: a.Outcome.Action, Version: a.Target.Version, Stage: a.Outcome.Stage}
 		if err := c.Fence.Finish(ctx, event, a.Outcome.Lock, func(xact uint64) error {
 			j.Attempt.FinishXact = xact
@@ -432,6 +497,8 @@ func (c Coordinator) commit(ctx context.Context, j Journal, recorded Transaction
 			}
 			return err
 		}
+	default:
+		return fmt.Errorf("%w: cannot settle an unresolved upgrade transaction", update.ErrPolicy)
 	}
 	return errors.Join(err, c.Host.Save(j.settle()))
 }
@@ -450,11 +517,14 @@ func (c Coordinator) mismatch(ctx context.Context, a Attempt, refused error) err
 	case held:
 		state = "the hold changed while the event was committed"
 	}
-	return errors.Join(fmt.Errorf("%w: attempt %s could not commit its %s event at %s (failed lock %t) because %s. "+
-		"The attempt stays open and this run changed nothing. Set installations.upgrade_failed_locked back to true "+
-		"as the attempt's start left it and run the command again; --revert then releases a remaining failed lock. "+
-		"Otherwise recover the installation with its DR procedure",
-		ErrFenceMismatch, a.ID, a.Outcome.Action, a.Outcome.Stage, a.Outcome.Lock, state), refused, err)
+	return errors.Join(fenceMismatch(a, state), refused, err)
+}
+
+func fenceMismatch(a Attempt, state string) error {
+	return fmt.Errorf("%w: attempt %s remains open at %s because %s. "+
+		"Restore installations.upgrade_failed_locked to true as the attempt's start left it and run the command again. "+
+		"Use --revert for a remaining failed lock or recover the installation with its DR procedure",
+		ErrFenceMismatch, a.ID, a.Stage, state)
 }
 
 // transaction asks PostgreSQL about a fence transaction recorded before its
@@ -465,10 +535,17 @@ func (c Coordinator) transaction(ctx context.Context, xact uint64) (TransactionS
 		return TransactionAborted, nil
 	}
 	status, err := c.Fence.Transaction(ctx, xact)
-	if err == nil && status == TransactionInProgress {
-		err = fmt.Errorf("%w (transaction %d)", ErrInProgress, xact)
+	if err != nil {
+		return status, err
 	}
-	return status, err
+	switch status {
+	case TransactionCommitted, TransactionAborted, TransactionForgotten:
+		return status, nil
+	case TransactionInProgress:
+		return status, fmt.Errorf("%w (transaction %d)", ErrInProgress, xact)
+	default:
+		return status, fmt.Errorf("%w: unknown status for upgrade transaction %d. Check the database and retry", update.ErrPolicy, xact)
+	}
 }
 
 // settle applies a closed attempt to the installed state.
@@ -523,18 +600,23 @@ func (c Coordinator) recover(ctx context.Context, view ReleaseView) (Journal, bo
 	}
 	var cause error
 	if a.Outcome.Action == "" {
+		// No terminal transaction could have released this attempt's hold.
+		// Check it before restoring a binary or persisting a recovery outcome.
+		if !locked {
+			return j, locked, errors.Join(fenceMismatch(*a, "writes are no longer held"), ports.ErrUpgradeFence)
+		}
 		switch a.Stage {
-		case stageBegin:
-			a.Outcome = Outcome{Action: Failed, Stage: a.Stage, Lock: a.Resume}
-		case stageBackup:
+		case stageBegin, stageBackup:
 			a.Outcome = Outcome{Action: Failed, Stage: a.Stage, Lock: a.Resume}
 		case stageExpand:
 			a.Outcome = Outcome{Action: Failed, Stage: a.Stage, Lock: true}
-		default:
+		case stageActivate, stageRollback:
 			if view == nil {
 				return j, locked, ErrRepository
 			}
 			a.Outcome, cause = c.recoverBinary(ctx, view, *a)
+		default:
+			return j, locked, fmt.Errorf("%w: unknown upgrade stage. Check the transition journal", update.ErrPolicy)
 		}
 		if err := c.Host.Save(j); err != nil {
 			return j, locked, errors.Join(cause, err)

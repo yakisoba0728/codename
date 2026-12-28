@@ -440,6 +440,55 @@ func TestUPF09ReleaseFloor(t *testing.T) {
 	}
 }
 
+func TestDownloadExpiryDoesNotAdvanceReleaseFloor(t *testing.T) {
+	f, repo := accepted(t, Server)
+	view, err := repo.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	view.repo.signature = func(context.Context, string, string) error {
+		view.expiresAt = time.Now()
+		return nil
+	}
+	if artifact, err := view.Download(t.Context(), f.release.Version, nil); !errors.Is(err, ErrPolicy) || artifact != nil {
+		t.Fatalf("verification outlived metadata: %v %q", err, artifact)
+	}
+	if _, err := os.Lstat(filepath.Join(repo.policy.StateDir, floorFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired metadata moved the floor: %v", err)
+	}
+}
+
+func TestDamagedFloorIsNotAKeyRotation(t *testing.T) {
+	_, repo := accepted(t, Server)
+	view, err := verifyLatest(t, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(repo.policy.StateDir, floorFile)
+	var notice strings.Builder
+	repo.notice = &notice
+	for _, signers := range [][]string{nil, {"malformed"}, {strings.Repeat("0", 64)}} {
+		bad := view.observed
+		bad.Signers = signers
+		raw, err := json.Marshal(bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteFile(name, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Open(t.Context()); !errors.Is(err, ErrPolicy) || notice.Len() != 0 {
+			t.Fatalf("misreported a damaged floor as a rotation: %v %q", err, notice.String())
+		}
+		if err := ResetFloor(repo.policy.StateDir+"/.", &notice); !errors.Is(err, ErrPolicy) {
+			t.Fatalf("reset through a noncanonical state path: %v", err)
+		}
+		if kept, err := ReadFile(name, 16<<10); err != nil || string(kept) != string(raw) {
+			t.Fatalf("failed verification changed the floor: %v", err)
+		}
+	}
+}
+
 // D-058 rotation after a lost key (amended 2026-12-07): device 0 is lost, and
 // the spare's root key alone signs a root that replaces device 0's keys. A
 // floor that only the removed targets key signed is dropped, even if keyless
@@ -596,6 +645,7 @@ func TestUPF09RootAnchor(t *testing.T) {
 	for _, mutate := range []func(*Config){
 		func(c *Config) { c.RootSHA256 = strings.Repeat("0", 64) },
 		func(c *Config) { c.RootFile = "relative-root.json" },
+		func(c *Config) { c.StateDir += "/." },
 		func(c *Config) { c.Channel = "edge" },
 		func(c *Config) { c.Component = "codename" },
 	} {

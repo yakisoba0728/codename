@@ -22,7 +22,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 
 # Trust anchors live in this independently distributed installer, never in the
@@ -44,6 +44,13 @@ CONFIG = Path("/etc/codename")
 LOCK = Path("/run/codename-candidate.lock")
 DOCKER = Path("/usr/bin/docker")
 MIB = 1024 * 1024
+RESUME = {
+    "configured": "Retry database preparation with the existing configuration and credentials.",
+    "database": "Continue initial setup without repeating database preparation.",
+    "setup": "Resume service startup and readiness checks. Keep the existing setup token.",
+    "running": "Check the installed configuration and readiness. Stopped services will not be restarted.",
+    "stopped": "Re-enable and start the four services. Keep the existing database, keys and accounts.",
+}
 
 
 class Failure(Exception):
@@ -64,9 +71,19 @@ class Parser(argparse.ArgumentParser):
 def absolute(value):
     path = Path(value)
     if (not path.is_absolute() or path.anchor != "/" or path == Path("/")
-            or ".." in path.parts or str(path) != value or not value.isprintable()):
+            or ".." in path.parts or str(path) != value or not value.isprintable() or len(value.encode()) > 4096):
         raise ValueError
     return path
+
+
+def valid_id(value):
+    if not isinstance(value, str):
+        return False
+    try:
+        installation = uuid.UUID(value)
+    except ValueError:
+        return False
+    return installation.int != 0 and str(installation) == value
 
 
 def parse_args(argv):
@@ -84,14 +101,14 @@ def parse_args(argv):
     parser.add_argument("--installation", help="nonzero lowercase UUID, generated on first apply if omitted")
     parser.add_argument("--isolation", choices=["standard", "evaluation"], default="standard")
     parser.add_argument("--gateway-ip", default="127.0.0.1")
-    parser.add_argument("--apply", action="store_true", help="apply after showing the plan and asking for confirmation")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="verify inputs and show the plan without applying it (default)")
+    mode.add_argument("--apply", action="store_true", help="apply after showing the plan and asking for confirmation")
     parser.add_argument("--yes", action="store_true", help="confirm --apply without a terminal")
     args = parser.parse_args(argv)
     try:
-        if args.installation is not None:
-            installation = uuid.UUID(args.installation)
-            if not installation.int or str(installation) != args.installation:
-                raise ValueError
+        if args.installation is not None and not valid_id(args.installation):
+            raise ValueError
         address = ipaddress.IPv4Address(args.gateway_ip)
         if not any(address in ipaddress.ip_network(net) for net in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
             raise ValueError
@@ -257,6 +274,24 @@ def private(path):
     return path.read_bytes()
 
 
+def installation_record(path):
+    # Keep malformed records distinct from an absent installation. Never
+    # include parser details, private values or arbitrary field names in errors.
+    problem = f"Restore the original {path.name} installation record before retrying."
+
+    def unique(pairs):
+        record = dict(pairs)
+        check(len(record) == len(pairs), problem)
+        return record
+
+    try:
+        record = json.loads(private(path), object_pairs_hook=unique)
+    except (FileNotFoundError, ValueError, RecursionError):
+        raise Failure(problem) from None
+    check(isinstance(record, dict) and record, problem)
+    return record
+
+
 def sync_directory(directory):
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -293,7 +328,10 @@ def select(args):
     previous = None
     if exists(STATE):
         trusted(STATE, directory=True, mode=0o700)
-        previous = json.loads(private(STATE / "selection.json"))
+        previous = installation_record(STATE / "selection.json")
+        check(isinstance(previous.get("options"), dict) and valid_id(previous["options"].get("ID"))
+              and isinstance(previous.get("owner"), str) and re.fullmatch("[a-f0-9]{32}", previous["owner"]),
+              "Restore the original selection.json installation record before retrying.")
     if not args.installation:
         args.installation = previous["options"]["ID"] if previous else str(uuid.uuid4())
     options = {"ID": args.installation, "Isolation": args.isolation, "GatewayIP": args.gateway_ip,
@@ -303,15 +341,16 @@ def select(args):
                  "port": args.postgres_port, "version": args.version,
                  "owner": previous["owner"] if previous else secrets.token_hex(16)}
     check(previous is None or selection == previous, "Resume with the original signed package and installation options.")
-    check(re.fullmatch("[a-f0-9]{32}", selection["owner"]), "Invalid installation ownership record.")
     phase = ""
     if exists(CONFIG):
         check(previous, "Existing /etc/codename has no candidate installation record. Refusing takeover.")
         trusted(CONFIG, directory=True, mode=0o755)
-        record = json.loads(private(CONFIG / "control-plane-install.json"))
-        check(record["Options"] == options, "Control-plane installation options differ.")
-        phase = record["Phase"]
-        check(phase in ("configured", "database", "setup", "running", "stopped"), "Check the control-plane phase.")
+        record = installation_record(CONFIG / "control-plane-install.json")
+        check(record.get("Options") == options, "Control-plane installation options differ.")
+        phase = record.get("Phase")
+        check(phase != "stopping", "Service removal was interrupted. Finish codename-server uninstall control-plane "
+              f"apply --installation {args.installation} before restarting this installation.")
+        check(isinstance(phase, str) and phase in RESUME, "Check the control-plane installation phase.")
     if previous and exists(STATE / "applied"):
         check(phase in ("running", "stopped") and private(STATE / "applied") == b"ok\n",
               "Restore the original control-plane configuration before retrying.")
@@ -324,7 +363,7 @@ def admin_url(password, port):
 
 def prepare_state(selection):
     if exists(STATE):
-        check(json.loads(private(STATE / "selection.json")) == selection, "Installation changed. Review the new plan.")
+        check(installation_record(STATE / "selection.json") == selection, "Installation changed. Review the new plan.")
         return
     # The immutable intent, ownership marker and both private files become
     # visible together, before the first Docker or service change.
@@ -396,10 +435,35 @@ def external_host(path):
     raw = private(path)
     check(len(raw) <= 8192, "Check the external administrator URL file.")
     try:
-        url = urlsplit(raw.decode().strip())
-        check(url.scheme in ("postgres", "postgresql") and url.username and url.hostname and url.path[1:]
-              and not any(c in url.hostname for c in ",%") and (url.port is None or url.port > 0),
-              "Expected a single-host PostgreSQL administrator URL.")
+        value = raw.decode().strip()
+        check(value.isprintable() and not re.search(r"%(?![a-fA-F0-9]{2})", value),
+              "Check the external PostgreSQL administrator URL encoding.")
+        url = urlsplit(value)
+        database = unquote(url.path[1:], errors="strict")
+        check(url.scheme in ("postgres", "postgresql") and url.username and url.hostname and database
+              and "/" not in database and not url.fragment and not any(c in url.hostname for c in ",%")
+              and (url.port is None or url.port > 0), "Expected a single-host PostgreSQL URL with user and database.")
+        # Match the server's installation URL policy before contacting DNS
+        # or publishing any state. Database access still belongs to preflight.
+        pairs = parse_qsl(url.query, keep_blank_values=True, errors="strict")
+        options = dict(pairs)
+        check(";" not in url.query and len(pairs) == len(options)
+              and options.keys() <= {"sslmode", "sslrootcert", "connect_timeout"},
+              "Use only sslmode, sslrootcert and connect_timeout once each in the administrator URL.")
+        try:
+            address = ipaddress.ip_address(url.hostname)
+            loopback = (getattr(address, "ipv4_mapped", None) or address).is_loopback
+        except ValueError:
+            loopback = False
+        check(options.get("sslmode") == "verify-full" or (options.get("sslmode") == "disable" and loopback),
+              "Use sslmode=verify-full or sslmode=disable for a literal loopback address.")
+        if "sslrootcert" in options:
+            try:
+                ca = absolute(options["sslrootcert"])
+            except ValueError:
+                raise Failure("Use an absolute sslrootcert file path readable by all service accounts.") from None
+            check(not any(ca.is_relative_to(base) for base in ("/root", "/home", "/run/user", "/tmp", "/var/tmp")),
+                  "Service isolation hides this sslrootcert path. Use a shared CA file under /etc.")
         resolve(url.hostname)
     except ValueError:
         raise Failure("Check the external PostgreSQL administrator URL.") from None
@@ -428,7 +492,7 @@ def check_host(args, verified, phase):
             device = parent.stat().st_dev
             needed[device] = needed.get(device, 0) + (args.bundle / "linux-amd64" / name).stat().st_size
             check_space(parent, needed[device])
-    if not phase:
+    if phase in ("", "configured", "database"):
         check(not exists(Path("/run/codename")), "Resolve the existing /run/codename installation first.")
         for address, port in (("127.0.0.1", 7400), (args.gateway_ip, 7443), (args.gateway_ip, 7444)):
             port_available(address, port)
@@ -636,6 +700,11 @@ def control_plane(args, action):
         (b"database target changed", "Restore the original database target before retrying."),
         (b"synchronize the host", "Synchronize the host and database clocks to within one minute."),
         (b"BYPASSRLS", "Check backup role provisioning privileges with the database administrator."),
+        (b"original service accounts", "Restore the original service accounts and UIDs before retrying."),
+        (b"original db/initial", "Restore the original /etc/codename/db/initial credentials before retrying."),
+        (b"initial certificates or signing key expired", "Renew expired certificates or signing keys before retrying."),
+        (b"cannot bind", "Check management port 7400 and gateway ports 7443 and 7444 on the selected addresses."),
+        (b"not ready:", "Check systemctl status and journalctl for the signer, worker, gateway and API units."),
         (b"systemctl", "Check the four codename-server@ units and their systemd overrides before retrying."),
     )
     return run([server, "install", "control-plane", action, "--installation", args.installation,
@@ -653,23 +722,34 @@ def confirm(args):
 
 def install(args):
     verified = verify(args)
+    had_state = exists(STATE)
+    generated_id = not had_state and not args.installation
     selection, phase = select(args)
     database = Postgres(selection) if args.bundled else None
     print(f"Verified {args.version} from {args.source} ({'local test key' if args.local_key else 'release workflow'}).")
-    print(control_plane(args, "plan"))
-    print("Install verified server, CLI and goose at", *(str(path) for path in TARGETS.values()))
+    plan = control_plane(args, "plan")
+    if phase:
+        print(f"Installation {args.installation} at phase {phase}. {RESUME[phase]}")
+        print("Keep verified server, CLI and goose at", *(str(path) for path in TARGETS.values()))
+    else:
+        if had_state:
+            print(f"Resume installation {args.installation} using the saved selection.")
+        print(plan)
+        print("Install missing binaries and keep matching files at", *(str(path) for path in TARGETS.values()))
     if args.isolation == "evaluation":
         print("Warning: evaluation is for one trusted team. At 1 GiB use prebuilt images only.")
     check_host(args, verified, phase)
     if database:
-        _, _, image = database.inspect(phase)
+        network, container, image = database.inspect(phase)
         print("Use cached" if image else "Pull", IMAGE)
-        print(f"Dedicated Docker network and container {database.name}, 127.0.0.1:{database.port}, {STATE}/data.")
+        print("Reuse" if network else "Create", "dedicated Docker network", database.name)
+        action = "Create and start" if not container else "Start" if container["State"]["Status"] == "created" else "Reuse"
+        print(f"{action} container {database.name}, 127.0.0.1:{database.port}, {STATE}/data.")
     else:
         print("Use external PostgreSQL 18. Docker will not be accessed.")
     if not args.apply:
-        print("Plan only. --apply prepares the prerequisites, runs server preflight, then applies the plan.")
-        if not exists(STATE):
+        print("Plan only. No installation changes made. Server preflight and readiness checks run with --apply.")
+        if generated_id:
             print(f"To keep this plan's UUID, pass --installation {args.installation} on first apply.")
         return
     confirm(args)
@@ -680,7 +760,8 @@ def install(args):
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Failure("Another candidate installation is in progress.") from None
-        if exists(STATE):
+        check(exists(STATE) == had_state, "Installation changed. Review the new plan.")
+        if had_state:
             check(select(args) == (selection, phase), "Installation changed. Review the new plan.")
         else:
             check(not phase and not exists(CONFIG), "Installation appeared. Review the new plan.")
@@ -694,6 +775,8 @@ def install(args):
         control_plane(args, "preflight")
         print("Applying the control-plane plan.", flush=True)
         control_plane(args, "apply")
+        check(select(args) == (selection, "running"),
+              "Control-plane startup was not recorded. Check the installation and retry with the same options.")
         if not exists(STATE / "applied"):
             publish(STATE / "applied", data=b"ok\n")
     print(f"Control plane ready for {args.installation} at https://127.0.0.1:7400")

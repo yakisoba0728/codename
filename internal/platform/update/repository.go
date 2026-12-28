@@ -192,7 +192,7 @@ func (c Config) anchor() ([]byte, error) {
 	if c.MinorPin != "" && (!ValidVersion(c.MinorPin+".0") || MinorLine(c.MinorPin) != c.MinorPin) {
 		return nil, ErrPolicy
 	}
-	if !filepath.IsAbs(c.RootFile) || (c.Component != Server && c.Component != Agent) ||
+	if !validPath(c.RootFile) || !validPath(c.StateDir) || (c.Component != Server && c.Component != Agent) ||
 		(c.Channel != "stable" && c.Channel != "beta" && c.Channel != "nightly") {
 		return nil, ErrPolicy
 	}
@@ -346,12 +346,19 @@ func (v *View) Download(ctx context.Context, version string, pin *Pin) ([]byte, 
 		return nil, ErrPolicy
 	}
 	artifact, err := v.download(ctx, v.top[name], bundle)
-	if err == nil && latest {
-		// Only a release that passed both TUF and keyless verification moves the floor.
-		err = v.store.acceptRelease(v.observed)
-	}
 	if err != nil {
 		return nil, err
+	}
+	// Download and signature verification can outlive the metadata. Never
+	// advance the release floor or return a binary from an expired view.
+	if _, err := v.Digest(version); err != nil {
+		return nil, err
+	}
+	if latest {
+		// Only a release that passed both TUF and keyless verification moves the floor.
+		if err := v.store.acceptRelease(v.observed); err != nil {
+			return nil, err
+		}
 	}
 	return artifact, nil
 }

@@ -1084,3 +1084,59 @@ func TestUPF11FenceChangedOutsideTheTool(t *testing.T) {
 	}
 	requireTerminalOnce(t, state.events)
 }
+
+func TestRecoveryRequiresHoldBeforeRestoringBinary(t *testing.T) {
+	for _, point := range []string{"begin", "backup", "expand", "activate"} {
+		t.Run(point, func(t *testing.T) {
+			run, release, state, _ := testCoordinator()
+			state.crash = func(p string, _ Journal) bool { return p == point }
+			if _, crashed := killed(func() error { return run.Apply(t.Context(), release, false) }); !crashed {
+				t.Fatal("the crash point was not reached")
+			}
+			state.locked = false
+			before, active, steps := string(state.saved), state.active, len(state.steps)
+			view := countingView{releaseStub: release, downloads: new(int)}
+			err := run.Apply(t.Context(), view, false)
+			if !errors.Is(err, ErrFenceMismatch) || !errors.Is(err, ports.ErrUpgradeFence) ||
+				state.locked || string(state.saved) != before || state.active != active || len(state.steps) != steps ||
+				len(state.events) != 1 || *view.downloads != 0 {
+				t.Fatalf("recovery crossed a missing write hold: %v %v %v", err, state.steps, state.trail())
+			}
+			state.locked = true
+			if err := run.Apply(t.Context(), release, false); !errors.Is(err, ErrInterrupted) ||
+				state.active != priorVersion || state.journal().Attempt != (Attempt{}) {
+				t.Fatalf("recovery after restoring the hold: %v %v", err, state.trail())
+			}
+			requireTerminalOnce(t, state.events)
+		})
+	}
+}
+
+func TestUnknownFenceTransactionKeepsAttemptOpen(t *testing.T) {
+	for _, point := range []string{"begin", "finish"} {
+		t.Run(point, func(t *testing.T) {
+			run, release, state, _ := testCoordinator()
+			state.crash = func(p string, _ Journal) bool { return p == point }
+			if _, crashed := killed(func() error { return run.Apply(t.Context(), release, false) }); !crashed {
+				t.Fatal("the crash point was not reached")
+			}
+			a := state.journal().Attempt
+			xact := a.BeginXact
+			if point == "finish" {
+				xact = a.FinishXact
+			}
+			before, events, locked := string(state.saved), len(state.events), state.locked
+			state.xacts[xact] = "unknown"
+			if err := run.Apply(t.Context(), release, false); !errors.Is(err, update.ErrPolicy) ||
+				string(state.saved) != before || len(state.events) != events || state.locked != locked {
+				t.Fatalf("unresolved transaction changed the attempt: %v %v", err, state.trail())
+			}
+			state.xacts[xact] = TransactionCommitted
+			if err := run.Apply(t.Context(), release, false); !errors.Is(err, ErrInterrupted) ||
+				state.journal().Attempt != (Attempt{}) || len(state.events) != 2 {
+				t.Fatalf("resolved transaction: %v %v", err, state.trail())
+			}
+			requireTerminalOnce(t, state.events)
+		})
+	}
+}

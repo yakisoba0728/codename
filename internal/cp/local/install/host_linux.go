@@ -150,7 +150,7 @@ func checkInstalledServer() error {
 	}
 	installed, err := os.Stat(server)
 	running, runErr := os.Stat("/proc/self/exe")
-	if err != nil || runErr != nil || !os.SameFile(installed, running) || installed.Mode().Perm()&0o005 != 0o005 {
+	if err != nil || runErr != nil || !os.SameFile(installed, running) || installed.Mode() != 0o755 {
 		return errors.New("run the verified server installed at " + server + " with mode 0755")
 	}
 	return nil
@@ -220,10 +220,11 @@ func mainPID(ctx context.Context, role string) string {
 }
 
 func managedListener(ctx context.Context, address, pid string) bool {
-	if pid == "" {
+	_, port, err := net.SplitHostPort(address)
+	if pid == "" || err != nil || port == "" {
 		return false
 	}
-	out, err := execute(ctx, sockets, "-Hltnp4", "sport", "=", strings.Split(address, ":")[1])
+	out, err := execute(ctx, sockets, "-Hltnp4", "sport", "=", port)
 	return err == nil && ownsAddress(out, address, pid)
 }
 
@@ -243,7 +244,7 @@ func ownsSocket(list, path, pid string) bool {
 func ownsAddress(list, address, pid string) bool {
 	for line := range strings.Lines(list) {
 		fields := strings.Fields(line)
-		if len(fields) >= 6 && fields[3] == address && strings.Contains(line, "pid="+pid+",") {
+		if len(fields) >= 6 && fields[0] == "LISTEN" && fields[3] == address && strings.Contains(line, "pid="+pid+",") {
 			return true
 		}
 	}
