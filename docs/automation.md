@@ -101,6 +101,8 @@ codename artifact submit "$APP" --request-file artifact.json --yes -o json
 
 `sourceSha`는 40자리 소문자 16진수 커밋 SHA일 때만 넣습니다. 쓰지 않으려면 `jq`의 `sourceSha: $s`와 `--arg s`를 지웁니다.
 
+이미지 전용 앱에서 관리자가 같은 앱·레지스트리·digest를 승인해 배포하면 리비전의 `spec.sourceSha`에 CI가 제출한 값이 남습니다. 이 값은 CI가 제공한 출처 정보입니다. GitHub 연결 앱에서 승인 브랜치의 커밋을 관측하거나 빌드를 승인하는 데 쓰이지 않습니다. CI 토큰으로 산출물을 제출해도 배포는 시작되지 않습니다.
+
 작업을 기다리지 않고 접수만 받으려면 `--no-wait`를 붙이고 응답의 `metadata.uid`로 `codename operation wait "$OPERATION" -o ndjson`을 이어 실행합니다. `ci` 토큰은 `operations:read`로 이 조회를 할 수 있습니다. `--timeout`(기본 10분)을 넘기면 `E-CLI-002`(종료 6)와 작업 ID가 남으므로 같은 명령으로 이어서 기다리면 됩니다. `Succeeded`가 확인되기 전에는 같은 다이제스트를 다시 제출하지 않습니다.
 
 ### 종료 코드

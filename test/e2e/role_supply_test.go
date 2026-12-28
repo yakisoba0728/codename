@@ -13,14 +13,21 @@ import (
 )
 
 func TestE2E03(t *testing.T) {
+	t.Run("GitHub", testApprovedGitHub)
+	t.Run("ExternalCI", testExternalCI)
+}
+
+func testApprovedGitHub(t *testing.T) {
 	r, app, op := deployApprovedGit(t)
 	// This joins the observed source/ref/commit to the enrolled builder's verified receipt,
 	// approved artifact and live workload revision. The webhook replays must leave it unchanged.
 	approved := r.builderImageEvidence(t, app, op)
-	r.checkWebhookAdvisories(t, r.localPublicWebhook(t))
+	api := r.localPublicWebhook(t)
+	r.checkWebhookAdvisories(t, api)
 	if current := r.builderImageEvidence(t, app, op); current != approved {
 		t.Fatal("webhook replay changed the recorded serving digest")
 	}
+	r.checkApprovedPush(t, api, app, op)
 	assertRoleCanaries(t, r.fullStack)
 }
 

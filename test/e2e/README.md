@@ -90,7 +90,8 @@ python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E15DefaultWorkloadLog
 | 시험 | 여정 | 소요 시간 (실측) |
 |---|---|---|
 | `TestE2E02` | 등록 토큰 범위, 동시 등록 중 하나만 승인 | 약 65초 |
-| `TestE2E03` | 승인된 Git 커밋을 등록 빌더가 빌드해 배포, 웹훅 재전송 무효 | 약 5분 |
+| `TestE2E03/GitHub` | 승인 브랜치 폴링과 push로 각 한 번 빌드·배포, 웹훅 재전송과 이후 조건부 폴링으로 중복 배포 없음 | |
+| `TestE2E03/ExternalCI` | 범위 토큰으로 산출물 제출·재전송, 관리자가 승인한 digest와 제출 SHA를 태그가 바뀐 뒤에도 확인 | |
 | `TestE2E06` | 빌더 권고와 레지스트리 GC가 서빙 중인 매니페스트를 보존 | 약 6분 |
 | `TestE2E08DockerPostgresRestore` | 격리 PostgreSQL 덤프·복원 (호스트 PostgreSQL 18 `pg_dump`·`pg_restore` 필요) | 약 7초 |
 | `TestE2E09` | 20 RPS 트래픽 중 롤아웃 10회, 실패 후보 폐기, 롤백 10회(QR-04·05) | 약 15분 |
@@ -102,6 +103,8 @@ python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E15DefaultWorkloadLog
 | `TestE2E25DisablesStartedAIDeployment` | 진행 중인 AI 배포를 조직 AI 쓰기 중지로 멈춤 | 약 9분 |
 
 E2E-09는 15분쯤 걸려 출시 스모크에서는 같은 라우트·에지 경로를 4분 안에 지나는 E2E-05를 쓴다.
+
+E2E-03의 GitHub API는 격리된 랩에서 두 커밋과 각각의 트리, 조건부 응답을 제공한다. 빌더·레지스트리·에이전트는 실제로 실행한다. 외부 CI 시험에서는 로컬 발행자가 서로 다른 두 이미지를 같은 태그로 발행한다. 두 경로 모두 실제 GitHub 계정이나 외부 CI 서비스에 접속하지 않는다.
 
 E2E-15의 기본값 시험은 세션과 런타임 설정에서 로그 용량을 모두 생략한다. 두 에이전트를 실행한 채 게이트웨이만 중단한다. 일반 출력은 유실 없이 보존하고, 큰 출력은 스냅샷이 2 MiB 가까이 찰 때까지 쌓는다. 재접속 뒤 두 조직의 표준 출력·표준 오류를 각각 조회해 줄 번호와 워커가 기록한 유실 구간을 대조하고 상대 조직의 로그 조회가 양방향으로 거부되는지 본다. [스풀 한도와 재개 방식](../../docs/workload-logs.md#재연결과-저장-한계)을 참고한다.
 

@@ -14,6 +14,9 @@ type DeploymentSource struct {
 	Image              Digest
 	Git                *DeploymentGitSource
 	Secrets            []SupplySecret
+	// SubmittedSHA is metadata from the image application's artifact. It
+	// participates in the deployment review, never in Git build authority.
+	SubmittedSHA string `json:",omitempty"`
 }
 
 type SupplySecret struct {

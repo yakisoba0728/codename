@@ -615,6 +615,9 @@ func (s *fullStack) ownerToken(body map[string]any) string {
 	if project, ok := body["projectRef"].(string); ok {
 		intent["projectRef"] = project
 	}
+	if environment, ok := body["environmentRef"].(string); ok {
+		intent["environmentRef"] = environment
+	}
 	headers := idempotent()
 	headers["Codename-Step-Up"] = s.prove(intent)
 	var issued struct {

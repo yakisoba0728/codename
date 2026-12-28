@@ -18,7 +18,7 @@ import (
 func (s SupplyIntake) registerSupplyRevision(ctx context.Context, db *tenantTx, approved approvedSupply,
 	digest work.Digest, platforms []string) (work.ID, error) {
 	job, row := approved.job, approved.row
-	var sourceSHA pgtype.Text
+	sourceSHA := pgtype.Text{String: job.Source.SubmittedSHA, Valid: job.Source.SubmittedSHA != ""}
 	if git := job.Source.Git; git != nil {
 		sourceSHA = pgtype.Text{String: git.Revision.Commit, Valid: true}
 	}

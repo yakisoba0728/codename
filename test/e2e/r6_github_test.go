@@ -35,6 +35,9 @@ const (
 	r6Repository = 34
 	r6Commit     = "b9270511f153627ba7e530b68cbae86e6ed54f00"
 	r6Tree       = "15d25a1d891c610adf94c2aa2278b911489f7341"
+	r6NextCommit = "f87e4f1f33816b775bb2b7260c33dfe2216ecf4c"
+	r6NextTree   = "15d085c39d9f428a24147d14850dd570324bec64"
+	r6NextETag   = `"r6-main-next"`
 	r6Dockerfile = `FROM scratch
 ADD shell.tar.gz /
 ADD loader.tar.gz /
@@ -49,22 +52,29 @@ ENTRYPOINT ["/bin/busybox", "nc", "-lk", "-p", "8080", "-e", "/reply"]
 type r6GitHub struct {
 	appKey *rsa.PublicKey
 	blobs  map[string]string
-	tree   []map[string]any
+	trees  map[string][]map[string]any
 	mu     sync.Mutex
 	tokens map[string]time.Time
 }
 
 func newR6GitHub(appKey *rsa.PublicKey, files map[string]string) *r6GitHub {
-	peer := &r6GitHub{appKey: appKey, blobs: map[string]string{}, tokens: map[string]time.Time{}}
+	peer := &r6GitHub{appKey: appKey, blobs: map[string]string{}, trees: map[string][]map[string]any{}, tokens: map[string]time.Time{}}
+	peer.addTree(r6Tree, files)
+	next := maps.Clone(files)
+	next["hello.txt"] = "second approved commit\n"
+	peer.addTree(r6NextTree, next)
+	return peer
+}
+
+func (g *r6GitHub) addTree(tree string, files map[string]string) {
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		content := files[name]
 		// The Git Data API uses the Git blob object identifier.
 		blob := sha1.Sum(fmt.Appendf(nil, "blob %d\x00%s", len(content), content))
 		id := hex.EncodeToString(blob[:])
-		peer.blobs[id] = content
-		peer.tree = append(peer.tree, map[string]any{"path": name, "mode": "100644", "type": "blob", "sha": id, "size": len(content)})
+		g.blobs[id] = content
+		g.trees[tree] = append(g.trees[tree], map[string]any{"path": name, "mode": "100644", "type": "blob", "sha": id, "size": len(content)})
 	}
-	return peer
 }
 
 func (g *r6GitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -168,17 +178,29 @@ func (g *r6GitHub) read(w http.ResponseWriter, r *http.Request) {
 			{"id": r6Repository, "full_name": r6Repo, "default_branch": "main", "private": true},
 		}}
 	case repo + "/git/ref/heads/main":
-		const tag = `"r6-main"`
+		commit, tag := r6Commit, `"r6-main"`
+		if _, err := os.Stat("/peer/next-head"); err == nil {
+			commit, tag = r6NextCommit, r6NextETag
+		}
 		w.Header().Set("ETag", tag)
 		if r.Header.Get("If-None-Match") == tag {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		response = map[string]any{"ref": "refs/heads/main", "object": map[string]string{"type": "commit", "sha": r6Commit}}
+		// Once the second deployment is serving, a scheduled poll may
+		// succeed only by reusing the ETag accepted on the push lookup.
+		if _, err := os.Stat("/peer/expect-conditional"); err == nil {
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		response = map[string]any{"ref": "refs/heads/main", "object": map[string]string{"type": "commit", "sha": commit}}
 	case repo + "/git/commits/" + r6Commit:
 		response = map[string]any{"sha": r6Commit, "tree": map[string]string{"sha": r6Tree}}
-	case repo + "/git/trees/" + r6Tree:
-		response = map[string]any{"sha": r6Tree, "tree": g.tree}
+	case repo + "/git/commits/" + r6NextCommit:
+		response = map[string]any{"sha": r6NextCommit, "tree": map[string]string{"sha": r6NextTree}}
+	case repo + "/git/trees/" + r6Tree, repo + "/git/trees/" + r6NextTree:
+		tree := strings.TrimPrefix(r.URL.Path, repo+"/git/trees/")
+		response = map[string]any{"sha": tree, "tree": g.trees[tree]}
 	default:
 		id, matched := strings.CutPrefix(r.URL.Path, repo+"/git/blobs/")
 		data, exists := g.blobs[id]

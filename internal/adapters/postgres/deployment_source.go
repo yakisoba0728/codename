@@ -90,6 +90,18 @@ func (db *tenantTx) deploymentSource(ctx context.Context, app work.ID, row sqlge
 		if !ok || err != nil || written != len(source.Image) || source.Image == (work.Digest{}) {
 			return ports.DeploymentSource{}, errcode.REQ006
 		}
+		// Bind the submitted SHA to this exact application, registry and
+		// digest at review and revalidation. Never turn CI metadata into an
+		// observed Git revision on a Git-connected application.
+		if !row.SourceID.Valid {
+			artifact, err := db.queries.FindSupplyArtifact(ctx, sqlgen.FindSupplyArtifactParams{
+				OrgID: db.org(), ApplicationID: postgresID(app), RegistryID: row.RegistryID, Digest: source.Image[:],
+			})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return ports.DeploymentSource{}, databaseError("could not read submitted image metadata", err)
+			}
+			source.SubmittedSHA = artifact.SourceSha.String
+		}
 	} else {
 		if input.Git == nil || !row.SourceID.Valid || row.SourceGeneration <= 0 || !row.SourceUsable || !row.PushVersionID.Valid {
 			return ports.DeploymentSource{}, errcode.RUN002
