@@ -17,6 +17,9 @@ mkdir -p -- "$(dirname -- "$out")"
 staging=$(mktemp -d "$(dirname -- "$out")/.candidate-fetch.XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 unset COSIGN_REPOSITORY
+mkdir -- "$staging/registry-client"
+printf '%s\n' '{"auths":{}}' > "$staging/registry-client/config.json"
+export DOCKER_CONFIG="$staging/registry-client"
 export NO_PROXY="127.0.0.1,${NO_PROXY:-}" no_proxy="127.0.0.1,${no_proxy:-}"
 
 "$cosign" verify --key "$key" --insecure-ignore-tlog --allow-http-registry -a "source=$sha" "$reference"

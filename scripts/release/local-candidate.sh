@@ -61,11 +61,18 @@ compiler=$(scripts/lab/go-toolchain)
 [[ $(go env GOVERSION) == "$compiler" ]] || fail "고정 Go 버전이 필요합니다. $compiler"
 cosign=$(scripts/lab/install-tool cosign)
 syft=$(scripts/lab/install-tool syft)
+# The lab registry is ephemeral and anonymous. Keep Docker's real context
+# for the engine, but do not resolve a desktop credential helper for Cosign.
+mkdir -m 0700 -- "$staging/registry-client"
+printf '%s\n' '{"auths":{}}' > "$staging/registry-client/config.json"
+lab_cosign() {
+    DOCKER_CONFIG="$staging/registry-client" "$cosign" "$@"
+}
 sign() {
     if [[ -v COSIGN_PASSWORD ]]; then
-        COSIGN_PASSWORD=$COSIGN_PASSWORD "$cosign" "$@"
+        COSIGN_PASSWORD=$COSIGN_PASSWORD lab_cosign "$@"
     else
-        "$cosign" "$@"
+        lab_cosign "$@"
     fi
 }
 
@@ -131,9 +138,9 @@ for digest in "$index_digest" "$manifest_digest"; do
     [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
     sign sign --key "$key" --use-signing-config=false --tlog-upload=false --yes \
         --allow-http-registry --registry-referrers-mode=legacy -a "source=$sha" "$image@$digest"
-    "$cosign" verify --key "$public_key" --insecure-ignore-tlog --allow-http-registry \
+    lab_cosign verify --key "$public_key" --insecure-ignore-tlog --allow-http-registry \
         -a "source=$sha" "$image@$digest" >&2
-    "$cosign" download signature --allow-http-registry "$image@$digest" > "$bundle/signatures/${digest#sha256:}.json"
+    lab_cosign download signature --allow-http-registry "$image@$digest" > "$bundle/signatures/${digest#sha256:}.json"
 done
 "$syft" scan "oci-dir:$bundle/oci" --quiet --source-name codename-connector \
     --source-version "$manifest_digest" -o "spdx-json=$bundle/sbom/codename-connector.spdx.json"
@@ -167,18 +174,18 @@ sign_bundle
 package="$staging/candidate-linux-amd64.tar.gz"
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$package" .
 package_repo="$address/codename/install"
-package_ref=$("$cosign" upload blob --allow-http-registry \
+package_ref=$(lab_cosign upload blob --allow-http-registry \
     --ct application/vnd.codename.local-candidate.v1.tar+gzip \
     -f "$package:linux/amd64" "$package_repo:$sha")
 [[ ${package_ref%@*} == "$package_repo" && ${package_ref##*@} =~ ^sha256:[a-f0-9]{64}$ ]]
 sign sign --key "$key" --use-signing-config=false --tlog-upload=false --yes \
     --allow-http-registry --registry-referrers-mode=legacy -a "source=$sha" "$package_ref"
-"$cosign" verify --key "$public_key" --insecure-ignore-tlog --allow-http-registry \
+lab_cosign verify --key "$public_key" --insecure-ignore-tlog --allow-http-registry \
     -a "source=$sha" "$package_ref" >&2
 printf '%s\n' "$package_ref" > PACKAGE_OCI
 read -r package_digest _ < <(sha256sum -- "$package")
 printf 'sha256:%s\n' "$package_digest" > PACKAGE_BLOB_DIGEST
-"$cosign" download signature --allow-http-registry "$package_ref" > PACKAGE_OCI_SIGNATURE.json
+lab_cosign download signature --allow-http-registry "$package_ref" > PACKAGE_OCI_SIGNATURE.json
 
 {
     cat <<'VERIFY'
@@ -186,6 +193,10 @@ set -euo pipefail
 : "${COSIGN:?cosign 실행 파일 경로를 지정하세요.}"
 : "${TRUSTED_PUB:?신뢰한 공개 키 파일 경로를 지정하세요.}"
 unset COSIGN_REPOSITORY
+lab_client=$(mktemp -d)
+trap 'rm -f -- "$lab_client/config.json"; rmdir -- "$lab_client"' EXIT
+printf '%s\n' '{"auths":{}}' > "$lab_client/config.json"
+export DOCKER_CONFIG="$lab_client"
 export NO_PROXY="127.0.0.1,${NO_PROXY:-}" no_proxy="127.0.0.1,${no_proxy:-}"
 VERIFY
     # Embed the standalone verifier so both entry points enforce the same bundle checks.
