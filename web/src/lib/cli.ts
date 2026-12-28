@@ -386,9 +386,13 @@ export type NewApp = {
 };
 
 export type FirstStep = "register" | "group" | "create" | "submit" | "deploy" | "route";
+type ImageApproval =
+  | { action: "lookup"; command: string }
+  | { action: "sign"; command: string; trustPreview: string; publish: string };
+
 type FirstAppResult =
   | { error: "scope" | "name" | "image" | "port" | "health" | "replicas" | "digest" | "hostname" | "group" | "registry" }
-  | { steps: { kind: FirstStep; command: string }[]; status: string; approval: { action: "sign" | "lookup"; command: string } };
+  | { steps: { kind: FirstStep; command: string }[]; status: string; approval: ImageApproval };
 
 const portNumber = (raw: string) => /^[1-9][0-9]{0,4}$/.test(raw) && Number(raw) <= 65535;
 const dns = (raw: string) => raw.length <= 253 && raw.split(".").every((part) => NAME.test(part));
@@ -455,6 +459,10 @@ export function firstAppCommands(scope: CliScope, form: NewApp): FirstAppResult 
       command: `codename artifact sign ${org(scope)} --registry-id ${registry.id} --registry-generation ${registry.generation}` +
         ` --image ${repository} --digest ${digest} --platform "$TARGET_PLATFORM" --ci-key-file "$CI_KEY_FILE"` +
         ' --annotation-file "$ANNOTATION_FILE" --trust-file "$TRUST_FILE" -o json',
+      trustPreview: 'sudo /usr/local/bin/codename-server install oci-trust --installation "$INSTALLATION_ID"' +
+        ' --trust-file "$TRUST_FILE" --sha256 "$TRUST_FILE_SHA256"',
+      publish: 'oras attach --artifact-type application/vnd.codename.oci-approval.v1+json' +
+        ` --annotation-file "$ANNOTATION_FILE" ${repository}@${digest}`,
     }
     : {
       action: "lookup" as const,

@@ -47,7 +47,16 @@ describe("preparing the first app", () => {
   it("binds offline signing to the selected registry generation, with no implicit key or platform", () => {
     const plan = firstAppCommands(scope, { ...draft, registry: { id: SERVER_ID, generation: 11 } });
     if ("error" in plan) throw new Error(plan.error);
-    expect(plan.approval.action).toBe("sign");
+    if (plan.approval.action !== "sign") throw new Error("expected the registry-bound approval");
+    expect(plan.approval.trustPreview).toBe(
+      'sudo /usr/local/bin/codename-server install oci-trust --installation "$INSTALLATION_ID"' +
+      ' --trust-file "$TRUST_FILE" --sha256 "$TRUST_FILE_SHA256"',
+    );
+    expect(plan.approval.trustPreview).not.toMatch(/--apply|CI_KEY_FILE/);
+    expect(plan.approval.publish).toBe(
+      'oras attach --artifact-type application/vnd.codename.oci-approval.v1+json' +
+      ` --annotation-file "$ANNOTATION_FILE" ${draft.repository}@${digest}`,
+    );
     expect(plan.approval.command).toBe(
       `codename artifact sign ${org} --registry-id ${SERVER_ID} --registry-generation 11 --image ${draft.repository} --digest ${digest}` +
       ' --platform "$TARGET_PLATFORM" --ci-key-file "$CI_KEY_FILE" --annotation-file "$ANNOTATION_FILE" --trust-file "$TRUST_FILE" -o json',

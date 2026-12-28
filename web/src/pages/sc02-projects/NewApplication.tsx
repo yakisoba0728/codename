@@ -183,7 +183,18 @@ function Draft({ path, view, options, reload }: Props & { options: LaunchOptions
                     <span className="text-sm font-medium">{t("environment.launch.approval.title")}</span>
                     <p className="text-sm text-muted-foreground">{t(`environment.launch.approval.${plan.approval.action}`)}</p>
                     <Command className="justify-between">{plan.approval.command}</Command>
-                    <p className="text-sm text-muted-foreground">{t("environment.launch.approval.publish")}</p>
+                    {plan.approval.action === "sign" ? (
+                      <details className="min-w-0 text-sm">
+                        <summary className="cursor-pointer font-medium">{t("environment.launch.approval.next")}</summary>
+                        <div className="mt-2 flex min-w-0 flex-col gap-2">
+                          <p className="text-muted-foreground">{t("environment.launch.approval.trust")}</p>
+                          <Command className="justify-between">{plan.approval.trustPreview}</Command>
+                          <p className="text-muted-foreground">{t("environment.launch.approval.apply")}</p>
+                          <p className="text-muted-foreground">{t("environment.launch.approval.publish")}</p>
+                          <Command className="justify-between">{plan.approval.publish}</Command>
+                        </div>
+                      </details>
+                    ) : null}
                   </div>
                 ) : null}
                 <Command className="justify-between">{command}</Command>
