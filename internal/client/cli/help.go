@@ -17,7 +17,11 @@ func (s *session) commandHelp(cmd *cobra.Command, group []operation) {
 		}
 		description = append(description, s.t("help.operation")+" "+op.ID)
 		if op.ID == "startLogin" {
+			examples = append(examples, "  "+cmd.CommandPath()+" --local --context team --account owner")
 			examples = append(examples, "  "+cmd.CommandPath()+" --context team --ssh ops@server.example --from-stdin < login.json")
+		}
+		if op.ID == "approveEnrollment" {
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --enrollment-id <id> --target-id <server> --fingerprint <sha256:...>")
 		}
 		var follow []string
 		for _, id := range op.Then {

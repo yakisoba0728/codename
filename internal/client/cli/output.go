@@ -94,9 +94,10 @@ func (s *session) printHelp(out io.Writer, root, cmd *cobra.Command) {
 	}
 	_, _ = fmt.Fprintln(out, s.t("help.options"))
 	cmd.Flags().VisitAll(func(flag *pflag.Flag) {
-		if !flag.Hidden {
-			s.helpFlag(out, flag)
+		if flag.Hidden || cmd.Name() == "setup" && slices.Contains(setupExcludedFlags, flag.Name) {
+			return
 		}
+		s.helpFlag(out, flag)
 	})
 }
 
@@ -347,6 +348,7 @@ var credentialText = regexp.MustCompile(`(?i)\b(?:cdn_(?:ai|cf|ci|en|et|pat|st|s
 var credentialFields = map[string]bool{
 	"token": true, "accesstoken": true, "refreshtoken": true, "sessiontoken": true,
 	"challengetoken": true, "password": true, "recoverycodes": true, "proof": true,
+	"setuptoken": true, "totpuri": true, "totp": true, "recoverycode": true, "csrftoken": true,
 	"authorization": true, "cookie": true, "apikey": true, "clientsecret": true, "authkey": true,
 	"joinmaterial": true, "privatekey": true,
 }

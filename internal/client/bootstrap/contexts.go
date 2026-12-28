@@ -1,7 +1,10 @@
 package bootstrap
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -47,6 +50,9 @@ type contextEntry struct {
 type contextStore struct {
 	dir      string
 	selected contextEntry
+	// The exact CA bytes passed to the transport, never a second read
+	// from the caller's potentially short-lived provisioning path.
+	sessionCA []byte
 }
 
 func (entry contextEntry) saved(name string) cli.SavedContext {
@@ -76,6 +82,18 @@ func (store *contextStore) Load(ctx context.Context, name string) (cli.SavedCont
 	}
 	store.selected = entry
 	return entry.saved(name), nil
+}
+
+func (store *contextStore) prepareLogin(ctx context.Context, name string) (cli.SavedContext, error) {
+	if !validContextKey(name) {
+		return cli.SavedContext{}, errContext
+	}
+	file, err := store.read(ctx)
+	if err != nil {
+		return cli.SavedContext{}, err
+	}
+	store.selected = file.Contexts[name]
+	return store.selected.saved(name), nil
 }
 
 func (store *contextStore) List(ctx context.Context) ([]cli.SavedContext, error) {
@@ -243,6 +261,10 @@ func fileAllowed(info os.FileInfo, mode os.FileMode, limit int64) bool {
 }
 
 func writeContexts(ctx context.Context, root *os.Root, data []byte) error {
+	return writePrivate(ctx, root, data, func(name string) error { return root.Rename(name, contextsName) })
+}
+
+func writePrivate(ctx context.Context, root *os.Root, data []byte, publish func(string) error) error {
 	key, _ := (id.Random{}).New()
 	name := ".contexts-" + key.String()
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -258,10 +280,43 @@ func writeContexts(ctx context.Context, root *os.Root, data []byte) error {
 		writeErr = file.Sync()
 	}
 	closeErr := file.Close()
-	if writeErr != nil || closeErr != nil || ctx.Err() != nil || root.Rename(name, contextsName) != nil {
+	if writeErr != nil || closeErr != nil || ctx.Err() != nil || publish(name) != nil {
 		return errContext
 	}
 	return nil
+}
+
+func saveCA(ctx context.Context, root *os.Root, ca []byte) (string, error) {
+	digest := sha256.Sum256(ca)
+	name := "management-ca-" + hex.EncodeToString(digest[:]) + ".pem"
+	err := writePrivate(ctx, root, ca, func(tmp string) error {
+		if err := root.Link(tmp, name); !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		existing, err := readFile(root, name, maxCABytes, 0)
+		if err != nil || !bytes.Equal(existing, ca) {
+			return errContext
+		}
+		return nil
+	})
+	return name, err
+}
+
+func (store *contextStore) connectionCA(link cli.Connection, getenv func(string) string) ([]byte, error) {
+	if link.CAFile == "" {
+		return store.ca(link.Origin, getenv)
+	}
+	installed, err := readAbsoluteCA(link.CAFile)
+	if err != nil {
+		return nil, err
+	}
+	if store.selected.CAFile != "" {
+		saved, err := store.ca(link.Origin, getenv)
+		if err != nil || !bytes.Equal(installed, saved) {
+			return nil, errContext
+		}
+	}
+	return installed, nil
 }
 
 func (store *contextStore) ca(server string, getenv func(string) string) ([]byte, error) {
@@ -278,7 +333,14 @@ func (store *contextStore) ca(server string, getenv func(string) string) ([]byte
 		return nil, nil
 	}
 	bound, err := rest.Origin(getenv("CODENAME_SERVER"))
-	if err != nil || bound != server || !filepath.IsAbs(path) {
+	if err != nil || bound != server {
+		return nil, errContext
+	}
+	return readAbsoluteCA(path)
+}
+
+func readAbsoluteCA(path string) ([]byte, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, errContext
 	}
 	root, err := os.OpenRoot(filepath.Dir(path))
@@ -310,18 +372,13 @@ func (store *contextStore) saveSession(ctx context.Context, saved cli.SavedConte
 		file.Contexts = make(map[string]contextEntry)
 	}
 	entry := file.Contexts[name]
-	if entry.Server != "" && (entry.Server != link.Origin || entry.Organization != "" && !strings.EqualFold(entry.Organization, link.Organization)) {
+	if !validContextKey(name) || !reflect.DeepEqual(entry, store.selected) {
 		return errContext
 	}
-	entry.Server, entry.Organization = link.Origin, link.Organization
-	if link.SSH.Endpoint != "" {
-		ssh, err := storedSSH(link.SSH)
-		if err != nil {
-			return err
-		}
-		entry.SSH = &ssh
+	entry, err = store.sessionEntry(ctx, root, link)
+	if err != nil {
+		return err
 	}
-	entry.CredentialRef = "session"
 	file.Contexts[name], file.Active = entry, name
 	data, err := json.Marshal(file)
 	if err != nil || len(data)+1 > maxContextBytes {
@@ -330,7 +387,41 @@ func (store *contextStore) saveSession(ctx context.Context, saved cli.SavedConte
 	if err := credentials.store(ctx, entry, value); err != nil {
 		return err
 	}
-	return writeContexts(ctx, root, append(data, '\n'))
+	err = writeContexts(ctx, root, append(data, '\n'))
+	if err != nil && entry.CredentialRef != store.selected.CredentialRef && credentials.delete != nil {
+		_ = credentials.delete(credentialService, entry.account())
+	}
+	return err
+}
+
+func (store *contextStore) sessionEntry(ctx context.Context, root *os.Root, link cli.Connection) (contextEntry, error) {
+	entry := store.selected
+	if entry.Server != "" && (entry.Server != link.Origin || entry.Organization != "" && !strings.EqualFold(entry.Organization, link.Organization)) {
+		return contextEntry{}, errContext
+	}
+	entry.Server, entry.Organization = link.Origin, link.Organization
+	if link.SSH.Endpoint != "" {
+		ssh, err := storedSSH(link.SSH)
+		if err != nil {
+			return contextEntry{}, err
+		}
+		entry.SSH = &ssh
+	}
+	if entry.CAFile == "" && len(store.sessionCA) != 0 {
+		name, err := saveCA(ctx, root, store.sessionCA)
+		if err != nil {
+			return contextEntry{}, err
+		}
+		entry.CAFile = name
+	}
+	// Distinct installations can share an HTTPS loopback origin. A new
+	// context must not replace another context's keyring credential.
+	suffix, prefixed := strings.CutPrefix(entry.CredentialRef, "session-")
+	if entry.CredentialRef != "session" && (!prefixed || validate.UUID(suffix) != nil) {
+		key, _ := (id.Random{}).New()
+		entry.CredentialRef = "session-" + key.String()
+	}
+	return entry, nil
 }
 
 func storedSSH(ssh cli.SSHConnection) (cli.SSHConnection, error) {

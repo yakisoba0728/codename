@@ -116,6 +116,9 @@ func (s *session) actionTOTP(ctx context.Context, cmd *cobra.Command) (string, e
 	var code string
 	var err error
 	fromStdin, _ := cmd.Flags().GetBool("totp-stdin")
+	if fromStdin && s.StdinTTY {
+		return "", issue(errcode.CLI001, "secret-terminal", "")
+	}
 	if fromStdin {
 		data, readErr := io.ReadAll(io.LimitReader(cmd.InOrStdin(), 9))
 		defer clear(data)
@@ -130,10 +133,23 @@ func (s *session) actionTOTP(ctx context.Context, cmd *cobra.Command) (string, e
 }
 
 func (s *session) invokeWithProof(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface, link Connection, input request, guard protector) error {
+	// Refuse an occupied destination before requesting a fresh MFA proof.
+	var output *secretOutput
+	if op.ID == "createToken" && !cmd.Flags().Changed("credential-ref") {
+		var err error
+		output, err = newSecretOutput(cmd, "credential-file")
+		if err != nil {
+			return err
+		}
+		defer output.close()
+	}
 	if err := s.fillMutationProof(ctx, cmd, api, op, &input, guard); err != nil {
 		return err
 	}
 	defer clear(input.params)
+	if output != nil {
+		return s.createToken(ctx, output, op, api, input, guard)
+	}
 	return s.invoke(ctx, cmd, op, api, link, input, guard)
 }
 

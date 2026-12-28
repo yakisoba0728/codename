@@ -4,24 +4,47 @@
 
 ## Preparation
 
-- Following the [role layout](../../deploy/roles/README.md) (Korean), set up enrollment token issuance, the signer and the gateway, and first register the server and the Docker placement target. The node must be able to reach the enrollment HTTPS origin (default 7444) and the operational mTLS origin (default 7443).
+- To enroll a second server, choose a private IPv4 address with `--gateway-ip` during [control plane installation](control-plane-install.md). The node needs access to ports 7444 and 7443 on that address. Keep management on `127.0.0.1:7400`. Use a new server UUID and a fresh persistent state directory for each new node.
+- Following the [role layout](../../deploy/roles/README.md) (Korean), set up enrollment token issuance, the signer and the gateway, and first register the server and the Docker placement target. See [creating a server and placement group](../quickstart.md#서버와-배치-그룹-만들기) (Korean) for the request and plan review steps. The node must be able to reach the enrollment HTTPS origin (default 7444) and the operational mTLS origin (default 7443).
 - The node needs a verified `codename-agent` and a Linux Docker Engine. The install command only queries the version over the Unix socket. It checks for Linux and a negotiated API of 1.57 or later, using the same criteria as the runtime. Check the [Docker Engine API version table](../research/sources-node-install.md#자료-1) (Korean) and the server value in `docker version`. For example, Docker 29.10 supports 1.57. According to [Docker's Linux privilege notes](../research/sources-node-install.md#자료-2) (Korean), the `docker` group of a typical root-owned daemon has host-root-level privileges.
 - Use the same dedicated account for installation and execution. It must be able to access the socket and create the state directory. Prepare the parent path in advance. The state directory must be a real directory at an absolute path with mode `0700`. Each directory on the path must be owned by root or the run account, and shared write is allowed only in sticky parent directories. Use a persistent filesystem that supports local locks and hard links. Use normalized absolute paths for the configuration and the CA, too.
 
 ## 1. Issue on the management host
 
-Run this with the human session of an organization operator who has finished [CLI connection setup](cli.md#connection-settings). `SERVER_ID` is the server's `metadata.uid`. The commands below request per-action MFA and write the token once to a new file. Set the variables in the example to values from your environment.
+Use an organization operator's human session after [first login](first-admin.md#connection-profile-and-first-login)
+or [CLI connection setup](cli.md#connection-settings). Set `CODENAME_ORG` to the intended organization UUID.
+Verify the organization, node name and private address, and distinguish the two IDs below. The examples use `jq`.
 
 ```sh
 umask 077
-work=$(mktemp -d)
-codename server list -o json
-codename target list -o json
-codename token create --kind enrollment --target-kind Server --target-id "$SERVER_ID" \
-  --roles workload --ttl 10m --credential-file "$work/token" -o json
+work=$(mktemp -d) || exit 1
+codename server list --org-id "$CODENAME_ORG" -o json
+codename target list --org-id "$CODENAME_ORG" -o json
 ```
 
-Check the `metadata.uid` (the enrollment ID), `enrollmentURL`, `caFingerprint` and expiry time in the issue response. The **TargetID in the installation JSON is the `metadata.uid` of the target-list entry whose `spec.serverRef` is this server**. Obtain the installation ID, the organization ID, the current trust generation, the job-signing key ID and its Ed25519 public key, the node CA public PEM and the operational gateway address from a trusted installation management path. Do not keep the CA private key or the signing seed on the node. Deliver the one-time token only to that node over a protected path, and discard the temporary files on both sides after intake.
+- Set `SERVER_ID` to the second server's `metadata.uid`, for example the UID for `node-2`. Use it for issuance and approval.
+- For `TargetID` in the installation JSON, use the `metadata.uid` of the Docker placement target whose `spec.serverRef` equals that server UUID. If there is no unambiguous match, stop and check the result of applying the server creation plan.
+
+```sh
+codename token create --org-id "$CODENAME_ORG" --kind enrollment \
+  --target-kind Server --target-id "$SERVER_ID" --roles workload --ttl 10m \
+  --credential-file "$work/token" -o json > "$work/issued.json" || exit 1
+ENROLLMENT_ID=$(jq -er '.metadata.uid' "$work/issued.json") || exit 1
+jq '{metadata, enrollmentURL, caFingerprint}' "$work/issued.json"
+```
+
+Token issuance requires per-action MFA. Enter a fresh code when prompted. For non-interactive use add
+`--non-interactive --totp-stdin` and supply one line from a separate private file or pipe.
+`metadata.uid` is the enrollment ID. Also check `enrollmentURL`, `caFingerprint` and the expiry time.
+The CLI writes the token once to a new `0600` file. Deliver it securely only to the run account on that node.
+Discard temporary copies at both ends after intake. If you lose the issuance response, check the existing enrollment first.
+
+Confirm the installation UUID, current trust generation and operational gateway address with the installation
+administrator. The default installation uses `/etc/codename/ca.pem` as the node CA. Keep it separate from the
+management CA `management-ca.pem`. The initial work signing key ID is `work-initial`. Its 32-byte Ed25519
+public key is in `/etc/codename/work.pub`. On the installation host, get the hexadecimal value with
+`sudo od -An -v -tx1 /etc/codename/work.pub | tr -d ' \n'`. After rotation, obtain the current generation's
+public material. Keep the CA private key and signing seed off the node.
 
 ## 2. Prepare and enroll on the node
 
@@ -34,7 +57,7 @@ For example, prepare `/etc/codename/node.json` in the format below. Replace the 
   "OrganizationID": "00000000-0000-4000-8000-00000000000a",
   "TargetID": "00000000-0000-4000-8000-0000000000a5",
   "TrustGeneration": 1,
-  "SigningKeyID": "work-1",
+  "SigningKeyID": "work-initial",
   "SigningPublicKey": "1111111111111111111111111111111111111111111111111111111111111111",
   "CA": "/etc/codename/node-ca.pem",
   "CAFingerprint": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
@@ -59,36 +82,31 @@ The agent reads an existing `node.key` if there is one and otherwise generates a
 
 ## 3. Compare the fingerprint and approve on the management host
 
-Set `CODENAME_ORG` to the UUID of the organization that issued the token, and `ENROLLMENT_ID` to the same enrollment ID shown in the issue response and on the node. Check the `Pending` state, the target and the expiry time, and separately compare **the full fingerprint shown in the node terminal**. If they do not match, do not approve.
+Check that the `ENROLLMENT_ID` from issuance matches the ID shown on the node. Read the entire
+`fingerprint` from `codename-agent status --state-dir "$state" --json` on the **trusted node terminal**.
+Set `FINGERPRINT` to that value including `sha256:` and all 64 lowercase hexadecimal digits.
+Automatically copying it from the management API would defeat the independent comparison.
 
 ```sh
-codename enrollment show --org-id "$CODENAME_ORG" --enrollment-id "$ENROLLMENT_ID" -o json > "$work/pending.json"
-cat "$work/pending.json"
+codename enrollment show --org-id "$CODENAME_ORG" --enrollment-id "$ENROLLMENT_ID" -o json
 ```
 
-When approving an initial enrollment, enter the fingerprint you verified, starting from `sha256:`, as `FINGERPRINT`. The following example uses Python 3 to build the [existing approval digest](../../internal/domain/trust/registration.go) and the request body. Do not use this example for quarantine incidents or expired returns. Both the TOTP entry for `auth reauth` and the approval are done in the same human session of the organization that issued the token.
+In the same organization's human session, check the `Pending` phase, server UUID, expiry, absence of
+unresolved quarantine and the complete fingerprint. Stop on any mismatch. Use this command for initial enrollment.
 
 ```sh
-set -e
-python3 - "$work" "$CODENAME_ORG" "$ENROLLMENT_ID" "$FINGERPRINT" <<'PY'
-import hashlib, json, pathlib, re, sys, uuid
-directory, org, request, fp = sys.argv[1:]
-root = pathlib.Path(directory)
-item = json.loads((root / "pending.json").read_text())
-if (item["uid"] != request or item["phase"] != "Pending" or item.get("identityQuarantine")
-        or not re.fullmatch(r"sha256:[a-f0-9]{64}", fp) or item["fingerprint"] != fp):
-    raise SystemExit("Re-check the enrollment ID, phase, quarantine status or fingerprint.")
-payload = (b"codename/approveEnrollment/v1\x00" + uuid.UUID(request).bytes + uuid.UUID(org).bytes
-           + bytes.fromhex(fp[7:]) + bytes(16))
-intent = {"operation": "approveEnrollment", "orgRef": org, "targetRef": request,
-          "requestDigest": "sha256:" + hashlib.sha256(payload).hexdigest()}
-(root / "intent.json").write_text(json.dumps(intent))
-(root / "approve.json").write_text(json.dumps({"fingerprint": fp, "baseGeneration": item["generation"]}))
-PY
-codename auth reauth --step-up "$work/intent.json" --proof-file "$work/proof"
 codename enrollment approve --org-id "$CODENAME_ORG" --enrollment-id "$ENROLLMENT_ID" \
-  --request-file "$work/approve.json" --step-up-file "$work/proof" -o json
+  --target-kind Server --target-id "$SERVER_ID" --fingerprint "$FINGERPRINT" -o json
 ```
+
+The CLI fetches the enrollment again, checks the reviewed target and fingerprint, and requests MFA bound
+to the organization, enrollment ID and fingerprint. Enter a fresh code to approve with the observed generation
+and fingerprint. For automation, use `--non-interactive --totp-stdin` with a fresh code as in step 1.
+Use the separate procedures for quarantine incidents and expired returns. The existing reviewed
+`--request-file` and `--step-up-file` workflow remains available and cannot be combined with the fingerprint options.
+
+If you lose the response, check `enrollment show` first. At `Approved`, avoid approving again or reusing the token.
+If the node stopped in `awaiting-result`, [resume with the same key and receipt](#judging-the-state-after-an-interruption).
 
 ## 4. Running and reconnecting
 
@@ -104,6 +122,18 @@ exec codename-agent --gateway "$CODENAME_GATEWAY"
 ```
 
 The Docker environment gets `CODENAME_GATEWAY`, `STATE_DIRECTORY`, `CODENAME_AGENT_SESSION_CONFIG` and `CODENAME_AGENT_RUNTIME_CONFIG_JSON`. After a restart it uses the same state directory and `journal.db`. When the operational connection drops, the existing workload session reconnects. If the process exits, start it again with the same environment. On the management host, check the state the CP has observed with `codename agent show --agent-id "$AGENT_ID" -o json`.
+
+In a separate management shell, check the connection and [latest resource sample](../fleet-observability.md) (Korean) on the second server.
+
+```sh
+codename server list --org-id "$CODENAME_ORG" -o json
+codename server show "$SERVER_ID" --org-id "$CODENAME_ORG" -o json \
+  | jq '{server: .metadata.uid, phase: .status.phase, lastSeenAt: .status.lastSeenAt, metrics: .status.metrics}'
+```
+
+Confirm the server UUID and `Ready` phase. `lastSeenAt` records heartbeat receipt and `metrics.observedAt` records sample time.
+Missing `cpuMillicores`, `memoryBytes`, `diskBytes` or a missing sample mean that no value is available.
+If the phase is `Unknown` or the first CPU value is absent, check again after the next heartbeat.
 
 For systemd, follow the [EnvironmentFile rules](../research/sources-node-install.md#자료-3) (Korean) and use `EnvironmentFile=/var/lib/codename-node/agent.env` and `ExecStart=/usr/local/bin/codename-agent --gateway ${CODENAME_GATEWAY}`. The [existing example unit](../../deploy/systemd/codename-agent.service) uses `DynamicUser=yes` and a different environment file path. Adjust the dedicated user, the state path and write permissions, and the Docker socket access permission to your actual installation. The install command does not create or change OS accounts, packages, services or clusters.
 
@@ -141,7 +171,7 @@ It always provides `phase`, `role` and `targetId`. While waiting for the result 
 
 ## Kubernetes connector
 
-Issue with `--target-kind Cluster --target-id "$CLUSTER_ID" --roles cluster-connector`. For `TargetID`, use the placement target UUID of that cluster. In the installation JSON above, change `Role` to `cluster-connector`, remove `DockerSocket`, and add the following `Kubernetes` object. Match the path and routing values to the `runtime.json` of the [connector chart](../../deploy/helm/kubernetes/connector/templates/agent.yaml) and to the actual mounts.
+Issue with `--target-kind Cluster --target-id "$CLUSTER_ID" --roles cluster-connector`. Approve with `--target-kind Cluster --target-id "$CLUSTER_ID"` as well. For `TargetID`, use the placement target UUID of that cluster. In the installation JSON above, change `Role` to `cluster-connector`, remove `DockerSocket`, and add the following `Kubernetes` object. Match the path and routing values to the `runtime.json` of the [connector chart](../../deploy/helm/kubernetes/connector/templates/agent.yaml) and to the actual mounts.
 
 ```json
 {

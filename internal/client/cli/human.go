@@ -46,7 +46,7 @@ func (s *session) addHumanCommands(ctx context.Context, root *cobra.Command) {
 }
 
 func (s *session) human(ctx context.Context, cmd *cobra.Command, login bool) error {
-	saved, err := s.selected(ctx)
+	saved, err := s.commandContext(ctx, cmd, login)
 	if err != nil {
 		return err
 	}
@@ -62,13 +62,16 @@ func (s *session) human(ctx context.Context, cmd *cobra.Command, login bool) err
 	if intent == "" && s.SaveSession == nil {
 		return issue(errcode.AUTH001, "credential", "")
 	}
-	connection := s.connect
-	if login {
-		connection = func(_ context.Context, saved SavedContext, scopes map[string]string, accept string) (Connection, error) {
-			return s.target(saved, scopes, accept)
-		}
+	scopes := s.scopes(saved)
+	if err := validateScopes(scopes); err != nil {
+		return err
 	}
-	link, err := connection(ctx, saved, s.scopes(saved), jsonType)
+	var link Connection
+	if login {
+		link, err = s.loginConnection(cmd, saved, scopes, jsonType)
+	} else {
+		link, err = s.connect(ctx, saved, scopes, jsonType)
+	}
 	if err != nil {
 		return err
 	}
@@ -78,9 +81,9 @@ func (s *session) human(ctx context.Context, cmd *cobra.Command, login bool) err
 	}
 	api, err := s.NewClient(ctx, link)
 	if err != nil || api == nil {
-		return issue(errcode.PLATFORM001, "connection", "")
+		return cliConnectionError(err)
 	}
-	read := s.secretReader(cmd)
+	read := s.secretReader(ctx, cmd)
 	guard := guardFor(link)
 	if intent != "" {
 		return s.issueProofFromFile(ctx, api, intent, proofFile, read, guard)
@@ -130,6 +133,9 @@ func (s *session) login(ctx context.Context, cmd *cobra.Command, api client.Clie
 	if err := decodeIssued(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, &challenge); err != nil {
 		return err
 	}
+	if challenge.ChallengeToken == "" {
+		return issue(errcode.PLATFORM001, "response", "")
+	}
 	if challenge.PublicExposure {
 		s.warnPublic()
 	}
@@ -155,25 +161,33 @@ func (s *session) login(ctx context.Context, cmd *cobra.Command, api client.Clie
 	if err := decodeIssued(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, &issued); err != nil {
 		return err
 	}
+	if !validLogin(issued) {
+		return issue(errcode.PLATFORM001, "response", "")
+	}
+	if issued.PublicExposure && !challenge.PublicExposure {
+		s.warnPublic()
+	}
 	return s.saveSession(ctx, saved, link, bearerToken(issued.SessionToken), map[string]any{
 		"session": issued.Session, "publicExposure": issued.PublicExposure,
 	}, guard)
 }
 
-func (s *session) secretReader(cmd *cobra.Command) func(string) (string, error) {
+func (s *session) secretReader(ctx context.Context, cmd *cobra.Command) func(string) (string, error) {
 	fromStdin, _ := cmd.Flags().GetBool("from-stdin")
 	reader := bufio.NewReaderSize(cmd.InOrStdin(), 4096)
 	return func(prompt string) (string, error) {
 		var value []byte
 		var err error
 		switch {
+		case fromStdin && s.StdinTTY:
+			return "", issue(errcode.CLI001, "secret-terminal", "")
 		case fromStdin:
 			value, err = reader.ReadSlice('\n')
 			if errors.Is(err, io.EOF) {
 				err = nil
 			}
 		case s.promptEnabled() && s.ReadSecret != nil:
-			value, err = s.ReadSecret(prompt)
+			value, err = s.ReadSecret(ctx, prompt)
 		default:
 			return "", issue(errcode.AUTH003, "mfa", "")
 		}

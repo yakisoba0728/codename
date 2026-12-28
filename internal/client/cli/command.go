@@ -48,10 +48,12 @@ type Options struct {
 	Stdout, Stderr   io.Writer
 	Getenv           func(string) string
 	Contexts         ContextStore
+	PrepareLogin     func(context.Context, string) (SavedContext, error)
 	LoadCredential   func(context.Context, string) (secretvalue.Value, error)
 	NewClient        func(context.Context, Connection) (client.ClientInterface, error)
 	CanPrompt        bool
-	ReadSecret       func(string) ([]byte, error)
+	StdinTTY         bool
+	ReadSecret       func(context.Context, string) ([]byte, error)
 	ReadConfirmation func(string) (string, error)
 	SaveSession      func(context.Context, SavedContext, Connection, secretvalue.Value) error
 	ClearSession     func(context.Context, SavedContext) error
@@ -62,12 +64,13 @@ type Options struct {
 	// Version overrides the module build version (linker-provided); empty or "dev" keeps the build info.
 	Version       string
 	ReadBuildInfo func() (*debug.BuildInfo, bool)
-	// Now supplies the wait clock for progress lines; nil uses time.Now.
+	// Now supplies the clock for progress and enrollment expiry checks.
 	Now func() time.Time
 }
 
 type Connection struct {
 	Origin, Organization, Project, Environment, Language, Accept string
+	CAFile                                                       string
 	Credential                                                   secretvalue.Value
 	SSH                                                          SSHConnection
 }
@@ -107,6 +110,7 @@ type request struct {
 	stepUp       string
 	tailnet      bool
 	join         *tailnetClaim
+	enrollment   *enrollmentReview
 	params, body []byte
 }
 
@@ -191,6 +195,7 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 		state.bind(ctx, ensureCommand(root, name), groups[name])
 	}
 	state.addContexts(ctx, root)
+	root.AddCommand(state.setupCommand(ctx, installedSetupHost))
 	state.addHumanCommands(ctx, root)
 	state.addVersion(root)
 	state.addLocalCommands(root)

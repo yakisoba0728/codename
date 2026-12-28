@@ -16,11 +16,20 @@ func (s *session) addSSHFlags(cmd *cobra.Command) {
 }
 
 func (s *session) loginConnection(cmd *cobra.Command, saved SavedContext, scopes map[string]string, accept string) (Connection, error) {
+	flags := cmd.Flags()
+	local, _ := flags.GetBool("local")
+	if local {
+		if err := s.localLogin(cmd, saved); err != nil {
+			return Connection{}, err
+		}
+	}
 	link, err := s.target(saved, scopes, accept)
 	if err != nil {
 		return Connection{}, err
 	}
-	flags := cmd.Flags()
+	if local {
+		link.CAFile = localManagementCA
+	}
 	host, _ := flags.GetString("ssh")
 	identity, _ := flags.GetString("ssh-identity")
 	fingerprint, _ := flags.GetString("ssh-fingerprint")
@@ -34,6 +43,30 @@ func (s *session) loginConnection(cmd *cobra.Command, saved SavedContext, scopes
 	return link, nil
 }
 
+const (
+	localManagementOrigin = "https://127.0.0.1:7400"
+	localManagementCA     = "/etc/codename/management-ca.pem"
+)
+
+func (s *session) localLogin(cmd *cobra.Command, saved SavedContext) error {
+	conflict := issue(errcode.CLI001, "auth.local-conflict", "--local")
+	if saved.SSH.Endpoint != "" || cmd.Flags().Changed("ssh") || s.Getenv("CODENAME_TOKEN") != "" {
+		return conflict
+	}
+	if ca := s.Getenv("CODENAME_CA_FILE"); ca != "" && ca != localManagementCA {
+		return conflict
+	}
+	for _, raw := range []string{s.server, s.Getenv("CODENAME_SERVER")} {
+		if raw != "" {
+			if server, err := rest.Origin(raw); err != nil || server != localManagementOrigin {
+				return conflict
+			}
+		}
+	}
+	s.server = localManagementOrigin
+	return nil
+}
+
 func cliConnectionError(err error) error {
 	var mismatch *rest.HostPinMismatch
 	switch {
@@ -43,6 +76,8 @@ func cliConnectionError(err error) error {
 		return issue(errcode.AUTH001, "ssh.host-key", "")
 	case errors.Is(err, rest.ErrSSHOptions):
 		return issue(errcode.CLI001, "ssh.options", "")
+	case errors.Is(err, rest.ErrCA):
+		return issue(errcode.CLI001, "bootstrap.ca", "")
 	default:
 		return issue(errcode.PLATFORM001, "connection", "")
 	}

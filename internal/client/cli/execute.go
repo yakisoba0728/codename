@@ -85,6 +85,11 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
 	flags := cmd.Flags()
 	switch id {
+	case "approveEnrollment":
+		flags.String("fingerprint", "", s.t("enrollment.fingerprint"))
+		flags.String("target-id", "", s.t("ui.enrollment-target-id"))
+		flags.String("target-kind", "Server", s.t("ui.enrollment-target-kind"))
+		flags.Bool("totp-stdin", false, s.t("ui.read-totp-code-from-stdin"))
 	case "releaseAgentQuarantine":
 		flags.String("incident-id", "", s.message("Required quarantine incident ID", "필수 격리 사건 ID"))
 	case "diffSpec":
@@ -104,6 +109,7 @@ func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
 		flags.Duration("ttl", 0, s.t("ui.enrollment-ttl"))
 		flags.String("credential-file", "", s.t("ui.write-credential-file"))
 	case "startLogin":
+		flags.Bool("local", false, s.t("auth.local"))
 		s.addSSHFlags(cmd)
 	case "planServerAdd":
 		s.addTailnetFlags(cmd)
@@ -122,7 +128,7 @@ func (s *session) execute(ctx context.Context, cmd *cobra.Command, args []string
 			return err
 		}
 	}
-	saved, err := s.selected(ctx)
+	saved, err := s.commandContext(ctx, cmd, op.ID == "startLogin")
 	if err != nil {
 		return err
 	}
@@ -177,6 +183,9 @@ func (s *session) checkTokenCredentialRef(cmd *cobra.Command, op operation, body
 
 func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface,
 	link Connection, saved SavedContext, input request, guard protector) error {
+	if input.enrollment != nil {
+		return s.approveEnrollment(ctx, cmd, api, input, guard)
+	}
 	if op.ID == "reauthenticate" && cmd.Flags().Changed("proof-file") {
 		return s.actionProof(ctx, cmd, api, input.body, guard)
 	}
@@ -194,7 +203,7 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 }
 
 func (s *session) operationConnection(ctx context.Context, cmd *cobra.Command, op operation, saved SavedContext, scopes map[string]string, accept string) (Connection, error) {
-	if sessionCommand(op.ID) && !cmd.Flags().Changed("proof-file") && (saved.CredentialRef == "" || s.SaveSession == nil) {
+	if sessionCommand(op.ID) && !cmd.Flags().Changed("proof-file") && (s.SaveSession == nil || op.ID != "startLogin" && saved.CredentialRef == "") {
 		return Connection{}, issue(errcode.CLI001, "session-context", "--context")
 	}
 	if op.ID == "startLogin" {
@@ -210,12 +219,16 @@ func (s *session) parameters(cmd *cobra.Command, op operation, scopes map[string
 			return nil, err
 		}
 	}
+	return params, validateScopes(scopes)
+}
+
+func validateScopes(scopes map[string]string) error {
 	for _, scope := range []string{"org-id", "project-id", "environment-id"} {
 		if value := scopes[scope]; value != "" && validate.UUID(value) != nil {
-			return nil, issue(errcode.CLI001, "invalid", "--"+scope)
+			return issue(errcode.CLI001, "invalid", "--"+scope)
 		}
 	}
-	return params, nil
+	return nil
 }
 
 // queryParameter reads one query flag, falling back to the saved scope, and
@@ -289,6 +302,9 @@ func parseFlag(flag queryFlag, value string) (any, error) {
 }
 
 func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes map[string]string, params map[string]any) (request, error) {
+	if s.StdinTTY && (sessionCommand(op.ID) && cmd.Flags().Changed("from-stdin") || cmd.Flags().Changed("step-up-stdin")) {
+		return request{}, issue(errcode.CLI001, "secret-terminal", "")
+	}
 	if op.ID == "applyChangePlan" {
 		return s.applyRequest(cmd, args)
 	}
@@ -301,6 +317,9 @@ func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes 
 	input, err := pathInputs(cmd, args, op.paths, scopes)
 	if err != nil {
 		return request{}, err
+	}
+	if op.ID == "approveEnrollment" && reviewedEnrollment(cmd) {
+		return enrollmentRequest(cmd, input)
 	}
 	if err := setRequestHeaders(cmd, op, &input, params); err != nil {
 		return request{}, err
@@ -493,9 +512,6 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 	}
 	if op.ID == "streamOperation" {
 		return s.wait(ctx, cmd, api, link, input, guard)
-	}
-	if op.ID == "createToken" && !cmd.Flags().Changed("credential-ref") {
-		return s.createToken(ctx, cmd, op, api, input, guard)
 	}
 	if input.join != nil {
 		return s.resumeTailnet(ctx, cmd, api, *input.join, guard)

@@ -63,12 +63,7 @@ func (s *session) issueProof(ctx context.Context, api client.ClientInterface, in
 	return credentialResponse[client.StepUpProofIssued](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
 }
 
-func (s *session) createToken(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface, input request, guard protector) error {
-	output, err := newSecretOutput(cmd, "credential-file")
-	if err != nil {
-		return err
-	}
-	defer output.close()
+func (s *session) createToken(ctx context.Context, output *secretOutput, op operation, api client.ClientInterface, input request, guard protector) error {
 	response, err := op.call(ctx, api, input)
 	if err != nil {
 		return executionError(err)
