@@ -2,6 +2,7 @@ package cli
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -133,38 +134,45 @@ func (s *session) signArtifact(cmd *cobra.Command) error {
 	defer clear(key)
 	approval := work.OCIApproval{Platforms: subject.Platforms, Signature: ed25519.Sign(key, input)}
 	public := key.Public().(ed25519.PublicKey)
-	if err := writeApprovalFiles(cmd, subject, approval, public); err != nil {
+	trustDigest, err := writeApprovalFiles(cmd, subject, approval, public)
+	if err != nil {
 		return err
 	}
-	return s.writeValue(map[string]any{
+	result := map[string]any{
 		"artifactType": work.OCIApprovalArtifactType,
 		"subject":      strings.TrimPrefix(subject.Repository, "https://") + "@sha256:" + subject.Digest.String(),
 		"platforms":    subject.Platforms, "registry": subject.Registry.String(), "organization": subject.Organization.String(),
-		"registryGeneration": subject.Generation, "trustFileCreated": cmd.Flags().Changed("trust-file"),
-	}, nil)
+		"registryGeneration": subject.Generation, "trustFileCreated": trustDigest != "",
+		"publicKeySha256": work.Digest(sha256.Sum256(public)).String(),
+	}
+	if trustDigest != "" {
+		result["trustFileSha256"] = trustDigest
+	}
+	return s.writeValue(result, nil)
 }
 
-func writeApprovalFiles(cmd *cobra.Command, subject work.OCIApprovalSubject, approval work.OCIApproval, public ed25519.PublicKey) error {
+func writeApprovalFiles(cmd *cobra.Command, subject work.OCIApprovalSubject, approval work.OCIApproval, public ed25519.PublicKey) (string, error) {
 	annotation, err := newSecretOutput(cmd, "annotation-file")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer annotation.close()
 	proof, err := json.Marshal(approval)
 	if err != nil {
-		return issue(errcode.PLATFORM001, "credential-output", "")
+		return "", issue(errcode.PLATFORM001, "credential-output", "")
 	}
 	body, err := json.Marshal(map[string]map[string]string{"$manifest": {work.OCIApprovalAnnotation: string(proof)}})
 	if err != nil {
-		return issue(errcode.PLATFORM001, "credential-output", "")
+		return "", issue(errcode.PLATFORM001, "credential-output", "")
 	}
 	if err := annotation.stage(string(body)); err != nil {
-		return err
+		return "", err
 	}
+	var trustDigest string
 	if cmd.Flags().Changed("trust-file") {
 		trust, err := newSecretOutput(cmd, "trust-file")
 		if err != nil {
-			return err
+			return "", err
 		}
 		defer trust.close()
 		config, err := json.Marshal([]struct {
@@ -173,12 +181,15 @@ func writeApprovalFiles(cmd *cobra.Command, subject work.OCIApprovalSubject, app
 			PublicKey              []byte
 		}{{subject.Organization, subject.Registry, subject.Generation, public}})
 		if err != nil {
-			return issue(errcode.PLATFORM001, "credential-output", "")
+			return "", issue(errcode.PLATFORM001, "credential-output", "")
 		}
 		if err := trust.write(string(config)); err != nil {
-			return err
+			return "", err
 		}
+		// secretOutput writes one trailing LF on every platform. The installer
+		// compares the SHA-256 of the exact bytes transferred from CI.
+		trustDigest = work.Digest(sha256.Sum256(append(config, '\n'))).String()
 	}
 	annotation.written = true
-	return nil
+	return trustDigest, nil
 }

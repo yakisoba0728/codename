@@ -6,7 +6,7 @@
 
 CI에서 `codename artifact sign --trust-file trust.json`으로 만든 `trust.json`만 관리 호스트로 전달합니다. 서명용 개인 키와 레지스트리 게시용 자격은 CI에 보관합니다. OCI 승인 주석 파일은 레지스트리에 승인 산출물을 게시할 때 사용합니다.
 
-신뢰할 수 있는 CI 작업에서 다음 값을 기록하고 인증된 별도 경로로 운영자에게 전달합니다.
+신뢰할 수 있는 CI 작업의 `artifact sign -o json` 결과에서 `trustFileSha256`, `publicKeySha256`과 조직·레지스트리·세대를 확인합니다. 아래 명령으로 파일과 대조한 뒤 인증된 별도 경로로 운영자에게 전달합니다.
 
 ```bash
 sha256sum -- trust.json

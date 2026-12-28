@@ -44,7 +44,7 @@ codename artifact sign --org "$ORG" --registry-id "$REGISTRY" \
   --image "$IMAGE" --digest "$IMAGE_DIGEST" --platform linux/amd64 \
   --ci-key-file "$CI_KEY_FILE" --annotation-file "$out/approval.json" \
   --trust-file "$out/trust.json" -o json > "$out/signed.json"
-jq -e '{organization,registry,registryGeneration,subject,platforms,artifactType}' "$out/signed.json"
+jq -e '{organization,registry,registryGeneration,subject,platforms,artifactType,publicKeySha256,trustFileSha256}' "$out/signed.json"
 ```
 
 `keygen`과 `sign`은 네트워크에 접속하지 않는다. 저장된 로그인 설정을 읽지 않으므로 `--org`를 직접 지정한다. CI는 빌드 출처, 플랫폼, 서명 결과의 `subject`와 푸시 결과를 먼저 대조한다. 출력 파일은 덮어쓸 수 없다.
@@ -56,6 +56,8 @@ jq -e '{organization,registry,registryGeneration,subject,platforms,artifactType}
 | `signed.json` | 검토할 이미지 대상을 포함한 명령 결과. 첨부할 때 `subject`와 `artifactType`을 읽는다. |
 
 ## 4. 제어면에 공개 키를 등록한다
+
+`trustFileSha256`은 줄바꿈까지 포함한 파일 전체의 값이다. `publicKeySha256`은 공개 키 32바이트의 지문이다. `--trust-file`을 생략하면 파일 해시는 출력하지 않는다. CI가 확인한 두 값을 파일과 분리된 인증 경로로 운영자에게 전달한다.
 
 첫 설정에서는 운영자가 CI에 등록한 공개 키와 `trust.json`의 `PublicKey`를 별도 경로로 대조하고 조직·레지스트리·세대 번호도 확인한다. 신뢰 파일은 [설치 서버의 OCI 승인 키 등록](oci-trust-install.md)에 따라 API와 worker에 반영한다. [역할별 설정 형식](../deploy/systemd/README.md#외부-ci의-oci-digest-배포)도 참고할 수 있다.
 
