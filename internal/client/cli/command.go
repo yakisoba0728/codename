@@ -99,6 +99,7 @@ type operation struct {
 	headers []string
 	query   []queryFlag
 	body    bool
+	form    *planForm
 	call    func(context.Context, client.ClientInterface, request) (reply, error)
 }
 
@@ -112,6 +113,7 @@ type request struct {
 	join         *tailnetClaim
 	enrollment   *enrollmentReview
 	auditAction  string
+	appPlan      *appPlanInput
 	params, body []byte
 }
 
@@ -198,6 +200,7 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 	state.addContexts(ctx, root)
 	root.AddCommand(state.setupCommand(ctx, installedSetupHost))
 	state.addHumanCommands(ctx, root)
+	state.addAppCreate(ctx, root, groups["spec apply"])
 	state.addVersion(root)
 	state.addLocalCommands(root)
 	state.addCompletion(root)
@@ -267,6 +270,7 @@ func (s *session) bind(ctx context.Context, cmd *cobra.Command, group []operatio
 		return
 	}
 	s.addOperationFlags(cmd, primary)
+	primary.form = s.planOptions(cmd, primary.ID)
 	cmd.Args = func(cmd *cobra.Command, args []string) error {
 		if len(args) > 1 {
 			return argumentIssue(cmd, args[1])

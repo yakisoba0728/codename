@@ -1,0 +1,131 @@
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/codename-dev/codename/internal/client/cli"
+	"github.com/codename-dev/codename/internal/gen/openapi/client"
+)
+
+const (
+	formOrg     = "00000000-0000-4000-8000-000000000001"
+	formProject = "00000000-0000-4000-8000-000000000002"
+	formEnv     = "00000000-0000-4000-8000-000000000003"
+	formApp     = "00000000-0000-4000-8000-000000000004"
+	formGroup   = "00000000-0000-4000-8000-000000000005"
+	formTarget  = "00000000-0000-4000-8000-000000000006"
+)
+
+type formAPI struct {
+	t                    *testing.T
+	reads                int
+	body                 []byte
+	wrongScope, multiple bool
+}
+
+func (f *formAPI) Do(r *http.Request) (*http.Response, error) {
+	f.t.Helper()
+	data := `{"kind":"ChangePlan"}`
+	status := http.StatusCreated
+	switch r.Method {
+	case "GET":
+		f.reads++
+		if r.URL.Path != "/api/v1/organizations/"+formOrg+"/projects/"+formProject+"/environments/"+formEnv+"/applications/"+formApp {
+			f.t.Fatal(r.URL.Path)
+		}
+		env, extra := formEnv, ""
+		if f.wrongScope {
+			env = formGroup
+		}
+		if f.multiple {
+			extra = `,{"name":"other","placementRef":"` + formGroup + `"}`
+		}
+		status = http.StatusOK
+		data = fmt.Sprintf(`{"kind":"Application","metadata":{"org":"%s","project":"%s","environment":"%s","uid":"%s","generation":7},"status":{"placements":[{"name":"default","placementRef":"%s"}%s]}}`, formOrg, formProject, env, formApp, formTarget, extra)
+	case "POST":
+		if f.body != nil || r.Header.Get("Idempotency-Key") == "" || strings.HasSuffix(r.URL.Path, "/apply") {
+			f.t.Fatalf("unexpected additional or unkeyed request %s", r.URL.Path)
+		}
+		var err error
+		f.body, err = io.ReadAll(r.Body)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+	default:
+		f.t.Fatalf("unexpected method %s", r.Method)
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(data))}, nil
+}
+
+func (f *formAPI) run(line string) (int, string) {
+	var out bytes.Buffer
+	args := append(strings.Fields(line), "--dry-run", "--output", "json")
+	exit := cli.Run(f.t.Context(), args, cli.Options{Stdout: &out, Stderr: &out, Getenv: func(k string) string {
+		return map[string]string{"CODENAME_SERVER": stepUpOrigin, "CODENAME_TOKEN": "test-token", "CODENAME_ORG": formOrg, "CODENAME_PROJECT": formProject, "CODENAME_ENVIRONMENT": formEnv}[k]
+	}, NewClient: func(context.Context, cli.Connection) (client.ClientInterface, error) {
+		return client.NewClient(stepUpOrigin, client.WithHTTPClient(f))
+	}})
+	return exit, out.String()
+}
+
+func TestPlanOptions(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("b", 64)
+	sha := strings.Repeat("e", 40)
+	for _, tc := range []struct {
+		cmd   string
+		reads int
+		json  string
+	}{
+		{"project create --name demo", 0, `{"name":"demo","baseGeneration":0}`},
+		{"env create --name staging --protected=false", 0, `{"name":"staging","baseGeneration":0,"protected":false}`},
+		{"registry set --name images --image registry.example.test/team/hello:release", 0, `{"name":"images","baseGeneration":0,"origin":"https://registry.example.test","repository":"team/hello"}`},
+		{"placement-group set --name lab --server-id " + formTarget, 0, `{"name":"lab","baseGeneration":0,"spec":{"runtime":"docker","targetRefs":[{"kind":"Server","uid":"` + formTarget + `"}]}}`},
+		{"app create hello --group-id " + formGroup + " --image registry.example.test/team/hello:release --port 3000", 0,
+			`{"baseGenerations":{"Application/hello":0},"documents":[{"apiVersion":"codename.example/v1alpha1","kind":"Application","metadata":{"name":"hello"},"spec":{"source":{"image":"registry.example.test/team/hello:release"},"services":{"web":{"type":"web","availability":"replicated","ports":[{"name":"http","protocol":"http","port":3000}]}},"placements":[{"name":"default","groupRef":"` + formGroup + `","replicas":1,"service":"web"}]}}]}`},
+		{"app deploy " + formApp + " --digest " + digest, 1, `{"baseGeneration":7,"oci":{"digest":"` + digest + `"}}`},
+		{"deploy " + formApp + " --source-sha " + sha + " --build-pool-id " + formGroup, 1, `{"baseGeneration":7,"git":{"sourceSha":"` + sha + `","buildPoolRef":"` + formGroup + `"}}`},
+		{"artifact submit " + formApp + " --registry-id " + formGroup + " --source-sha " + sha + " --digest " + digest + " --base-generation 2", 0, `{"baseGeneration":2,"registryRef":"` + formGroup + `","sourceSha":"` + sha + `","digest":"` + digest + `"}`},
+		{"app scale " + formApp + " --replicas 0", 1, `{"baseGeneration":7,"replicas":0,"placementRef":"` + formTarget + `"}`},
+		{"app restart " + formApp + " --service web", 1, `{"baseGeneration":7,"service":"web"}`},
+		{"release rollback " + formApp + " --previous", 1, `{"baseGeneration":7,"placementRef":"` + formTarget + `"}`},
+		{"route set --name edge --host app.example.test --app-id " + formApp + " --group-id " + formGroup, 0,
+			`{"baseGeneration":0,"name":"edge","spec":{"applicationRef":"` + formApp + `","host":"app.example.test","service":"web","port":"http","routing":{"mode":"single","groupRefs":["` + formGroup + `"]},"exposure":{"mode":"edge"},"dns":{"mode":"manual"}}}`},
+	} {
+		t.Run(strings.Fields(tc.cmd)[0], func(t *testing.T) {
+			api := formAPI{t: t}
+			exit, out := api.run(tc.cmd)
+			var got, want any
+			if exit != 0 || api.reads != tc.reads || json.Unmarshal(api.body, &got) != nil || json.Unmarshal([]byte(tc.json), &want) != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("exit %d after %d reads, got %s, want %s, output %s", exit, api.reads, api.body, tc.json, out)
+			}
+		})
+	}
+}
+
+func TestPlanOptionsRejectAmbiguousTargets(t *testing.T) {
+	for _, line := range []string{"app create hello --image busybox --group-id " + formGroup,
+		"app scale " + formApp + " --replicas -1", "app restart " + formApp + " --all --service web",
+		"app deploy " + formApp + " --source-sha " + strings.Repeat("a", 40) + " --digest sha256:" + strings.Repeat("a", 64),
+		"project create --name demo --from-stdin", "app scale " + formApp + " --replicas 2 --base-generation 3",
+		"placement-group set --name prod --server-id " + formTarget + " --cluster-id " + formGroup,
+		"app restart " + formApp + " --service web --idempotency-key abcdefghijklmnopqrstuvwxyz"} {
+		api := formAPI{t: t}
+		if exit, _ := api.run(line); exit == 0 || api.body != nil || api.reads != 0 {
+			t.Fatalf("accepted or sent %s", line)
+		}
+	}
+	for _, wrongScope := range []bool{false, true} {
+		api := formAPI{t: t, wrongScope: wrongScope, multiple: !wrongScope}
+		if exit, _ := api.run("release rollback " + formApp + " --previous"); exit == 0 || api.body != nil || api.reads != 1 {
+			t.Fatal("submitted rollback for an ambiguous or wrong target")
+		}
+	}
+}

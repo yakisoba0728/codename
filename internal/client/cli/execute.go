@@ -188,6 +188,14 @@ func (s *session) checkTokenCredentialRef(cmd *cobra.Command, op operation, body
 
 func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface,
 	link Connection, saved SavedContext, input request, guard protector) error {
+	if input.appPlan != nil {
+		data, err := s.resolveAppPlan(ctx, api, input, guard)
+		if err != nil {
+			return err
+		}
+		defer clear(data)
+		input.body = data
+	}
 	if input.enrollment != nil {
 		return s.approveEnrollment(ctx, cmd, api, input, guard)
 	}
@@ -378,6 +386,12 @@ func setRequestHeaders(cmd *cobra.Command, op operation, input *request, params 
 }
 
 func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
+	if op.form != nil && op.form.active() {
+		if cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin") {
+			return usageIssue(cmd)
+		}
+		return op.form.read(input)
+	}
 	if op.ID == "createToken" {
 		body, err := tokenInput(cmd)
 		input.body = body
