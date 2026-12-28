@@ -73,6 +73,14 @@ E2E·제품 시험은 시험 안에서 `go`로 픽스처를 빌드하는데, 실
 
 한 시험은 한 suite에만 속한다. 예전 CI는 같은 시험을 여러 잡에서 다시 돌렸는데(예: PostgreSQL 통합 시험을 세 번), 지금은 suite 표(`scripts/lab/suite.py`의 `SUITES`)가 유일한 목록이다. 새 통합 시험 패키지를 추가하면 이 표에 등록한다.
 
+## 출시 시험 전 점검
+
+Linux amd64 작업 복사본에서 `make release-preflight`를 실행한다. [사전 검사](../scripts/lab/alpha-preflight.py)는 Go 도구 체인, 필수 명령, PostgreSQL 18 덤프·복원 클라이언트, Docker 엔진과 주요 잠금 이미지의 로컬 digest를 확인한다. 프로그램과 이미지를 설치하거나 시간 설정을 변경하지 않는다. `missingPinnedImages`가 비어 있지 않으면 필요한 이름을 `scripts/lab/prepare-runner images <이름> ...`에 전달해 준비할 수 있다. 사전 캐시가 필수인 시험은 `python3 -I scripts/lab/alpha-preflight.py --require-images`로 실행한다. 외부 레지스트리 접근과 실제 공급자 권한은 각 흐름에서 따로 검증한다.
+
+UTC와 단조 시계를 100ms 간격으로 70초간 관측한다. 로컬에서 약 32초 간격으로 나타난 역행을 두 주기 이상 관찰하도록 정했다. UTC 역행 또는 두 시계의 진행 차이가 1초 이상이면 `invalid`, 관측 간격이 1초 이상 벌어지거나 전체 시간이 70초보다 짧으면 `incomplete`, 도구나 필수 캐시가 없으면 `blocked`다. `pass`만 종료 코드 0을 반환한다. `--clock-only --seconds 300`으로 시계만 별도 측정할 수 있다. 사전 검사 결과는 시험 도중의 시각을 보증하지 않으므로 실제 측정 구간에도 관측기를 둔다. 긴급 복구를 포함한 제품의 임대·시간 검증은 그대로 둔다.
+
+검사 자체는 `python3 -I -B scripts/lab/test-alpha-preflight.py`로 재현한다. WSL 감지와 KVM 장치 존재는 환경 정보다. 가상 머신 기동과 외부 인증서 검사는 [후보 판정표](alpha-acceptance.md)를 따른다.
+
 ## 그 밖의 검사
 
 | 명령 | 내용 |

@@ -15,7 +15,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 .PHONY: help check lint vet build test arch-lint generate check-generated check-contracts vuln \
 	web-dist check-web-dist sync-postgres gen-sql test-suite test-postgres test-docker test-k3s test-build test-e2e test-release \
-	test-migrations-equivalence release-local-candidate
+	test-migrations-equivalence release-local-candidate release-preflight
 
 help: ## 타깃 목록
 	@grep -E '^[a-z][a-zA-Z0-9_% -]*:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([^:]+):.*## (.*)/\1\t\2/' | \
@@ -95,6 +95,9 @@ test-release: ## 출시 전 전체 실환경 시험 (모든 그룹)
 		if (( $${#failed[@]} )); then echo "실패한 그룹: $${failed[*]}"; exit 1; fi
 
 ## 출시·성능
+
+release-preflight: ## 외부 의존성·로컬 캐시와 UTC 역행 점검 (관찰 70초)
+	@python3 -I scripts/lab/alpha-preflight.py
 
 release-local-candidate: ## 고정 SHA에서 로컬 서명 후보 빌드
 	@./scripts/release/local-candidate.sh "$${CANDIDATE_SHA:?CANDIDATE_SHA에 40자리 커밋 SHA를 지정하세요.}"

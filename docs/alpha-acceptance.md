@@ -30,7 +30,9 @@
 ```sh
 git rev-parse HEAD
 git status --short
+make release-preflight
 scripts/release/test-ci-plan.sh
+scripts/release/test-ci-sign.sh "$(scripts/lab/install-tool cosign)"
 make lint vet build arch-lint check-generated
 go test -race -skip Browser ./...
 python3 -I scripts/lab/suite.py --list
@@ -40,6 +42,7 @@ python3 -I scripts/lab/suite.py k3s-product
 python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E15$'
 ```
 
+- [ ] **시간과 도구** · [사전 검사](ci.md#출시-시험-전-점검)의 JSON 원본과 각 시험 중 관측 자료를 보관한다. 짧거나 누락된 시계 표본은 보완하고 역행이 포함된 측정은 무효로 기록한다.
 - [ ] **기능 회귀** · [시험 안내](ci.md)를 따라 PostgreSQL·백업·복원·큐·역할·공급자·라우팅, Docker·보류·에지, k3s·혼합, 빌드·에이전트 업그레이드·부트스트랩을 검사한다. 이미 실행한 선별 시험의 누락 범위를 명시한다.
 - [ ] **사용자 흐름** · [여정 목록](../test/e2e/README.md)의 `e2e-journeys`를 이름별로 실행한다. `e2e-traffic`은 05, `mixed`는 11의 일부를 다룬다. 25의 단일 AI 중단 시험만으로 전체 권한 동등성을 판정하지 않는다. 웹 자동화는 이 계획에서 실행하지 않는다. 웹 승격은 별도 판정이다.
 - [ ] **실제 설치** · [06 §2·6](design/06-quality-release.md)의 실제 VM 구성과 외부 관측기를 준비한다. Docker-in-Docker 및 WSL 결과는 개발 증거로 분리한다. 공급자 실계정, KVM, 시간 측정과 공개 HTTPS는 각각 실환경 결과를 남긴다. 호스트 시간 역행 시 그 측정은 무효로 하고 시계 원인을 조치한다. 제품의 시간 검사는 유지한다.
