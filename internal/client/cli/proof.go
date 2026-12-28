@@ -115,6 +115,10 @@ func (output *secretOutput) stage(value string) error {
 	if _, err := io.WriteString(output.file, value+"\n"); err != nil {
 		return issue(errcode.PLATFORM001, "credential-output", "")
 	}
+	return output.seal()
+}
+
+func (output *secretOutput) seal() error {
 	if err := output.file.Sync(); err != nil {
 		return issue(errcode.PLATFORM001, "credential-output", "")
 	}
