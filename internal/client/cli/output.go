@@ -8,7 +8,6 @@ import (
 	"io"
 	"maps"
 	"mime"
-	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -344,7 +343,6 @@ func media(value string) string {
 
 type protector []string
 
-var credentialText = regexp.MustCompile(`(?i)\b(?:cdn_(?:ai|cf|ci|en|et|pat|st|ses|session|login|step|recovery)_|tskey-|ghp_|github_pat_)[a-z0-9_-]+`)
 var credentialFields = map[string]bool{
 	"token": true, "accesstoken": true, "refreshtoken": true, "sessiontoken": true,
 	"challengetoken": true, "password": true, "recoverycodes": true, "proof": true,
@@ -359,7 +357,7 @@ func (guard protector) safe(data []byte) bool {
 }
 
 func (guard protector) safeText(text string) bool {
-	return !credentialText.MatchString(text) && !slices.ContainsFunc(guard, func(secret string) bool {
+	return !redact.ContainsToken(text) && !slices.ContainsFunc(guard, func(secret string) bool {
 		trimmed := strings.TrimSpace(secret)
 		return secret != "" && strings.Contains(text, secret) || trimmed != "" && strings.Contains(text, trimmed)
 	})

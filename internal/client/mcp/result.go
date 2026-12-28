@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"unicode/utf8"
@@ -19,15 +18,7 @@ import (
 
 const untrustedTextBudget = 16 << 10
 
-var (
-	redactor            = redact.New()
-	codenameCredentials = regexp.MustCompile(`\bcdn_(?:ai|cf|et|st)_[A-Za-z0-9_-]+`)
-)
-
-func redactText(text string, maxBytes int) string {
-	text = redactor.Text(text, maxAPIResponse)
-	return redactor.Text(codenameCredentials.ReplaceAllString(text, redact.Mask), maxBytes)
-}
+var redactor = redact.New()
 
 func decodeObject(raw []byte) object {
 	if !jsontext.Value(raw).IsValid() {
@@ -116,11 +107,11 @@ func sanitize(node any) bool {
 	switch value := node.(type) {
 	case object:
 		for key, child := range value {
-			if redactText(key, maxAPIResponse) != key {
+			if redactor.Text(key, maxAPIResponse) != key {
 				return false
 			}
 			if text, ok := child.(string); ok {
-				value[key] = redactText(text, maxAPIResponse)
+				value[key] = redactor.Text(text, maxAPIResponse)
 			} else if !sanitize(child) {
 				return false
 			}
@@ -128,7 +119,7 @@ func sanitize(node any) bool {
 	case []any:
 		for i, child := range value {
 			if text, ok := child.(string); ok {
-				value[i] = redactText(text, maxAPIResponse)
+				value[i] = redactor.Text(text, maxAPIResponse)
 			} else if !sanitize(child) {
 				return false
 			}

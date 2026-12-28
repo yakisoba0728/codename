@@ -10,14 +10,23 @@ import (
 
 const Mask = "[REDACTED]"
 
+const tokenPattern = `\b(?:cdn_(?:ai|cf|ci|en|et|pat|st|ses|session|login|step|recovery)_|tskey-|ghp_|gho_|github_pat_)[a-z0-9_-]+`
+
 var (
+	token      = regexp.MustCompile(`(?i)` + tokenPattern)
 	terminal   = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\|$)|[PX^_][^\x1b]*(?:\x1b\\|$)|[ -/]*[@-Z\\-_])`)
 	privateKey = regexp.MustCompile(`(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
 	// privateKeyTail matches a key whose "-----BEGIN " prefix was damaged by an overlapping escape sequence.
 	privateKeyTail = regexp.MustCompile(`(?is)(?:-----BEGIN [^-\r\n]*)?[^\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
 	header         = regexp.MustCompile(`(?im)\b(?:proxy-authorization|authorization|set-cookie|cookie)[ \t]*:[^\r\n]*(?:\r?\n[ \t][^\r\n]*)*`)
-	credential     = regexp.MustCompile(`(?i)(?:[a-z][a-z0-9+.-]*://[^\s/@]+@|\b(?:bearer|basic)\s+[^\s,;]+|\b(?:access[_-]?token|api[_-]?key|client[_-]?secret|password|passwd|token|secret)\b["']?\s*[:=]\s*(?:"[^"\r\n]*(?:"|$)|'[^'\r\n]*(?:'|$)|[^\s&,;]+)|\b(?:cdn_(?:ci|pat)_|tskey-|ghp_|gho_|github_pat_)[a-z0-9_-]+)`)
+	credential     = regexp.MustCompile(`(?i)(?:[a-z][a-z0-9+.-]*://[^\s/@]+@|\b(?:bearer|basic)\s+[^\s,;]+|\b(?:access[_-]?token|api[_-]?key|client[_-]?secret|password|passwd|token|secret)\b["']?\s*[:=]\s*(?:"[^"\r\n]*(?:"|$)|'[^'\r\n]*(?:'|$)|[^\s&,;]+)|` + tokenPattern + `)`)
 )
+
+// ContainsToken reports whether a response contains a recognizable credential.
+// Clients use it to reject replies they cannot safely display unmodified.
+func ContainsToken(text string) bool {
+	return token.MatchString(text)
+}
 
 // Redactor combines common credential patterns with caller-provided exact secret values.
 type Redactor struct {

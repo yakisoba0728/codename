@@ -47,6 +47,18 @@ func TestText_RedactsBeforeTruncating(t *testing.T) {
 	}
 }
 
+func TestStandaloneCodenameCredentials(t *testing.T) {
+	for _, kind := range []string{"ai", "cf", "ci", "en", "et", "pat", "st", "ses", "session", "login", "step", "recovery"} {
+		message := "log cdn_" + kind + "_synthetic-123_XYZ done"
+		if got := (Redactor{}).Text(message, 256); !ContainsToken(message) || got != "log "+Mask+" done" {
+			t.Errorf("unmasked standalone %s credential", kind)
+		}
+	}
+	if got := (Redactor{}).Text("cdn_service_name cdn_ai_", 256); ContainsToken(got) || got != "cdn_service_name cdn_ai_" {
+		t.Fatal("a label or an empty prefix was treated as a credential")
+	}
+}
+
 func TestReplaceMatchesRegexpReplacement(t *testing.T) {
 	pieces := []string{
 		"", "plain text ", "password=hunter2", "token: 'a b'", "Authorization: Bearer abc", "\r\n\tcontinued", "Cookie: a=b",

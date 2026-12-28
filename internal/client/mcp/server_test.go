@@ -471,6 +471,20 @@ func TestResultSanitizesEveryString(t *testing.T) {
 	}
 }
 
+func TestSanitizeHidesStandaloneSessionAndEnrollmentTokens(t *testing.T) {
+	record := object{"items": []any{"cdn_session_synthetic_value", object{"message": "cdn_en_synthetic_value"}}}
+	if !sanitize(record) {
+		t.Fatal("ordinary result keys were rejected")
+	}
+	cleaned, err := json.Marshal(record)
+	if err != nil || strings.Contains(string(cleaned), "synthetic_value") {
+		t.Fatal("sensitive values were retained")
+	}
+	if sanitize(object{"cdn_recovery_synthetic_value": "label"}) {
+		t.Fatal("a sensitive result key was accepted")
+	}
+}
+
 func TestResultRevalidatesSanitizedOutput(t *testing.T) {
 	output, err := document{}.compile(object{"type": "object",
 		"properties": object{"name": object{"type": "string", "pattern": "^[a-z=]+$"}}})
