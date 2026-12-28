@@ -8,6 +8,8 @@ CANDIDATE_SHA="$SHA" CANDIDATE_KEY="$KEY" CANDIDATE_PUBLIC_KEY="$PUB" make relea
 
 기본 출력은 `dist/local-candidate/$SHA`다. `CANDIDATE_OUT`으로 새 출력 디렉터리를, `CANDIDATE_REGISTRY_PORT`로 루프백 포트(기본 32500)를 지정할 수 있다. CLI·CP·에이전트의 SHA-256과 커넥터의 OCI 인덱스·플랫폼 digest는 `BOM.tsv`에 있다. 출력에는 OCI 레이아웃, SPDX SBOM, 설치 파일, Cosign 검증 번들과 OCI 서명이 포함된다. 베이스 이미지는 후보의 잠금 파일에 있는 플랫폼 digest를 쓴다. 서명한 설치 패키지의 OCI 참조와 tar blob digest는 `PACKAGE_OCI`와 `PACKAGE_BLOB_DIGEST`에 있다. 저장소는 127.0.0.1에서만 듣는다.
 
+새 로컬 후보는 `CHANNEL=local`과 `VERSION=local-<40자리 SHA>`를 기록한다. `codename version`, `codename-server version`, `codename-agent version`으로 빌드한 버전을 확인한다. 실행 파일 옆의 `.sigstore.json`은 해당 파일을 로컬 시험 키로 서명한 번들이다. 이 후보는 공개 업데이트 채널로 승격할 수 없다. `scripts/release/test-local-candidate.sh`로 시험용 서명과 파일 일치 검사를 재현한다.
+
 게스트에 패키지와 검증 도구를 전달하고 별도 경로로 신뢰한 공개 키를 제공한다. 설치 전에 다음 명령을 실행한다.
 
 ```sh
