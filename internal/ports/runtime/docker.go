@@ -146,7 +146,16 @@ func RestartInterruption(availability string, fixedPort, volume bool) string {
 func validDockerWorkload(input ResolvedPlacement) bool {
 	spec := input.Docker
 	return input.ImageDigest != (Digest{}) && validate.OCIRepository(spec.Repository) && spec.Pull.valid() &&
+		(spec.Readiness == (BackendHealth{}) || ValidDockerHTTPReadiness(spec.Readiness, spec.Port)) &&
 		spec.Port != 0 && spec.Replicas == 1 && ValidDockerVolumes(input) && ValidDockerTmpfs(input) && validDockerSecrets(spec)
+}
+
+// ValidDockerHTTPReadiness checks both signed placements and probes recovered from container labels.
+func ValidDockerHTTPReadiness(health BackendHealth, servicePort uint16) bool {
+	return health.Kind == ProbeHTTP && !health.Weak && validate.HTTPProbePath(health.Path) &&
+		servicePort != 0 && health.Port == servicePort && health.SuccessMin == 200 && health.SuccessMax == 399 &&
+		health.Interval >= time.Second && health.Interval <= 300*time.Second && health.Interval%time.Second == 0 &&
+		health.Timeout >= time.Second && health.Timeout <= 60*time.Second && health.Timeout%time.Second == 0
 }
 
 func validDockerSecrets(spec *DockerPlacement) bool {

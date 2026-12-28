@@ -100,8 +100,9 @@ func sortReplicas(replicas []runtime.DockerReplica, current runtime.AppliedResou
 
 func (e *Executor) replicaReady(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica) bool {
 	var health runtime.BackendHealth
-	if value := item.Config.Labels[readinessLabel]; value != "" {
-		if err := json.Unmarshal([]byte(value), &health); err != nil {
+	if value, present := item.Config.Labels[readinessLabel]; present {
+		if err := json.Unmarshal([]byte(value), &health); err != nil || health.Path == "" || value != readinessValue(health) ||
+			item.Name != "/"+workloadContainerName(replica.Resource.ID, replica.RevisionID, replica.RestartOrdinal) {
 			return false
 		}
 	}
@@ -147,7 +148,10 @@ func (e *Executor) ownedReplicas(ctx context.Context, resource work.ID) ([]conta
 		if err != nil {
 			return nil, err
 		}
-		if item.ID != "" && labelsMatch(item.Config.Labels, labels) {
+		if item.ID != summary.ID {
+			return nil, conflict()
+		}
+		if labelsMatch(item.Config.Labels, labels) {
 			items = append(items, item)
 		}
 	}

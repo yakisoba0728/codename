@@ -4,6 +4,7 @@ package docker
 import (
 	"context"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
+	"github.com/codename-dev/codename/internal/transport/egress/probe"
 	"github.com/moby/moby/client"
 )
 
@@ -24,6 +26,7 @@ type Executor struct {
 	stateDir        string
 	appliedReader   AppliedReader
 	readiness       ReadinessProbe
+	privateHTTP     func(context.Context, netip.AddrPort, string) (int, error)
 	uplink          *UplinkOptions
 	registryArchive RegistryArchive
 }
@@ -33,6 +36,7 @@ type AppliedReader interface {
 	LastApplied(context.Context, work.ID) (runtime.AppliedResource, error)
 }
 
+// ReadinessProbe supplies legacy readiness evidence when the service declares no HTTP path.
 type ReadinessProbe func(context.Context, runtime.DockerReplica) (runtime.PublicProbe, error)
 
 // RegistryArchive writes a verified image archive for the exact approved reference.
@@ -106,7 +110,7 @@ func New(engine *client.Client, installation work.ID, target work.TargetRef, opt
 	if err != nil {
 		return nil, err
 	}
-	executor := &Executor{engine: engine, installation: installation, target: target, stateDir: dir}
+	executor := &Executor{engine: engine, installation: installation, target: target, stateDir: dir, privateHTTP: probe.PrivateHTTP}
 	if len(options) != 0 {
 		executor.appliedReader = options[0].Journal
 		executor.readiness = options[0].Readiness

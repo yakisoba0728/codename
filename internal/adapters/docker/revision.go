@@ -213,6 +213,16 @@ func (e *Executor) probeRevision(ctx context.Context, item container.InspectResp
 	if ctx.Err() != nil {
 		return false
 	}
+	// Neither the legacy callback nor the image HEALTHCHECK knows the signed path.
+	if health.Path != "" {
+		if !replica.Running || !runtime.ValidDockerHTTPReadiness(health, replica.Port) {
+			return false
+		}
+		if e.uplink != nil {
+			return e.probeThroughUplink(ctx, item, replica, health)
+		}
+		return e.probePrivateHTTP(ctx, item, replica, health)
+	}
 	if e.readiness != nil {
 		return e.ready(ctx, replica, health)
 	}
@@ -220,6 +230,20 @@ func (e *Executor) probeRevision(ctx context.Context, item container.InspectResp
 		return item.State.Health != nil && item.State.Health.Status == container.Healthy
 	}
 	return e.probeThroughUplink(ctx, item, replica, health)
+}
+
+func (e *Executor) probePrivateHTTP(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica, health runtime.BackendHealth) bool {
+	if e.privateHTTP == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, health.Timeout)
+	defer cancel()
+	endpoint, _ := e.observedWorkloadEndpoint(ctx, item, replica.Port)
+	if !endpoint.IsValid() || endpoint.Addr().String() != replica.Address {
+		return false
+	}
+	status, err := e.privateHTTP(ctx, endpoint, health.Path)
+	return err == nil && ctx.Err() == nil && status >= int(health.SuccessMin) && status <= int(health.SuccessMax)
 }
 
 func runningWorkload(state *container.State) bool {
@@ -332,8 +356,10 @@ func matchesTmpfs(item container.InspectResponse, input runtime.ResolvedPlacemen
 }
 
 func matchesContainer(item container.InspectResponse, input runtime.ResolvedPlacement, netID, imageID string) bool {
-	if netID == "" || item.Config.Labels[specLabel] != specDigest(input) || item.Image != imageID || !matchesSecretBindings(item, input) ||
-		!matchesTmpfs(item, input) ||
+	labels := item.Config.Labels
+	if netID == "" || labels[specLabel] != specDigest(input) || item.Image != imageID ||
+		labels[portLabel] != strconv.Itoa(int(input.Docker.Port)) || labels[readinessLabel] != readinessValue(input.Docker.Readiness) ||
+		!matchesSecretBindings(item, input) || !matchesTmpfs(item, input) ||
 		item.NetworkSettings == nil || len(item.NetworkSettings.Networks) != 1 {
 		return false
 	}

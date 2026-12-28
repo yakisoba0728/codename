@@ -217,33 +217,48 @@ func (e *Executor) observeUplink(ctx context.Context, item container.InspectResp
 	return published, published.IsValid() && e.verifyServingInstance(ctx, item, relay, replica), nil
 }
 
-func (e *Executor) verifyServingInstance(ctx context.Context, item, relay container.InspectResponse, replica runtime.DockerReplica) bool {
-	if replica.PlacementID == (work.ID{}) || replica.Slot == 0 || item.NetworkSettings == nil || len(item.NetworkSettings.Networks) != 1 {
-		return false
+// Resolve the observed private IP only on this application's owned, isolated bridge.
+func (e *Executor) observedWorkloadEndpoint(ctx context.Context, item container.InspectResponse, port uint16) (netip.AddrPort, string) {
+	if item.NetworkSettings == nil || len(item.NetworkSettings.Networks) != 1 {
+		return netip.AddrPort{}, ""
 	}
 	labels := item.Config.Labels
 	org, orgErr := work.ParseID(labels[orgLabel])
 	app, appErr := work.ParseID(labels[appLabel])
 	env, envErr := work.ParseID(labels[envLabel])
 	if orgErr != nil || appErr != nil || envErr != nil {
-		return false
+		return netip.AddrPort{}, ""
 	}
 	input := runtime.ResolvedPlacement{ApplicationID: app, Target: e.target, Docker: &runtime.DockerPlacement{
 		InstallationID: e.installation, OrganizationID: org, EnvironmentID: env,
 	}}
+	if !labelsMatch(labels, scope(input)) {
+		return netip.AddrPort{}, ""
+	}
 	network, err := e.inspectNetwork(ctx, input)
 	if err != nil || network.ID == "" {
+		return netip.AddrPort{}, ""
+	}
+	destination, err := workloadEndpoint(ctx, item, network.ID, port)
+	if err != nil {
+		return netip.AddrPort{}, ""
+	}
+	return destination, network.ID
+}
+
+func (e *Executor) verifyServingInstance(ctx context.Context, item, relay container.InspectResponse, replica runtime.DockerReplica) bool {
+	if replica.PlacementID == (work.ID{}) || replica.Slot == 0 {
 		return false
 	}
-	destination, err := workloadEndpoint(ctx, item, network.ID, replica.Port)
-	if err != nil {
+	destination, netID := e.observedWorkloadEndpoint(ctx, item, replica.Port)
+	if !destination.IsValid() {
 		return false
 	}
 	args := []string{"runtime-uplink", destination.String()}
 	for _, peer := range e.uplink.Peers {
 		args = append(args, peer.String())
 	}
-	if !validUplinkConfig(relay, network.ID, args) {
+	if !validUplinkConfig(relay, netID, args) {
 		return false
 	}
 	image, err := e.engine.ImageInspect(ctx, item.Image)
@@ -274,7 +289,7 @@ func (e *Executor) probeThroughUplink(ctx context.Context, item container.Inspec
 		return false
 	}
 	address, err := netip.ParseAddr(replica.Address)
-	if err != nil {
+	if err != nil || !validate.PrivateBackendIP(address) {
 		return false
 	}
 	port := replica.Port

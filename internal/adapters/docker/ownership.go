@@ -64,15 +64,22 @@ func containerLabels(input runtime.ResolvedPlacement) map[string]string {
 		labels[placementLabel] = input.Docker.PlacementID.String()
 		labels[slotLabel] = strconv.FormatUint(uint64(input.Docker.Slot), 10)
 	}
-	if input.Docker.Readiness != (runtime.BackendHealth{}) {
-		readiness, _ := json.Marshal(input.Docker.Readiness)
-		labels[readinessLabel] = string(readiness)
+	if readiness := readinessValue(input.Docker.Readiness); readiness != "" {
+		labels[readinessLabel] = readiness
 	}
 	if len(input.Docker.Secrets) != 0 {
 		labels[secretWrapperLabel] = "true"
 		labels[secretBindingLabel] = secretBindingDigest(input.Docker.Secrets)
 	}
 	return labels
+}
+
+func readinessValue(health runtime.BackendHealth) string {
+	if health == (runtime.BackendHealth{}) {
+		return ""
+	}
+	value, _ := json.Marshal(health)
+	return string(value)
 }
 
 func specDigest(input runtime.ResolvedPlacement) string {
