@@ -24,6 +24,16 @@ import {
   testBody,
 } from "./cli";
 
+describe("first administrator guide", () => {
+  it("keeps registration, verification and token replacement separate", () => {
+    expect(cli.setupStatus()).toBe("sudo /usr/local/bin/codename setup --status -o json");
+    expect(cli.setupBegin()).toBe("sudo /usr/local/bin/codename setup --account owner");
+    expect(cli.setupResume()).toBe("sudo /usr/local/bin/codename setup --resume");
+    expect(cli.setupRenew()).toContain('codename-server init --resume --installation "$installation_id"');
+    expect(cli.setupRenew()).toContain("--setup-token-file /etc/codename/setup-token");
+  });
+});
+
 const SCOPE = { org: ORG_ID, project: PROJECT_ID, environment: ENV_ID };
 const FLAGS = `--org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID}`;
 

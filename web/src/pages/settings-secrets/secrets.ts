@@ -3,8 +3,10 @@
 // name, key, version, state and what uses it. The API never returns a value,
 // and this screen renders none of the free-form fields beyond these.
 import type { ApiClient } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import { collectPages, mapLimit, type Collected } from "../../api/paging";
 import type { SecretRef, SubjectRef } from "../../api/types";
+import { isUuid, secretCli } from "../../lib/cli";
 import { ATTENTION_PHASES } from "../../lib/phase";
 
 /** An app that is known by name: where it lives and what it is called. */
@@ -30,6 +32,31 @@ export const MAX_PROJECTS = 50;
 /** Requests in flight at once, so a large organization does not hit the rate limit. */
 const LOOKUP_CONCURRENCY = 6;
 
+// Keep only the fields the metadata view and CLI guidance need. In particular
+// don't retain unknown response properties, nested payloads or free-form
+// condition messages in the component's state.
+function metadataOnly(secret: SecretRef, orgId: string): SecretRef {
+  const { apiVersion, kind, metadata, spec, status } = secret;
+  const { uid, name, generation, resourceVersion, createdAt, updatedAt, org, project, environment } = metadata;
+  if (kind !== "SecretRef" || (org !== undefined && org !== orgId)) {
+    throw new ApiError("protocol", 200, "Unexpected secret reference or organization");
+  }
+  return {
+    apiVersion,
+    kind,
+    metadata: { uid, name, generation, resourceVersion, createdAt, updatedAt, org, project, environment },
+    spec: { key: spec.key, version: spec.version },
+    status: {
+      phase: status.phase,
+      observedGeneration: status.observedGeneration,
+      version: status.version,
+      needsReview: status.needsReview,
+      usedBy: status.usedBy?.map(({ kind, uid }) => ({ kind, uid })),
+      conditions: [],
+    },
+  };
+}
+
 /** Runs a best-effort request: a failure leaves the names out; an abort ends the load. */
 async function optional<T>(signal: AbortSignal, load: () => Promise<T>): Promise<T | undefined> {
   try {
@@ -46,13 +73,14 @@ async function optional<T>(signal: AbortSignal, load: () => Promise<T>): Promise
  * lookup fails the row shows a shortened ID instead.
  */
 export async function loadSecrets(client: ApiClient, orgId: string, signal: AbortSignal): Promise<SecretsData> {
-  const secrets = await collectPages((pageToken) =>
-    client.get("/api/v1/organizations/{orgId}/secret-refs", {
+  const secrets = await collectPages(async (pageToken) => {
+    const page = await client.get("/api/v1/organizations/{orgId}/secret-refs", {
       path: { orgId },
       query: { pageSize: 100, pageToken },
       signal,
-    }),
-  );
+    });
+    return { items: page.items.map((secret) => metadataOnly(secret, orgId)), nextPageToken: page.nextPageToken };
+  });
   const projects = new Map<string, string>();
   const environments = new Map<string, string>();
   const apps = new Map<string, AppInfo>();
@@ -65,12 +93,18 @@ export async function loadSecrets(client: ApiClient, orgId: string, signal: Abor
       client.get("/api/v1/organizations/{orgId}/projects", { path: { orgId }, query: { pageSize: 100, pageToken }, signal }),
     ),
   );
-  const envPairs: { project: string; env: string }[] = [];
-  await mapLimit(
-    (projectList?.items ?? []).slice(0, MAX_PROJECTS),
+  const referencedProjects = new Set(secrets.items.map((s) => s.metadata.project));
+  const referencedEnvs = new Set(secrets.items.map((s) => s.metadata.environment));
+  const envProjects = new Set(secrets.items.filter((s) => s.metadata.environment).map((s) => s.metadata.project));
+  const candidates = [...(projectList?.items ?? [])].sort(
+    (a, b) => Number(referencedProjects.has(b.metadata.uid)) - Number(referencedProjects.has(a.metadata.uid)),
+  );
+  const byProject = await mapLimit(
+    candidates.slice(0, MAX_PROJECTS),
     LOOKUP_CONCURRENCY,
     async (project) => {
       projects.set(project.metadata.uid, project.metadata.name);
+      if (!needsApps && !envProjects.has(project.metadata.uid)) return [];
       const envs = await optional(signal, () =>
         collectPages((pageToken) =>
           client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments", {
@@ -80,14 +114,16 @@ export async function loadSecrets(client: ApiClient, orgId: string, signal: Abor
           }),
         ),
       );
-      for (const env of envs?.items ?? []) {
+      return (envs?.items ?? []).map((env) => {
         environments.set(env.metadata.uid, env.metadata.name);
-        envPairs.push({ project: project.metadata.uid, env: env.metadata.uid });
-      }
+        return { project: project.metadata.uid, env: env.metadata.uid };
+      });
     },
     signal,
   );
   if (needsApps) {
+    // Preserve request order, not network completion order, at the lookup cap.
+    const envPairs = byProject.flat().sort((a, b) => Number(referencedEnvs.has(b.env)) - Number(referencedEnvs.has(a.env)));
     await mapLimit(
       envPairs.slice(0, MAX_ENVIRONMENTS),
       LOOKUP_CONCURRENCY,
@@ -124,6 +160,19 @@ export function scopeOf(secret: SecretRef): SecretScope {
 /** The version a secret is at: the observed version, else the declared one. */
 export function versionOf(secret: SecretRef): number | undefined {
   return secret.status.version ?? secret.spec.version;
+}
+
+/** The CLI's runtime example must stay bound to exactly this key, generation and scope. */
+export function runtimeSetExample(secret: SecretRef, orgId: string): string | undefined {
+  const { uid, org, project, environment, generation } = secret.metadata;
+  const validId = (id: string | undefined) => isUuid(id) && id !== "00000000-0000-0000-0000-000000000000";
+  if (secret.kind !== "SecretRef" || !validId(uid) || !validId(org) || org !== orgId) return;
+  if (secret.status.needsReview || secret.status.phase === "Decommissioned") return;
+  if (project !== undefined && !validId(project)) return;
+  if (environment !== undefined && (!validId(project) || !validId(environment))) return;
+  if (!Number.isSafeInteger(generation) || generation < 1) return;
+  const command = secretCli.set({ org, project, environment }, secret.spec.key, generation);
+  return command.includes("<KEY>") ? undefined : command;
 }
 
 /** The subjects that use the secret, with apps first. */

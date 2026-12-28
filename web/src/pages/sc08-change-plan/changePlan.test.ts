@@ -4,6 +4,7 @@ import {
   collapseText,
   countDifferences,
   expiryOf,
+  filterDifferences,
   groupDifferences,
   nextAction,
   pointerSegments,
@@ -48,7 +49,29 @@ describe("SC-08 pointers and grouping", () => {
   });
 });
 
+describe("SC-08 filtering", () => {
+  const diff: PlanDifference[] = [
+    { path: "/routes/a~1b", change: "remove", before: block("service") },
+    { path: "/routes/admin", change: "replace", before: { ...block("old"), truncated: true }, after: block("new") },
+    { path: "/spec/services/Api", change: "add", after: block("value") },
+  ];
+
+  it("combines operation and path without looking inside values", () => {
+    expect(filterDifferences(diff, "all", "  service  ")).toEqual([diff[2]]);
+    expect(filterDifferences(diff, "remove", "routes/a/b")).toEqual([diff[0]]);
+    expect(filterDifferences(diff, "remove", "a~1b")).toEqual([diff[0]]);
+    expect(filterDifferences(diff, "add", "API")).toEqual([diff[2]]);
+    expect(filterDifferences(diff, "truncated", "routes")).toEqual([diff[1]]);
+    expect(filterDifferences(diff, "add", "routes")).toEqual([]);
+    expect(filterDifferences(diff, "all", "")).toBe(diff);
+  });
+});
+
 describe("SC-08 collapsing long values", () => {
+  it("keeps Unicode characters intact when a preview ends inside one", () => {
+    expect(collapseText("a🌱b", 6, 2).preview).toBe("a");
+    expect(collapseText("a🌱b", 6, 3).preview).toBe("a🌱");
+  });
   it("keeps short values whole", () => {
     expect(collapseText("one\ntwo")).toEqual({ preview: "one\ntwo", collapsible: false, lines: 2 });
   });
@@ -65,6 +88,13 @@ describe("SC-08 collapsing long values", () => {
 
 describe("SC-08 expiry and next step", () => {
   const now = Date.parse("2026-12-14T12:00:00Z");
+
+  it("uses the actual deadline and distinguishes an unreadable deadline", () => {
+    expect(expiryOf("Planned", new Date(now + 1).toISOString(), now)).toEqual({ state: "active", seconds: 1 });
+    expect(expiryOf("Planned", new Date(now).toISOString(), now).state).toBe("expired");
+    expect(expiryOf("Planned", "invalid", now).state).toBe("unknown");
+    expect(expiryOf("Expired", new Date(now + 90000).toISOString(), now).seconds).toBe(0);
+  });
 
   it("counts down an active plan and counts up an expired one", () => {
     expect(expiryOf("AwaitingApproval", "2026-12-14T12:20:00Z", now)).toEqual({ state: "active", seconds: 1200 });

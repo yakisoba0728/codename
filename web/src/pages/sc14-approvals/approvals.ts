@@ -5,8 +5,9 @@
 // CLI actions (human, fresh MFA, D-046).
 import type { ApiClient } from "@/api/client";
 import { ApiError, isAbortError } from "@/api/errors";
-import { collectPages, type Collected } from "@/api/paging";
+import { collectPages, mapLimit, type Collected } from "@/api/paging";
 import type { Approval, ChangePlan } from "@/api/types";
+import { isUuid } from "@/lib/cli";
 import type { RouteRef } from "@/router/routes";
 
 export type ApprovalPhase = Approval["status"]["phase"];
@@ -67,7 +68,43 @@ export function expiryInstants(entries: readonly ApprovalEntry[]): string[] {
 /** Whole seconds until the approval expires (negative after). undefined when the time is unreadable. */
 export function secondsToExpiry(approval: Approval, now: number): number | undefined {
   const at = Date.parse(approval.status.expiresAt);
-  return Number.isNaN(at) ? undefined : Math.round((at - now) / 1000);
+  const delta = at - now;
+  return Number.isNaN(at) ? undefined : Math.sign(delta) * Math.ceil(Math.abs(delta) / 1000);
+}
+
+/** Both records must be live. A shorter plan lifetime is often the binding deadline. */
+export function planExpiresFirst({ approval, plan }: ApprovalEntry): boolean {
+  return plan !== undefined && Date.parse(plan.status.expiresAt) < Date.parse(approval.status.expiresAt);
+}
+
+function deadline(entry: ApprovalEntry): number {
+  return Date.parse(entry.plan && planExpiresFirst(entry) ? entry.plan.status.expiresAt : entry.approval.status.expiresAt);
+}
+
+const resourceId = (value: string | undefined) => isUuid(value) && value !== "00000000-0000-0000-0000-000000000000";
+export const isReviewDigest = (value: string) => /^sha256:(?!0{64}$)[0-9a-f]{64}$/.test(value);
+
+/**
+ * An approval and its plan are read separately. Don't recommend applying an
+ * Approved request until the requester can see the same plan in Ready.
+ * Reviewers without plan access can still compare the requester's review.
+ */
+export function reviewStep({ approval, plan }: ApprovalEntry, now: number) {
+  const state = stateOf(approval, plan, now);
+  if (isSettled(state)) return "settled";
+  if (
+    !Number.isFinite(Date.parse(approval.status.expiresAt)) ||
+    (plan && !Number.isFinite(Date.parse(plan.status.expiresAt))) ||
+    !resourceId(approval.metadata.org) ||
+    !resourceId(approval.spec.planRef) ||
+    !resourceId(approval.metadata.uid) ||
+    !isReviewDigest(approval.spec.planDigest)
+  ) return "invalid";
+  if (!plan) return state === "Pending" ? "external" : "refresh";
+  if (plan.status.operationRef) return "refresh";
+  if (state === "Pending" && plan.status.phase === "AwaitingApproval") return "decide";
+  if (state === "Approved" && plan.status.phase === "Ready") return "apply";
+  return "refresh";
 }
 
 // ---------------------------------------------------------------------------
@@ -103,7 +140,9 @@ export function sortEntries(entries: readonly ApprovalEntry[], now: number): App
   return [...entries].sort((a, b) => {
     const byRank = rank(a) - rank(b);
     if (byRank !== 0) return byRank;
-    if (rank(a) === 0) return time(a.approval.status.expiresAt) - time(b.approval.status.expiresAt);
+    if (rank(a) === 0) {
+      return deadline(a) - deadline(b) || time(a.approval.status.expiresAt) - time(b.approval.status.expiresAt);
+    }
     return time(b.approval.metadata.createdAt) - time(a.approval.metadata.createdAt);
   });
 }
@@ -142,11 +181,17 @@ export const MAX_PAGES = 4;
 const PLAN_CONCURRENCY = 6;
 
 /** Reads a plan; a plan that cannot be read (gone, not visible) is undefined. An abort still ends the load. */
-export async function readPlan(client: ApiClient, planId: string, signal: AbortSignal): Promise<ChangePlan | undefined> {
+export async function readPlan(
+  client: ApiClient,
+  planId: string,
+  signal: AbortSignal,
+  onFailure?: (error: unknown) => void,
+): Promise<ChangePlan | undefined> {
   try {
     return await client.get("/api/v1/change-plans/{planId}", { path: { planId }, signal });
   } catch (error) {
     if (signal.aborted || isAbortError(error)) throw error;
+    if (!(error instanceof ApiError && (error.status === 403 || error.status === 404))) onFailure?.(error);
     return undefined;
   }
 }
@@ -162,23 +207,24 @@ export async function loadApprovals(client: ApiClient, orgId: string, signal: Ab
       }),
     MAX_PAGES,
   );
+  if (list.items.some((approval) => approval.metadata.org !== orgId)) {
+    throw new ApiError("protocol", 200, "Unexpected approval organization");
+  }
   const planIds = [...new Set(list.items.map((a) => a.spec.planRef))];
   const plans = new Map<string, ChangePlan | undefined>();
-  let next = 0;
-  const worker = async () => {
-    while (next < planIds.length) {
-      const planId = planIds[next++] as string;
-      plans.set(planId, await readPlan(client, planId, signal));
+  await mapLimit(planIds, PLAN_CONCURRENCY, async (planId) => {
+    const plan = await readPlan(client, planId, signal);
+    if (plan && (plan.metadata.uid !== planId || plan.metadata.org !== orgId)) {
+      throw new ApiError("protocol", 200, "Unexpected approval plan ID or organization");
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(PLAN_CONCURRENCY, planIds.length) }, worker));
+    plans.set(planId, plan);
+  }, signal);
   return { items: list.items.map((approval) => ({ approval, plan: plans.get(approval.spec.planRef) })), complete: list.complete };
 }
 
-export interface ApprovalDetail {
-  approval: Approval;
-  /** The plan the approval is bound to; undefined when it could not be read. */
-  plan: ChangePlan | undefined;
+export interface ApprovalDetail extends ApprovalEntry {
+  /** A transient load failure is different from a requester-only plan. */
+  planError?: unknown;
 }
 
 export async function loadApproval(client: ApiClient, orgId: string, approvalId: string, signal: AbortSignal): Promise<ApprovalDetail> {
@@ -189,9 +235,10 @@ export async function loadApproval(client: ApiClient, orgId: string, approvalId:
   if (approval.metadata.uid !== approvalId || approval.metadata.org !== orgId) {
     throw new ApiError("protocol", 200, "Unexpected approval ID or organization");
   }
-  const plan = await readPlan(client, approval.spec.planRef, signal);
+  let planError: unknown;
+  const plan = await readPlan(client, approval.spec.planRef, signal, (error) => { planError = error; });
   if (plan && (plan.metadata.uid !== approval.spec.planRef || plan.metadata.org !== orgId)) {
     throw new ApiError("protocol", 200, "Unexpected approval plan ID or organization");
   }
-  return { approval, plan };
+  return planError === undefined ? { approval, plan } : { approval, plan, planError };
 }

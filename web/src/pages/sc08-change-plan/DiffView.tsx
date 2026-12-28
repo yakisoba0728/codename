@@ -2,8 +2,8 @@
 // its field path, change kind and the two values. Added, changed and removed
 // are told apart by a symbol and a word as well as by color. Values and their
 // source are untrusted text (SEC-REQ-012): they only ever become text nodes.
-import { ChevronDown, FileDiff, Minus, Pencil, Plus, type LucideIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { ChevronDown, FileDiff, Minus, Pencil, Plus, Search, type LucideIcon } from "lucide-react";
+import { memo, useId, useMemo, useState } from "react";
 import type { UntrustedBlock } from "@/api/types";
 import { EmptyState } from "@/components/EmptyState";
 import { TONE_CLASSES } from "@/components/PhaseBadge";
@@ -11,6 +11,7 @@ import { Section } from "@/components/Section";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import type { Tone } from "@/lib/phase";
@@ -18,9 +19,11 @@ import { cn } from "@/lib/utils";
 import {
   collapseText,
   countDifferences,
+  filterDifferences,
   groupDifferences,
   withText,
   type ChangeKind,
+  type DiffFilter,
   type PlanDifference,
 } from "./changePlan";
 
@@ -42,10 +45,24 @@ export function ChangeBadge({ change }: { change: ChangeKind }) {
   );
 }
 
-export function DiffView({ diff }: { diff: readonly PlanDifference[] }) {
+const BATCH_SIZE = 40;
+
+export const DiffView = memo(function DiffView({ diff }: { diff: readonly PlanDifference[] }) {
   const { t, formatNumber } = useI18n();
-  const counts = countDifferences(diff);
-  const groups = groupDifferences(diff);
+  const [filter, setFilter] = useState<DiffFilter>("all");
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(BATCH_SIZE);
+  const counts = useMemo(() => countDifferences(diff), [diff]);
+  const truncated = useMemo(() => diff.filter((item) => item.before?.truncated || item.after?.truncated).length, [diff]);
+  const filtered = useMemo(() => filterDifferences(diff, filter, query), [diff, filter, query]);
+  const groups = useMemo(() => groupDifferences(filtered.slice(0, limit)), [filtered, limit]);
+  const filters: { key: DiffFilter; label: MessageKey; count: number }[] = [
+    { key: "all", label: "changePlan.allKinds", count: counts.total },
+    { key: "add", label: CHANGE.add.label, count: counts.add },
+    { key: "replace", label: CHANGE.replace.label, count: counts.replace },
+    { key: "remove", label: CHANGE.remove.label, count: counts.remove },
+    { key: "truncated", label: "changePlan.truncated", count: truncated },
+  ];
   return (
     <Section
       icon={FileDiff}
@@ -63,20 +80,75 @@ export function DiffView({ diff }: { diff: readonly PlanDifference[] }) {
         ) : null
       }
     >
-      {groups.length === 0 ? (
+      {diff.length === 0 ? (
         <EmptyState compact icon={FileDiff}>
           {t("changePlan.diffEmpty")}
         </EmptyState>
       ) : (
         <div className="flex flex-col gap-6">
+          {diff.length > 1 ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="relative min-w-0 grow basis-56">
+                  <Search aria-hidden="true" className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
+                  <Input
+                    type="search"
+                    className="pl-9"
+                    aria-label={t("changePlan.searchPath")}
+                    placeholder={t("changePlan.searchPath")}
+                    value={query}
+                    onChange={(event) => { setQuery(event.currentTarget.value); setLimit(BATCH_SIZE); }}
+                  />
+                </label>
+                <div role="group" aria-label={t("changePlan.filterKind")} className="flex flex-wrap gap-1">
+                  {filters.filter(({ count }) => count > 0).map(({ key, label, count }) => (
+                    <Button
+                      key={key}
+                      type="button"
+                      size="sm"
+                      variant={filter === key ? "default" : "outline"}
+                      aria-pressed={filter === key}
+                      onClick={() => { setFilter(key); setLimit(BATCH_SIZE); }}
+                    >
+                      {t(label)} <span className="tabular-nums opacity-80">{formatNumber(count)}</span>
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex min-h-6 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span role="status" className="tabular-nums">
+                  {t("changePlan.shown", {
+                    matched: formatNumber(filtered.length),
+                    total: formatNumber(diff.length),
+                    shown: formatNumber(Math.min(limit, filtered.length)),
+                  })}
+                </span>
+                {query || filter !== "all" ? (
+                  <Button type="button" variant="ghost" size="xs" onClick={() => {
+                    setQuery(""); setFilter("all"); setLimit(BATCH_SIZE);
+                  }}>
+                    {t("changePlan.clear")}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+          {groups.length === 0 ? (
+            <EmptyState compact icon={Search}>{t("changePlan.noMatches")}</EmptyState>
+          ) : null}
           {groups.map((group) => (
             <DiffGroupView key={group.target} target={group.target} items={group.items} />
           ))}
+          {filtered.length > limit ? (
+            <Button type="button" variant="outline" onClick={() => setLimit((count) => count + BATCH_SIZE)}>
+              <ChevronDown />{t("changePlan.more", { count: formatNumber(Math.min(BATCH_SIZE, filtered.length - limit)) })}
+            </Button>
+          ) : null}
         </div>
       )}
     </Section>
   );
-}
+});
 
 function DiffGroupView({ target, items }: { target: string; items: readonly PlanDifference[] }) {
   const { t, formatNumber } = useI18n();
@@ -102,7 +174,7 @@ function DiffGroupView({ target, items }: { target: string; items: readonly Plan
   );
 }
 
-function DiffItem({ item }: { item: PlanDifference }) {
+const DiffItem = memo(function DiffItem({ item }: { item: PlanDifference }) {
   const { t } = useI18n();
   return (
     <div className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3">
@@ -128,7 +200,7 @@ function DiffItem({ item }: { item: PlanDifference }) {
       </div>
     </div>
   );
-}
+});
 
 function ValuePanel({
   side,
@@ -195,7 +267,7 @@ function CollapsibleValue({
   onToggle: () => void;
 }) {
   const { t, formatNumber } = useI18n();
-  const collapsed = collapseText(block.text);
+  const collapsed = useMemo(() => collapseText(block.text), [block.text]);
   const shown = collapsed.collapsible && !expanded ? withText(block, collapsed.preview) : block;
   return (
     <>

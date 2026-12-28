@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { json, problem } from "../../../test/fake-fetch";
+import { json, pageNumber, problem } from "../../../test/fake-fetch";
 import { ORG_ID } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { ApprovalsPage } from "./ApprovalsPage";
@@ -124,7 +124,7 @@ describe("SC-14 approval inbox", () => {
   it("says so when the list was cut off at the page cap", async () => {
     const page = await render({
       [LIST]: (request) =>
-        json({ items: [approval({ expiresAt: FUTURE }, { id: `00000000-0000-4000-8000-${String(request.url.length).padStart(12, "0")}`, planRef: PLAN_A })], nextPageToken: `t${request.url.length}` }),
+        json({ items: [approval({ expiresAt: FUTURE }, { id: `00000000-0000-4000-8000-${String(pageNumber(request)).padStart(12, "0")}`, planRef: PLAN_A })], nextPageToken: `t${pageNumber(request)}` }),
       [planRoute(PLAN_A)]: json(plan({}, "p", PLAN_A)),
     });
     expect(page.text()).toContain("항목이 많아 앞쪽");

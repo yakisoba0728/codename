@@ -67,8 +67,14 @@ function environment(scope: CliScope): string {
 }
 
 export const cli = {
-  /** On the install host (a separate binary). The other required flags are in the install guide. */
-  serverInit: () => "codename-server init --access <local|lan|tailscale>",
+  /** Local setup uses the standard Linux installation paths. No registration data enters the console. */
+  setupStatus: () => "sudo /usr/local/bin/codename setup --status -o json",
+  setupBegin: () => "sudo /usr/local/bin/codename setup --account owner",
+  setupResume: () => "sudo /usr/local/bin/codename setup --resume",
+  setupRenew: () =>
+    'sudo /usr/local/bin/codename-server init --resume --installation "$installation_id" ' +
+    "--recovery-dsn-file /etc/codename/db/initial/recovery.dsn " +
+    "--identity-key-file /etc/codename/identity.key --setup-token-file /etc/codename/setup-token",
 
   // Servers and clusters
   serverAdd: (scope: CliScope) => `codename server add --dry-run --from-stdin ${org(scope)} < server.json`,

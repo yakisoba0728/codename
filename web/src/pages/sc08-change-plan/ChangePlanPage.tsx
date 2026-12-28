@@ -42,7 +42,8 @@ import { useI18n, type Translate } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import type { Tone } from "@/lib/phase";
 import { cn } from "@/lib/utils";
-import { expiryOf, nextAction, roughDuration } from "./changePlan";
+import { useExpiryClock } from "@/hooks/useExpiryClock";
+import { expiryOf, nextAction, roughDuration, type Expiry } from "./changePlan";
 import { DiffView } from "./DiffView";
 
 type Impact = ChangePlan["status"]["impact"];
@@ -114,11 +115,13 @@ export function ChangePlanPage({ params }: PageProps<"changePlan">) {
 
 function PlanView({ plan }: { plan: ChangePlan }) {
   const { status } = plan;
+  const now = useExpiryClock([status.expiresAt]);
+  const expiry = expiryOf(status.phase, status.expiresAt, now);
   return (
     <>
-      <Summary plan={plan} />
-      <NextSteps plan={plan} />
-      <DiffView diff={status.diff} />
+      <Summary plan={plan} expiry={expiry} />
+      <NextSteps plan={plan} expiry={expiry} />
+      <DiffView key={plan.metadata.uid} diff={status.diff} />
       <Approvals requirements={status.requiredApprovals} />
       {status.ownershipChallenge ? <OwnershipChallenge challenge={status.ownershipChallenge} /> : null}
       <Conditions conditions={status.conditions} />
@@ -126,10 +129,9 @@ function PlanView({ plan }: { plan: ChangePlan }) {
   );
 }
 
-function Summary({ plan }: { plan: ChangePlan }) {
+function Summary({ plan, expiry }: { plan: ChangePlan; expiry: Expiry }) {
   const { t } = useI18n();
   const { status, metadata } = plan;
-  const expiry = expiryOf(status.phase, status.expiresAt, Date.now());
 
   return (
     <Section icon={ClipboardCheck} title={t("changePlan.summaryTitle")}>
@@ -150,11 +152,11 @@ function Summary({ plan }: { plan: ChangePlan }) {
                 <span
                   className={cn(
                     "inline-flex items-center gap-1.5 text-xs font-normal",
-                    expiry.state === "expired" ? "text-destructive" : "text-muted-foreground",
+                    expiry.state === "active" ? "text-muted-foreground" : "text-destructive",
                   )}
                 >
                   <Clock className="size-3.5" />
-                  {expiryText(t, expiry.state, expiry.seconds)}
+                  {expiry.state === "unknown" ? t("changePlan.expiryUnknown") : expiryText(t, expiry.state, expiry.seconds)}
                 </span>
               )}
             </span>,
@@ -177,6 +179,7 @@ function Summary({ plan }: { plan: ChangePlan }) {
 }
 
 function expiryText(t: Translate, state: "expired" | "active", seconds: number): string {
+  if (seconds < 60) return t(state === "expired" ? "changePlan.expiredNow" : "changePlan.expirySoon");
   const { unit, count } = roughDuration(seconds);
   const duration = t(`changePlan.duration.${unit}`, { count });
   return state === "expired" ? t("changePlan.expiredAgo", { duration }) : t("changePlan.expiresIn", { duration });
@@ -324,10 +327,10 @@ function OperationLink({ uid }: { uid: string }) {
   );
 }
 
-function NextSteps({ plan }: { plan: ChangePlan }) {
+function NextSteps({ plan, expiry }: { plan: ChangePlan; expiry: Expiry }) {
   const { t } = useI18n();
   const { status } = plan;
-  const expiry = expiryOf(status.phase, status.expiresAt, Date.now());
+  if (expiry.state === "unknown") return <NextStep icon={RefreshCw}>{t("changePlan.expiryUnknown")}</NextStep>;
   const action = nextAction(status.phase, plan.metadata.uid, expiry.state === "expired", {
     digest: status.digest,
     org: plan.metadata.org,
