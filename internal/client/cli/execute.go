@@ -39,6 +39,9 @@ func (s *session) addOperationFlags(cmd *cobra.Command, op operation) {
 	}
 	for _, query := range op.query {
 		label := s.t("ui.filter") + " (" + query.wire + ")"
+		if op.ID == "listAudit" && query.wire == "action" {
+			label = s.t("audit.action")
+		}
 		if query.kind == "bool" {
 			flags.Bool(query.flag, false, label)
 		} else {
@@ -323,6 +326,12 @@ func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes 
 	if op.ID == "approveEnrollment" && reviewedEnrollment(cmd) {
 		return enrollmentRequest(cmd, input)
 	}
+	if op.ID == "listAudit" {
+		input.auditAction, err = auditActionFilter(params)
+		if err != nil {
+			return request{}, err
+		}
+	}
 	if err := setRequestHeaders(cmd, op, &input, params); err != nil {
 		return request{}, err
 	}
@@ -534,6 +543,12 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 	}
 	if op.Flow == "plan-apply" {
 		return s.completePlan(ctx, cmd, api, link, data, input, guard)
+	}
+	if input.auditAction != "" {
+		data, err = filterAuditPage(data, input.auditAction)
+		if err != nil {
+			return err
+		}
 	}
 	if err := s.show(data, guard); err != nil {
 		return err

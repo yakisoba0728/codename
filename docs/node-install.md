@@ -168,7 +168,8 @@ codename server show "$SERVER_ID" --org-id "$CODENAME_ORG" -o json \
 
 서버 UUID와 `Ready`를 확인한 뒤 `lastSeenAt`(하트비트 수신)과 `metrics.observedAt`(표본 수집)을 구분한다.
 `cpuMillicores`, `memoryBytes`, `diskBytes` 중 일부나 표본 전체가 없으면 0으로 해석하지 않는다.
-`Unknown`이거나 첫 CPU 값이 없으면 다음 하트비트 뒤에 다시 조회한다.
+`server show`가 `Unknown`이거나 첫 CPU 값이 없으면 다음 하트비트 뒤에 다시 조회한다.
+`agent show`는 승인된 신원에도 `Unknown`을 표시할 수 있다. 연결 상태는 서버의 `status.phase`로 판단한다.
 
 systemd에서는 [EnvironmentFile 규칙](research/sources-node-install.md#자료-3)에
 따라 `EnvironmentFile=/var/lib/codename-node/agent.env`와
@@ -300,6 +301,91 @@ API 서버 인증서와 일치하는 주소, 해당 클러스터의 CA와 토큰
 커넥터 안에 둔다. 설치 중에는 Kubernetes API를 호출하지 않는다. 서비스 계정 접근, RBAC,
 라우팅과 네트워크 증거는 실행 중 커넥터가 확인한다. 이 명령은 기존 Helm 설치 흐름을 변경하지 않는다.
 
+## 에이전트 폐기와 서버 해제
+
+영구 해제는 되돌릴 수 없다. 계획한 퇴역이라면 먼저 배치와 경로를 이전하고 관리 대상 볼륨과
+열린 등록 요청을 정리한다. 노드에서 기존 컨테이너·이미지·볼륨 목록을 기록한다. `SERVER_NAME`은
+자산 목록에서 확인한 서버 이름이다. `SERVER_ID`, `AGENT_ID`와 조직도 다시 확인한다.
+일시적으로 실행 설정만 지우려면 [로컬 설정 제거](#로컬-실행-설정-제거와-복구)를 따른다.
+
+### 1. 에이전트 폐기 검토
+
+조직 운영자의 사람 세션을 사용한다. 아래는 침해 정황이 없는 계획 퇴역 예시다.
+키 유출이 의심되면 사고 대응 절차에서 `compromised: true`로 계획하고 인증서 폐기와
+노출 가능성이 있는 자원의 범위를 별도로 검토한다. 사유에 기밀을 넣지 않는다.
+
+```sh
+umask 077
+review=$(mktemp -d) || exit 1
+codename secret list --org-id "$CODENAME_ORG" -o json > "$review/secrets-before.json" || exit 1
+codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json \
+  | jq -e --arg agent "$AGENT_ID" --arg server "$SERVER_ID" \
+      'select(.metadata.uid == $agent and .spec.targetRef.kind == "Server" and .spec.targetRef.uid == $server)
+       | {baseGeneration: .metadata.generation, compromised: false, reason: "planned retirement"}' \
+  | codename agent revoke --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" \
+      --from-stdin --dry-run -o json > "$review/revoke.json" || exit 1
+jq '{target: .spec.subjectRef, status}' "$review/revoke.json"
+```
+
+`spec.subjectRef.uid`와 `status.subjectName`이 모두 원래 에이전트 UUID인지 확인한다.
+등록 세대·봉인 키·영향 범위·만료 시각을 검토하고 `Ready`인 계획에만 진행한다. 아래 명령은
+검토한 digest를 큰따옴표째 전달한다. `--yes`만으로는 적용할 수 없다.
+
+```sh
+REVOKE_PLAN=$(jq -er '.metadata.uid' "$review/revoke.json") || exit 1
+REVOKE_ETAG=$(jq -er '.status.digest | strings | @json' "$review/revoke.json") || exit 1
+codename plan apply "$REVOKE_PLAN" --org "$CODENAME_ORG" --if-match "$REVOKE_ETAG" \
+  --confirm "$AGENT_ID" --no-wait -o json || exit 1
+codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json
+```
+
+작업의 `status.phase`가 `Succeeded`인지, 에이전트가 `Decommissioned`인지 확인한다.
+온라인 연결이 60초 안에 차단되는지 확인하고 서비스 관리자의 자동 재시작을 중지한다.
+노드의 `status`는 로컬 인증서와 설정을 보므로 한동안 `enrolled`로 표시될 수 있다.
+
+### 2. 서버 해제 검토와 감사 대조
+
+서버의 최신 세대로 계획을 다시 만든다. 같은 명령으로 폐기 전에도 차단 사유를 확인할 수 있다.
+
+```sh
+codename server show "$SERVER_ID" --org-id "$CODENAME_ORG" -o json \
+  | jq -e --arg id "$SERVER_ID" --arg name "$SERVER_NAME" \
+      'select(.metadata.uid == $id and .metadata.name == $name) | {baseGeneration: .metadata.generation}' \
+  | codename server remove "$SERVER_ID" --org-id "$CODENAME_ORG" \
+      --from-stdin --dry-run -o json > "$review/remove.json" || exit 1
+jq '{target: .spec.subjectRef, status}' "$review/remove.json"
+```
+
+`assignments`, `retained-volumes`, `edge-routes`, `live-agent` 또는 `open-enrollment`가
+남아 있으면 중단한다. 서버 UUID와 이름, 차이, 위험, `Ready` 상태를 확인한 뒤 적용한다.
+각 계획에 새 MFA를 사용한다. 비대화식이면 각 `plan apply`에 `--non-interactive --totp-stdin`을
+추가하고 별도 보호 입력에서 새 번호 한 줄을 공급한다.
+
+```sh
+REMOVE_PLAN=$(jq -er '.metadata.uid' "$review/remove.json") || exit 1
+REMOVE_ETAG=$(jq -er '.status.digest | strings | @json' "$review/remove.json") || exit 1
+codename plan apply "$REMOVE_PLAN" --org "$CODENAME_ORG" --if-match "$REMOVE_ETAG" \
+  --confirm "$SERVER_NAME" --no-wait -o json || exit 1
+codename server show "$SERVER_ID" --org-id "$CODENAME_ORG" -o json
+codename audit list --org-id "$CODENAME_ORG" --action agent.revoke -o json
+codename audit list --org-id "$CODENAME_ORG" --action applyChangePlan -o json \
+  | jq --arg a "$REVOKE_PLAN" --arg b "$REMOVE_PLAN" \
+      '{nextPageToken, applies: [.items[] | select(.planRef == $a or .planRef == $b)]}'
+codename secret list --org-id "$CODENAME_ORG" -o json > "$review/secrets-after.json" || exit 1
+cmp -s "$review/secrets-before.json" "$review/secrets-after.json"
+```
+
+서버가 `Decommissioned`인지, 두 `planRef`의 `result`가 `allowed`인지,
+폐기 적용과 `agent.revoke`의 `requestId`가 같은지 대조한다. 위 예시는 시크릿 메타데이터가
+한 페이지인 경우다. `agent.revoke`처럼 점이 있는 동작은 CLI가 가져온 페이지 안에서 대조한다.
+`items`가 비어 있어도 `nextPageToken`이 있으면 같은 필터와 `--page-token`으로 다음 페이지를 확인한다.
+`cmp -s`의 종료 코드 0은 두 파일이 같다는 뜻이다. 노드의 Docker 목록도 대조한다.
+
+`--no-wait`의 종료 코드 0은 접수 성공이다. 응답을 잃었거나 완료되지 않았으면 `codename plan show "$REVOKE_PLAN" -o json`
+또는 `codename plan show "$REMOVE_PLAN" -o json`의 `status.operationRef`로 `codename operation show`를
+조회하고 실제 상태와 감사를 대조한다. 폐기는 완료됐지만 해제가 막혔으면 차단 사유를 정리하고
+서버 해제만 새로 검토한다. 서버 해제로 로컬 키·저널·Docker 자원이 지워지지 않는다.
+
 ## 로컬 실행 설정 제거와 복구
 
 서비스 관리자가 에이전트를 다시 시작하지 않도록 설정하고 실행 중인 에이전트를 중지한다. 설치 때 사용한 계정과 상태 디렉터리로 계획을 확인한다.
@@ -312,4 +398,4 @@ codename-agent status --state-dir "$STATE_DIRECTORY" --json
 
 `--apply`는 설치 기록에서 다시 생성한 내용과 일치하는 `agent.env`만 제거한다. 실행 중이거나 설치가 진행 중인 디렉터리, 운영자가 수정한 파일에서는 중단한다. 새 잠금을 쓰지 않는 구버전 에이전트는 반드시 먼저 중지한다.
 
-서버 등록, 인증서, 키, 저널, 로그, Docker 컨테이너·이미지·볼륨 및 Kubernetes 리소스는 유지된다. 서비스 유닛과 바이너리도 유지한다. 인증서가 유효하다면 상태가 `configuration-missing`으로 바뀐다. 같은 노드에서 `codename-agent install --state-dir "$STATE_DIRECTORY" --prepare-only`로 실행 설정을 복구할 수 있다. 영구 폐기는 CP에서 배치 이전과 등록 해제를 별도로 진행한다.
+서버 등록, 인증서, 키, 저널, 로그, Docker 컨테이너·이미지·볼륨 및 Kubernetes 리소스는 유지된다. 서비스 유닛과 바이너리도 유지한다. 인증서가 유효하다면 상태가 `configuration-missing`으로 바뀐다. 같은 노드에서 `codename-agent install --state-dir "$STATE_DIRECTORY" --prepare-only`로 실행 설정을 복구할 수 있다. 영구 퇴역은 [에이전트 폐기와 서버 해제](#에이전트-폐기와-서버-해제)를 따른다.

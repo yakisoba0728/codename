@@ -111,6 +111,7 @@ type request struct {
 	tailnet      bool
 	join         *tailnetClaim
 	enrollment   *enrollmentReview
+	auditAction  string
 	params, body []byte
 }
 

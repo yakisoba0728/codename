@@ -8,6 +8,7 @@ import (
 type translation struct{ en, ko string }
 
 var messages = map[string]translation{
+	"audit.action":                    {"Exact action. Dotted event names such as agent.revoke are filtered on each returned page", "동작 이름 전체. agent.revoke처럼 점이 있는 이름은 조회한 페이지에서 정확히 일치하는 항목만 표시"},
 	"enrollment.fingerprint":          {"Complete sha256: CSR fingerprint read independently from the node, with --target-id", "노드에서 별도로 확인한 sha256: CSR 지문 전체, --target-id와 함께 사용"},
 	"enrollment.return-file":          {"Verify an expired node's private copy of return-request.json before approval", "만료된 노드에서 별도로 받은 비공개 return-request.json으로 복귀 확인"},
 	"enrollment.trust-generation":     {"Current installation trust generation for --return-request-file", "--return-request-file과 함께 사용할 설치의 현재 신뢰 세대"},

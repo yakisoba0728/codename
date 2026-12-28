@@ -10,11 +10,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	clientbootstrap "github.com/codename-dev/codename/internal/client/bootstrap"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/platform/execargv"
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -41,6 +44,7 @@ func TestNodeCLILifecycle(t *testing.T) {
 	n.checkResourcesCLI(t)
 	t.Log("두 번째 노드 설치 재개, 토큰 재사용 거부, 지문 승인과 mTLS 연결 후 CPU·메모리·디스크 조회 확인")
 	n.returnCLI(t, issuer)
+	n.retireCLI(t)
 	if !first.session.running() || first.server == n.server || first.target == n.target {
 		t.Fatal("the second installation did not keep a distinct live first node")
 	}
@@ -321,4 +325,117 @@ WHERE org_id=$1 AND agent_id=$2 AND enrollment_generation=2 AND session_live_unt
 	}
 	n.checkResourcesCLI(t)
 	t.Log("인증서 만료 후 별도 토큰 없이 같은 에이전트·배치 대상의 2세대 인증서와 연결 확인")
+}
+
+func (s *fullStack) checkConfirmationCLI(t *testing.T, plan server.ChangePlan) {
+	t.Helper()
+	env := s.clientEnvironment(s.owner.session)
+	for _, confirmation := range [][]string{{"--yes"}, {"--confirm", "unrelated-node"}} {
+		args := []string{"plan", "apply", plan.Metadata.Uid.String(), "--org", s.org,
+			"--if-match", strconv.Quote(plan.Status.Digest), "--non-interactive", "--no-wait", "--totp-stdin", "-o", "json"}
+		input := strings.NewReader("000000\n")
+		var output, diag bytes.Buffer
+		exit := clientbootstrap.Run(s.ctx, append(args, confirmation...), clientbootstrap.Options{
+			ConfigDir: filepath.Join(t.TempDir(), "config"), Stdin: input, Stdout: &output, Stderr: &diag,
+			Getenv: func(key string) string { return env[key] },
+		})
+		if exit != 2 || input.Len() != 7 || !bytes.Contains(output.Bytes(), []byte("E-CLI-001")) {
+			t.Fatal("destructive apply did not require the reviewed name before MFA")
+		}
+	}
+}
+
+func (n *stackNode) retirementPlan(t *testing.T, blocked bool) server.ChangePlan {
+	t.Helper()
+	var host server.Server
+	n.s.reviewCLI([]string{"server", "show", n.server.String(), "--org-id", n.org}, "", &host)
+	if work.ID(host.Metadata.Uid) != n.server || host.Metadata.Name != n.name {
+		t.Fatal("retirement addressed a different server")
+	}
+	plan := n.s.nodePlanCLI(t, []string{"server", "remove", n.server.String()},
+		server.BaseGeneration{BaseGeneration: int(host.Metadata.Generation)})
+	live := slices.ContainsFunc(plan.Status.Diff, func(item server.PlanDifference) bool {
+		return strings.Contains(item.Path, "live-agent")
+	})
+	if live != blocked || !plan.Status.Irreversible || work.ID(plan.Spec.SubjectRef.Uid) != n.server {
+		t.Fatal("retirement did not reflect the server's live agent")
+	}
+	return plan
+}
+
+func (n *stackNode) retireCLI(t *testing.T) {
+	t.Helper()
+	s := n.s
+	n.retirementPlan(t, true)
+	// Controls that retirement must neither remove nor replace.
+	value := fresh("retirement-value")
+	s.canary("retention check", []byte(value))
+	s.planApply(t, "/api/v1/organizations/"+s.org+"/secret-refs/value/plan", map[string]any{
+		"key": "NODE_RETENTION", "purpose": "runtime", "value": value, "baseGeneration": 0,
+	})
+	_, err := n.daemon.Docker(s.ctx, "volume", "create", "node-retained")
+	require(t, err)
+	var before, after server.SecretRefPage
+	secrets := []string{"secret", "list", "--org-id", s.org}
+	s.reviewCLI(secrets, "", &before)
+	inventory := n.engineState(t)
+	agent := n.agentCLI(t)
+	revoke := s.nodePlanCLI(t, []string{"agent", "revoke", "--agent-id", n.agent.String()},
+		server.AgentRevokePlan{BaseGeneration: int(agent.Metadata.Generation), Compromised: false, Reason: "planned retirement"})
+	if !revoke.Status.Irreversible || work.ID(revoke.Spec.SubjectRef.Uid) != n.agent || !n.session.running() {
+		t.Fatal("agent revocation did not review the live identity")
+	}
+	s.checkConfirmationCLI(t, revoke)
+	s.applyNodeCLI(t, revoke, n.agent.String(), true)
+	var revoked time.Time
+	require(t, s.admin.QueryRow(s.ctx, `SELECT revoked_at FROM codename.agents WHERE org_id=$1 AND id=$2`,
+		n.org, n.agent).Scan(&revoked))
+	n.session.waitFor(t, "agent stream ended code=permission_denied")
+	elapsed := time.Since(revoked)
+	if elapsed < 0 || elapsed > time.Minute {
+		t.Fatalf("revoked session shutdown took %s", elapsed)
+	}
+	n.session.stop()
+	if n.agentCLI(t).Status.Phase != server.CommonPhaseDecommissioned {
+		t.Fatal("agent show did not report revocation")
+	}
+	remove := n.retirementPlan(t, false)
+	s.checkConfirmationCLI(t, remove)
+	s.applyNodeCLI(t, remove, n.name, true)
+	var host server.Server
+	s.reviewCLI([]string{"server", "show", n.server.String(), "--org-id", s.org}, "", &host)
+	if host.Status == nil || host.Status.Phase != server.CommonPhaseDecommissioned {
+		t.Fatal("server show did not report decommissioning")
+	}
+	s.reviewCLI(secrets, "", &after)
+	if len(before.Items) != 1 || !reflect.DeepEqual(before, after) || !slices.Equal(inventory, n.engineState(t)) {
+		t.Fatal("retirement changed unrelated runtime resources or secret metadata")
+	}
+	s.checkRetirementAudit(t, revoke.Metadata.Uid, remove.Metadata.Uid)
+	t.Logf("CLI 폐기 승인 후 %s에 온라인 권한 종료, 서버 해제 후 볼륨·시크릿 보존과 감사 기록 확인", elapsed)
+}
+
+func (s *fullStack) checkRetirementAudit(t *testing.T, revoke, remove server.UID) {
+	t.Helper()
+	var revocations, applies server.AuditEntryPage
+	s.reviewCLI([]string{"audit", "list", "--org-id", s.org, "--action", "agent.revoke"}, "", &revocations)
+	s.reviewCLI([]string{"audit", "list", "--org-id", s.org, "--action", "applyChangePlan"}, "", &applies)
+	if len(revocations.Items) != 1 || revocations.Items[0].Result != "allowed" {
+		t.Fatal("missing agent revocation audit")
+	}
+	var revoked, removed bool
+	for _, item := range applies.Items {
+		if item.Result != "allowed" || item.PlanRef == nil {
+			continue
+		}
+		switch *item.PlanRef {
+		case revoke:
+			revoked = item.RequestId == revocations.Items[0].RequestId
+		case remove:
+			removed = true
+		}
+	}
+	if !revoked || !removed {
+		t.Fatal("the retirement audit did not bind both reviewed plans to their decisions")
+	}
 }

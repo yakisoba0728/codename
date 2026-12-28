@@ -133,7 +133,8 @@ codename server show "$SERVER_ID" --org-id "$CODENAME_ORG" -o json \
 
 Confirm the server UUID and `Ready` phase. `lastSeenAt` records heartbeat receipt and `metrics.observedAt` records sample time.
 Missing `cpuMillicores`, `memoryBytes`, `diskBytes` or a missing sample mean that no value is available.
-If the phase is `Unknown` or the first CPU value is absent, check again after the next heartbeat.
+If `server show` reports `Unknown` or the first CPU value is absent, check again after the next heartbeat.
+`agent show` can report `Unknown` for an approved identity. Use the server’s `status.phase` to check connectivity.
 
 For systemd, follow the [EnvironmentFile rules](../research/sources-node-install.md#자료-3) (Korean) and use `EnvironmentFile=/var/lib/codename-node/agent.env` and `ExecStart=/usr/local/bin/codename-agent --gateway ${CODENAME_GATEWAY}`. The [existing example unit](../../deploy/systemd/codename-agent.service) uses `DynamicUser=yes` and a different environment file path. Adjust the dedicated user, the state path and write permissions, and the Docker socket access permission to your actual installation. The install command does not create or change OS accounts, packages, services or clusters.
 
@@ -236,6 +237,91 @@ Issue with `--target-kind Cluster --target-id "$CLUSTER_ID" --roles cluster-conn
 
 This command prepares the local configuration of the Gateway profile and connects the session through `enrollmentFile`. Do not set `CODENAME_AGENT_SESSION_CONFIG` in the connector's runtime environment. Following [how a Pod uses its ServiceAccount](../research/sources-node-install.md#자료-4) (Korean), specify an address that matches the API server certificate, and the CA and token file paths of that cluster. Keep the raw token inside the connector. The Kubernetes API is not called during installation. Service account access, RBAC, routing and network evidence are verified by the running connector. This command does not change the existing Helm installation flow.
 
+## Revoking an agent and decommissioning a server
+
+Permanent retirement is irreversible. For a planned retirement, first move placements and routes and resolve
+managed volumes and open enrollments. Record the node's existing containers, images and volumes. Set `SERVER_NAME`
+to the name verified in your inventory and check `SERVER_ID`, `AGENT_ID` and the organization. To remove just
+the runtime configuration, see [local removal](#removing-and-restoring-the-local-runtime-configuration).
+
+### 1. Review agent revocation
+
+Use a human session with organization administrator access. This example covers a planned retirement with no
+indication of compromise. If a key may have leaked, use `compromised: true` under your incident response
+procedure and review certificate revocation and potentially exposed resources. Keep secrets out of the reason.
+
+```sh
+umask 077
+review=$(mktemp -d) || exit 1
+codename secret list --org-id "$CODENAME_ORG" -o json > "$review/secrets-before.json" || exit 1
+codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json \
+  | jq -e --arg agent "$AGENT_ID" --arg server "$SERVER_ID" \
+      'select(.metadata.uid == $agent and .spec.targetRef.kind == "Server" and .spec.targetRef.uid == $server)
+       | {baseGeneration: .metadata.generation, compromised: false, reason: "planned retirement"}' \
+  | codename agent revoke --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" \
+      --from-stdin --dry-run -o json > "$review/revoke.json" || exit 1
+jq '{target: .spec.subjectRef, status}' "$review/revoke.json"
+```
+
+Confirm that both `spec.subjectRef.uid` and `status.subjectName` match the original agent UUID. Review the enrollment
+generation, sealing key, impact and expiry. Proceed only with a `Ready` plan. The command passes the reviewed digest
+with its double quotes. `--yes` alone is insufficient.
+
+```sh
+REVOKE_PLAN=$(jq -er '.metadata.uid' "$review/revoke.json") || exit 1
+REVOKE_ETAG=$(jq -er '.status.digest | strings | @json' "$review/revoke.json") || exit 1
+codename plan apply "$REVOKE_PLAN" --org "$CODENAME_ORG" --if-match "$REVOKE_ETAG" \
+  --confirm "$AGENT_ID" --no-wait -o json || exit 1
+codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json
+```
+
+Check for `Succeeded` in the operation's `status.phase` and `Decommissioned` on the agent. Confirm that an online
+session loses access within 60 seconds and disable automatic restart in the service manager. Local `status` may
+still show `enrolled` because it reads the certificate and configuration on disk.
+
+### 2. Review removal and check the audit log
+
+Make a new plan using the current server generation. You can also run this preview before revocation to find blockers.
+
+```sh
+codename server show "$SERVER_ID" --org-id "$CODENAME_ORG" -o json \
+  | jq -e --arg id "$SERVER_ID" --arg name "$SERVER_NAME" \
+      'select(.metadata.uid == $id and .metadata.name == $name) | {baseGeneration: .metadata.generation}' \
+  | codename server remove "$SERVER_ID" --org-id "$CODENAME_ORG" \
+      --from-stdin --dry-run -o json > "$review/remove.json" || exit 1
+jq '{target: .spec.subjectRef, status}' "$review/remove.json"
+```
+
+Stop if the plan still lists `assignments`, `retained-volumes`, `edge-routes`, `live-agent` or `open-enrollment`.
+Check the server UUID, name, diff, risk and `Ready` phase before applying. Use fresh MFA for each plan.
+For unattended use add `--non-interactive --totp-stdin` to each `plan apply` and supply one fresh code
+on a separate private input stream.
+
+```sh
+REMOVE_PLAN=$(jq -er '.metadata.uid' "$review/remove.json") || exit 1
+REMOVE_ETAG=$(jq -er '.status.digest | strings | @json' "$review/remove.json") || exit 1
+codename plan apply "$REMOVE_PLAN" --org "$CODENAME_ORG" --if-match "$REMOVE_ETAG" \
+  --confirm "$SERVER_NAME" --no-wait -o json || exit 1
+codename server show "$SERVER_ID" --org-id "$CODENAME_ORG" -o json
+codename audit list --org-id "$CODENAME_ORG" --action agent.revoke -o json
+codename audit list --org-id "$CODENAME_ORG" --action applyChangePlan -o json \
+  | jq --arg a "$REVOKE_PLAN" --arg b "$REMOVE_PLAN" \
+      '{nextPageToken, applies: [.items[] | select(.planRef == $a or .planRef == $b)]}'
+codename secret list --org-id "$CODENAME_ORG" -o json > "$review/secrets-after.json" || exit 1
+cmp -s "$review/secrets-before.json" "$review/secrets-after.json"
+```
+
+Verify `Decommissioned` on the server, `allowed` for both `planRef` values and the same `requestId` for the
+revocation apply and `agent.revoke`. This example assumes a single page of secret metadata. If a list includes
+`nextPageToken`, keep the same filters and follow it with `--page-token` even if `items` is empty. The CLI filters
+dotted event names such as `agent.revoke` within each returned page. Exit code 0 from `cmp -s`
+means the files match. Compare the node's Docker inventory as well.
+
+With `--no-wait`, exit code 0 means acceptance. For an incomplete or lost reply, use `codename plan show "$REVOKE_PLAN" -o json`
+or `codename plan show "$REMOVE_PLAN" -o json` and pass `status.operationRef` to `codename operation show`.
+Reconcile the resource state and audit entries. If the agent has already been revoked, resolve remaining blockers
+and review only a new server removal plan. Local keys, journals and Docker resources remain on the node.
+
 ## Removing and restoring the local runtime configuration
 
 Configure the service manager not to restart the agent, and stop the running agent. Review the plan with the account and the state directory used at installation.
@@ -248,4 +334,4 @@ codename-agent status --state-dir "$STATE_DIRECTORY" --json
 
 `--apply` removes only an `agent.env` that matches what is regenerated from the installation record. It stops on a directory that is running or being installed, and on files the operator modified. Always stop older agents that do not use the new lock first.
 
-The server enrollment, certificates, keys, journal, logs, Docker containers, images and volumes, and Kubernetes resources are kept. The service unit and the binaries are kept too. If the certificate is still valid, the state changes to `configuration-missing`. On the same node you can restore the runtime configuration with `codename-agent install --state-dir "$STATE_DIRECTORY" --prepare-only`. For permanent decommissioning, move the placements and deregister on the CP separately.
+The server enrollment, certificates, keys, journal, logs, Docker containers, images and volumes, and Kubernetes resources are kept. The service unit and the binaries are kept too. If the certificate is still valid, the state changes to `configuration-missing`. On the same node you can restore the runtime configuration with `codename-agent install --state-dir "$STATE_DIRECTORY" --prepare-only`. For permanent retirement, [revoke the agent and decommission the server](#revoking-an-agent-and-decommissioning-a-server).

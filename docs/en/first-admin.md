@@ -63,6 +63,7 @@ codename org list -o json
   `publicExposure=false`. Select the intended organization's `metadata.uid` from the list, set
   `export CODENAME_ORG='<organization UUID>'` and continue to [enrolling a second server and checking resources](node-install.md).
   For an existing node with an expired certificate, [return with the same identity](node-install.md#returning-after-certificate-expiry).
+  For permanent retirement, [revoke the agent and decommission the server](node-install.md#revoking-an-agent-and-decommissioning-a-server).
 - For automation use `codename auth login --local --context team --non-interactive --from-stdin < /private/path/login.json`.
   Have a trusted tool prepare an owner-only `0600` JSON file with string fields `account`, `password` and a fresh
   `totp`. Remove it immediately after use. Keep credentials out of shell history, command arguments and environment
