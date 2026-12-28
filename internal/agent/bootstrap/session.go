@@ -212,13 +212,14 @@ func supportedDockerRevision(revision *workcodec.DockerRevision) bool {
 	if revision.GetSlot() == 0 || len(ports) != 1 || ports[0].GetProtocol() != "tcp" {
 		return false
 	}
+	// Accept the signer's exact settings shape. The binder checks the
+	// signature, HTTP path and port, probe timing, target pins and mounts.
+	allowed := &workcodec.WorkloadSettings{Readiness: settings.GetReadiness()}
 	if len(revision.GetVolumes()) == 0 {
-		return settings == nil || workcodec.Equal(settings, &workcodec.WorkloadSettings{})
+		return settings == nil || workcodec.Equal(settings, allowed)
 	}
-	// The signer includes only availability for a single-writer mount.
-	// The binder verifies the signature, target pins and mount paths.
-	availability := settings.GetAvailability()
+	allowed.Availability = settings.GetAvailability()
 	return revision.GetSlot() == 1 && revision.GetPlacementId() != "" && len(revision.GetSecrets()) == 0 &&
-		(availability == "stateful" || availability == "singleton") &&
-		workcodec.Equal(settings, &workcodec.WorkloadSettings{Availability: availability})
+		(allowed.Availability == "stateful" || allowed.Availability == "singleton") &&
+		workcodec.Equal(settings, allowed)
 }

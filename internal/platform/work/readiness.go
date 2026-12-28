@@ -6,6 +6,8 @@ import (
 	"github.com/codename-dev/codename/internal/platform/validate"
 )
 
+const MaxHTTPReadinessPath = 1024
+
 // HTTPReadiness belongs to one immutable service revision. A zero value
 // means the service did not declare an HTTP check.
 type HTTPReadiness struct {
@@ -16,7 +18,7 @@ type HTTPReadiness struct {
 func (p HTTPReadiness) Valid() bool {
 	return p.IntervalSeconds >= 1 && p.IntervalSeconds <= 300 &&
 		p.TimeoutSeconds >= 1 && p.TimeoutSeconds <= 60 &&
-		len(p.Path) <= 1024 && validate.HTTPProbePath(p.Path)
+		len(p.Path) <= MaxHTTPReadinessPath && validate.HTTPProbePath(p.Path)
 }
 
 // EdgeHealth uses the same GET and success codes at the published endpoint.

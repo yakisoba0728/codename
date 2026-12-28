@@ -152,7 +152,7 @@ func validDockerWorkload(input ResolvedPlacement) bool {
 
 // ValidDockerHTTPReadiness checks both signed placements and probes recovered from container labels.
 func ValidDockerHTTPReadiness(health BackendHealth, servicePort uint16) bool {
-	return health.Kind == ProbeHTTP && !health.Weak && validate.HTTPProbePath(health.Path) &&
+	return health.Kind == ProbeHTTP && !health.Weak && len(health.Path) <= work.MaxHTTPReadinessPath && validate.HTTPProbePath(health.Path) &&
 		servicePort != 0 && health.Port == servicePort && health.SuccessMin == 200 && health.SuccessMax == 399 &&
 		health.Interval >= time.Second && health.Interval <= 300*time.Second && health.Interval%time.Second == 0 &&
 		health.Timeout >= time.Second && health.Timeout <= 60*time.Second && health.Timeout%time.Second == 0
