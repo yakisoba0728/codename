@@ -313,14 +313,10 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID,
 	if p.DesiredReplicas <= 0 || !removedSlotsAllowed(len(slots), int(p.DesiredReplicas), scale, p.Availability) {
 		return nil, errcode.PLAN003
 	}
-	if !slotsContiguous(slots) {
-		// A removed slot whose Drain failed leaves a gap. The plan numbers
-		// steps by slot and the evidence by step, so fail closed here.
-		if scale {
-			return nil, errcode.WithDetail(errcode.REQ006, "활성 슬롯이 1부터 연속되지 않아 복제 수를 변경할 수 없습니다. 이전 스케일 다운이 일부만 적용된 상태입니다.")
-		}
+	if !validScaleSlots(slots, p.DesiredReplicas) {
 		return nil, errcode.PLAN003
 	}
+	var previous int32
 	result := make([]releases.Target, len(slots))
 	for i, slot := range slots {
 		agent := active[slot.TargetID.Bytes]
@@ -328,8 +324,10 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID,
 			return nil, errcode.PLAN003
 		}
 		result[i] = releases.Target{ResourceID: slot.ID.Bytes, HostID: slot.ServerID.Bytes,
-			Exclusive: p.Availability != "replicated", Removed: i >= int(p.DesiredReplicas),
+			RemovalGap: work.StepNumber(slot.Slot - previous - 1),
+			Exclusive:  p.Availability != "replicated", Removed: i >= int(p.DesiredReplicas),
 			Ref: work.TargetRef{Kind: kind, TargetID: slot.TargetID.Bytes, AgentID: agent}}
+		previous = slot.Slot
 	}
 	return result, nil
 }
@@ -342,13 +340,15 @@ func removedSlotsAllowed(active, desired int, scale bool, availability string) b
 	return active == desired || (scale && availability == "replicated" && active > desired)
 }
 
-// slotsContiguous reports whether the active slots, in slot order, are exactly
-// 1..N. The removed-slot numbering relies on it.
-func slotsContiguous(slots []sqlgen.ReadAssignmentReservationsRow) bool {
+// The kept slots must be 1..desired. A retry can have gaps above them
+// where an earlier operation already retired a slot.
+func validScaleSlots(slots []sqlgen.ReadAssignmentReservationsRow, desired int32) bool {
+	var previous int32
 	for i, slot := range slots {
-		if int(slot.Slot) != i+1 {
+		if slot.Slot <= previous || slot.Slot > maxInitialDockerReplicas || (i < int(desired) && int(slot.Slot) != i+1) {
 			return false
 		}
+		previous = slot.Slot
 	}
-	return true
+	return len(slots) >= int(desired)
 }

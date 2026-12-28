@@ -89,18 +89,31 @@ WHERE o.org_id = $1 AND o.id = $2 AND p.id = $3`, h.orgID(), work.ID(operation.M
 	reduced := h.apply(t, shrink, h.token, "", nil, 202)
 	lab.drive(t, work.ID(reduced.Metadata.Uid), 1, 0)
 	lab.addHost(t)
+	lab.addHost(t)
+	docker.Replicas = 3
 	docker.BaseGeneration = request.BaseGeneration + 1
 	plan := h.plan(t, path, h.token, docker, 201)
 	scaled := h.apply(t, plan, h.token, "", nil, 202)
-	lab.drive(t, work.ID(scaled.Metadata.Uid), 0, 2)
+	lab.drive(t, work.ID(scaled.Metadata.Uid), 0, 3)
 	docker.BaseGeneration++
 	docker.Replicas = 1
 	var removedHost work.ID
 	require(t, h.admin.QueryRow(h.ctx, `SELECT target_id::text FROM codename.assignments
 WHERE (org_id,placement_id,slot)=($1,$2,2) AND retired_at IS NULL`, h.orgID(), h.placement).Scan((*stringID)(&removedHost)))
 	shrunk := h.plan(t, path, h.token, docker, 201)
-	retired := h.apply(t, shrunk, h.token, "", nil, 202)
+	partial := h.apply(t, shrunk, h.token, "", nil, 202)
+	require(t, h.admin.QueryRow(h.ctx, `SELECT target_id::text FROM codename.assignments
+WHERE (org_id,placement_id,slot)=($1,$2,3) AND retired_at IS NULL`, h.orgID(), h.placement).Scan((*stringID)(&lab.rejectRemoval)))
+	lab.driveRemoving(t, work.ID(partial.Metadata.Uid), 0, 1, 2)
+	lab.rejectRemoval = work.ID{}
+	docker.BaseGeneration++
+	retry := h.plan(t, path, h.token, docker, 201)
+	if len(retry.Status.Diff) != 1 || retry.Status.Diff[0].Before == nil || retry.Status.Diff[0].Before.Text != "2" {
+		t.Fatalf("남은 활성 슬롯 수가 재시도 계획과 다릅니다: %+v", retry.Status.Diff)
+	}
+	retired := h.apply(t, retry, h.token, "", nil, 202)
 	lab.driveRemoving(t, work.ID(retired.Metadata.Uid), 0, 1, 1)
+	lab.replayRemoval(t, work.ID(retired.Metadata.Uid))
 	var generation int64
 	var closed, released, serving, kept, succeeded bool
 	require(t, h.admin.QueryRow(h.ctx, `SELECT a.generation,p.desired_replicas,

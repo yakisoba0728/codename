@@ -310,7 +310,7 @@ func enqueueRolloutStep(ctx context.Context, tx *tenantTx, state *releases.State
 	if err != nil || !pending {
 		return err
 	}
-	if _, _, reclaimed := work.ParseDockerReclaimStep(completed.Step); cmd.Discard || cmd.Reclaim || reclaimed {
+	if _, _, reclaimed := work.ParseDockerReclaimStep(completed.Step); cmd.Remove || cmd.Discard || cmd.Reclaim || reclaimed {
 		step = cmd.Token.Sequence - 1
 	}
 	return publishRolloutStep(ctx, tx, completed, step)

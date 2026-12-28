@@ -118,3 +118,27 @@ func TestScaleDownRejectsUnsafeShapes(t *testing.T) {
 		t.Fatalf("거부한 계획이 실행을 바꿈: %+v", state.Run.Plan.OperationID)
 	}
 }
+
+func TestScaleDownRetriesOnlyOutstandingDrains(t *testing.T) {
+	state, initial := servingDockerState(t, revision(1))
+	plan := scaleDownPlan(initial, 2)
+	start(t, &state, plan)
+	complete(t, &state)
+	first := step(t, &state, Drain, Succeeded)
+	last := step(t, &state, Drain, Failed)
+	if state.Run.Status != PartiallyApplied {
+		t.Fatalf("expected a partial scale-down, got %v", state.Run.Status)
+	}
+	retry := scaleDownPlan(initial, 2)
+	retry.OperationID, retry.Generation, retry.Fence = work.ID{3}, 3, 3
+	targets := retry.Deployments[0].Targets
+	targets[2].RemovalGap = 1
+	retry.Deployments[0].Targets = []Target{targets[0], targets[2]}
+	start(t, &state, retry)
+	complete(t, &state)
+	got := step(t, &state, Drain, Succeeded)
+	if got.Token.Sequence != last.Token.Sequence || got.Token.Target != last.Token.Target ||
+		got.Token.Target == first.Token.Target || state.Run.Status != Successful {
+		t.Fatalf("retried the wrong removal: %+v", got)
+	}
+}

@@ -74,12 +74,12 @@ func routesClearOfRemovedSlot(routes postgres.DiscardRouteRecord, step postgres.
 		return false
 	}
 	for _, raw := range routes.Signed {
-		if routeNames(raw, step, routes.Server, true) {
+		if routeNames(raw, step.Revision, step.Target, routes.Server, true) {
 			return false
 		}
 	}
 	for _, raw := range routes.Served {
-		if routeNames(raw, step, routes.Server, true) {
+		if routeNames(raw, step.Revision, step.Target, routes.Server, true) {
 			return false
 		}
 	}

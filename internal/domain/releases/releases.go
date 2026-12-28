@@ -27,6 +27,8 @@ type Target struct {
 	// instance is retired after every kept slot has shifted, so the route no
 	// longer names it when it stops (docker-scale-down ruling).
 	Removed bool `json:",omitzero"`
+	// RemovalGap counts already retired slots immediately before this Drain.
+	RemovalGap work.StepNumber `json:",omitzero"`
 }
 
 type Deployment struct {
@@ -311,7 +313,7 @@ func validateRemoved(plan Plan, deployment Deployment, state PlacementState) err
 	kept, removed := 0, 0
 	for _, target := range deployment.Targets {
 		if !target.Removed {
-			if removed > 0 {
+			if removed > 0 || target.RemovalGap != 0 {
 				return errcode.RUN002
 			}
 			kept++
@@ -370,6 +372,7 @@ func validateTargets(deployment Deployment, state PlacementState, resources map[
 // sameSlot compares the slot a target names, ignoring a scale-down's mark.
 func (t Target) sameSlot(other Target) bool {
 	t.Removed, other.Removed = false, false
+	t.RemovalGap, other.RemovalGap = 0, 0
 	return t == other
 }
 

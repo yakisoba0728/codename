@@ -124,7 +124,7 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 ### 실행 중인 앱의 복제 수 변경
 
-`codename app scale`은 대상 배치의 `placementRef`, 현재 앱의 `baseGeneration`, 원하는 총 복제 수 `replicas`로 변경을 계획한다. 서버 고정이나 볼륨 연결이 없는 `replicated` 서비스에 적용한다. 실행 중인 배치에는 현재와 다른 양수를 지정한다.
+`codename app scale`은 대상 배치의 `placementRef`, 현재 앱의 `baseGeneration`, 원하는 총 복제 수 `replicas`로 변경을 계획한다. 서버 고정이나 볼륨 연결이 없는 `replicated` 서비스에 적용한다. 실행 중인 배치에는 현재와 다른 양수를 지정한다. Docker 축소 작업에서 제거가 실패해 `PartiallyApplied`로 끝났다면 최신 앱 세대와 같은 목표 복제 수로 다시 계획할 수 있다. 이미 제거한 슬롯은 건너뛴다.
 
 | 런타임 | 지원 범위 | 적용 조건 |
 |---|---|---|

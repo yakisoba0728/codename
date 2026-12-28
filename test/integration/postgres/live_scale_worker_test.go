@@ -20,6 +20,7 @@ import (
 	"github.com/codename-dev/codename/internal/agent/journal"
 	"github.com/codename-dev/codename/internal/cp/bootstrap"
 	"github.com/codename-dev/codename/internal/model"
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/codename-dev/codename/internal/ports/runtime"
@@ -39,6 +40,8 @@ type scaleWorker struct {
 	ca                  *pki.Authority
 	nodes               map[string]*scaleNode
 	revision, firstHost work.ID
+	rejectRemoval       work.ID
+	lastRemoval         []byte
 	delivered           chan ports.SignedEnvelope
 	failed              chan error
 }
@@ -148,12 +151,12 @@ func (lab *scaleWorker) addHost(t *testing.T) {
 	t.Helper()
 	target := work.TargetRef{Kind: work.RuntimeDocker, TargetID: newFixtureID(t), AgentID: newFixtureID(t)}
 	_, err := lab.admin.Exec(lab.ctx, `WITH server AS (
- INSERT INTO codename.servers(org_id,id,name,roles,network_provider) VALUES ($1,$2,'scale-peer','{workload}','byo')
+ INSERT INTO codename.servers(org_id,id,name,roles,network_provider) VALUES ($1,$2,'scale-' || left($2::uuid::text,8),'{workload}','byo')
 ), target AS (
  INSERT INTO codename.targets(org_id,id,runtime,server_id) VALUES ($1,$3,'docker',$2)
 ), agent AS (
  INSERT INTO codename.agents(org_id,id,target_id,approved_roles,public_key_fingerprint,delivery_public_key,enrollment_generation,trust_generation,approved_at)
- VALUES ($1,$4,$3,'{workload}',sha256('scale-fingerprint'),sha256('scale-seal'),1,1,now())
+ VALUES ($1,$4,$3,'{workload}',sha256('scale-fingerprint'),sha256(uuid_send($4::uuid)),1,1,now())
 )
 INSERT INTO codename.placement_group_targets(org_id,group_id,target_id,runtime)
 SELECT org_id,group_id,$3,'docker' FROM codename.placements WHERE (org_id,id)=($1,$5)`, lab.orgID(), newFixtureID(t), target.TargetID, target.AgentID, lab.placement)
@@ -191,6 +194,12 @@ func (lab *scaleWorker) driveRemoving(t *testing.T, operation work.ID, replicas 
 		case <-ticker.C:
 			var phase string
 			require(t, lab.admin.QueryRow(lab.ctx, `SELECT phase::text FROM codename.operations WHERE (org_id,id)=($1,$2)`, lab.orgID(), operation).Scan(&phase))
+			if phase == "PartiallyApplied" && lab.rejectRemoval != (work.ID{}) {
+				if len(run.retired) != removed || run.retired[lab.rejectRemoval] != 1 {
+					t.Fatalf("잘못된 부분 감축: %v", run.retired)
+				}
+				return
+			}
 			if phase != "Succeeded" {
 				continue
 			}
@@ -328,12 +337,19 @@ func (lab *scaleWorker) execute(t *testing.T, node *scaleNode, wire *workcodec.S
 	}
 	var ref runtime.ResourceRef
 	var stage runtime.KubernetesRevisionStage
+	var removing bool
 	runner := executor.Executor{Journal: node.journal, Runtime: runtime.RuntimeExecutorStub{ApplyWork: func(ctx context.Context, v runtime.VerifiedEnvelope) (runtime.Receipt, error) {
 		check(v.Action())
 		if k, ok := v.Action().(runtime.KubernetesRevision); ok {
 			stage = k.Spec().Stage
 		}
 		ref = v.Action().Resource()
+		if a, ok := v.Action().(runtime.DockerAction); ok && a.Placement().Docker.Operation == runtime.DockerRetire {
+			removing = true
+			if node.target.TargetID == lab.rejectRemoval {
+				return runtime.Receipt{Outcome: runtime.OutcomeRejected, Resource: ref, Code: string(errcode.RUN002)}, nil
+			}
+		}
 		return runtime.Receipt{Outcome: runtime.OutcomeObserved, Resource: ref, ObservedAt: time.Now()}, nil
 	}}}
 	if node.target.Kind == work.RuntimeKubernetes {
@@ -355,6 +371,9 @@ func (lab *scaleWorker) execute(t *testing.T, node *scaleNode, wire *workcodec.S
 		report.ReportProof.Signature = ed25519.Sign(node.key, data)
 		frame, err := workcodec.Canonical(report)
 		require(t, err)
+		if removing {
+			lab.lastRemoval = frame
+		}
 		return lab.gateway.InsertReceipt(lab.ctx, lab.orgID(), frame)
 	}))
 	if node.target.Kind == work.RuntimeKubernetes {
@@ -384,5 +403,28 @@ VALUES ($1,$2,$3,$5::bigint+1,$4,$5,now()) ON CONFLICT (org_id,agent_id,resource
 		frame, err := agentwire.WorkloadEvidenceFrame(seen)
 		require(t, err)
 		require(t, lab.gateway.InsertReceipt(lab.ctx, lab.orgID(), frame))
+	}
+}
+
+// Replay the signed completion only after the final assignment is closed.
+func (lab *scaleWorker) replayRemoval(t *testing.T, operation work.ID) {
+	t.Helper()
+	require(t, lab.gateway.InsertReceipt(lab.ctx, lab.orgID(), lab.lastRemoval))
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var done, valid bool
+		require(t, lab.admin.QueryRow(lab.ctx, `
+SELECT count(i.processed_at) = 2, count(a.request_id) = 0 AND
+ (SELECT count(*) FROM codename.work_receipts WHERE (org_id,operation_id,step_no,phase)=($1,$3,5,'Completed')) = 1
+FROM codename.receipt_inbox i LEFT JOIN codename.audit_events a
+ ON (a.org_id,a.request_id,a.action,a.result)=(i.org_id,i.id,'agent.receipt','denied')
+WHERE i.org_id=$1 AND i.frame=$2`, lab.orgID(), lab.lastRemoval, operation).Scan(&done, &valid))
+		if done && valid {
+			return
+		}
+		if !valid || time.Now().After(deadline) {
+			t.Fatalf("감축 영수증 재전송 실패: 처리 %t, 유효 %t", done, valid)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

@@ -25,6 +25,20 @@ func prepareLiveScale(ctx context.Context, tx *tenantTx, evaluation *PlanEvaluat
 	if err != nil {
 		return unknownOperation(err)
 	}
+	if placement.Runtime == "docker" && replicas == input.Replicas && replicas > 0 {
+		slots, err := tx.queries.ReadAssignmentReservations(ctx, sqlgen.ReadAssignmentReservationsParams{
+			OrgID: tx.org(), PlacementID: placement.ID,
+		})
+		if err != nil {
+			return databaseError("could not check pending Docker removals", err)
+		}
+		// Only outstanding removals can turn a same-count request into a
+		// change. Show the actual remaining count in the reviewed diff.
+		if len(slots) > int(replicas) && len(slots) <= maxInitialDockerReplicas && validScaleSlots(slots, replicas) {
+			replicas = int32(len(slots))
+			fence.Replicas = replicas
+		}
+	}
 	if err := validateLiveScale(placement, replicas, input.Replicas); err != nil {
 		return err
 	}

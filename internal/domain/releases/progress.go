@@ -24,7 +24,7 @@ func (s *State) Next(operation work.ID) (Command, bool, error) {
 	deployment := r.Plan.Deployments[r.PlacementIndex]
 	target := deployment.Targets[r.TargetIndex]
 	prior := s.Placements[deployment.PlacementID].Targets[target.Ref.TargetID]
-	phase, sequence, err := r.nextPosition(target.Ref.Kind, target.Removed)
+	phase, sequence, err := r.nextPosition(target)
 	if err != nil {
 		return Command{}, false, err
 	}
@@ -143,7 +143,7 @@ func (s *State) Reclaiming() bool {
 	if kind == 0 {
 		return false
 	}
-	phase, sequence, err := r.nextPosition(kind, r.Plan.Deployments[r.PlacementIndex].Targets[r.TargetIndex].Removed)
+	phase, sequence, err := r.nextPosition(r.Plan.Deployments[r.PlacementIndex].Targets[r.TargetIndex])
 	if err != nil {
 		return false
 	}
@@ -151,7 +151,8 @@ func (s *State) Reclaiming() bool {
 	return ok
 }
 
-func (r *Run) nextPosition(kind work.RuntimeKind, removed bool) (Phase, work.StepNumber, error) {
+func (r *Run) nextPosition(target Target) (Phase, work.StepNumber, error) {
+	kind := target.Ref.Kind
 	if len(r.Results) == 0 {
 		return Prepare, 1, nil
 	}
@@ -160,9 +161,12 @@ func (r *Run) nextPosition(kind work.RuntimeKind, removed bool) (Phase, work.Ste
 	if last.Sequence == math.MaxUint32 {
 		return 0, 0, errcode.WORK001
 	}
-	if removed {
-		// A removed slot only drains: the kept slots already moved the route.
-		return Drain, last.Sequence + 1, nil
+	if target.Removed {
+		// Keep the slot's original step number across partial scale-downs.
+		if target.RemovalGap >= math.MaxUint32-last.Sequence {
+			return 0, 0, errcode.WORK001
+		}
+		return Drain, last.Sequence + 1 + target.RemovalGap, nil
 	}
 	if logical, _, reclaim := work.ParseDockerReclaimStep(last.Sequence - 1); reclaim && last.Phase == Prepare {
 		// The reclaims precede the Prepare they were issued for.
@@ -552,7 +556,7 @@ func (s *State) updateTarget(command Command, update func(*TargetState)) {
 	// Keep the approved topology even if the first candidate fails.
 	for _, target := range s.Run.Plan.Deployments[s.Run.PlacementIndex].Targets {
 		if _, exists := placement.Targets[target.Ref.TargetID]; !exists {
-			target.Removed = false
+			target.Removed, target.RemovalGap = false, 0
 			placement.Targets[target.Ref.TargetID] = TargetState{Target: target}
 		}
 	}
