@@ -132,7 +132,7 @@ func (r *deployTenant) deployRoutedCLI(t *testing.T, imageName, digest string) s
 	env := s.namedUID(t, projectPath+"/environments", "staging").String()
 	r.environment = projectPath + "/environments/" + env
 	scope = append(scope, "--environment", env)
-	s.applyRoutedCLI(t, nil, "placement-group", "set", "--name", "primary", "--server-name", "cli-workload", "--edge-server-name", "cli-edge")
+	s.applyRoutedCLI(t, scope, "placement-group", "apply", "--name", "primary", "--server-name", "cli-workload", "--edge-server-name", "cli-edge")
 	r.group = s.namedUID(t, r.orgPath()+"/placement-groups", "primary").String()
 	s.applyRoutedCLI(t, scope, "app", "create", "hello", "--image", imageName, "--group-name", "primary", "--port", "8080", "--health-path", "/")
 	r.application = s.namedUID(t, r.environment+"/applications", "hello").String()
@@ -144,6 +144,7 @@ func (r *deployTenant) deployRoutedCLI(t *testing.T, imageName, digest string) s
 
 func (s *fullStack) applyRoutedCLI(t *testing.T, scope []string, args ...string) server.Operation {
 	t.Helper()
+	t.Logf("Reviewing CLI %s %s", args[0], args[1])
 	var plan server.ChangePlan
 	s.reviewCLI(append(append(args, "--org", s.org, "--dry-run"), scope...), "", &plan)
 	if plan.Status == nil || plan.Status.Phase != "Ready" || plan.Metadata.Org == nil || plan.Metadata.Org.String() != s.org ||

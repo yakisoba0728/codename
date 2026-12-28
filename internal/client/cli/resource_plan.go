@@ -46,12 +46,7 @@ func (s *session) resourcePlanOptions(f *planForm, id string) string {
 		build = f.readRegistry
 		example = "--name hello --image registry.example.test/team/hello"
 	case "planPlacementGroupSet":
-		f.StringArray("server-id", nil, s.message("Docker workload server ID, repeat for multiple servers", "Docker 워크로드 서버 ID, 여러 서버는 반복 지정"))
-		f.StringArray("server-name", nil, s.message("Exact Docker workload server name, repeat for multiple servers instead of using --server-id", "Docker 워크로드 서버 이름과 정확히 일치, --server-id 대신 여러 번 지정 가능"))
-		f.StringArray("cluster-id", nil, s.message("Kubernetes cluster ID, incompatible with Docker server and edge options", "Kubernetes 클러스터 ID, Docker 서버 및 에지 옵션과 함께 사용할 수 없음"))
-		f.Var(new(edgeSelector), "edge-server-id", s.message("Docker edge server ID instead of --edge-server-name", "--edge-server-name 대신 사용할 Docker 에지 서버 ID"))
-		f.Var(new(edgeSelector), "edge-server-name", s.message("Exact edge server name for a Docker group", "Docker 그룹에 연결할 에지 서버 이름과 정확히 일치"))
-		f.String("region", "", s.message("Region name", "리전 이름"))
+		s.placementOptions(f)
 		build = f.readGroup
 		example = "--name primary --server-name node-2 --edge-server-name edge-1"
 	case "planRouteSet":
@@ -111,12 +106,32 @@ func (v *edgeSelector) Set(value string) error {
 	return nil
 }
 
+func (s *session) placementOptions(f *planForm) {
+	f.StringArray("server-id", nil, s.message("Docker workload server ID, repeat for multiple servers", "Docker 워크로드 서버 ID, 여러 서버는 반복 지정"))
+	f.StringArray("server-name", nil, s.message("Exact Docker workload server name, repeat for multiple servers instead of using --server-id", "Docker 워크로드 서버 이름과 정확히 일치, --server-id 대신 여러 번 지정 가능"))
+	f.StringArray("cluster-id", nil, s.message("Kubernetes cluster ID, incompatible with Docker server and edge options", "Kubernetes 클러스터 ID, Docker 서버 및 에지 옵션과 함께 사용할 수 없음"))
+	f.Var(new(edgeSelector), "edge-server-id", s.message("Docker edge server ID instead of --edge-server-name", "--edge-server-name 대신 사용할 Docker 에지 서버 ID"))
+	f.Var(new(edgeSelector), "edge-server-name", s.message("Exact edge server name for a Docker group", "Docker 그룹에 연결할 에지 서버 이름과 정확히 일치"))
+	f.String("region", "", s.message("Region name", "리전 이름"))
+}
+
 func (f *planForm) readGroup(input *request, name string, g int) error {
+	var spec client.PlacementGroupSpec
+	if err := f.groupSpec(input, &spec); err != nil {
+		return err
+	}
+	input.prepare = func() (any, error) {
+		return client.PlacementGroupPlan{Name: name, BaseGeneration: g, Spec: spec}, nil
+	}
+	return nil
+}
+
+func (f *planForm) groupSpec(input *request, spec *client.PlacementGroupSpec) error {
 	if !nonzeroID(input.ids[0]) {
 		return invalidOption("org-id")
 	}
 	edge := f.Changed("edge-server-id") || f.Changed("edge-server-name")
-	spec := client.PlacementGroupSpec{Runtime: "docker"}
+	spec.Runtime = "docker"
 	field, kind := "server-id", client.TargetRefKindServer
 	switch {
 	case f.Changed("cluster-id"):
@@ -150,9 +165,6 @@ func (f *planForm) readGroup(input *request, name string, g int) error {
 		if f.Changed("edge-server-id") && !nonzeroID(*spec.EdgeServerRef) {
 			return invalidOption("edge-server-id")
 		}
-	}
-	input.prepare = func() (any, error) {
-		return client.PlacementGroupPlan{Name: name, BaseGeneration: g, Spec: spec}, nil
 	}
 	return nil
 }
