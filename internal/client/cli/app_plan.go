@@ -47,7 +47,7 @@ func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) str
 		f.Int("replicas", 0, s.message("Desired replica count (1–100)", "목표 복제 수 (1~100)"))
 		example = "<app-id> --replicas 2"
 	case "planReleaseRollback":
-		f.Bool("previous", false, s.message("Use the previous healthy revision for this placement", "이 배치의 이전 정상 리비전 사용"))
+		f.Bool("previous", false, s.message("Recover the last healthy revision, preferring an older success when already active", "마지막 정상 리비전으로 복구, 이미 활성 상태면 이전 성공 리비전을 우선 사용"))
 		f.String("revision-id", "", s.message("Specific rollback revision ID", "복귀할 리비전 ID"))
 		example = "<app-id> --previous"
 	}
