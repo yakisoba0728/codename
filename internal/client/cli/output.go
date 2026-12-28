@@ -452,6 +452,9 @@ func (s *session) table(data []byte) error {
 			err = s.routeSummary(tw, object)
 		}
 		if err == nil {
+			err = s.reclaimSummary(tw, object)
+		}
+		if err == nil {
 			err = s.fields(tw, object)
 		}
 	case []any:
@@ -460,6 +463,28 @@ func (s *session) table(data []byte) error {
 		_, err = fmt.Fprintln(tw, cell(value))
 	}
 	return errors.Join(err, tw.Flush())
+}
+
+// Individual steps remain visible even when the raw status exceeds a cell.
+func (s *session) reclaimSummary(w io.Writer, object map[string]any) error {
+	if object["kind"] != "Operation" {
+		return nil
+	}
+	status, _ := object["status"].(map[string]any)
+	conditions, _ := status["conditions"].([]any)
+	for _, item := range conditions {
+		condition, _ := item.(map[string]any)
+		kind, _, _ := strings.Cut(textField(condition, "type"), ".")
+		if kind != "CandidateReclaimed" {
+			continue
+		}
+		for line := range strings.SplitSeq(textField(condition, "message"), "\n") {
+			if _, err := fmt.Fprintln(w, s.t("ui.reclaim")+"\t"+cell(line)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *session) fields(w io.Writer, fields map[string]any) error {

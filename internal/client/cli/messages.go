@@ -194,6 +194,7 @@ var messages = map[string]translation{
 	"ui.message-language-en-ko":                              {"Message language: en, ko", "메시지 언어: en, ko"},
 	"ui.name-tid-tstatus":                                    {"NAME\tID\tSTATUS", "이름\tID\t상태"},
 	"ui.operation":                                           {"Operation", "작업"},
+	"ui.reclaim":                                             {"Retained candidate reclaim", "잔여 후보 회수"},
 	"ui.organization-id":                                     {"Organization ID", "조직 ID"},
 	"ui.output-format-table-json-yaml-ndjson":                {"Output format: table, json, yaml, ndjson", "출력 형식: table, json, yaml, ndjson"},
 	"ui.project-id":                                          {"Project ID", "프로젝트 ID"},

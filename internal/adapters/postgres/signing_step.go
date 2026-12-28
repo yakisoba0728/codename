@@ -279,7 +279,7 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_genera
   AND intent.resource_fence = fence.fence_token AND fence.resource_generation = intent.resource_generation
   AND fence.work_digest = step.work_digest AND intent.lease_fence = step.lease_fence
   AND intent.trust_generation = o.trust_generation
-  AND (intent.policy_generation = o.policy_generation OR ((stage.phase = 3 OR stage.reclaim) AND intent.policy_generation > o.policy_generation))
+  AND (intent.policy_generation = o.policy_generation OR ((stage.phase = 3 OR stage.reclaim) AND intent.policy_generation = org.policy_generation))
   AND intent.role = CASE WHEN stage.phase = 2 THEN 'edge'::agent_role ELSE 'workload'::agent_role END AND intent.sequence_no = intent.attempt
   AND intent.authorized_action = CASE WHEN stage.pull_delivery OR $7::boolean THEN 'DeliverSecret'
       ELSE CASE stage.phase WHEN 0 THEN CASE WHEN stage.reclaim THEN 'RetireRevision' ELSE 'EnsureRevision' END

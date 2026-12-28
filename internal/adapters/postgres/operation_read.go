@@ -21,7 +21,7 @@ func (s *IdentityStore) ReadOperation(ctx context.Context, principal ports.Princ
 	}
 	var result ports.Operation
 	var detail OperationDetail
-	err := s.inTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(rows *identityRows) error {
+	err := s.inTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(rows *identityRows) error {
 		q := rows.q
 		operationID := postgresID(operation)
 		org, err := rows.bindOperationOrganization(ctx, principal, grant, operationID)
@@ -47,7 +47,13 @@ func (s *IdentityStore) ReadOperation(ctx context.Context, principal ports.Princ
 		}
 		detail = OperationDetail{Subject: presentedSupplySubject(model.Action(row.Action), row.SubjectID.Bytes, scope.OrganizationID), Application: row.ApplicationID.Bytes, SubjectKind: row.SubjectKind, CreatedAt: row.CreatedAt.Time,
 			UpdatedAt: clock.Latest(row.CreatedAt.Time, row.FinishedAt.Time), Release: row.ReleaseID.Bytes, FailureClass: row.FailureClass.String, FailureCode: errcode.Code(row.FailureCode)}
-		return nil
+		if row.ApplicationID.Valid {
+			detail.Reclaims, err = rows.operationReclaims(ctx, org.Bytes, row, result.Status.Phase)
+			for _, step := range detail.Reclaims {
+				detail.UpdatedAt = clock.Latest(detail.UpdatedAt, step.At)
+			}
+		}
+		return err
 	})
 	return result, detail, err
 }
@@ -92,6 +98,7 @@ type OperationDetail struct {
 	SubjectKind, FailureClass     string
 	FailureCode                   errcode.Code
 	CreatedAt, UpdatedAt          time.Time
+	Reclaims                      []ports.ReclaimStep
 }
 
 func unknownOperation(err error) error {

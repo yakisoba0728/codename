@@ -129,6 +129,47 @@ func TestStartDoesNotUseUnapprovedPlan(t *testing.T) {
 	}
 }
 
+func TestVerifiedFailureCodeDoesNotClearOrReissueAReclaim(t *testing.T) {
+	app := application(t)
+	for _, kind := range []work.RuntimeKind{work.RuntimeDocker, work.RuntimeKubernetes} {
+		plan := approvedPlan()
+		deploy := plan.Deployments[0]
+		if kind == work.RuntimeKubernetes {
+			deploy.Targets[0].Ref.Kind, deploy.Targets[0].HostID = kind, work.ID{}
+		}
+		target := deploy.Targets[0]
+		old := releases.Instance(releases.Revision{ID: work.ID{16}, Digest: work.Digest{17}}, 0)
+		old.Operation, old.Candidate = work.ID{18}, true
+		store := &memoryStore{}
+		store.state.Placements = map[work.ID]releases.PlacementState{deploy.PlacementID: {
+			Targets: map[work.ID]releases.TargetState{target.Ref.TargetID: {Target: target, Retained: []releases.RetainedInstance{old}}},
+		}}
+		w := Worker{Store: store, Approval: approval{plan: plan}}
+		if err := w.Start(t.Context(), app, model.OperationID(plan.OperationID)); err != nil {
+			t.Fatal(err)
+		}
+		cmd, ok, err := store.state.Next(plan.OperationID)
+		if err != nil || !ok || !cmd.Reclaim {
+			t.Fatalf("expected a reclaim: %+v, %v", cmd, err)
+		}
+		scope := app.Scope.Ref()
+		receipt := runtime.StoredReceipt{
+			Key: work.WorkKey{InstallationID: scope.InstallationID, OrganizationID: scope.OrganizationID,
+				OperationID: plan.OperationID, Step: cmd.Token.Sequence, TargetID: target.Ref.TargetID},
+			Target: target.Ref, WorkDigest: work.Digest{19},
+			Receipt: runtime.Receipt{Outcome: runtime.OutcomeObserved, Code: string(errcode.RUN002),
+				Resource: cmd.Token.Resource, ObservedAt: time.Now()},
+		}
+		if err := w.RecordVerified(t.Context(), app, cmd.Token, receipt, false); err != nil {
+			t.Fatal(err)
+		}
+		next, ok, err := store.state.Next(plan.OperationID)
+		if err != nil || !ok || next.Reclaim || next.Token.Phase != releases.Prepare || !store.state.ProtectsDigest(old.Digest) {
+			t.Fatalf("completed failure cleared or repeated the reclaim: %+v, %v", next, err)
+		}
+	}
+}
+
 type reservations struct {
 	snapshot placement.Snapshot
 	saved    []placement.Plan

@@ -35,7 +35,7 @@ func TestRolloutHistory(t *testing.T) {
 	requireOK(t, signer.InSigningStep(ctx, scopeA.Ref().InstallationID, rejected.Key, func(tx *SigningStepTx) error {
 		prior, err := tx.RejectedAttempt(ctx, uint32(rejected.Attempt))
 		requireOK(t, err)
-		if prior.KeyID != "fixture-signing" || prior.LeaseFence != uint64(rejected.Token) || prior.ResourceFence != 1 ||
+		if prior.KeyID != "fixture-signing" || prior.LeaseFence != uint64(rejected.Token) || prior.ResourceFence != 1 || prior.Policy != 1 ||
 			string(prior.Input) != "{}" || !bytes.Equal(prior.Signature, bytes.Repeat([]byte{0xde}, 64)) ||
 			string(prior.ReportBytes) != "Rejected" || len(prior.ReportSig) != 64 {
 			t.Fatal("rejected attempt lost signed work or receipt evidence")
@@ -80,6 +80,46 @@ func TestRolloutHistory(t *testing.T) {
 		expected := releases.RouteEvent{Operation: work.ID(route.Key.OperationID), Revision: revision, Target: target.Ref.TargetID}
 		if len(routes) != 1 || routes[0] != expected {
 			t.Fatalf("completed routes = %+v", routes)
+		}
+		return nil
+	}))
+	checkLegacyBackfill(t, ctx, worker, work.ID(start.Key.OperationID))
+	// Two completed starts now name the same instance. Neither operation
+	// can be attributed to the legacy entry, which must remain protected.
+	issue(223, "workload", "EnsureRevision", "Completed")
+	checkLegacyBackfill(t, ctx, worker, work.ID{})
+	unknown := issue(224, "workload", "RetireRevision", "ResultUnknown")
+	requireOK(t, signer.InSigningStep(ctx, scopeA.Ref().InstallationID, unknown.Key, func(tx *SigningStepTx) error {
+		_, err := tx.RejectedAttempt(ctx, uint32(unknown.Attempt))
+		wantError(t, err, ErrNotFound)
+		return nil
+	}))
+}
+
+func checkLegacyBackfill(t *testing.T, ctx context.Context, worker *Store, creator work.ID) {
+	t.Helper()
+	revision := releases.Revision{ID: work.ID{7}, Digest: work.Digest{8}}
+	target := releases.Target{
+		Ref:        work.TargetRef{Kind: work.RuntimeDocker, TargetID: workID("00000000-0000-4000-8000-0000000000a5")},
+		ResourceID: workID("00000000-0000-4000-8000-0000000000a8"),
+	}
+	requireOK(t, worker.InTenantTx(ctx, scopeA, ports.ReadOnly, func(ctx context.Context, tx ports.TenantTx) error {
+		old := releases.TargetState{Target: target, Retained: []releases.RetainedInstance{{Revision: revision}}}
+		changed, err := tx.(*tenantTx).backfillTarget(ctx, &old, func(input []byte, retire bool) (work.ID, uint64, bool) {
+			return revision.ID, 4, !retire && string(input) == "{}"
+		}, func([]byte) ([]releases.RouteEvent, bool) { return nil, false })
+		requireOK(t, err)
+		kept := old.Retained[0]
+		unique := creator != (work.ID{})
+		if changed != unique || kept.Candidate != unique || kept.Operation != creator || (kept.RestartOrdinal != nil) != unique ||
+			unique && *kept.RestartOrdinal != 4 {
+			t.Fatalf("legacy instance with creator %s: %+v", creator, kept)
+		}
+		state := releases.State{Placements: map[work.ID]releases.PlacementState{
+			{9}: {Targets: map[work.ID]releases.TargetState{target.Ref.TargetID: old}},
+		}}
+		if !state.ProtectsDigest(revision.Digest) {
+			t.Fatal("backfill lost the retained revision's GC protection")
 		}
 		return nil
 	}))

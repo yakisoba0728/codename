@@ -104,7 +104,7 @@ func (s *State) nextReclaim(phase Phase, sequence work.StepNumber) (RetainedInst
 // reclaimable reports a failed candidate of an earlier run that neither serves
 // nor is the instance this run created.
 func (r RetainedInstance) reclaimable(kind work.RuntimeKind, target TargetState, operation work.ID) bool {
-	if !r.Candidate || r.Operation == operation || !r.valid() {
+	if !r.Candidate || r.Operation == (work.ID{}) || r.Operation == operation || !r.valid() {
 		return false
 	}
 	if kind == work.RuntimeKubernetes {

@@ -17,6 +17,7 @@ type OperationView struct {
 	SubjectKind, FailureClass     string
 	FailureCode                   errcode.Code
 	CreatedAt, UpdatedAt          time.Time
+	Reclaims                      []ports.ReclaimStep
 }
 
 func ReleaseOperation(row ports.ReleaseOperation, requestID model.RequestID) (server.Operation, error) {
@@ -99,6 +100,7 @@ func Operation(view OperationView, requestID model.RequestID) (server.Operation,
 			RequestId: server.UID(requestID), OperationRef: &operationID,
 		}
 	}
+	status.Conditions = appendReclaimConditions(status.Conditions, view.Reclaims)
 	plan := optionalUID(work.ID(op.PlanID))
 	if op.Action == "releaseAgentQuarantine" || op.Action == "approveEnrollment" {
 		plan = nil

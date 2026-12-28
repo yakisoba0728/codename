@@ -330,7 +330,9 @@ func bindDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey, source *D
 		postgresID(key.OrganizationID)).Scan(&policy); err != nil {
 		return databaseError("could not read the session policy generation", err)
 	}
-	source.Policy = max(source.Policy, unsignedCounter(policy))
+	// An environment can be ahead of the organization. The agent's session
+	// still carries the organization generation, not the plan's maximum.
+	source.Policy = unsignedCounter(policy)
 	return nil
 }
 

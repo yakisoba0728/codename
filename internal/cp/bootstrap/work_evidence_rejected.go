@@ -35,6 +35,9 @@ func (e *workEvidence) rejectedAttempt(ctx context.Context) (signer.Attempts, er
 		return signer.Attempts{}, trust.ErrDenied
 	}
 	row := e.evidence
+	// A compensation can be reissued under a new session policy. Verify
+	// the previous signature against the generation it actually carried.
+	row.Policy = prior.Policy
 	row.Lease.Attempt, row.Lease.Token = attempt, work.ResourceFence(prior.LeaseFence)
 	row.Issued, row.Expires, row.Nonce = prior.Issued, prior.Expires, prior.Nonce
 	row.Signature, row.SigningKeyID = prior.Signature, prior.KeyID

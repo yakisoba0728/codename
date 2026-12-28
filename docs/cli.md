@@ -122,6 +122,29 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 - `PartiallyApplied`·`Held`는 `E-WORK-002`, `Cancelled`는 `E-WORK-003`으로 종료한다(종료 8).
 - 다른 사람의 승인이 필요한 계획은 `status.phase`가 `AwaitingApproval`이고 `requiredApprovals`에 `person`이 있다. 사람이 만든 보류 해소의 `skip`·`rollback`도 여기에 해당한다. 이 계획에는 MFA를 묻지 않고 적용 요청도 보내지 않는다. 계획을 만드는 명령은 계획을 출력하고 `plan apply`는 `E-APPROVAL-001`을 출력한다. 두 경우 모두 종료 7이며, stderr에 계획 ID·필요한 승인 인원·재개 명령을 남긴다. 승인 뒤에는 같은 계획을 `codename plan apply <계획 ID> --if-match '"<digest>"'`로 적용한다.
 
+### 잔여 후보 회수 이력
+
+배포 중 실패한 후보가 남으면 다음 롤아웃이 같은 대상에 새 후보를 준비하기 전에 회수를 시도한다. **회수를 시도한 작업**의 ID로 조회한다.
+
+```sh
+codename operation show --operation-id "$OPERATION_ID" --lang ko
+codename operation show --operation-id "$OPERATION_ID" -o json
+```
+
+표의 `잔여 후보 회수` 행에서 `step`은 회수 단계 번호, `attempt`는 해당 단계의 시도 번호다. `revision`과 `ordinal`은 후보 리비전과 재시작 순번, `operation`은 **후보를 만든 이전 작업**이다. Docker의 순번은 0부터 시작한다. Kubernetes는 리비전으로 식별하므로 순번 자리에 `n/a`를 표시한다. 이전 기록으로 생성 작업을 특정할 수 없으면 `unknown`으로 표시한다.
+
+| `result` | 의미 |
+| --- | --- |
+| `Pending` · `Reissuing` | 결과를 기다리거나 첫 거절 뒤 같은 단계를 한 번 더 발급하는 중이다. |
+| `Succeeded` | 후보를 회수했다. 이후 새 배포가 실패해도 이 결과는 유지된다. |
+| `Failed` · `Rejected` | 실패 코드로 완료됐거나 두 번째 시도도 거절됐다. 후보를 남기고 이 작업에서는 더 발급하지 않는다. |
+| `Skipped` | 서명 근거를 확인할 수 없어 회수 명령을 보내지 않았다. |
+| `Unknown` | 결과를 확정할 수 없다. 결과 불명만으로 자동 재발행하지 않는다. |
+
+작업 상세의 JSON·YAML과 MCP `operation_show`는 `status.conditions`의 `CandidateReclaimed` 조건에 이력을 담는다. 자동화에서는 `reason`을 확인한다. 단일 결과는 `ReclaimSucceeded`처럼 `Reclaim` 뒤에 결과가 붙는다. 조건 수가 64개를 넘을 때는 여러 단계를 한 메시지에 묶고, 서로 다른 결과가 섞이면 `ReclaimMixed`로 표시한다. 메시지당 1,024자 한도까지 채워도 남은 단계가 있으면 마지막 조건은 `ReclaimHistoryTruncated`이고 `+N more`로 생략 건수를 알린다. `operation wait -o ndjson`은 진행 기록만 출력한다. 앱 상세의 `RetainedInstances`는 현재 남은 후보만 보여 주며 모두 회수되면 사라진다.
+
+**검증 범위** · [PostgreSQL 통합 시험](../test/integration/postgres/reclaim_recovery_test.go)에서 Docker와 Kubernetes 모두 서명된 첫 거절 뒤 한 번만 재발행하고 두 번째 거절로 정리가 끝났다. 완료·결과 불명 뒤에는 재발행되지 않았고, 지난 영수증을 다시 받아도 이전 작업 이력이 유지됐다. REST 상세와 CLI 표·JSON, MCP 조회에서 회수 결과를 대조했다. 실제 API·워커·서명기·노드 저널을 사용하고 런타임의 실행 결과는 시험에서 지정했다. 실제 컨테이너와 클러스터에서의 장애 재현, 잘린 이력의 전건 조회는 이 시험 범위에 포함되지 않는다.
+
 ### 실행 중인 앱의 복제 수 변경
 
 `codename app scale`은 대상 배치의 `placementRef`, 현재 앱의 `baseGeneration`, 원하는 총 복제 수 `replicas`로 변경을 계획한다. 서버 고정이나 볼륨 연결이 없는 `replicated` 서비스에 적용한다. 실행 중인 배치에는 현재와 다른 양수를 지정한다. Docker 축소 작업에서 제거가 실패해 `PartiallyApplied`로 끝났다면 최신 앱 세대와 같은 목표 복제 수로 다시 계획할 수 있다. 이미 제거한 슬롯은 건너뛴다.
