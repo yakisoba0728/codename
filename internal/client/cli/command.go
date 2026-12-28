@@ -113,6 +113,7 @@ type request struct {
 	join         *tailnetClaim
 	enrollment   *enrollmentReview
 	retirement   *retirementReview
+	nodeConfig   *nodeInstallConfig
 	auditAction  string
 	appPlan      *appPlanInput
 	appName      string

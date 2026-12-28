@@ -5,7 +5,6 @@ package e2e
 import (
 	"bytes"
 	"crypto/ed25519"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"os"
@@ -115,13 +114,23 @@ func (s *fullStack) addCLINode(t *testing.T, name string) *stackNode {
 	return n
 }
 
-func (n *stackNode) issueTokenCLI(t *testing.T) server.TokenIssued {
+func (n *stackNode) issueTokenCLI(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "token")
+	source := t.TempDir()
+	path, config := filepath.Join(source, "token"), filepath.Join(source, "node.json")
+	ca, key := filepath.Join(source, "node-ca.pem"), filepath.Join(source, "work.pub")
+	require(t, os.WriteFile(ca, pemBlock("CERTIFICATE", n.s.nodeCA), 0o600))
+	require(t, os.WriteFile(key, n.s.workKey, 0o600))
+	socket, _ := n.workloadConfig(t)["dockerSocket"].(string)
+	if socket == "" {
+		t.Fatal("missing workload socket")
+	}
 	var issued server.TokenIssued
 	n.s.reviewCLI([]string{"token", "create", "--org-id", n.org, "--kind", "enrollment",
-		"--target-kind", "Server", "--target-id", n.server.String(), "--roles", "workload", "--ttl", "10m",
-		"--credential-file", path, "--non-interactive", "--totp-stdin"}, n.s.owner.totp.code(t)+"\n", &issued)
+		"--target-id", n.server.String(), "--ttl", "10m", "--credential-file", path, "--node-config-file", config,
+		"--installation-id", n.s.installation.String(), "--trust-generation", "1", "--node-ca-file", ca,
+		"--signing-key-id", stackSigningKey, "--signing-public-key-file", key, "--node-docker-socket", socket,
+		"--gateway", "https://" + n.s.gateway(), "--non-interactive", "--totp-stdin"}, n.s.owner.totp.code(t)+"\n", &issued)
 	if issued.Token != "" || issued.Metadata.Kind != "enrollment" || !issued.Metadata.ExpiresAt.After(time.Now()) ||
 		issued.CaFingerprint == nil || *issued.CaFingerprint != "sha256:"+n.s.nodeCAFingerprint().String() || issued.EnrollmentURL == nil {
 		t.Fatal("the CLI did not return safe, usable enrollment metadata")
@@ -140,7 +149,7 @@ func (n *stackNode) issueTokenCLI(t *testing.T) server.TokenIssued {
 	n.agent, n.token = work.ID(issued.Metadata.Uid), data[:len(data)-1]
 	n.s.canary("enrollment token", n.token)
 	t.Cleanup(func() { clear(data) })
-	return issued
+	return config
 }
 
 func (n *stackNode) nodeCommand(t *testing.T, config string, status bool, input []byte) *agentProcess {
@@ -161,18 +170,7 @@ func (n *stackNode) expectNodePhase(t *testing.T, phase string) {
 
 func (n *stackNode) installCLI(t *testing.T) {
 	t.Helper()
-	issued := n.issueTokenCLI(t)
-	source := t.TempDir()
-	ca, config := filepath.Join(source, "node-ca.pem"), filepath.Join(source, "node.json")
-	require(t, os.WriteFile(ca, pemBlock("CERTIFICATE", n.s.nodeCA), 0o600))
-	data, err := json.Marshal(map[string]any{
-		"InstallationID": n.s.installation.String(), "OrganizationID": n.org, "TargetID": n.target.String(),
-		"SigningKeyID": stackSigningKey, "SigningPublicKey": hex.EncodeToString(n.s.workKey), "TrustGeneration": 1,
-		"CA": ca, "CAFingerprint": *issued.CaFingerprint, "EnrollmentAddress": *issued.EnrollmentURL,
-		"Gateway": "https://" + n.s.gateway(), "DockerSocket": n.workloadConfig(t)["dockerSocket"],
-	})
-	require(t, err)
-	require(t, os.WriteFile(config, data, 0o600))
+	config := n.issueTokenCLI(t)
 	first := n.nodeCommand(t, config, false, append(bytes.Clone(n.token), '\n'))
 	first.waitFor(t, "is waiting for approval")
 	for _, file := range []string{"cmdline", "environ"} {

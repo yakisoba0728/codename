@@ -109,6 +109,7 @@ func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
 	case "planSecretSet":
 		s.addSecretFlags(cmd)
 	case "createToken":
+		s.addNodeConfigFlags(cmd)
 		flags.String("credential-ref", "", s.message("Keyring credential name", "키링 자격 이름"))
 		flags.String("kind", "", s.t("ui.token-kind"))
 		flags.String("target-kind", "", s.t("ui.enrollment-target-kind"))
@@ -435,6 +436,9 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 	if op.ID == "createToken" {
 		body, err := tokenInput(cmd)
 		input.body = body
+		if err == nil && nodeConfigSelected(cmd) {
+			input.nodeConfig, err = readNodeConfig(cmd, input.ids[0], body)
+		}
 		return err
 	}
 	if op.ID == "releaseAgentQuarantine" && cmd.Flags().Changed("incident-id") {

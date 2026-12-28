@@ -134,20 +134,18 @@ func (s *session) actionTOTP(ctx context.Context, cmd *cobra.Command) (string, e
 
 func (s *session) invokeWithProof(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface, link Connection, input request, guard protector) error {
 	// Refuse an occupied destination before requesting a fresh MFA proof.
-	var output *secretOutput
+	var output tokenOutput
 	if op.ID == "createToken" && !cmd.Flags().Changed("credential-ref") {
-		var err error
-		output, err = newSecretOutput(cmd, "credential-file")
-		if err != nil {
+		defer output.close()
+		if err := output.prepare(ctx, cmd, api, input.nodeConfig, s.language, guard); err != nil {
 			return err
 		}
-		defer output.close()
 	}
 	if err := s.fillMutationProof(ctx, cmd, api, op, &input, guard); err != nil {
 		return err
 	}
 	defer clear(input.params)
-	if output != nil {
+	if output.credential != nil {
 		return s.createToken(ctx, output, op, api, input, guard)
 	}
 	return s.invoke(ctx, cmd, op, api, link, input, guard)

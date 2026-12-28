@@ -46,35 +46,49 @@ codename server list --org-id "$CODENAME_ORG" -o json
 codename target list --org-id "$CODENAME_ORG" -o json
 ```
 
-- `SERVER_ID`에는 두 번째 서버(예를 들어 `node-2`)의 `metadata.uid`를 지정한다. 토큰 발급과 승인에 쓴다.
-- `TARGET_ID`와 설치 JSON의 `TargetID`에는 `spec.serverRef`가 그 서버 UUID인 Docker 배치 대상의 `metadata.uid`를 쓴다.
-  일치하는 항목을 찾지 못하거나 대상이 모호하면 중단하고 서버 생성 계획의 적용 결과를 확인한다.
+`SERVER_ID`에는 두 번째 서버(예를 들어 `node-2`)의 `metadata.uid`를 지정한다. 토큰 발급과 승인에 쓴다.
+`--node-config-file`을 지정하면 CLI가 같은 조직의 Docker 배치 대상을 모든 페이지에서 찾아
+`spec.serverRef`가 이 서버 UUID인 대상의 `metadata.uid`를 `TargetID`에 기록한다.
+일치하는 대상이 없거나 여러 개라면 발급 전에 중단한다. 서버 생성 계획의 적용 결과를 확인한다.
+
+설치 시 기록한 UUID를 `INSTALLATION_ID`에, 설치 관리자가 확인한 현재 신뢰 세대를
+`TRUST_GENERATION`에 지정한다. 아래는 기본 설치 호스트에서 최초 작업 서명 키 `work-initial`의
+32바이트 Ed25519 **공개 키**만 복사하는 예다. 원격 관리 호스트라면 검증한 `work.pub`를
+`$work/work.pub`에 미리 두고 첫 줄을 건너뛴다. 키를 교체했다면 현재 공개 키와
+`--signing-key-id`를 사용한다. CA 개인키와 서명 seed는 읽거나 전달하지 않는다.
 
 ```sh
+sudo cat /etc/codename/work.pub > "$work/work.pub" || exit 1
 codename token create --org-id "$CODENAME_ORG" --kind enrollment \
-  --target-kind Server --target-id "$SERVER_ID" --roles workload --ttl 10m \
-  --credential-file "$work/token" -o json > "$work/issued.json" || exit 1
+  --target-id "$SERVER_ID" --ttl 10m --credential-file "$work/token" \
+  --node-config-file "$work/node.json" --installation-id "$INSTALLATION_ID" \
+  --trust-generation "$TRUST_GENERATION" --signing-public-key-file "$work/work.pub" \
+  -o json > "$work/issued.json" || exit 1
 ENROLLMENT_ID=$(jq -er '.metadata.uid' "$work/issued.json") || exit 1
+TARGET_ID=$(jq -er '.TargetID' "$work/node.json") || exit 1
 jq '{metadata, enrollmentURL, caFingerprint}' "$work/issued.json"
+jq '{InstallationID, OrganizationID, TargetID, Gateway, TrustGeneration}' "$work/node.json"
 ```
 
 토큰 발급에는 동작별 MFA가 필요하다. CLI가 요청할 때 새 인증 번호를 입력한다. 비대화식으로는
 `--non-interactive --totp-stdin`을 추가하고 별도의 비공개 파일 또는 파이프에서 번호를 한 줄로 공급한다.
-`metadata.uid`가 등록 ID다. `enrollmentURL`, `caFingerprint`와 만료 시각도 확인한다.
-토큰은 새 `0600` 파일에 한 번만 기록된다. 보호된 경로로 해당 노드의 실행 계정에만 전달하고,
-접수 후 양쪽의 임시 파일을 폐기한다. 발급 응답을 잃으면 기존 등록 상태를 먼저 확인한다.
+`metadata.uid`가 등록 ID다. `TargetID`, 등록 주소, CA 지문과 만료 시각을 대조한다.
+등록 주소와 같은 호스트의 7443 포트를 운영 게이트웨이로 사용한다. 다른 주소라면 발급 전에
+`--gateway https://gateway.example.test:7443`으로 지정한다. `--node-ca-file`과 `--node-docker-socket`은
+대상 노드의 절대 경로다. 기본값은 아래 예와 같다.
 
-설치 UUID, 현재 신뢰 세대와 운영 게이트웨이 주소는 신뢰하는 설치 관리자에게 확인한다.
-기본 설치의 노드 CA는 `/etc/codename/ca.pem`이다. 관리용 `management-ca.pem`과 구분한다.
-최초 작업 서명 키 ID는 `work-initial`이고 `/etc/codename/work.pub`는 32바이트 Ed25519 공개 키다.
-설치 호스트에서 `sudo od -An -v -tx1 /etc/codename/work.pub | tr -d ' \n'`으로 16진수 값을 얻을 수 있다.
-키를 교체했다면 현재 세대의 공개 자료를 쓴다. CA 개인키와 서명 seed는 노드로 보내지 않는다.
+토큰과 설정은 서로 다른 새 `0600` 파일에 기록된다. `issued.json`과 `node.json`에는 토큰이 없다.
+기존 파일을 덮어쓰지 않는다. 발급 결과를 잃거나 저장에 실패하면 새 토큰을 요청하기 전에
+기존 등록 상태를 확인한다. 보호된 경로로 토큰을 해당 노드의 실행 계정에만
+`/run/codename/enrollment-token`으로 전달한다. 접수 후 양쪽의 임시 토큰 파일을 폐기한다.
 
 ## 2. 노드에서 준비하고 등록
 
-예를 들어 `/etc/codename/node.json`을 아래 형식으로 준비한다. 예시 주소·UUID·키·지문을
-실제 값으로 바꾼다. CA 지문은 DER 인증서의 SHA-256이며 `sha256:` 접두사를 생략해도 된다.
-공개 키는 32바이트를 소문자 16진수로 쓴다. 역할과 Docker 소켓의 기본값은 아래와 같다.
+생성된 `$work/node.json`을 노드의 `/etc/codename/node.json`에, 설치 호스트의 공개 노드 CA
+`/etc/codename/ca.pem`을 `/etc/codename/node-ca.pem`에 둔다. 두 파일은 실행 계정이 읽을 수 있어야 한다.
+관리용 `management-ca.pem`은 별도다. 아래는 생성되는 설정의 형식을 보여주는 예다.
+직접 준비해야 한다면 주소·UUID·키·지문을 실제 값으로 바꾼다. CA 지문은 DER 인증서의 SHA-256이며
+`sha256:` 접두사를 생략해도 된다. 공개 키는 32바이트를 소문자 16진수로 쓴다.
 
 ```json
 {

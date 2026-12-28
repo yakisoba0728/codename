@@ -62,6 +62,7 @@ codename org list -o json
 - Check that `auth status` reports `mfaVerified=true` and `status` reports `accessProfile=local` and
   `publicExposure=false`. Select the intended organization's `metadata.uid` from the list, set
   `export CODENAME_ORG='<organization UUID>'` and continue to [enrolling a second server and checking resources](node-install.md).
+  Use `codename token create --node-config-file` to prepare separate files for the enrollment token and installation settings.
   For an existing node with an expired certificate, [return with the same identity](node-install.md#returning-after-certificate-expiry).
   For permanent retirement, [revoke the agent and decommission the server](node-install.md#revoking-an-agent-and-decommissioning-a-server).
 - For automation prepare two separate `0600` files owned by the CLI user. Put one password line in the first

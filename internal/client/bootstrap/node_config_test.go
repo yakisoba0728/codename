@@ -1,0 +1,185 @@
+//go:build unix
+
+package bootstrap
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const (
+	nodeInstallation = "00000000-0000-4000-8000-000000000046"
+	nodePlacement    = `{"metadata":{"uid":"` + placementID + `","org":"` + org + `"},"spec":{"serverRef":"` + nodeID + `","runtime":"docker"},"status":{"phase":"Unknown"}}`
+)
+
+func nodeConfigArgs(t *testing.T, dir string) []string {
+	t.Helper()
+	key := putFile(t, dir, "work.pub", strings.Repeat("P", 32), 0o600)
+	return []string{"token", "create", "--org-id", org, "--kind", "enrollment", "--target-id", nodeID,
+		"--ttl", "10m", "--credential-file", filepath.Join(dir, "token"), "--node-config-file", filepath.Join(dir, "node.json"),
+		"--installation-id", nodeInstallation, "--trust-generation", "7", "--signing-public-key-file", key,
+		"--non-interactive", "--totp-stdin"}
+}
+
+func (a *enrollmentAPI) nodeConfigLogin(targets string, modify func(string) string) *firstLogin {
+	a.t.Helper()
+	return fleetLogin(a.t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == nodePath+"/targets" {
+			if r.URL.Query().Get("runtime") != "docker" {
+				a.t.Error("missing Docker filter")
+			}
+			switch r.URL.Query().Get("pageToken") {
+			case "":
+				_, _ = io.WriteString(w, `{"items":[],"nextPageToken":"cursor_2"}`)
+			case "cursor_2":
+				_, _ = fmt.Fprintf(w, `{"items":[%s]}`, targets)
+			default:
+				a.t.Error("unexpected target cursor")
+			}
+			return
+		}
+		if modify != nil && r.URL.Path == nodePath+"/tokens" {
+			reply := httptest.NewRecorder()
+			a.ServeHTTP(reply, r)
+			w.WriteHeader(reply.Code)
+			_, _ = io.WriteString(w, modify(reply.Body.String()))
+			return
+		}
+		a.ServeHTTP(w, r)
+	})
+}
+
+func TestNodeConfigFromEnrollment(t *testing.T) {
+	a := newEnrollmentAPI(t)
+	f := a.nodeConfigLogin(nodePlacement, nil)
+	dir := configDirectory(t)
+	args := nodeConfigArgs(t, dir)
+	issued := f.run(0, nodeOTP+"\n", args...)
+	if !strings.Contains(issued, enrollmentID) {
+		t.Fatal("missing grant reference")
+	}
+	f.run(2, "", args...)
+	a.counts(1, 1, 0)
+	for _, name := range []string{"node.json", "token"} {
+		info, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil || info.Mode() != 0o600 {
+			t.Fatal("expected new private enrollment outputs")
+		}
+	}
+	token, err := os.ReadFile(filepath.Join(dir, "token"))
+	defer clear(token)
+	if err != nil || string(token) != nodeToken+"\n" {
+		t.Fatal("missing one-time credential")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "node.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.assertSafe(string(data))
+	var got map[string]any
+	want := map[string]any{
+		"InstallationID": nodeInstallation, "OrganizationID": org, "TargetID": placementID, "Role": "workload",
+		"TrustGeneration": float64(7), "SigningKeyID": "work-initial", "SigningPublicKey": strings.Repeat("50", 32),
+		"CA": "/etc/codename/node-ca.pem", "CAFingerprint": "sha256:" + strings.Repeat("e", 64),
+		"Gateway": "https://gateway.example.test:7443", "EnrollmentAddress": "https://gateway.example.test:7444",
+		"DockerSocket": "/var/run/docker.sock",
+	}
+	if json.Unmarshal(data, &got) != nil || !reflect.DeepEqual(got, want) {
+		t.Fatal("generated node configuration does not match the installer schema or verified placement")
+	}
+}
+
+func checkNoNodeOutputs(t *testing.T, dir string) {
+	t.Helper()
+	for _, name := range []string{"node.json", "token"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatal("failed issuance left partial enrollment outputs")
+		}
+	}
+}
+
+func TestNodeConfigRejectsPlacementBeforeMFA(t *testing.T) {
+	for name, targets := range map[string]string{
+		"missing":          "",
+		"multiple":         nodePlacement + "," + strings.Replace(nodePlacement, placementID, returnAgent, 1),
+		"foreign":          strings.Replace(nodePlacement, org, returnAgent, 1),
+		"retired":          strings.Replace(nodePlacement, "Unknown", "Decommissioned", 1),
+		"server-as-target": strings.Replace(nodePlacement, placementID, nodeID, 1),
+		"other-server":     strings.Replace(nodePlacement, nodeID, returnAgent, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newEnrollmentAPI(t)
+			dir := configDirectory(t)
+			a.nodeConfigLogin(targets, nil).run(5, "", nodeConfigArgs(t, dir)...)
+			a.counts(0, 0, 0)
+			checkNoNodeOutputs(t, dir)
+		})
+	}
+}
+
+func TestNodeConfigRejectsInvalidInputsBeforeMFA(t *testing.T) {
+	a := newEnrollmentAPI(t)
+	f := a.login()
+	dir := configDirectory(t)
+	args := nodeConfigArgs(t, dir)
+	seed := putFile(t, dir, "work.seed", strings.Repeat("K", 32), 0o600)
+	link := filepath.Join(dir, "other.pub")
+	if err := os.Symlink(seed, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range [][]string{
+		{"--roles", "builder"}, {"--trust-generation", "0"}, {"--target-kind", "Cluster"},
+		{"--signing-public-key-file", seed}, {"--signing-public-key-file", link},
+		{"--signing-public-key-file", putFile(t, dir, "bad.pub", strings.Repeat("P", 32), 0o666)},
+		{"--gateway", "https://gateway.example.test:7443?debug=true"}, {"--node-ca-file", "relative"},
+		{"--node-docker-socket", "/run/../docker.sock"}, {"--credential-ref", "session"},
+		{"--node-config-file", filepath.Join(dir, "token")},
+	} {
+		f.run(2, "", append(args, flags...)...)
+		checkNoNodeOutputs(t, dir)
+	}
+	config := putFile(t, dir, "node.json", "keep", 0o600)
+	f.run(2, "", args...)
+	if data, err := os.ReadFile(config); err != nil || string(data) != "keep" {
+		t.Fatal("existing node configuration was changed")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "token")); !os.IsNotExist(err) {
+		t.Fatal("reserved credential not removed")
+	}
+	a.counts(0, 0, 0)
+}
+
+func TestNodeConfigRejectsUnusableIssuance(t *testing.T) {
+	for name, replacement := range map[string][2]string{
+		"missing-pin":      {"caFingerprint", "otherField"},
+		"insecure-origin":  {"https://", "http://"},
+		"expired":          {"2033-01-01", "2001-01-01"},
+		"secret-in-origin": {"gateway.example.test", nodeToken + ".example.test"},
+		"invalid-pin":      {strings.Repeat("e", 64), strings.Repeat("0", 64)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newEnrollmentAPI(t)
+			f := a.nodeConfigLogin(nodePlacement, func(body string) string {
+				return strings.Replace(body, replacement[0], replacement[1], 1)
+			})
+			dir := configDirectory(t)
+			f.run(9, nodeOTP, nodeConfigArgs(t, dir)...)
+			checkNoNodeOutputs(t, dir)
+			a.counts(1, 1, 0)
+		})
+	}
+	a := newEnrollmentAPI(t)
+	a.rejectMFA = true
+	dir := configDirectory(t)
+	a.nodeConfigLogin(nodePlacement, nil).run(3, nodeOTP, nodeConfigArgs(t, dir)...)
+	checkNoNodeOutputs(t, dir)
+	a.counts(1, 0, 0)
+}

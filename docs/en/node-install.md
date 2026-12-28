@@ -30,33 +30,50 @@ codename server list --org-id "$CODENAME_ORG" -o json
 codename target list --org-id "$CODENAME_ORG" -o json
 ```
 
-- Set `SERVER_ID` to the second server's `metadata.uid`, for example the UID for `node-2`. Use it for issuance and approval.
-- Set `TARGET_ID` and the installation JSON's `TargetID` to the `metadata.uid` of the Docker placement target whose `spec.serverRef` equals that server UUID. If there is no unambiguous match, stop and check the result of applying the server creation plan.
+Set `SERVER_ID` to the second server's `metadata.uid`, for example the UID for `node-2`. Use it for issuance and approval.
+With `--node-config-file` the CLI checks all pages of Docker placement targets in this organization.
+It records the `metadata.uid` of the target whose `spec.serverRef` matches that server UUID as `TargetID`.
+If the match is missing or ambiguous, issuance stops. Check the result of applying the server creation plan.
+
+Set `INSTALLATION_ID` to the UUID recorded during installation. Confirm the current trust generation with the
+installation administrator and set `TRUST_GENERATION`. The first line below copies only the 32-byte Ed25519
+**public key** for `work-initial` on a default installation host. On a remote management host, place a verified
+`work.pub` in `$work/work.pub` and skip the first line. After rotation, use the current public key and specify
+`--signing-key-id`. Keep the CA private key and signing seed on their original host.
 
 ```sh
+sudo cat /etc/codename/work.pub > "$work/work.pub" || exit 1
 codename token create --org-id "$CODENAME_ORG" --kind enrollment \
-  --target-kind Server --target-id "$SERVER_ID" --roles workload --ttl 10m \
-  --credential-file "$work/token" -o json > "$work/issued.json" || exit 1
+  --target-id "$SERVER_ID" --ttl 10m --credential-file "$work/token" \
+  --node-config-file "$work/node.json" --installation-id "$INSTALLATION_ID" \
+  --trust-generation "$TRUST_GENERATION" --signing-public-key-file "$work/work.pub" \
+  -o json > "$work/issued.json" || exit 1
 ENROLLMENT_ID=$(jq -er '.metadata.uid' "$work/issued.json") || exit 1
+TARGET_ID=$(jq -er '.TargetID' "$work/node.json") || exit 1
 jq '{metadata, enrollmentURL, caFingerprint}' "$work/issued.json"
+jq '{InstallationID, OrganizationID, TargetID, Gateway, TrustGeneration}' "$work/node.json"
 ```
 
 Token issuance requires per-action MFA. Enter a fresh code when prompted. For non-interactive use add
 `--non-interactive --totp-stdin` and supply one line from a separate private file or pipe.
-`metadata.uid` is the enrollment ID. Also check `enrollmentURL`, `caFingerprint` and the expiry time.
-The CLI writes the token once to a new `0600` file. Deliver it securely only to the run account on that node.
-Discard temporary copies at both ends after intake. If you lose the issuance response, check the existing enrollment first.
+`metadata.uid` is the enrollment ID. Check `TargetID`, the enrollment address, CA fingerprint and expiry time.
+The operational gateway defaults to port 7443 on the enrollment host. For a different address, specify
+`--gateway https://gateway.example.test:7443` when issuing the token. The absolute paths in `--node-ca-file` and
+`--node-docker-socket` refer to the destination node. The example below shows their defaults.
 
-Confirm the installation UUID, current trust generation and operational gateway address with the installation
-administrator. The default installation uses `/etc/codename/ca.pem` as the node CA. Keep it separate from the
-management CA `management-ca.pem`. The initial work signing key ID is `work-initial`. Its 32-byte Ed25519
-public key is in `/etc/codename/work.pub`. On the installation host, get the hexadecimal value with
-`sudo od -An -v -tx1 /etc/codename/work.pub | tr -d ' \n'`. After rotation, obtain the current generation's
-public material. Keep the CA private key and signing seed off the node.
+The CLI writes separate new `0600` files for the token and configuration. Both `issued.json` and `node.json`
+exclude the token. Existing files are preserved. If you lose the issuance response or a write fails,
+check the existing enrollment before requesting another token. Securely deliver the token to
+`/run/codename/enrollment-token` for the run account on that node alone. Discard temporary token copies
+at both ends after intake.
 
 ## 2. Prepare and enroll on the node
 
-For example, prepare `/etc/codename/node.json` in the format below. Replace the example addresses, UUIDs, keys and fingerprints with real values. The CA fingerprint is the SHA-256 of the DER certificate; the `sha256:` prefix may be omitted. Write the public key as 32 bytes in lowercase hexadecimal. The defaults for the role and the Docker socket are as below.
+Place the generated `$work/node.json` at `/etc/codename/node.json` on the node and the installation host's
+public node CA `/etc/codename/ca.pem` at `/etc/codename/node-ca.pem`. The run account must be able to read
+both files. The management CA `management-ca.pem` is separate. The example below shows the generated format.
+If preparing it by hand, substitute actual addresses, UUIDs, keys and fingerprints. The CA fingerprint is
+the SHA-256 of the DER certificate with an optional `sha256:` prefix. The public key is 32 bytes in lowercase hex.
 
 ```json
 {
