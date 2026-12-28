@@ -57,6 +57,23 @@ func TestApprovalReviewCommands(t *testing.T) {
 			t.Fatalf("changed %s output: %s", format, out)
 		}
 	}
+	checkApprovalHints(t, &reply, show)
+	for _, invalid := range []string{
+		approvalJSON("Denied"), approvalJSON("Expired"), approvalJSON("Consumed"),
+		strings.Replace(pending, orgID, appID, 1), strings.Replace(pending, heldApprovalID, appID, 1),
+		strings.Replace(pending, heldDigest, "sha256:short", 1), strings.Replace(pending, heldPlanID, "", 1),
+		strings.Replace(approvalJSON("Approved"), "00:15:00Z", "00:01:00Z", 1),
+	} {
+		reply.Store(invalid)
+		if out := show(); strings.Contains(out, "codename ") {
+			t.Fatalf("offered a command for an unusable approval: %s", out)
+		}
+	}
+}
+
+func checkApprovalHints(t *testing.T, reply *atomic.Value, show func(...string) string) {
+	t.Helper()
+	pending := approvalJSON("Pending")
 	for _, lang := range []string{"ko", "en"} {
 		reply.Store(pending)
 		out := show("--lang", lang)
@@ -70,17 +87,6 @@ func TestApprovalReviewCommands(t *testing.T) {
 		if !strings.Contains(out, "codename plan apply "+heldPlanID+" --plan-digest "+heldDigest+" --approval-ref "+heldApprovalID) ||
 			strings.Contains(out, "codename approval approve") || strings.Contains(out, "--yes") {
 			t.Fatalf("unusable approved guidance: %s", out)
-		}
-	}
-	for _, invalid := range []string{
-		approvalJSON("Denied"), approvalJSON("Expired"), approvalJSON("Consumed"),
-		strings.Replace(pending, orgID, appID, 1), strings.Replace(pending, heldApprovalID, appID, 1),
-		strings.Replace(pending, heldDigest, "sha256:short", 1), strings.Replace(pending, heldPlanID, "", 1),
-		strings.Replace(approvalJSON("Approved"), "00:15:00Z", "00:01:00Z", 1),
-	} {
-		reply.Store(invalid)
-		if out := show(); strings.Contains(out, "codename ") {
-			t.Fatalf("offered a command for an unusable approval: %s", out)
 		}
 	}
 }
@@ -132,47 +138,14 @@ func TestApprovalDecisionBindsReviewedDigest(t *testing.T) {
 		{"deny", "Denied", "--if-match", etag},
 	} {
 		t.Run(tc.action+tc.flag, func(t *testing.T) {
-			var reads, challenges, verifies, decisions atomic.Int32
-			options := optionsFor(t, func(w http.ResponseWriter, r *http.Request) {
-				switch r.Method + " " + r.URL.Path {
-				case "GET " + approvalPath:
-					reads.Add(1)
-					respond(w, 200, approvalJSON("Pending"))
-				case "POST /api/v1/auth/step-up/challenge":
-					challenges.Add(1)
-					var intent struct{ Operation, TargetRef, RequestDigest, OrgRef, ProjectRef, EnvironmentRef string }
-					if json.NewDecoder(r.Body).Decode(&intent) != nil || intent.Operation != tc.action+"Approval" ||
-						intent.TargetRef != heldApprovalID || intent.RequestDigest != heldDigest || intent.OrgRef != orgID ||
-						intent.ProjectRef != projectID || intent.EnvironmentRef != envID {
-						t.Errorf("incorrect approval MFA binding: %+v", intent)
-					}
-					respond(w, 200, `{"challengeId":"`+requestID+`","expiresAt":"2026-12-03T00:05:00Z"}`)
-				case "POST /api/v1/auth/step-up/verify":
-					verifies.Add(1)
-					var input struct{ Totp, ChallengeID string }
-					if json.NewDecoder(r.Body).Decode(&input) != nil || input.Totp != "123456" || input.ChallengeID != requestID {
-						t.Error("wrong verification input")
-					}
-					respond(w, 200, `{"proof":"`+proof+`","expiresAt":"2026-12-03T00:02:00Z"}`)
-				case "POST " + approvalPath + "/" + tc.action:
-					decisions.Add(1)
-					body, err := io.ReadAll(r.Body)
-					if err != nil || string(body) != "{}" || r.Header.Get("If-Match") != etag ||
-						r.Header.Get("Codename-Step-Up") != proof || r.Header.Get("Idempotency-Key") == "" {
-						t.Error("decision lost the reviewed ETag, proof, request key or default body")
-					}
-					respond(w, 200, approvalJSON(tc.phase))
-				default:
-					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-					w.WriteHeader(500)
-				}
-			}, map[string]string{"CODENAME_TOKEN": canary})
+			var calls approvalFlow
+			options := optionsFor(t, calls.handler(t, tc.action, tc.phase, proof, etag), map[string]string{"CODENAME_TOKEN": canary})
 			options.Now = approvalTime
 			prompts := 0
 			options.ReadTOTP = func(context.Context) (string, error) { prompts++; return "123456", nil }
 			got := invoke(t, options, "approval", tc.action, heldApprovalID, "--org-id", orgID, tc.flag, tc.value)
 			requireStatus(t, got, 0)
-			if reads.Load() != 1 || challenges.Load() != 1 || verifies.Load() != 1 || prompts != 1 || decisions.Load() != 1 {
+			if calls.reads.Load() != 1 || calls.challenges.Load() != 1 || calls.verifies.Load() != 1 || prompts != 1 || calls.decisions.Load() != 1 {
 				t.Fatal("expected one approval read, fresh MFA and decision")
 			}
 			apply := "codename plan apply " + heldPlanID + " --plan-digest " + heldDigest + " --approval-ref " + heldApprovalID
@@ -180,6 +153,48 @@ func TestApprovalDecisionBindsReviewedDigest(t *testing.T) {
 				t.Fatalf("unexpected decision output: %+v", got)
 			}
 		})
+	}
+}
+
+type approvalFlow struct {
+	reads, challenges, verifies, decisions atomic.Int32
+}
+
+func (c *approvalFlow) handler(t *testing.T, action, phase, proof, etag string) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET " + approvalPath:
+			c.reads.Add(1)
+			respond(w, 200, approvalJSON("Pending"))
+		case "POST /api/v1/auth/step-up/challenge":
+			c.challenges.Add(1)
+			var intent struct{ Operation, TargetRef, RequestDigest, OrgRef, ProjectRef, EnvironmentRef string }
+			if json.NewDecoder(r.Body).Decode(&intent) != nil || intent.Operation != action+"Approval" ||
+				intent.TargetRef != heldApprovalID || intent.RequestDigest != heldDigest || intent.OrgRef != orgID ||
+				intent.ProjectRef != projectID || intent.EnvironmentRef != envID {
+				t.Errorf("incorrect approval MFA binding: %+v", intent)
+			}
+			respond(w, 200, `{"challengeId":"`+requestID+`","expiresAt":"2026-12-03T00:05:00Z"}`)
+		case "POST /api/v1/auth/step-up/verify":
+			c.verifies.Add(1)
+			var input struct{ Totp, ChallengeID string }
+			if json.NewDecoder(r.Body).Decode(&input) != nil || input.Totp != "123456" || input.ChallengeID != requestID {
+				t.Error("wrong verification input")
+			}
+			respond(w, 200, `{"proof":"`+proof+`","expiresAt":"2026-12-03T00:02:00Z"}`)
+		case "POST " + approvalPath + "/" + action:
+			c.decisions.Add(1)
+			body, err := io.ReadAll(r.Body)
+			if err != nil || string(body) != "{}" || r.Header.Get("If-Match") != etag ||
+				r.Header.Get("Codename-Step-Up") != proof || r.Header.Get("Idempotency-Key") == "" {
+				t.Error("decision lost the reviewed ETag, proof, request key or default body")
+			}
+			respond(w, 200, approvalJSON(phase))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(500)
+		}
 	}
 }
 

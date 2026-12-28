@@ -110,6 +110,8 @@ func (s *session) showApproval(data []byte, guard protector, input request) erro
 		for _, decision := range []string{"approve", "deny"} {
 			fmt.Fprintf(&out, "codename approval %s %s --org-id %s --plan-digest %s\n", decision, a.Metadata.Uid, *a.Metadata.Org, a.Spec.PlanDigest)
 		}
+	case client.ApprovalStatusPhaseDenied, client.ApprovalStatusPhaseExpired, client.ApprovalStatusPhaseConsumed:
+		return nil
 	case client.ApprovalStatusPhaseApproved:
 		fmt.Fprintf(&out, "\n%s\ncodename plan show %s\ncodename plan apply %s --plan-digest %s --approval-ref %s\n",
 			s.message("The original requester can now review and apply the same plan before it expires.",
