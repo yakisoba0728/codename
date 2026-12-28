@@ -36,6 +36,8 @@ export function problem(status: number, code: string, title = "problem title", e
   );
 }
 
+// Use a reply factory (() => ndjson(...)) for streams. Cloning a Response
+// tees the body, so early cancellation can wait on the unread original.
 export function ndjson(lines: string[], status = 200): Response {
   return new Response(lines.join(""), { status, headers: { "content-type": "application/x-ndjson" } });
 }

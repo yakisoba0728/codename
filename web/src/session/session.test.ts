@@ -109,7 +109,7 @@ describe("cookie session against the contract (R-1, R-4)", () => {
     const session = createCookieSession();
     session.accept({ ...issued, csrfToken: "csrf-1" });
     const fake = fakeFetch({
-      "GET /api/v1/operations/op1/stream": ndjson(['{"kind":"end","at":"2026-12-14T00:00:01Z","reason":"revoked"}\n']),
+      "GET /api/v1/operations/op1/stream": () => ndjson(['{"kind":"end","at":"2026-12-14T00:00:01Z","reason":"revoked"}\n']),
     });
     const client = createClient({ session, fetch: fake.fetch });
     const reasons: string[] = [];

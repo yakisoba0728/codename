@@ -43,7 +43,7 @@ const history = [
 function running(extra: Record<string, Reply> = {}) {
   return {
     [get(OP_PATH)]: json(operation({ phase: "Shift", status: { step: 6, attempt: 1, releaseRef: RELEASE_NEW }, planRef: PLAN_ID })),
-    [get(`${OP_PATH}/stream`)]: ndjson(history),
+    [get(`${OP_PATH}/stream`)]: () => ndjson(history),
     [get(APP_PATH)]: json(appWithServices()),
     [get(`${APP_PATH}/releases/${RELEASE_NEW}`)]: json(
       rolloutRelease(
@@ -124,7 +124,7 @@ describe("SC-05 operation", () => {
             },
           }),
         ),
-        [get(`${OP_PATH}/stream`)]: ndjson([line(progress("o0", "Queued", "t0")), line(progress("o1", "Build", "t1")), line(endRecord("complete"))]),
+        [get(`${OP_PATH}/stream`)]: () => ndjson([line(progress("o0", "Queued", "t0")), line(progress("o1", "Build", "t1")), line(endRecord("complete"))]),
       }),
     });
     const text = page.text();

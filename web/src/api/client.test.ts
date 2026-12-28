@@ -92,7 +92,7 @@ describe("API client", () => {
 
   it("streams NDJSON records with the NDJSON Accept header", async () => {
     const { api, calls } = client({
-      "GET /api/v1/operations/op1/stream": ndjson([
+      "GET /api/v1/operations/op1/stream": () => ndjson([
         '{"kind":"progress","cursor":"c1","at":"2026-12-14T00:00:00Z","phase":"Build","operationRef":"op1"}\n',
         '{"kind":"end","at":"2026-12-14T00:00:01Z","reason":"complete"}\n',
       ]),

@@ -22,6 +22,7 @@ $ cd web
 $ npm ci --ignore-scripts
 $ npm run dev          # 개발 서버(127.0.0.1:5173), /api를 CP로 프록시
 $ npm run dev:mock     # 같은 개발 서버, /api를 CP 없이 목 데이터로 응답(아래 「개발용 목 API」)
+$ npm run test:unit    # Node에서 API, 세션, CLI 안내, 상태 계산, 개발용 모의 API 시험
 $ npm run check        # 생성 타입 차이, 라이선스, 소스 규칙, tsc, vitest
 $ npm run build        # dist/ 출하 번들, 라이선스 고지 파일, 산출물 검사(check-dist)
 $ npm run generate     # api/openapi/openapi.yaml → src/api/schema.d.ts
