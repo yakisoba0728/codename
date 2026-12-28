@@ -228,6 +228,22 @@ func (s checkpointSnapshot) assertProviderCannotReconnect(t *testing.T, ctx cont
 		InstallationID: f.installation, OrganizationID: f.org,
 	})
 	require(t, err)
+	t.Run("RestoredCredentialRemainsOnHold", func(t *testing.T) {
+		fresh := input
+		fresh.Name = "other-provider-after-restore"
+		target, err := edge.Plans.ConfigurationTarget(ctx, scope, "planProviderAccountConnect", fresh.Name)
+		require(t, err)
+		resource := ports.ScopedResource{Scope: scope.Ref(), Resource: work.ResourceRef{ID: target}}
+		raw, err := json.Marshal(fresh)
+		require(t, err)
+		err = api.InTenantTx(ctx, scope, ports.ReadWrite, func(ctx context.Context, tx ports.TenantTx) error {
+			_, err := edge.Evaluate(ctx, tx, "planProviderAccountConnect", resource, raw)
+			return err
+		})
+		if !errors.Is(err, errcode.RES001) {
+			t.Fatalf("unreviewed provider credential exposed to a new account: %v", err)
+		}
+	})
 	raw, err := json.Marshal(input)
 	require(t, err)
 	resource := ports.ScopedResource{Scope: scope.Ref(), Resource: work.ResourceRef{ID: account}}
