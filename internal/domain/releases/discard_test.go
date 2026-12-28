@@ -221,7 +221,10 @@ func TestUnsettledDiscardKeepsTheCandidate(t *testing.T) {
 		start(t, &state, dockerPlan(2, candidate, 20))
 		step(t, &state, Prepare, Succeeded)
 		step(t, &state, Verify, Failed)
-		step(t, &state, Drain, effect)
+		discard, _, _ := state.Next(state.Run.Plan.OperationID)
+		if err := state.Record(Result{Token: discard.Token, Effect: effect, ObservedAt: time.Now(), Completed: true}); err != nil {
+			t.Fatal(err)
+		}
 		want := Unsuccessful
 		if effect == Unknown {
 			want = EffectUnknown
@@ -273,4 +276,101 @@ func TestDrainKeepsUnretiredInstances(t *testing.T) {
 
 func keeps(retained []RetainedInstance, revision Revision) bool {
 	return slices.ContainsFunc(retained, func(r RetainedInstance) bool { return r.Revision == revision })
+}
+
+func rejectedDiscardState(t *testing.T) (State, Command) {
+	t.Helper()
+	state := servedState(t, revision(1), 20)
+	start(t, &state, dockerPlan(2, revision(2), 20))
+	step(t, &state, Prepare, Succeeded)
+	step(t, &state, Verify, Failed)
+	discard, _, _ := state.Next(state.Run.Plan.OperationID)
+	if err := state.Record(Result{Token: discard.Token, Effect: Failed, ObservedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	return state, discard
+}
+
+// A node that rejects the discard never ran it, so the same step is issued once
+// more and the run neither ends nor loses the candidate.
+func TestRejectedDiscardIsReissuedOnce(t *testing.T) {
+	state, discard := rejectedDiscardState(t)
+	if state.Run.Status != Pending || !state.Run.Discarding || !state.Reissuing(discard.Token) {
+		t.Fatalf("첫 거부 뒤 재발급 대기 아님: %+v", state.Run)
+	}
+	again, more, err := state.Next(state.Run.Plan.OperationID)
+	if err != nil || !more || again.Token != discard.Token || !again.Reissued || again.Receipt != nil || !again.Discard {
+		t.Fatalf("재발급 명령 불일치: %+v %v %v", again, more, err)
+	}
+	target := state.Placements[work.ID{10}].Targets[work.ID{20}]
+	if !keeps(target.Retained, revision(2)) || !state.ProtectsDigest(revision(2).Digest) {
+		t.Fatalf("재발급 중 후보 보호를 잃음: %+v", target)
+	}
+	if err := state.Record(Result{Token: again.Token, Effect: Succeeded, ObservedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	target = state.Placements[work.ID{10}].Targets[work.ID{20}]
+	if state.Run.Status != Unsuccessful || keeps(target.Retained, revision(2)) {
+		t.Fatalf("재발급이 은퇴시키지 못함: %+v %+v", state.Run, target)
+	}
+}
+
+// A second rejection settles the discard Failed and the run ends. The
+// candidate stays retained for the next rollout's reclaim.
+func TestSecondRejectionSettlesTheDiscardFailed(t *testing.T) {
+	state, discard := rejectedDiscardState(t)
+	if err := state.Record(Result{Token: discard.Token, Effect: Failed, ObservedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	target := state.Placements[work.ID{10}].Targets[work.ID{20}]
+	if state.Run.Status != Unsuccessful || state.Reissuing(discard.Token) || state.Run.Current != nil {
+		t.Fatalf("두 번째 거부 뒤 종결 아님: %+v", state.Run)
+	}
+	if !keeps(target.Retained, revision(2)) || !state.ProtectsDigest(revision(2).Digest) {
+		t.Fatalf("잔여 원소가 사라짐: %+v", target)
+	}
+	if _, more, err := state.Next(state.Run.Plan.OperationID); err != nil || more {
+		t.Fatalf("종결 뒤 명령: %v %v", more, err)
+	}
+}
+
+// A discard the node ran to a failure code, or whose result is unknown, is not
+// a rejection: it is never reissued.
+func TestCompletedOrUnknownDiscardIsNotReissued(t *testing.T) {
+	for _, result := range []Result{{Effect: Failed, Completed: true}, {Effect: Unknown}} {
+		state := servedState(t, revision(1), 20)
+		start(t, &state, dockerPlan(2, revision(2), 20))
+		step(t, &state, Prepare, Succeeded)
+		step(t, &state, Verify, Failed)
+		discard, _, _ := state.Next(state.Run.Plan.OperationID)
+		result.Token, result.ObservedAt = discard.Token, time.Now()
+		if err := state.Record(result); err != nil {
+			t.Fatal(err)
+		}
+		if state.Reissuing(discard.Token) {
+			t.Fatalf("재발급하면 안 되는 결과: %+v", result)
+		}
+	}
+}
+
+// A reclaim the node rejected is reissued once too, then leaves the instance
+// retained and goes on to Prepare.
+func TestRejectedReclaimIsReissuedOnce(t *testing.T) {
+	base, stray, next := revision(1), revision(3), revision(2)
+	state := servedState(t, base, 20)
+	withRetained(&state, 20, residue(stray, 0))
+	start(t, &state, dockerPlan(2, next, 20))
+	reclaim, _, _ := state.Next(state.Run.Plan.OperationID)
+	for range 2 {
+		if err := state.Record(Result{Token: reclaim.Token, Effect: Failed, ObservedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if !state.Reissuing(reclaim.Token) {
+			break
+		}
+	}
+	prepare, _, _ := state.Next(state.Run.Plan.OperationID)
+	if prepare.Reclaim || prepare.Token.Phase != Prepare || len(retainedOf(state, 20)) != 1 {
+		t.Fatalf("두 번째 거부 뒤 상태 불일치: %+v %+v", prepare, retainedOf(state, 20))
+	}
 }

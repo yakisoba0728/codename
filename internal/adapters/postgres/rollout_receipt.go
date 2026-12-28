@@ -135,7 +135,9 @@ func (release *rolloutReceipt) finish(ctx context.Context, tx *tenantTx, fence p
 	if err != nil {
 		return err
 	}
-	if err := tx.finishVerifiedStep(ctx, fence, result.Effect != releases.Unknown); err != nil {
+	// A first rejected discard stays open: the same step is issued once more.
+	reissue := !cmd.Reissued && release.state.Reissuing(cmd.Token)
+	if err := tx.finishVerifiedStep(ctx, fence, result.Effect != releases.Unknown && !reissue); err != nil {
 		return err
 	}
 	if release.child {

@@ -359,7 +359,7 @@ func (store *Store) prepareDockerStepWith(ctx context.Context, key ports.StepKey
 		if err := insertDockerStep(ctx, q, key, source, digest); err != nil {
 			return err
 		}
-		fence, err = store.acquireDockerStep(ctx, tx, q, key)
+		fence, err = store.acquireDockerStep(ctx, tx, q, key, discard)
 		if errors.Is(err, errcode.WORK002) {
 			held = true
 			return nil
