@@ -30,7 +30,10 @@ const (
 	ExposureHeld    TransitionPhase = "held"
 )
 
-const DNSVerificationLimit = 10 * time.Minute
+const (
+	DNSVerificationLimit    = 10 * time.Minute
+	manualVerificationLimit = 24 * time.Hour
+)
 
 type ExposureTransition struct {
 	Runtime       work.RuntimeKind
@@ -63,11 +66,27 @@ func AdvanceExposure(ctx context.Context, state ExposureTransition, effects Tran
 	if !state.valid() || effects.Verify == nil || effects.Finalize == nil || effects.Discard == nil || now.IsZero() {
 		return state, errcode.REQ006
 	}
+	if state.Phase == SwitchDNS || state.Phase == VerifyExposure {
+		if state.VerifyBy.IsZero() {
+			if state.Managed {
+				return state, errcode.REQ006
+			}
+			// Older manual transitions did not persist a verification deadline.
+			state.VerifyBy = now.Add(manualVerificationLimit)
+		}
+		if !now.Before(state.VerifyBy) {
+			if !state.Managed {
+				return stopManualExposure(ctx, state, effects, errcode.ROUTE002)
+			}
+			state.Phase = RestoreDNS
+			return state, nil
+		}
+	}
 	switch state.Phase {
 	case PrepareExposure:
 		return prepareExposure(ctx, state, effects, now)
 	case SwitchDNS:
-		return switchExposure(ctx, state, effects, now)
+		return switchExposure(ctx, state, effects)
 	case VerifyExposure:
 		return verifyExposure(ctx, state, effects, now)
 	case RestoreDNS:
@@ -96,27 +115,35 @@ func prepareExposure(ctx context.Context, state ExposureTransition, effects Tran
 		return state, errcode.REQ006
 	}
 	if err := prepare(ctx); err != nil {
+		if outcomeUnknown(err) {
+			state.Phase = ExposureHeld
+			return state, err
+		}
+		if retryable(err) {
+			return state, err
+		}
 		return discardExposure(ctx, state, effects, errcode.New(errcode.ROUTE002, err))
 	}
 	state.Phase = SwitchDNS
 	if state.Managed {
 		state.VerifyBy = now.Add(DNSVerificationLimit)
+	} else {
+		state.VerifyBy = now.Add(manualVerificationLimit)
 	}
 	return state, nil
 }
 
-func switchExposure(ctx context.Context, state ExposureTransition, effects TransitionEffects, now time.Time) (ExposureTransition, error) {
+func switchExposure(ctx context.Context, state ExposureTransition, effects TransitionEffects) (ExposureTransition, error) {
 	if state.Managed {
-		if !now.Before(state.VerifyBy) {
-			state.Phase = RestoreDNS
-			return state, nil
-		}
 		if effects.SwapDNS == nil {
 			return state, errcode.REQ006
 		}
 		if err := effects.SwapDNS(ctx, false); err != nil {
 			if outcomeUnknown(err) {
 				state.Phase = ExposureHeld
+				return state, err
+			}
+			if retryable(err) {
 				return state, err
 			}
 			return discardExposure(ctx, state, effects, err)
@@ -127,17 +154,13 @@ func switchExposure(ctx context.Context, state ExposureTransition, effects Trans
 }
 
 func verifyExposure(ctx context.Context, state ExposureTransition, effects TransitionEffects, now time.Time) (ExposureTransition, error) {
-	if state.Managed && !now.Before(state.VerifyBy) {
-		state.Phase = RestoreDNS
-		return state, nil
-	}
-	budget := 15 * time.Second
-	if state.Managed {
-		budget = min(budget, state.VerifyBy.Sub(now))
-	}
+	budget := min(15*time.Second, state.VerifyBy.Sub(now))
 	probe, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	if err := effects.Verify(probe, state.To); err != nil {
+	if err := effects.Verify(probe, state.To); err != nil || probe.Err() != nil {
+		if retryable(err) {
+			return state, err
+		}
 		return state, nil
 	}
 	state.Phase, state.RetireAt = RetireExposure, now.Add(state.PreviousTTL)
@@ -145,7 +168,7 @@ func verifyExposure(ctx context.Context, state ExposureTransition, effects Trans
 }
 
 func restoreExposure(ctx context.Context, state ExposureTransition, effects TransitionEffects) (ExposureTransition, error) {
-	if effects.SwapDNS == nil {
+	if !state.Managed || effects.SwapDNS == nil {
 		return state, errcode.REQ006
 	}
 	if err := effects.SwapDNS(ctx, true); err != nil {
@@ -154,9 +177,9 @@ func restoreExposure(ctx context.Context, state ExposureTransition, effects Tran
 	}
 	verify, cancel := context.WithTimeout(ctx, DNSVerificationLimit)
 	defer cancel()
-	if err := effects.Verify(verify, state.From); err != nil {
+	if err := effects.Verify(verify, state.From); err != nil || verify.Err() != nil {
 		state.Phase = ExposureHeld
-		return state, err
+		return state, errors.Join(err, verify.Err())
 	}
 	return discardExposure(ctx, state, effects, errcode.ROUTE002)
 }
@@ -193,8 +216,25 @@ func discardExposure(ctx context.Context, state ExposureTransition, effects Tran
 }
 
 func CancelManualExposure(ctx context.Context, state ExposureTransition, effects TransitionEffects) (ExposureTransition, error) {
-	if !state.valid() || state.Managed || state.Phase != VerifyExposure || effects.Discard == nil {
+	if !state.valid() || state.Managed || state.Phase != VerifyExposure || effects.Discard == nil || effects.Verify == nil {
 		return state, errcode.REQ006
 	}
-	return discardExposure(ctx, state, effects, nil)
+	return stopManualExposure(ctx, state, effects, nil)
+}
+
+// Manual DNS may already point to the candidate. Keep both paths if the
+// previous exposure cannot be confirmed at cancellation or expiry.
+func stopManualExposure(ctx context.Context, state ExposureTransition, effects TransitionEffects, cause error) (ExposureTransition, error) {
+	probe, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := effects.Verify(probe, state.From); err != nil || probe.Err() != nil {
+		state.Phase = ExposureHeld
+		return state, errors.Join(cause, err, probe.Err())
+	}
+	return discardExposure(ctx, state, effects, cause)
+}
+
+func retryable(err error) bool {
+	var failure interface{ Retryable() bool }
+	return errors.As(err, &failure) && failure.Retryable()
 }

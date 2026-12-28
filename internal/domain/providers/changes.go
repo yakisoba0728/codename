@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -53,8 +54,14 @@ func Handoff(ctx context.Context, accept func(context.Context) error, revoke Und
 }
 
 func outcomeUnknown(err error) bool {
-	var uncertain interface{ OutcomeUnknown() bool }
-	return errors.As(err, &uncertain) && uncertain.OutcomeUnknown()
+	// errors.As alone stops at the first provider failure, even when a later
+	// joined error describes an unconfirmed effect.
+	var failure interface{ OutcomeUnknown() bool }
+	if errors.As(err, &failure) && failure.OutcomeUnknown() {
+		return true
+	}
+	var group interface{ Unwrap() []error }
+	return errors.As(err, &group) && slices.ContainsFunc(group.Unwrap(), outcomeUnknown)
 }
 
 func compensate(ctx context.Context, cause error, actions ...Undo) error {

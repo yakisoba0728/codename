@@ -68,7 +68,7 @@ func (r *Renderer) healthy(ctx context.Context, endpoint runtime.ApprovedEndpoin
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	status, err := r.backendProbe(ctx, endpoint, path)
-	return err == nil && status >= 200 && status < limit
+	return err == nil && ctx.Err() == nil && status >= 200 && status < limit
 }
 
 type healthSample struct {
@@ -77,21 +77,25 @@ type healthSample struct {
 }
 
 func (r *Renderer) project(ctx context.Context, config routeConfig) ([]byte, error) {
-	return r.projectWithHealth(ctx, config, nil)
+	return r.projectWithHealth(ctx, config, nil, false)
 }
 
-func (r *Renderer) projectWithHealth(ctx context.Context, config routeConfig, samples []healthSample) ([]byte, error) {
+func (config routeConfig) approvedDocument() (document, error) {
 	var rendered document
 	if err := json.Unmarshal(config.Document, &rendered); err != nil {
-		return nil, err
+		return document{}, err
 	}
 	routerName := routeName(config.Handle.Resource)
 	router, ok := rendered.HTTP.Routers[routerName]
-	if !ok {
-		return nil, ErrRoute
+	if !ok || len(rendered.HTTP.Routers) != 1 || len(rendered.HTTP.Services) != 1 ||
+		router.Rule != "Host(`"+string(config.Hostname)+"`)" {
+		return document{}, ErrRoute
 	}
 	name := routerName + "-" + config.Revision
-	backend := rendered.HTTP.Services[router.Service]
+	backend, ok := rendered.HTTP.Services[router.Service]
+	if !ok || (router.Service != name && router.Service != routerName) {
+		return document{}, ErrRoute
+	}
 	if router.Service != name {
 		delete(rendered.HTTP.Services, router.Service)
 		rendered.HTTP.Services[name] = backend
@@ -99,17 +103,30 @@ func (r *Renderer) projectWithHealth(ctx context.Context, config routeConfig, sa
 		rendered.HTTP.Routers[routerName] = router
 	}
 	if len(config.Backends) == 0 {
-		return json.Marshal(rendered)
+		return rendered, nil
 	}
 	approved := backend.LoadBalancer.Servers
 	if len(approved) != len(config.Backends) || len(approved) > maxBackends {
-		return nil, ErrRoute
+		return document{}, ErrRoute
 	}
 	for i, endpoint := range config.Backends {
-		if backendURL(endpoint) != approved[i].URL {
-			return nil, ErrRoute
+		if approved[i].URL == "" || backendURL(endpoint) != approved[i].URL {
+			return document{}, ErrRoute
 		}
 	}
+	return rendered, nil
+}
+
+func (r *Renderer) projectWithHealth(ctx context.Context, config routeConfig, samples []healthSample, candidate bool) ([]byte, error) {
+	rendered, err := config.approvedDocument()
+	if err != nil {
+		return nil, err
+	}
+	if len(config.Backends) == 0 {
+		return json.Marshal(rendered)
+	}
+	name := routeName(config.Handle.Resource) + "-" + config.Revision
+	approved := rendered.HTTP.Services[name].LoadBalancer.Servers
 	healthy := r.checkBackends(ctx, config.Backends, samples)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -119,6 +136,11 @@ func (r *Renderer) projectWithHealth(ctx context.Context, config routeConfig, sa
 		if healthy[i] {
 			servers = append(servers, entry)
 		}
+	}
+	// Recovery and health refresh must be able to drain a confirmed route.
+	// A new candidate with no healthy servers must never displace it.
+	if candidate && len(servers) == 0 {
+		return nil, errors.Join(runtime.ErrRouteRestored, ErrRoute)
 	}
 	rendered.HTTP.Services[name] = service{LoadBalancer: loadBalancer{Servers: servers}}
 	return json.Marshal(rendered)
@@ -182,7 +204,7 @@ func (r *Renderer) refreshHealth(ctx context.Context, prior map[runtime.Prepared
 			samples = make([]healthSample, len(route.Backends))
 		}
 		next[route.Handle] = samples
-		projected, err := r.projectWithHealth(ctx, route.routeConfig, samples)
+		projected, err := r.projectWithHealth(ctx, route.routeConfig, samples, false)
 		if err == nil {
 			r.updateHealth(route, projected)
 		}

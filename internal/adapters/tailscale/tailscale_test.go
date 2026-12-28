@@ -216,6 +216,75 @@ func TestTailscaleRejectsUnexpectedScopeOrMalformedToken(t *testing.T) {
 	}
 }
 
+func TestOneOffKeyCannotOutliveApprovedDeadline(t *testing.T) {
+	create := issue(t, []string{serverTag})
+	deadline := time.Now().UTC().Add(5 * time.Minute)
+	create.response.(jsonObject)["created"] = deadline
+	create.response.(jsonObject)["expires"] = deadline.Add(time.Minute)
+	client := newTailscale(t, keyCalls(t, create, ts("DELETE", keysPath+"/"+keyID, 204, nil)))
+	material, binding, err := client.Issue(testkit.ProviderContext(t), enrollment, []string{serverTag}, deadline)
+	if !errors.Is(err, errcode.PROVIDER001) || material != nil || binding.ID != "" {
+		t.Fatalf("late key was accepted: %v", err)
+	}
+	testkit.CheckSecretCanary(t, canary, err)
+}
+
+func TestTailscaleLostRevocationResponseUsesReadOnlyReconciliation(t *testing.T) {
+	binding := tailscale.KeyBinding{Account: account, Enrollment: enrollment, ID: keyID}
+	for _, tc := range []struct {
+		name   string
+		read   exchange
+		status int
+	}{
+		{"gone", ts("GET", keysPath, 200, jsonObject{"keys": []jsonObject{}}), 0},
+		{"still present", ts("GET", keysPath, 200, jsonObject{"keys": []jsonObject{{"id": keyID}}}), 502},
+		{"rate limited", providerFailure("GET", keysPath, 429), 429},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newTailscale(t, keyCalls(t, providerFailure("DELETE", keysPath+"/"+keyID, 502), tc.read))
+			err := client.Revoke(testkit.ProviderContext(t), enrollment, binding)
+			if tc.status != 0 {
+				testkit.CheckProviderFailure(t, err, tc.status, false, true)
+			} else if err != nil {
+				t.Fatalf("confirmed revocation failed: %v", err)
+			}
+			testkit.CheckSecretCanary(t, canary, err)
+		})
+	}
+}
+
+func TestTailscaleDeviceDeletionRequiresUnambiguousInventory(t *testing.T) {
+	device := jsonObject{"nodeId": nodeID, "name": nodeName, "tags": []string{serverTag}}
+	list := func(items ...jsonObject) exchange {
+		return ts("GET", deviceListPath, 200, jsonObject{"devices": items})
+	}
+	client := newTailscale(t, []exchange{
+		oauth(t, "devices:core"), list(device, device),
+		oauth(t, "devices:core"), list(device), providerFailure("DELETE", "/api/v2/device/"+nodeID, 404), list(device),
+		oauth(t, "devices:core"), list(device), ts("DELETE", "/api/v2/device/"+nodeID, 204, nil), providerFailure("GET", deviceListPath, 429),
+	})
+	ctx := testkit.ProviderContext(t)
+	binding := tailscale.DeviceBinding{Account: account, Enrollment: enrollment, NodeID: nodeID, Name: nodeName}
+	if err := client.DeleteDevice(ctx, enrollment, binding); !errors.Is(err, errcode.PROVIDER001) {
+		t.Fatalf("ambiguous device reached DELETE: %v", err)
+	}
+	for _, status := range []int{404, 429} {
+		err := client.DeleteDevice(ctx, enrollment, binding)
+		testkit.CheckProviderFailure(t, err, status, false, true)
+		testkit.CheckSecretCanary(t, canary, err)
+	}
+}
+
+func TestTailscaleRetriesReadTimeoutOnly(t *testing.T) {
+	steps := []exchange{providerFailure("POST", oauthPath, 408)}
+	steps = append(steps, keyCalls(t, providerFailure("POST", keysPath, 408))...)
+	client := newTailscale(t, steps)
+	_, err := client.CheckAccess(testkit.ProviderContext(t), account, []string{serverTag})
+	testkit.CheckProviderFailure(t, err, 408, true, false)
+	_, err = client.IssueOneOffKey(testkit.ProviderContext(t), enrollment, []string{serverTag}, time.Now().Add(10*time.Minute))
+	testkit.CheckProviderFailure(t, err, 408, false, true)
+}
+
 type jsonObject = map[string]any
 
 func providerFailure(method, path string, status int) exchange {

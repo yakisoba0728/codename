@@ -140,3 +140,42 @@ func TestPublicProbeRejectsOtherRevision(t *testing.T) {
 		t.Fatalf("기대와 다른 리비전의 응답을 수락: %v", err)
 	}
 }
+
+func TestPublicCertificateBelongsToOneSuccessfulProbe(t *testing.T) {
+	const host = "app.example.test"
+	wanted := runtime.ExpectedService{Resource: runtime.ResourceRef{ID: runtime.ID{1}, Generation: 1, Fence: 1}, Path: "/", Revision: runtime.ID{2}}
+	leaf := runtime.ServingCertificate{ServerName: host, LeafSHA256: runtime.Digest{1}, NotAfter: time.Now().Add(time.Hour)}
+	result := runtime.PublicProbe{Connectivity: runtime.Connectivity{Reachable: true}, TLSValid: true, StatusCode: 200, Revision: wanted.Revision, Certificate: &leaf}
+	p, err := New(unusedTCP, func(context.Context, runtime.ApprovedHostname, runtime.ExpectedService) (runtime.PublicProbe, error) {
+		return result, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := p.ProbePublic(t.Context(), host, wanted)
+	if err != nil || first.Certificate == nil || *first.Certificate != leaf {
+		t.Fatalf("missing verified certificate: %+v, %v", first, err)
+	}
+	leaf.ServerName = "other.example.test"
+	if first.Certificate.ServerName != host {
+		t.Fatal("an earlier observation changed with the transport buffer")
+	}
+	got, err := p.ProbePublic(t.Context(), host, wanted)
+	if err != nil || got.Certificate != nil {
+		t.Fatalf("another host's certificate reached the route: %+v, %v", got, err)
+	}
+	leaf.ServerName = host
+	for _, change := range []func(*runtime.PublicProbe){
+		func(r *runtime.PublicProbe) { r.StatusCode = 503 },
+		func(r *runtime.PublicProbe) { r.Revision = runtime.ID{3} },
+		func(r *runtime.PublicProbe) { r.TLSValid = false },
+	} {
+		previous := result
+		change(&result)
+		got, err = p.ProbePublic(t.Context(), host, wanted)
+		if !errors.Is(err, ErrProbe) || got.Certificate != nil {
+			t.Fatalf("failed probe returned expiry evidence: %+v, %v", got, err)
+		}
+		result = previous
+	}
+}

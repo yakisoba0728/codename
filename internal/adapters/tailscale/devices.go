@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"slices"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
@@ -57,13 +56,13 @@ func (c *Client) DeleteDevice(ctx context.Context, ref ports.EnrollmentRef, bind
 		return err
 	}
 	device, checkErr := c.lookupDevice(ctx, token, binding)
-	if checkErr == nil && device.NodeID == "" {
+	if checkErr != nil {
+		return unconfirmedDelete(checkErr)
+	}
+	if device.NodeID == "" {
 		return nil
 	}
-	if err == nil {
-		err = &Failure{unknown: true, code: errcode.PROVIDER002}
-	}
-	return errors.Join(err, checkErr)
+	return unconfirmedDelete(err)
 }
 
 func (c *Client) validDeviceBinding(ref ports.EnrollmentRef, binding DeviceBinding) bool {
@@ -82,13 +81,18 @@ func (c *Client) lookupDevice(ctx context.Context, token secretvalue.Value, bind
 	if result.Devices == nil {
 		return Device{}, errcode.PROVIDER002
 	}
-	index := slices.IndexFunc(result.Devices, func(device Device) bool { return device.NodeID == binding.NodeID })
-	if index < 0 {
-		return Device{}, nil
+	var found Device
+	for _, device := range result.Devices {
+		if !identifier(device.NodeID) {
+			return Device{}, errcode.PROVIDER002
+		}
+		if device.NodeID != binding.NodeID {
+			continue
+		}
+		if found.NodeID != "" || device.Name != binding.Name || !approvedTags(device.Tags) {
+			return Device{}, errcode.PROVIDER001
+		}
+		found = device
 	}
-	device := result.Devices[index]
-	if device.Name != binding.Name || !approvedTags(device.Tags) {
-		return Device{}, errcode.PROVIDER001
-	}
-	return device, nil
+	return found, nil
 }

@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,5 +136,34 @@ func TestManagedHostBindingUsesZoneProof(t *testing.T) {
 	if err := BindHost(t.Context(), store, spec, verify, DNSChallenge{}, nil, time.Time{}); err != nil ||
 		store.bound.Host != spec.Host || store.token != (PendingTXT{}) {
 		t.Fatalf("managed binding: %v", err)
+	}
+}
+
+func TestRestoredTXTChallengeRequiresUsableNameExpiryAndLiveObservation(t *testing.T) {
+	now := time.Now()
+	spec, _ := routeFixture(now)
+	issued, err := IssueDNSChallenge(spec, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, token := issued.claim, issued.pending
+	claim.Host = runtime.ApprovedHostname(strings.Repeat(strings.Repeat("a", 60)+".", 4) + "test")
+	if !validHost(claim.Host) || ReadDNSChallenge(claim, token) != (DNSChallenge{}) {
+		t.Fatal("restored verification name would exceed the DNS length limit")
+	}
+	token.ExpiresAt = time.Time{}
+	if ReadDNSChallenge(issued.claim, token) != (DNSChallenge{}) {
+		t.Fatal("missing expiry was accepted as a usable challenge")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	observe := func(context.Context, string) (TXTObservations, error) {
+		cancel()
+		return TXTObservations{Authoritative: []string{token.Value}, Public: []string{token.Value}}, nil
+	}
+	store := new(ownershipStore)
+	err = BindHost(ctx, store, spec, nil, issued, observe, now)
+	if !errors.Is(err, context.Canceled) || store.bound != (HostClaim{}) {
+		t.Fatalf("late observation reserved a host: %+v, err=%v", store.bound, err)
 	}
 }

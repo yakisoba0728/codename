@@ -131,6 +131,9 @@ func (r *Renderer) known(ref runtime.ResourceRef) (confirmedRoute, error) {
 	if err := json.Unmarshal(data, &route); err != nil {
 		return confirmedRoute{}, err
 	}
+	if _, reserved := r.reserved[route.Hostname]; reserved && !route.Removed {
+		return confirmedRoute{}, fmt.Errorf("%w: confirmed hostname is now reserved", ErrRoute)
+	}
 	if !runtime.ValidResource(route.Handle.Resource) || route.Handle.Resource.ID != ref.ID ||
 		route.Receipt.Resource != route.Handle.Resource || route.Receipt.AppliedAt.IsZero() ||
 		route.Handle.Digest != sha256.Sum256(route.Document) || !validHost(route.Hostname) ||
@@ -197,6 +200,9 @@ func (r *Renderer) writeConfirmed(route confirmedRoute) error {
 	data, err := json.Marshal(route)
 	if err != nil {
 		return err
+	}
+	if len(data) > maxFileSize {
+		return fmt.Errorf("%w: confirmed route exceeds the store limit", ErrRoute)
 	}
 	return r.writeAtomic(knownPath(route.Receipt.Resource), data, 0o600)
 }

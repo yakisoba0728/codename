@@ -80,6 +80,9 @@ func TestBoundRouteSurvivesRestartAndRejectsMismatchedTransition(t *testing.T) {
 		if err != nil || (got.Transition != nil) != want {
 			t.Fatalf("transition evidence eligibility = %v, err = %v", got.Transition != nil, err)
 		}
+		if !want && (!got.ReadyAt.IsZero() || got.Certificate != nil || len(got.Backends) != 0) {
+			t.Fatalf("unconfirmed loaded backends produced serving evidence: %+v", got)
+		}
 	}
 	see(true)
 	next := intent

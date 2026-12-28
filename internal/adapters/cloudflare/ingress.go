@@ -33,10 +33,18 @@ type configResult struct {
 
 func (c configResult) matches(ref ports.ProviderTunnelRef, config tunnelConfig) bool {
 	return c.TunnelID == string(ref) && c.Source == "cloudflare" && c.Version != nil &&
-		len(c.Config.OriginRequest) == 0 && (c.Config.WarpRouting == nil || !c.Config.WarpRouting.Enabled) &&
+		c.plainIngress() &&
 		slices.EqualFunc(c.Config.Ingress, config.Ingress, func(a, b ingressRule) bool {
 			return a.Host == b.Host && a.Service == b.Service && a.Path == b.Path && len(a.OriginRequest) == 0
 		})
+}
+
+func (c configResult) plainIngress() bool {
+	return len(c.Config.OriginRequest) == 0 && (c.Config.WarpRouting == nil || !c.Config.WarpRouting.Enabled)
+}
+
+func (c configResult) initial() bool {
+	return c.Version != nil && *c.Version == 0 && c.plainIngress() && len(c.Config.Ingress) == 0
 }
 
 func (t *Tunnel) ApplyIngress(ctx context.Context, ref ports.ProviderTunnelRef, intent ports.IngressIntent) (ports.ConfigurationReceipt, error) {
@@ -60,6 +68,12 @@ func (t *Tunnel) ApplyIngress(ctx context.Context, ref ports.ProviderTunnelRef, 
 	}
 	if current.Version == nil || *current.Version != intent.Version {
 		return ports.ConfigurationReceipt{}, errcode.TUN001
+	}
+	// PUT replaces the entire ingress list. A version alone does not prove
+	// that the other hosts, their targets and origin settings are still ours.
+	before := tunnelIngress(t.binding.Routes, intent.Host, intent.HTTP01Target.IsValid())
+	if !current.matches(ref, before) && !(len(t.binding.Routes) == 1 && current.initial()) {
+		return ports.ConfigurationReceipt{}, &Failure{unknown: true, code: errcode.TUN001}
 	}
 	return t.writeConfig(ctx, path, ref, intent.Version, desired)
 }
@@ -98,6 +112,9 @@ func (t *Tunnel) RemoveIngress(ctx context.Context, ref ports.ProviderTunnelRef,
 		return err
 	}
 	want := tunnelIngress(t.binding.Routes, intent.Host, false)
+	if intent.Version == 0 && len(t.binding.Routes) == 1 && current.initial() {
+		return nil
+	}
 	if current.matches(ref, want) && *current.Version >= intent.Version && *current.Version-intent.Version <= 2 {
 		return nil
 	}
@@ -144,7 +161,10 @@ func (t *Tunnel) writeConfig(ctx context.Context, path string, ref ports.Provide
 	}
 	if unknown(err) {
 		observed, checkErr := t.readConfig(ctx, path, ref)
-		if checkErr == nil && observed.matches(ref, config) && *observed.Version > version && *observed.Version-version == 1 {
+		if checkErr != nil {
+			return ports.ConfigurationReceipt{}, uncertain(checkErr)
+		}
+		if observed.matches(ref, config) && *observed.Version > version && *observed.Version-version == 1 {
 			return ports.ConfigurationReceipt{Version: *observed.Version}, nil
 		}
 	}

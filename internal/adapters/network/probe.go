@@ -67,6 +67,14 @@ func (p *Prober) ProbePublic(ctx context.Context, host runtime.ApprovedHostname,
 		(service.Revision != (runtime.ID{}) && result.Revision != service.Revision)) {
 		err = ErrProbe
 	}
+	// Only a passing probe of this service can supply expiry evidence. Keep a
+	// snapshot even if the transport reuses its leaf on the next observation.
+	served := result.Certificate
+	result.Certificate = nil
+	if err == nil && served != nil && served.ServerName == host && !served.NotAfter.IsZero() && served.LeafSHA256 != (runtime.Digest{}) {
+		leaf := *served
+		result.Certificate = &leaf
+	}
 	return result, err
 }
 

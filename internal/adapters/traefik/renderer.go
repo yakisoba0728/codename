@@ -3,7 +3,6 @@ package traefik
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -155,8 +154,13 @@ func (r *Renderer) ApplySigned(ctx context.Context, envelope runtime.VerifiedEnv
 }
 
 func (r *Renderer) publicReadyAt(ctx context.Context, host runtime.ApprovedHostname) time.Time {
+	ctx, cancel := context.WithTimeout(ctx, r.probeTimeout)
+	defer cancel()
 	response, err := r.publicProbe(ctx, host)
-	if err != nil || response.StatusCode < 200 || response.StatusCode >= 500 {
+	// The tunnel's catch-all rule also responds with a 404. Use the same
+	// success range for ongoing observations as for rollout confirmation.
+	if err != nil || ctx.Err() != nil || response.StatusCode < 200 || response.StatusCode >= 500 ||
+		(r.confirmRolloutPublic && response.StatusCode >= 400) {
 		return time.Time{}
 	}
 	return time.Now().UTC()
@@ -291,7 +295,7 @@ func (r *Renderer) publish(ctx context.Context, config routeConfig, prior runtim
 	if !bytes.Equal(data, config.Document) {
 		return fmt.Errorf("%w: staged contents changed", ErrRoute)
 	}
-	projected, err := r.project(ctx, config)
+	projected, err := r.projectWithHealth(ctx, config, nil, true)
 	if err != nil {
 		return err
 	}
@@ -308,13 +312,8 @@ func (r *Renderer) confirmAndRemember(ctx context.Context, config routeConfig, r
 	if _, err := r.waitForRoute(ctx, config.Hostname, config.Revision); err != nil {
 		return err
 	}
-	if confirmPublic {
-		publicCtx, cancel := context.WithTimeout(ctx, r.probeTimeout)
-		defer cancel()
-		response, err := r.publicProbe(publicCtx, config.Hostname)
-		if err != nil || response.StatusCode < 200 || response.StatusCode >= 400 {
-			return fmt.Errorf("%w: public tunnel route did not respond", ErrRoute)
-		}
+	if confirmPublic && r.publicReadyAt(ctx, config.Hostname).IsZero() {
+		return fmt.Errorf("%w: public tunnel route did not respond", ErrRoute)
 	}
 	return r.remember(config, receipt)
 }
@@ -379,32 +378,37 @@ func (r *Renderer) observe(ctx context.Context, ref runtime.ResourceRef, public 
 	if known.Handle.Resource != ref || known.Removed {
 		return observation, nil
 	}
-	active, err := r.readRegular(activePath(ref))
+	if r.recoveryRequired && r.recoveryCandidate.Handle.Resource.ID == ref.ID {
+		return observation, ErrRollback
+	}
+	ready, err := r.projectedBackends(known)
 	if err != nil {
 		return observation, err
 	}
-	var config document
-	if err := json.Unmarshal(active, &config); err != nil {
-		return observation, err
-	}
-	servers := config.HTTP.Services[config.HTTP.Routers[routeName(ref)].Service].LoadBalancer.Servers
-	ready := make(map[string]bool, len(servers))
-	for _, server := range servers {
-		ready[server.URL] = true
+	if known.Group != (runtime.ID{}) && r.loadedBackends != nil {
+		if err := r.confirmLoadedBackends(ctx, known, ready); err != nil {
+			// The file and the running proxy may temporarily disagree during
+			// reload. Do not attribute either backend health or TLS to it yet.
+			return observation, ctx.Err()
+		}
+		if !r.recoveryRequired {
+			intent := known.intent()
+			observation.Transition = &intent
+		}
 	}
 	for _, endpoint := range known.Backends {
 		observation.Backends = append(observation.Backends, runtime.BackendObservation{
 			Endpoint: endpoint, Ready: ready[backendURL(endpoint)], Weak: endpoint.Health.IsWeak(),
 		})
 	}
-	if err := r.transitionBackends(ctx, known); err == nil {
-		intent := known.intent()
-		observation.Transition = &intent
+	if len(ready) == 0 {
+		return observation, nil
 	}
 	var served *runtime.ServingCertificate
 	observation.ReadyAt, served, err = r.probeRoute(ctx, known.Hostname, known.Revision)
-	if served != nil && served.ServerName == known.Hostname {
-		observation.Certificate = served
+	if served != nil && served.ServerName == known.Hostname && served.LeafSHA256 != (work.Digest{}) && !served.NotAfter.IsZero() {
+		leaf := *served
+		observation.Certificate = &leaf
 	}
 	if err == nil && public && r.publicProbe != nil {
 		observation.ReadyAt = r.publicReadyAt(ctx, known.Hostname)

@@ -60,6 +60,9 @@ func (c DNSChallenge) Verify(ctx context.Context, observe TXTObserver, now time.
 	if err != nil {
 		return HostClaim{}, errcode.New(errcode.ROUTE002, err)
 	}
+	if err := ctx.Err(); err != nil {
+		return HostClaim{}, errcode.New(errcode.ROUTE002, err)
+	}
 	if !slices.Contains(observed.Authoritative, value) || !slices.Contains(observed.Public, value) {
 		return HostClaim{}, errcode.ROUTE002
 	}
@@ -131,7 +134,7 @@ func BindHost(ctx context.Context, store HostBindingStore, spec RouteSpec, manag
 // ReadDNSChallenge restores a stored challenge; an invalid claim or token never verifies.
 func ReadDNSChallenge(claim ports.HostClaim, token ports.PendingTXT) DNSChallenge {
 	if claim.Installation == (ports.ID{}) || claim.Organization == (ports.ID{}) || claim.Route == (ports.ID{}) ||
-		!validHost(claim.Host) || !validTXTToken(token.Value) {
+		!validHost(claim.Host) || len(claim.Host)+len(verificationLabel) > 253 || !validTXTToken(token.Value) || token.ExpiresAt.IsZero() {
 		return DNSChallenge{}
 	}
 	return DNSChallenge{claim: claim, pending: token}

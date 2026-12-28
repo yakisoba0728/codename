@@ -31,6 +31,7 @@ func TestExposureTransition(t *testing.T) {
 	}{
 		{"success", nil, nil, nil, nil, []string{"prepare", "swap", "verify", "discard-edge", "finalize"}, ExposureDone},
 		{"prepare failure", rejected, nil, nil, nil, []string{"prepare", "discard-tunnel"}, ExposureFailed},
+		{"unconfirmed preparation", unknownTransition{}, nil, nil, nil, []string{"prepare"}, ExposureHeld},
 		{"swap rejected", nil, rejected, nil, nil, []string{"prepare", "swap", "discard-tunnel"}, ExposureFailed},
 		{"swap unknown", nil, unknownTransition{}, nil, nil, []string{"prepare", "swap"}, ExposureHeld},
 		{"verify failure", nil, nil, rejected, nil, []string{"prepare", "swap", "verify", "restore", "verify-previous", "discard-tunnel"}, ExposureFailed},
@@ -87,9 +88,14 @@ func TestManualExposureWaitsForOperator(t *testing.T) {
 	var prepared, discarded bool
 	effects := TransitionEffects{
 		PrepareEdge: func(context.Context) error { prepared = true; return nil },
-		Verify:      func(context.Context, Exposure) error { return errcode.ROUTE002 },
-		Discard:     func(_ context.Context, path Exposure) error { discarded = path == Edge; return nil },
-		Finalize:    func(context.Context, Exposure) error { return errcode.ROUTE002 },
+		Verify: func(_ context.Context, path Exposure) error {
+			if path == Tunnel {
+				return nil
+			}
+			return errcode.ROUTE002
+		},
+		Discard:  func(_ context.Context, path Exposure) error { discarded = path == Edge; return nil },
+		Finalize: func(context.Context, Exposure) error { return errcode.ROUTE002 },
 	}
 	for range 3 {
 		var err error
@@ -104,5 +110,95 @@ func TestManualExposureWaitsForOperator(t *testing.T) {
 	state, err := CancelManualExposure(t.Context(), state, effects)
 	if err != nil || state.Phase != ExposureFailed || !discarded {
 		t.Fatalf("manual cancellation: %s %v", state.Phase, err)
+	}
+}
+
+func TestManualExpiryAndCancellationRequirePreviousPath(t *testing.T) {
+	now := time.Now()
+	base := ExposureTransition{Runtime: work.RuntimeDocker, From: Edge, To: Tunnel, PreviousTTL: time.Minute, Phase: PrepareExposure}
+	for _, tc := range []struct {
+		name              string
+		cancel, reachable bool
+	}{
+		{"expired with edge", false, true},
+		{"expired without edge", false, false},
+		{"cancel without edge", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			var fallbackErr error
+			if !tc.reachable {
+				fallbackErr = errcode.ROUTE002
+			}
+			effects := TransitionEffects{
+				PrepareTunnel: func(context.Context) error { return nil },
+				SwapDNS:       func(context.Context, bool) error { t.Fatal("manual transition wrote DNS"); return nil },
+				Finalize:      func(context.Context, Exposure) error { t.Fatal("expired change was committed"); return nil },
+				Verify: func(_ context.Context, path Exposure) error {
+					calls = append(calls, "verify-"+string(path))
+					return fallbackErr
+				},
+				Discard: func(_ context.Context, path Exposure) error {
+					calls = append(calls, "discard-"+string(path))
+					return nil
+				},
+			}
+			state, err := AdvanceExposure(t.Context(), base, effects, now)
+			if err != nil || !state.VerifyBy.Equal(now.Add(24*time.Hour)) {
+				t.Fatalf("manual deadline=%v, err=%v", state.VerifyBy, err)
+			}
+			state, err = AdvanceExposure(t.Context(), state, effects, now.Add(time.Hour))
+			if err != nil || state.Phase != VerifyExposure {
+				t.Fatalf("manual wait=%+v, err=%v", state, err)
+			}
+			if tc.cancel {
+				state, err = CancelManualExposure(t.Context(), state, effects)
+			} else {
+				state, err = AdvanceExposure(t.Context(), state, effects, now.Add(24*time.Hour))
+			}
+			want, phase := []string{"verify-edge"}, ExposureHeld
+			if tc.reachable {
+				want, phase = append(want, "discard-tunnel"), ExposureFailed
+			}
+			if state.Phase != phase || !errors.Is(err, errcode.ROUTE002) || !slices.Equal(calls, want) {
+				t.Fatalf("phase=%s, err=%v, calls=%v", state.Phase, err, calls)
+			}
+		})
+	}
+}
+
+func TestExposureRetryPreservesPreparedPathsAndProviderDelay(t *testing.T) {
+	now := time.Now()
+	account := ports.ProviderAccountRef{1}
+	state := ExposureTransition{Runtime: work.RuntimeDocker, From: Edge, To: Tunnel, Managed: true,
+		DNSAccount: account, TunnelAccount: account, PreviousTTL: time.Minute, Phase: PrepareExposure}
+	var transient error
+	effects := TransitionEffects{
+		PrepareTunnel: func(context.Context) error { return transient },
+		SwapDNS:       func(context.Context, bool) error { return transient },
+		Verify:        func(context.Context, Exposure) error { return transient },
+		Discard:       func(context.Context, Exposure) error { t.Fatal("discarded during retry"); return nil },
+		Finalize:      func(context.Context, Exposure) error { t.Fatal("finalized during retry"); return nil },
+	}
+	for _, phase := range []TransitionPhase{PrepareExposure, SwitchDNS, VerifyExposure} {
+		transient = ports.ProviderSendBlocked{}
+		got, err := AdvanceExposure(t.Context(), state, effects, now)
+		if state.Phase != phase || got != state || !errors.Is(err, transient) {
+			t.Fatalf("retry changed %s: %+v, %v", phase, got, err)
+		}
+		transient = nil
+		state, err = AdvanceExposure(t.Context(), state, effects, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state.Phase != RetireExposure || !state.RetireAt.Equal(now.Add(time.Minute)) {
+		t.Fatalf("retry completion=%+v", state)
+	}
+	state.Phase = SwitchDNS
+	transient = errors.Join(ports.ProviderSendBlocked{}, unknownTransition{})
+	got, err := AdvanceExposure(t.Context(), state, effects, now)
+	if got.Phase != ExposureHeld || !errors.Is(err, transient) {
+		t.Fatalf("joined uncertain effect was retried: %+v, %v", got, err)
 	}
 }

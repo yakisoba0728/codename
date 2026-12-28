@@ -19,6 +19,7 @@ type rendererStub struct {
 	prepareErr  error
 	applyErr    error
 	prepared    runtime.PreparedRoute
+	receipt     runtime.RouteReceipt
 }
 
 func (r *rendererStub) Validate(runtime.RouteIntent, runtime.CapabilitySet) runtime.Diagnostics {
@@ -33,7 +34,7 @@ func (r *rendererStub) Prepare(context.Context, runtime.LastKnownRoute, runtime.
 
 func (r *rendererStub) Apply(context.Context, runtime.VerifiedEnvelope, runtime.PreparedRoute) (runtime.RouteReceipt, error) {
 	r.calls = append(r.calls, "apply")
-	return runtime.RouteReceipt{Resource: r.prepared.Resource}, r.applyErr
+	return r.receipt, r.applyErr
 }
 
 type verifiedAction struct{ intent runtime.RouteIntent }
@@ -59,12 +60,15 @@ func TestDockerPublication(t *testing.T) {
 	spec, auth := routeFixture(time.Now())
 	spec.Path, auth.backend.Path = CloudflareTunnel, CloudflareTunnel
 	edge := &rendererStub{}
-	tunnel := &rendererStub{prepared: runtime.PreparedRoute{Resource: spec.Resource, Digest: runtime.Digest{11}}}
+	tunnel := &rendererStub{
+		prepared: runtime.PreparedRoute{Resource: spec.Resource, Digest: runtime.Digest{11}},
+		receipt:  runtime.RouteReceipt{Resource: spec.Resource, AppliedAt: time.Now().Add(-time.Minute)},
+	}
 	routes := NewDockerRoutes(edge, tunnel)
 	envelope := testEnvelope(t, spec, auth)
 	first, err := routes.Apply(t.Context(), auth, spec, DockerRouteEvidence{}, envelope)
 	if err != nil || first.Route != runtime.LastKnownRoute(tunnel.prepared) || first.Ingress != CloudflareTunnel ||
-		first.Certificate != Cloudflare || first.Host != spec.Host || first.ConfirmedAt.IsZero() {
+		first.Certificate != Cloudflare || first.Host != spec.Host || !first.ConfirmedAt.Equal(tunnel.receipt.AppliedAt) {
 		t.Fatalf("확인된 적용=%+v, 오류=%v", first, err)
 	}
 	if len(edge.calls) != 0 || !slices.Equal(tunnel.calls, []string{"validate", "prepare", "apply"}) {
@@ -83,6 +87,7 @@ func TestDockerPublicationFailure(t *testing.T) {
 	last := DockerRouteEvidence{Route: runtime.LastKnownRoute{Resource: oldRef, Digest: runtime.Digest{12}}, Ingress: DirectEdge}
 	envelope := testEnvelope(t, spec, auth)
 	failure := errors.New("candidate failed")
+	prepared := runtime.PreparedRoute{Resource: spec.Resource, Digest: runtime.Digest{13}}
 	tests := []struct {
 		name     string
 		renderer rendererStub
@@ -91,7 +96,10 @@ func TestDockerPublicationFailure(t *testing.T) {
 	}{
 		{"validate", rendererStub{diagnostics: runtime.Diagnostics{{Field: "backend"}}}, []string{"validate"}, errcode.ROUTE002},
 		{"prepare", rendererStub{prepareErr: failure}, []string{"validate", "prepare"}, failure},
-		{"apply", rendererStub{applyErr: failure}, []string{"validate", "prepare", "apply"}, failure},
+		{"stale prepared route", rendererStub{prepared: runtime.PreparedRoute(last.Route)}, []string{"validate", "prepare"}, errcode.ROUTE002},
+		{"apply", rendererStub{prepared: prepared, applyErr: failure}, []string{"validate", "prepare", "apply"}, failure},
+		{"missing confirmation", rendererStub{prepared: prepared, receipt: runtime.RouteReceipt{Resource: spec.Resource}}, []string{"validate", "prepare", "apply"}, errcode.ROUTE002},
+		{"stale receipt", rendererStub{prepared: prepared, receipt: runtime.RouteReceipt{Resource: oldRef, AppliedAt: time.Now()}}, []string{"validate", "prepare", "apply"}, errcode.ROUTE002},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -118,6 +126,20 @@ func TestDockerPublicationRejectsUnboundIngressAndWork(t *testing.T) {
 	envelope := testEnvelope(t, foreign, auth)
 	if _, err := routes.Apply(t.Context(), auth, spec, DockerRouteEvidence{}, envelope); !errors.Is(err, errcode.ROUTE002) {
 		t.Fatalf("타 조직의 서명 작업 수락: %v", err)
+	}
+	valid := testEnvelope(t, spec, auth)
+	intent := runtime.RouteIntent{Resource: spec.Resource, Hostname: spec.Host, Backends: auth.backend.Endpoints}
+	for _, action := range []work.EdgeRouteAction{
+		{Intent: intent, Profile: "tunnel"},
+		{Intent: intent, Profile: "edge", Remove: true},
+	} {
+		wrong, err := runtime.BindVerifiedEnvelope(valid.Key(), valid.Target(), action, runtime.Digest{1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := routes.Apply(t.Context(), auth, spec, DockerRouteEvidence{}, wrong); !errors.Is(err, errcode.ROUTE002) {
+			t.Fatalf("approved path differed from the signed work: %v", err)
+		}
 	}
 	if len(r.calls) != 0 {
 		t.Fatalf("거부한 후보의 실행기 호출=%v", r.calls)

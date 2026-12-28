@@ -3,7 +3,6 @@ package cloudflare
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -53,8 +52,8 @@ func (d DNS) authorize(ctx context.Context, zone ports.ZoneRef, host ports.Hostn
 	if zone != d.client.scope.Zone || d.client.scope.ZoneID == "" {
 		return errcode.PROVIDER001
 	}
-	name, err := validate.DNSName(string(host))
-	if err != nil || name != string(host) {
+	name := string(host)
+	if !validate.ApplicationHostname(name) {
 		return errcode.REQ006
 	}
 	zoneName, _, err := d.client.checkZone(ctx)
@@ -162,10 +161,15 @@ func (d DNS) UpdateOwned(ctx context.Context, previous ports.ProviderRecordState
 	if err != nil {
 		return err
 	}
+	// A worker can lose its lease after a successful PATCH. Only the exact
+	// approved value on the same remote record completes a replay.
+	desired.ID = string(previous.Ref)
+	if found == desired {
+		return nil
+	}
 	if !matches(found, previous.Ref, previous.Record) {
 		return errcode.DNS001
 	}
-	desired.ID = found.ID
 	_, err = d.write(ctx, "PATCH", d.path()+"/"+found.ID, desired)
 	if unknown(err) {
 		observed, lookupErr := d.find(ctx, previous.Record.Host)
@@ -196,8 +200,11 @@ func (d DNS) DeleteOwned(ctx context.Context, zone ports.ZoneRef, ref ports.Prov
 		if lookupErr == nil && observed.ID == "" {
 			return nil
 		}
-		if err == nil {
-			return errors.Join(&Failure{unknown: true, code: errcode.PROVIDER002}, lookupErr)
+		if lookupErr != nil {
+			return uncertain(lookupErr)
+		}
+		if err == nil || notFound(err) {
+			return &Failure{unknown: true, code: errcode.PROVIDER002}
 		}
 	}
 	return err
@@ -205,7 +212,7 @@ func (d DNS) DeleteOwned(ctx context.Context, zone ports.ZoneRef, ref ports.Prov
 
 func matches(found record, ref ports.ProviderRecordRef, expected ports.ExpectedRecord) bool {
 	state := found.state(expected.Zone)
-	return ref == state.Ref && expected == state.Record
+	return ref == state.Ref && expected == state.Record && validContent(expected, found.Proxied)
 }
 
 func (d DNS) write(ctx context.Context, method, path string, desired record) (record, error) {
@@ -246,12 +253,11 @@ func validContent(record ports.ExpectedRecord, proxy bool) bool {
 	switch record.Type {
 	case "A", "AAAA":
 		addr, err := netip.ParseAddr(record.Value)
-		return err == nil && addr.String() == record.Value && addr.IsGlobalUnicast() && !addr.IsPrivate() &&
-			!addr.Is4In6() && addr.Zone() == "" && !netip.MustParsePrefix("100.64.0.0/10").Contains(addr) &&
+		return err == nil && addr.String() == record.Value && !addr.Is4In6() && ports.PublicEgressIP(addr) &&
 			(addr.Is4() == (record.Type == "A"))
 	case "CNAME":
 		id, ok := strings.CutSuffix(record.Value, ".cfargotunnel.com")
-		return proxy && ok && validate.UUID(id) == nil
+		return proxy && ok && remoteID(id)
 	default:
 		return false
 	}
