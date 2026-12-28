@@ -20,6 +20,7 @@ var messages = map[string]translation{
 	"node.socket":                     {"Absolute path to the Docker socket on the destination Linux node", "설치할 Linux 노드의 Docker 소켓 절대 경로"},
 	"node.gateway":                    {"Operational mTLS origin, defaulting to the enrollment host on port 7443", "운영 mTLS 원본 주소, 기본값은 등록 호스트의 7443 포트"},
 	"node.outputs":                    {"Supply both --credential-file and --node-config-file as distinct new files", "--credential-file과 --node-config-file에 서로 다른 새 파일 경로를 지정하세요"},
+	"node.workload":                   {"Use --node-config-file only with a Server and the workload role. For other grants, omit the node configuration options", "--node-config-file은 Server의 workload 역할에만 사용하세요. 다른 등록 토큰은 노드 설정 옵션을 빼고 발급하세요"},
 	"node.placement":                  {"Check the organization and server. Exactly one matching Docker placement target is required", "조직과 서버를 확인하세요. 일치하는 Docker 배치 대상이 정확히 하나여야 합니다"},
 	"node.issued":                     {"The issued metadata cannot produce a node configuration. Check enrollment state before requesting a new token", "노드 설정을 만들 수 없는 발급 메타데이터입니다. 새 토큰 요청 전 등록 상태를 확인하세요"},
 	"auth.password-file":              {"With --account and --totp-file, read the password from a private file", "--account 및 --totp-file과 함께 비공개 파일에서 비밀번호 읽기"},

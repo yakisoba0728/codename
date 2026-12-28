@@ -289,7 +289,18 @@ CP가 기존 인증서·키 증명과 실제 신뢰 세대를 검증한다. `--f
 
 ## Kubernetes 커넥터
 
-`--target-kind Cluster --target-id "$CLUSTER_ID" --roles cluster-connector`로 발급한다.
+`--node-config-file`은 Docker 워크로드 서버에만 사용한다. 커넥터는 새 작업 디렉터리를 만들고
+노드 설정 옵션 없이 토큰만 발급한다. `CLUSTER_ID`는 등록된 클러스터의 UUID다.
+
+```sh
+umask 077
+work=$(mktemp -d) || exit 1
+codename token create --org-id "$CODENAME_ORG" --kind enrollment \
+  --target-kind Cluster --target-id "$CLUSTER_ID" --roles cluster-connector --ttl 10m \
+  --credential-file "$work/token" -o json > "$work/issued.json" || exit 1
+ENROLLMENT_ID=$(jq -er '.metadata.uid' "$work/issued.json") || exit 1
+```
+
 승인할 때도 `--target-kind Cluster --target-id "$CLUSTER_ID"`로 지정한다.
 `TargetID`에는 해당 클러스터의 배치 대상 UUID를 쓴다. 위 설치 JSON의 `Role`을
 `cluster-connector`로 바꾸고 `DockerSocket`을 제거한 뒤 다음 `Kubernetes` 객체를 추가한다.

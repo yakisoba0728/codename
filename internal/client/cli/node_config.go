@@ -61,9 +61,12 @@ func readNodeConfig(cmd *cobra.Command, org client.UID, body []byte) (*nodeInsta
 		return nil, issue(errcode.CLI001, "node.outputs", "")
 	}
 	var grant client.EnrollmentTokenInput
-	if json.Unmarshal(body, &grant) != nil || !nonzeroID(org) || grant.TargetRef.Kind != client.TargetRefKindServer ||
+	if !nonzeroID(org) {
+		return nil, issue(errcode.CLI001, "invalid", "--org-id")
+	}
+	if json.Unmarshal(body, &grant) != nil || grant.TargetRef.Kind != client.TargetRefKindServer ||
 		!slices.Equal(grant.Roles, []client.AgentRole{client.AgentRoleWorkload}) {
-		return nil, issue(errcode.CLI001, "invalid", "--target-kind / --roles")
+		return nil, issue(errcode.CLI001, "node.workload", "")
 	}
 	installation, _ := flags.GetString("installation-id")
 	id, err := requiredID(installation, "--installation-id")

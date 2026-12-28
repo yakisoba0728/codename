@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -182,4 +183,67 @@ func TestNodeConfigRejectsUnusableIssuance(t *testing.T) {
 	a.nodeConfigLogin(nodePlacement, nil).run(3, nodeOTP, nodeConfigArgs(t, dir)...)
 	checkNoNodeOutputs(t, dir)
 	a.counts(1, 0, 0)
+}
+
+func TestNodeConfigCustomDestination(t *testing.T) {
+	a := newEnrollmentAPI(t)
+	f := a.nodeConfigLogin(nodePlacement, nil)
+	dir := configDirectory(t)
+	args := append(nodeConfigArgs(t, dir), "--signing-key-id", "work-next", "--node-ca-file", "/opt/node/ca.pem",
+		"--node-docker-socket", "/run/user/1000/docker.sock", "--gateway", "https://operator.example.test:18443")
+	f.run(0, nodeOTP, args...)
+	a.counts(1, 1, 0)
+	data, err := os.ReadFile(filepath.Join(dir, "node.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.assertSafe(string(data))
+	var config struct{ SigningKeyID, CA, DockerSocket, Gateway, EnrollmentAddress string }
+	if json.Unmarshal(data, &config) != nil || config.SigningKeyID != "work-next" || config.CA != "/opt/node/ca.pem" ||
+		config.DockerSocket != "/run/user/1000/docker.sock" || config.Gateway != "https://operator.example.test:18443" ||
+		config.EnrollmentAddress != "https://gateway.example.test:7444" {
+		t.Fatal("custom workload settings changed the registration origin or were omitted")
+	}
+}
+
+func TestNodeConfigRefusesCursorLoopBeforeMFA(t *testing.T) {
+	var attempts atomic.Int32
+	f := fleetLogin(t, func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) > 2 || r.Method != http.MethodGet || r.URL.Path != nodePath+"/targets" {
+			t.Error("unexpected operation before resolving target pages")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, `{"items":[],"nextPageToken":"repeat"}`)
+	})
+	dir := configDirectory(t)
+	f.run(9, "", nodeConfigArgs(t, dir)...)
+	checkNoNodeOutputs(t, dir)
+}
+
+func TestNodeConfigKeepsConnectorGrantSeparate(t *testing.T) {
+	f := fleetLogin(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != nodePath+"/tokens" || r.Header.Get("Codename-Step-Up") != issueProof {
+			t.Error("a connector grant must not look up a Docker target")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		checkFleetRequest(t, r, `{"kind":"enrollment","targetRef":{"kind":"Cluster","uid":"`+nodeID+`"},"roles":["cluster-connector"],"ttlSeconds":600}`)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = fmt.Fprintf(w, `{"token":%q,"metadata":{"uid":%q,"kind":"enrollment","expiresAt":"2033-01-01T00:00:00Z"}}`, nodeToken, enrollmentID)
+	})
+	dir := configDirectory(t)
+	proof := putFile(t, dir, "proof", issueProof+"\n", 0o600)
+	token := filepath.Join(dir, "token")
+	f.run(0, "", "token", "create", "--org-id", org, "--kind", "enrollment",
+		"--target-kind", "Cluster", "--target-id", nodeID, "--roles", "cluster-connector",
+		"--ttl", "10m", "--credential-file", token, "--step-up-file", proof)
+	value, err := os.ReadFile(token)
+	defer clear(value)
+	if err != nil || string(value) != nodeToken+"\n" {
+		t.Fatal("connector grant missing")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "node.json")); !os.IsNotExist(err) {
+		t.Fatal("connector grant wrote a workload configuration")
+	}
 }

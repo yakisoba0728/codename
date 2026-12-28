@@ -239,7 +239,19 @@ check `Ready` and fresh resource samples.
 
 ## Kubernetes connector
 
-Issue with `--target-kind Cluster --target-id "$CLUSTER_ID" --roles cluster-connector`. Approve with `--target-kind Cluster --target-id "$CLUSTER_ID"` as well. For `TargetID`, use the placement target UUID of that cluster. In the installation JSON above, change `Role` to `cluster-connector`, remove `DockerSocket`, and add the following `Kubernetes` object. Match the path and routing values to the `runtime.json` of the [connector chart](../../deploy/helm/kubernetes/connector/templates/agent.yaml) and to the actual mounts.
+The `--node-config-file` option applies only to Docker workload servers. For a connector, use a fresh
+working directory and issue just the token. Set `CLUSTER_ID` to the registered cluster UUID.
+
+```sh
+umask 077
+work=$(mktemp -d) || exit 1
+codename token create --org-id "$CODENAME_ORG" --kind enrollment \
+  --target-kind Cluster --target-id "$CLUSTER_ID" --roles cluster-connector --ttl 10m \
+  --credential-file "$work/token" -o json > "$work/issued.json" || exit 1
+ENROLLMENT_ID=$(jq -er '.metadata.uid' "$work/issued.json") || exit 1
+```
+
+Approve with `--target-kind Cluster --target-id "$CLUSTER_ID"` as well. For `TargetID`, use the placement target UUID of that cluster. In the installation JSON above, change `Role` to `cluster-connector`, remove `DockerSocket`, and add the following `Kubernetes` object. Match the path and routing values to the `runtime.json` of the [connector chart](../../deploy/helm/kubernetes/connector/templates/agent.yaml) and to the actual mounts.
 
 ```json
 {
