@@ -98,8 +98,10 @@ func validateLiveScale(binding sqlgen.ReadLiveScaleBoundaryRow, before, after in
 // change. An older revision can predate the currently supported runtime shape.
 func (tx *tenantTx) checkScaleRevision(ctx context.Context, binding sqlgen.ReadLiveScaleBoundaryRow) error {
 	var supported bool
+	var checks []byte
 	err := tx.raw.QueryRow(ctx, `
-SELECT count(*) = 1 AND coalesce(bool_and(backend.number BETWEEN 1 AND 65535), false)
+SELECT count(*) = 1 AND coalesce(bool_and(backend.number BETWEEN 1 AND 65535), false),
+       min((`+revisionReadiness+`)::text)::jsonb
 FROM placements placement
 JOIN services service ON (service.org_id,service.id)=(placement.org_id,placement.service_id)
 JOIN revisions revision ON (revision.org_id,revision.application_id,revision.id)=(placement.org_id,placement.application_id,$3)
@@ -108,11 +110,11 @@ JOIN artifact_submissions artifact ON (artifact.org_id,artifact.id)=(ra.org_id,r
 JOIN registry_accounts registry ON (registry.org_id,registry.id)=(artifact.org_id,artifact.registry_id)
 `+revisionImageJoin+`
 WHERE (placement.org_id,placement.id)=($1,$2)`+matchesRevisionImage+`
-  AND ($4::text <> 'docker' OR (`+dockerReservationSupported+`))`, tx.org(), binding.ID, binding.Revision, binding.Runtime).Scan(&supported)
+  AND ($4::text <> 'docker' OR (`+dockerReservationSupported+`))`, tx.org(), binding.ID, binding.Revision, binding.Runtime).Scan(&supported, &checks)
 	if err != nil {
 		return databaseError("could not check the serving revision for scale", err)
 	}
-	if !supported {
+	if _, err := revisionHTTPReadiness(checks); err != nil || !supported {
 		return errcode.WithDetail(errcode.REQ006, "현재 리비전의 이미지, 서비스 포트 또는 배치 설정으로는 복제 수를 변경할 수 없습니다.")
 	}
 	return nil

@@ -51,6 +51,7 @@ type DockerRevisionInput struct {
 	Secrets                                   []work.RuntimeSecret
 	Volumes                                   []DockerVolumeInput
 	Availability                              string
+	Readiness                                 work.HTTPReadiness
 }
 
 func PrepareDockerRevision(input DockerRevisionInput) (SignerInput, []byte, error) {
@@ -64,8 +65,8 @@ func PrepareDockerRevision(input DockerRevisionInput) (SignerInput, []byte, erro
 		Image: &agentv1.ImageReference{Repository: input.Repository, Digest: input.ImageDigest[:]},
 		Ports: []*agentv1.ServicePort{{Name: "http", Port: input.Port, Protocol: "tcp"}}, Volumes: volumes,
 	}}}
-	if input.Availability != "" {
-		message.GetEnsureRevision().Settings = &agentv1.WorkloadSettings{Availability: input.Availability}
+	if err := dockerSettings(message.GetEnsureRevision(), input); err != nil {
+		return SignerInput{}, nil, err
 	}
 	for _, ref := range input.Secrets {
 		message.GetEnsureRevision().Secrets = append(message.GetEnsureRevision().Secrets, runtimeSecretReference(ref))
@@ -79,6 +80,22 @@ func PrepareDockerRevision(input DockerRevisionInput) (SignerInput, []byte, erro
 	}
 	parsed, err := DecodeSignerInput(raw)
 	return parsed, raw, err
+}
+
+func dockerSettings(revision *DockerRevision, input DockerRevisionInput) error {
+	p := input.Readiness
+	if p == (work.HTTPReadiness{}) && input.Availability == "" {
+		return nil // Preserve existing digests when no settings were declared.
+	}
+	revision.Settings = &agentv1.WorkloadSettings{Availability: input.Availability}
+	if p != (work.HTTPReadiness{}) {
+		if !p.Valid() || input.Port == 0 || input.Port > math.MaxUint16 {
+			return ErrNonCanonical
+		}
+		revision.Settings.Readiness = &agentv1.ProbeSpec{HttpPath: p.Path, Port: input.Port,
+			IntervalSeconds: uint32(p.IntervalSeconds), TimeoutSeconds: uint32(p.TimeoutSeconds)}
+	}
+	return nil
 }
 
 func dockerVolumeMounts(inputs []DockerVolumeInput) ([]*agentv1.VolumeMount, bool) {

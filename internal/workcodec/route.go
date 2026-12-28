@@ -168,7 +168,7 @@ func edgeRouteBackend(backend *agentv1.BackendEndpoint) (work.ApprovedEndpoint, 
 	if err != nil || id == (work.ID{}) || ipErr != nil || ip.String() != backend.PrivateAddress || !validate.PrivateBackendIP(ip) {
 		return work.ApprovedEndpoint{}, ErrWorkDenied
 	}
-	health, ok := edgeRouteHealth(backend.Health)
+	health, ok := DecodeEdgeHealth(backend.Health)
 	if !ok {
 		return work.ApprovedEndpoint{}, ErrWorkDenied
 	}
@@ -185,9 +185,9 @@ func edgeRouteBackend(backend *agentv1.BackendEndpoint) (work.ApprovedEndpoint, 
 	return endpoint, nil
 }
 
-// edgeRouteHealth decodes an optional HTTP or TCP health probe. A nil probe
+// DecodeEdgeHealth decodes an optional HTTP or TCP health probe. A nil probe
 // yields the zero health check.
-func edgeRouteHealth(probe *agentv1.BackendHealth) (work.BackendHealth, bool) {
+func DecodeEdgeHealth(probe *agentv1.BackendHealth) (work.BackendHealth, bool) {
 	var health work.BackendHealth
 	if probe == nil {
 		return health, true

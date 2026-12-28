@@ -176,7 +176,9 @@ func prepareKubernetesInput(installation work.ID, key ports.StepKey, s postgres.
 		input, raw, err = agentwire.PrepareKubernetesRetirement(s.Service, revision, s.Namespace, s.Limits.DrainTimeout)
 	} else {
 		var spec runtime.KubernetesRevisionSpec
-		if spec, err = connectorRevisionSpec(s.Service, s.Revision, s.Repository, s.ImageDigest, s.Port, s.Replicas, s.RequiredNodeLabels, stage, revision); err == nil {
+		selected := postgres.PlacedRevision{ID: s.Revision, Repository: s.Repository, ImageDigest: s.ImageDigest,
+			Port: s.Port, RequiredNodeLabels: s.RequiredNodeLabels, Readiness: s.Readiness}
+		if spec, err = connectorRevisionSpec(s.Service, selected, s.Replicas, stage, revision); err == nil {
 			if stage == runtime.KubernetesRestart {
 				spec.RestartOrdinal = ordinal
 			}

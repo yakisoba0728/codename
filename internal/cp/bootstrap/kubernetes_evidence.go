@@ -85,16 +85,23 @@ func newConnectorEvidence(tx *postgres.SigningStepTx, step postgres.KubernetesSt
 
 // connectorRevisionSpec is the one revision shape the product signs for a
 // connector. The worker proposes it and the signer derives it again, each with
-// the node labels the API approved for the placement.
-func connectorRevisionSpec(service, revision work.ID, repository string, digest work.Digest, port, replicas uint32,
-	labels []runtime.KubernetesNodeLabel, stage runtime.KubernetesRevisionStage, expected work.ID) (runtime.KubernetesRevisionSpec, error) {
-	if port == 0 || port > 65535 || replicas == 0 || replicas > work.MaxKubernetesReplicas {
+// the port, HTTP readiness and node labels of the selected revision.
+func connectorRevisionSpec(service work.ID, selected postgres.PlacedRevision, replicas uint32,
+	stage runtime.KubernetesRevisionStage, expected work.ID) (runtime.KubernetesRevisionSpec, error) {
+	if selected.Port == 0 || selected.Port > 65535 || replicas == 0 || replicas > work.MaxKubernetesReplicas ||
+		selected.Readiness != (work.HTTPReadiness{}) && !selected.Readiness.Valid() {
 		return runtime.KubernetesRevisionSpec{}, errcode.WORK001
 	}
 	return runtime.KubernetesRevisionSpec{
-		Stage: stage, ExpectedActiveRevisionID: expected, Ref: work.ResourceRef{ID: service}, RevisionID: revision,
-		Repository: repository, Digest: digest, Port: uint16(port), Replicas: int32(replicas), RequiredNodeLabels: labels,
+		Stage: stage, ExpectedActiveRevisionID: expected, Ref: work.ResourceRef{ID: service}, RevisionID: selected.ID,
+		Repository: selected.Repository, Digest: selected.ImageDigest, Port: uint16(selected.Port), Replicas: int32(replicas),
+		RequiredNodeLabels: selected.RequiredNodeLabels, Readiness: runtime.KubernetesReadiness(selected.Readiness),
 	}, nil
+}
+
+func selectedConnectorRevision(step postgres.KubernetesStepEvidence) postgres.PlacedRevision {
+	return postgres.PlacedRevision{ID: step.Revision, Repository: step.Repository, ImageDigest: step.ImageDigest,
+		Port: checkedEvidencePort(step.Port), RequiredNodeLabels: step.RequiredNodeLabels, Readiness: step.Readiness}
 }
 
 type connectorSigner struct {
@@ -159,8 +166,7 @@ func (h connectorHistory) approvedInput() (agentwire.SignerInput, []byte, error)
 		return h.approvedReclaim()
 	}
 	stage, expected := runtime.KubernetesPrepare, work.ID{}
-	selected := postgres.PlacedRevision{ID: step.Revision, Repository: step.Repository, ImageDigest: step.ImageDigest,
-		Port: checkedEvidencePort(step.Port), RequiredNodeLabels: step.RequiredNodeLabels}
+	selected := selectedConnectorRevision(step)
 	if own.prepared.Operation != (work.ID{}) {
 		// The prior signed input already passed readiness. The retry proof in
 		// Attempts binds that input and its resource fence to this exact step.
@@ -179,8 +185,7 @@ func (h connectorHistory) approvedInput() (agentwire.SignerInput, []byte, error)
 			return agentwire.SignerInput{}, nil, err
 		}
 	}
-	spec, err := connectorRevisionSpec(step.Service, selected.ID, selected.Repository, selected.ImageDigest, selected.Port, step.Replicas,
-		selected.RequiredNodeLabels, stage, expected)
+	spec, err := connectorRevisionSpec(step.Service, selected, step.Replicas, stage, expected)
 	if err != nil {
 		return agentwire.SignerInput{}, nil, trust.ErrDenied
 	}
@@ -351,8 +356,7 @@ func (h connectorHistory) approvedRestart() (agentwire.SignerInput, []byte, erro
 	if err != nil {
 		return agentwire.SignerInput{}, nil, err
 	}
-	spec, err := connectorRevisionSpec(step.Service, step.Revision, step.Repository, step.ImageDigest,
-		checkedEvidencePort(step.Port), step.Replicas, step.RequiredNodeLabels, runtime.KubernetesRestart, active)
+	spec, err := connectorRevisionSpec(step.Service, selectedConnectorRevision(step), step.Replicas, runtime.KubernetesRestart, active)
 	if err != nil {
 		return agentwire.SignerInput{}, nil, err
 	}

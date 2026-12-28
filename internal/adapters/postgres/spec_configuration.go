@@ -55,6 +55,7 @@ type specApplication struct {
 }
 
 type specService struct {
+	serviceChecks
 	Availability string
 	Build        struct{ Secrets []work.ID }
 	Env          map[string]json.RawMessage
@@ -306,6 +307,11 @@ func validateSpecApplication(ctx context.Context, tx *tenantTx, doc plans.Specif
 	}
 	if err := validateExistingApplication(ctx, tx, app, row); err != nil {
 		return err
+	}
+	for _, service := range app.Services {
+		if _, err := service.readiness(); err != nil {
+			return errcode.WithDetail(errcode.REQ006, "HTTP 준비 확인에는 HTTP 포트 하나와 유효한 경로, 주기, 제한 시간이 필요합니다. 다른 종류의 탐침은 지원하지 않습니다.")
+		}
 	}
 	for _, placement := range app.Placements {
 		if err := tx.reviewSpecificationPlacement(ctx, placement); err != nil {

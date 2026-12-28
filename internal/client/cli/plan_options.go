@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
-	"strings"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -148,7 +147,7 @@ func (f *planForm) readApplication(cmd *cobra.Command, input *request) error {
 	}
 	web := client.ApplicationService{Type: "web", Availability: "replicated", Ports: &[]client.ServicePort{{Name: "http", Port: port, Protocol: "http"}}}
 	if f.Changed("health-path") {
-		if !strings.HasPrefix(health, "/") || strings.ContainsAny(health, "\r\n\x00") || len(health) > 1024 {
+		if len(health) > 1024 || !validate.HTTPProbePath(health) {
 			return invalidOption("health-path")
 		}
 		web.Probes = &client.ServiceProbes{Readiness: &client.Probe{HttpGet: &client.ProbeHTTP{Path: health}, Interval: 10, Timeout: 3}}

@@ -68,7 +68,7 @@ WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='do
 	return databaseError("could not record approved Docker placement members", err)
 }
 
-const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ?| ARRAY['volumes','resources','probes']),false)
+const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ?| ARRAY['volumes','resources']),false)
        AND (` + dockerReservationEnvironmentPredicate + `)
        AND NOT EXISTS (
            SELECT FROM jsonb_array_elements(revision.immutable_spec->'placements') declared
@@ -153,7 +153,7 @@ SELECT placement.id,placement.server_pin,placement.desired_replicas,
            SELECT FROM approved_docker_route_shifts extra
            WHERE (extra.org_id,extra.operation_id,extra.placement_id)=(rp.org_id,$3,placement.id)
              AND extra.extra_step_no IS NOT NULL
-       )) AS supported
+       )) AS supported, `+revisionReadiness+`
 FROM release_placements rp
 JOIN releases rls ON (rls.org_id,rls.id)=(rp.org_id,rp.release_id)
 JOIN revisions revision ON (revision.org_id,revision.id)=(rls.org_id,rls.revision_id)
@@ -170,7 +170,11 @@ ORDER BY placement.id`, db.org(), row.ReleaseID, operation)
 	result, err := pgx.CollectRows(rows, func(record pgx.CollectableRow) (initialDockerPlacement, error) {
 		item := initialDockerPlacement{scaleUp: row.Action == string(deploy.ScaleAction)}
 		var p, pin pgtype.UUID
-		err := record.Scan(&p, &pin, &item.replicas, &item.supported)
+		var checks []byte
+		err := record.Scan(&p, &pin, &item.replicas, &item.supported, &checks)
+		if _, checkErr := revisionHTTPReadiness(checks); checkErr != nil {
+			item.supported = false
+		}
 		item.id, item.pin = p.Bytes, pin.Bytes
 		return item, err
 	})

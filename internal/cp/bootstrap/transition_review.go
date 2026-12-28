@@ -258,6 +258,7 @@ func validateEdgeTransition(input postgres.TransitionReview, approved work.Route
 func matchRouteWorkload(proof postgres.RouteBackendReview, endpoint work.ApprovedEndpoint, now time.Time) (*agentwire.DockerServingRevision, work.Digest) {
 	ip, err := netip.ParseAddr(endpoint.Host)
 	if err != nil || proof.Node.Target != endpoint.Binding.Target || proof.Floor == 0 || proof.ReadWork == nil ||
+		endpoint.Health != proof.Placed.Readiness.EdgeHealth() ||
 		!now.Before(proof.Node.ExpiresAt) || !now.Before(proof.LeaseUntil) {
 		return nil, work.Digest{}
 	}
@@ -294,6 +295,16 @@ func dockerInstanceAt(report *agentwire.Observation, uplink string) *agentwire.D
 	return selected
 }
 
+func matchesRevisionProbe(msg *agentwire.WorkInput, placed postgres.PlacedRevision) bool {
+	p := msg.GetEnsureRevision().GetSettings().GetReadiness()
+	check := placed.Readiness
+	if check == (work.HTTPReadiness{}) {
+		return p == nil
+	}
+	return check.Valid() && p.GetPort() == placed.Port && p.GetHttpPath() == check.Path &&
+		p.GetIntervalSeconds() == uint32(check.IntervalSeconds) && p.GetTimeoutSeconds() == uint32(check.TimeoutSeconds)
+}
+
 func matchesBackendPermit(proof postgres.RouteBackendReview, selected *agentwire.DockerServingRevision) bool {
 	port := proof.Placed.Port
 	if port == 0 || port > 65535 {
@@ -321,7 +332,8 @@ func matchesBackendPermit(proof postgres.RouteBackendReview, selected *agentwire
 			bytes.Equal(revision.GetImage().GetDigest(), selected.ImageDigest) &&
 			bytes.Equal(selected.SpecDigest, spec[:]) &&
 			revision.GetImage().GetRepository() == proof.Placed.Repository &&
-			len(revision.GetPorts()) == 1 && revision.GetPorts()[0].GetPort() == port {
+			len(revision.GetPorts()) == 1 && revision.GetPorts()[0].GetPort() == port &&
+			matchesRevisionProbe(msg, proof.Placed) {
 			return true
 		}
 	}

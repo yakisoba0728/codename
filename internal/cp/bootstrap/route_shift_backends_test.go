@@ -59,6 +59,21 @@ func TestRouteShiftBackendsCarryOtherActiveSlots(t *testing.T) {
 	}
 }
 
+func TestRouteShiftPreservesEachRevisionsReadiness(t *testing.T) {
+	placement := restartEvidenceID(0x60)
+	first := bindBackend(routedBackend(0x11, "10.0.0.11:32001"), 0x60, 0x21)
+	first.Health = (work.HTTPReadiness{Path: "/new", IntervalSeconds: 10, TimeoutSeconds: 3}).EdgeHealth()
+	prior := bindBackend(routedBackend(0x12, "10.0.0.12:31000"), 0x60, 0x22)
+	prior.Revision = restartEvidenceID(0x71)
+	prior.Health = (work.HTTPReadiness{Path: "/old", IntervalSeconds: 2, TimeoutSeconds: 1}).EdgeHealth()
+	carried := priorRoute(t, prior)
+	carried.Slots = []postgres.CarriedSlot{{Server: prior.Server, Target: prior.Target}}
+	got, err := routeShiftBackends(2, placement, first, carried)
+	if err != nil || !slices.Equal(got, []runtime.RouteWorkBackend{first, prior}) {
+		t.Fatalf("health checks changed during shift: %+v, %v", got, err)
+	}
+}
+
 func TestRouteShiftBackendsKeepSingleSlotContract(t *testing.T) {
 	current := routedBackend(0x11, "10.0.0.11:32001")
 	carried := priorRoute(t, routedBackend(0x12, "10.0.0.12:31000"))
