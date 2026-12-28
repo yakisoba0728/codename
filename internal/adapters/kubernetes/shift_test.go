@@ -11,7 +11,10 @@ import (
 
 	apps "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	kuberuntime "k8s.io/apimachinery/pkg/runtime"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -116,6 +119,45 @@ func TestShiftReobservesForeignSlicesUntilVerifyBy(t *testing.T) {
 	}
 }
 
+func TestShiftRetriesTemporaryObservationWithoutRepeatingTheSwitch(t *testing.T) {
+	c, active, shift, candidate := switchFixture(t, 5*time.Second)
+	first := true
+	c.client.PrependReactor("list", "endpointslices", func(k8stesting.Action) (bool, kuberuntime.Object, error) {
+		if first {
+			first = false
+			return true, nil, apierrors.NewServiceUnavailable("temporarily unavailable")
+		}
+		return false, nil, nil
+	})
+	if err := c.executor.applyRevision(t.Context(), shift); err != nil {
+		t.Fatal(err)
+	}
+	live := c.service(active.Name)
+	if first || c.updated() != 2 || !c.exists(candidate) || live.Spec.Selector[revisionKey] != shift.RevisionID.String() ||
+		live.Annotations[switchKey] != "" || live.Annotations[failedSwitchKey] != "" {
+		t.Fatalf("temporary observation failure repeated or undid the switch: %+v", live)
+	}
+}
+
+func TestRolloutReadRetriesRespectServerDelayAndDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 350*time.Millisecond)
+	defer cancel()
+	attempts := 0
+	err := pollRollout(ctx, func(context.Context) (bool, error) {
+		attempts++
+		return false, apierrors.NewTooManyRequests("back off", 2)
+	})
+	if !errors.Is(err, context.DeadlineExceeded) || attempts != 1 {
+		t.Fatalf("ignored the server delay or extended the deadline: attempts=%d, err=%v", attempts, err)
+	}
+	stale, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	err = pollRollout(stale, func(context.Context) (bool, error) { return false, ErrStaleResource })
+	if !errors.Is(err, ErrStaleResource) {
+		t.Fatalf("a stale resource became retryable: %v", err)
+	}
+}
+
 // TestShiftUsesTheCandidateAnEarlierWorkPrepared runs the SHIFT as a work of
 // its own after the PREPARE that staged the candidate. The candidate keeps the
 // stamp of the work that made it; only a later work's candidate is stale.
@@ -188,6 +230,31 @@ func TestResumedShiftKeepsStoredVerifyBy(t *testing.T) {
 				t.Fatalf("resumed SHIFT selected %q after %d candidate lists in %v", live.Spec.Selector[revisionKey], lists, time.Since(started))
 			}
 		})
+	}
+}
+
+func TestPendingShiftCanOnlyResumeAtItsOwnStamp(t *testing.T) {
+	c, active, shift, candidate := switchFixture(t, 5*time.Second)
+	action := switchAction{Ref: shift.Ref, RevisionID: shift.RevisionID}
+	if _, err := c.executor.selectCandidate(t.Context(), active, candidate, action, shift.Replicas); err != nil {
+		t.Fatal(err)
+	}
+	updates := c.updated()
+	for _, newer := range []runtime.ResourceRef{
+		{ID: shift.Ref.ID, Generation: shift.Ref.Generation + 1, Fence: shift.Ref.Fence},
+		{ID: shift.Ref.ID, Generation: shift.Ref.Generation, Fence: shift.Ref.Fence + 1},
+	} {
+		other := shift
+		other.Ref = newer
+		if err := c.executor.applyRevision(t.Context(), other); !errors.Is(err, errcode.WORK002) {
+			t.Fatalf("another work completed the pending selector change: %v", err)
+		}
+		if c.updated() != updates || !c.exists(candidate) || c.service(active.Name).Annotations[switchKey] == "" {
+			t.Fatal("the pending switch was changed by a newer work")
+		}
+	}
+	if err := c.executor.applyRevision(t.Context(), shift); err != nil || c.service(active.Name).Annotations[switchKey] != "" {
+		t.Fatalf("the original work could not complete its own switch: %v", err)
 	}
 }
 
@@ -299,6 +366,53 @@ func TestServingRejectsPodsReplacedDuringProbe(t *testing.T) {
 				t.Fatalf("serving = %t, %v; Pods replaced during the probe: %t", ready, err, replaced)
 			}
 		})
+	}
+}
+
+func TestServingRejectsReadyTransitionDuringProbe(t *testing.T) {
+	c := newShiftCluster(t, time.Second)
+	spec := guardedRevision()
+	deployment := c.addRevision(spec)
+	active := service(c.executor.metadata(spec.Ref), deployment, portsForDeployment(deployment))
+	active.UID = stableServiceUID
+	c.add(active)
+	c.executor.config.Probe = replacingProbe{replace: func() {
+		// The same Pod has returned to Ready by the second observation.
+		c.markReadyTransitions(t, deployment.Namespace)
+	}}
+	ready, err := c.executor.serving(t.Context(), active, deploymentTarget(deployment, spec.Replicas), "app.test",
+		runtime.ExpectedService{Resource: spec.Ref, Revision: spec.RevisionID, Path: "/"})
+	if err != nil || ready {
+		t.Fatalf("a readiness transition during the probe was accepted: %t, %v", ready, err)
+	}
+}
+
+func TestMultipleHostsShareOnlyConsecutiveEndpointSnapshots(t *testing.T) {
+	for _, replaceAt := range []int{0, 2} {
+		c := newShiftCluster(t, time.Second)
+		spec := guardedRevision()
+		deployment := c.addRevision(spec)
+		active := service(c.executor.metadata(spec.Ref), deployment, portsForDeployment(deployment))
+		active.UID = stableServiceUID
+		c.add(active)
+		probes := 0
+		c.executor.config.Probe = replacingProbe{replace: func() {
+			probes++
+			if probes == replaceAt {
+				c.replacePods(deployment)
+			}
+		}}
+		hosts := []runtime.ApprovedHostname{"one.test", "two.test", "three.test"}
+		ready, _, err := c.executor.servingHosts(t.Context(), active, deploymentTarget(deployment, spec.Replicas), hosts,
+			runtime.ExpectedService{Resource: spec.Ref, Revision: spec.RevisionID, Path: "/"})
+		want := len(hosts)
+		if replaceAt != 0 {
+			want = replaceAt
+		}
+		lists, _ := c.counts(spec.RevisionID)
+		if err != nil || ready != (replaceAt == 0) || probes != want || lists != want+1 {
+			t.Fatalf("replace at %d: ready=%t, probes=%d, snapshots=%d, err=%v", replaceAt, ready, probes, lists, err)
+		}
 	}
 }
 

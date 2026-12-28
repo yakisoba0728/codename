@@ -348,6 +348,45 @@ func TestKubernetesRestoresSelectorBeforeRetiringFailedCandidate(t *testing.T) {
 	}
 }
 
+func TestMixedReplacementRestoresKubernetesRestartOrdinal(t *testing.T) {
+	var state State
+	base, candidate := revision(1), revision(2)
+	start(t, &state, plan(1, base))
+	for range 3 {
+		complete(t, &state)
+	}
+	restart := kubernetesPlan(2, base)
+	restart.Restart, restart.Deployments[0].RestartOrdinal = true, 7
+	start(t, &state, restart)
+	step(t, &state, Prepare, Succeeded)
+
+	start(t, &state, plan(3, candidate))
+	complete(t, &state)
+	complete(t, &state)
+	step(t, &state, Prepare, Succeeded)
+	step(t, &state, Verify, Succeeded)
+	step(t, &state, Shift, Succeeded)
+	step(t, &state, VerifyServing, Failed)
+	restore := step(t, &state, RestoreSelector, Succeeded)
+	step(t, &state, Drain, Succeeded)
+	step(t, &state, Retire, Succeeded)
+	target := state.Placements[restore.PlacementID].Targets[restore.Token.Target.TargetID]
+	if state.Run.Status != PartiallyApplied || !state.Mixed() || target.Serving != base || target.AppliedOrdinal != 7 {
+		t.Fatalf("restored target = %+v, rollout = %+v", target, state.Run)
+	}
+
+	restart = kubernetesPlan(4, base)
+	restart.Restart, restart.Deployments[0].RestartOrdinal = true, 7
+	if err := state.Start(restart); !errors.Is(err, errcode.RES002) {
+		t.Fatalf("reused the restored restart ordinal: %v", err)
+	}
+	restart.Deployments[0].RestartOrdinal++
+	start(t, &state, restart)
+	if next := step(t, &state, Prepare, Succeeded); next.PreviousOrdinal != 7 || next.Ordinal != 8 {
+		t.Fatalf("next restart lost the restored ordinal: %+v", next)
+	}
+}
+
 // A failed check of the selector restores it only to another revision that
 // served before. Without one the candidate keeps the selector and is not retired.
 func TestKubernetesKeepsSelectorWithoutAnEarlierRevision(t *testing.T) {

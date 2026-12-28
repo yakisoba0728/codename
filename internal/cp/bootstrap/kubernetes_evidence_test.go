@@ -919,6 +919,18 @@ func TestConnectorRestartRequiresSignedServingRevisionAndOrdinal(t *testing.T) {
 			t.Fatalf("restart allowed with an unproved ordinal: %v", err)
 		}
 	})
+	t.Run("restore the original template after the first restart fails", func(t *testing.T) {
+		lab := newConnectorLab(t)
+		lab.step.RestartOrdinal, lab.step.PreviousOrdinal = 1, 0
+		lab.shift(0x11, lab.step.Revision, work.ID{}, completed, "")
+		lab.add(connectorWork{operation: work.ID(lab.step.Lease.Key.OperationID), step: 1,
+			stage: runtime.KubernetesRestart, revision: lab.step.Revision, expected: lab.step.Revision, ordinal: 1,
+			phase: rejected, code: string(errcode.RUN002)})
+		got, err := lab.input()
+		if err != nil || got.Stage != runtime.KubernetesRestart || got.Ordinal != 0 || got.Expected != lab.step.Revision {
+			t.Fatalf("initial template restoration = %+v, %v", got, err)
+		}
+	})
 	t.Run("restore after the approved restart fails", func(t *testing.T) {
 		lab := newLab(t)
 		lab.add(connectorWork{operation: work.ID(lab.step.Lease.Key.OperationID), step: 1,

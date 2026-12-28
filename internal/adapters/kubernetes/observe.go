@@ -24,6 +24,12 @@ import (
 )
 
 func (e *Executor) Observe(ctx context.Context, target runtime.TargetRef, ref runtime.ResourceRef) (runtime.Observation, error) {
+	return e.observe(ctx, target, ref, false)
+}
+
+// A newly enrolled connector can prove an unrouted Service from its endpoints
+// for adoption. Ordinary resource reports require the public route evidence.
+func (e *Executor) observe(ctx context.Context, target runtime.TargetRef, ref runtime.ResourceRef, allowUnrouted bool) (runtime.Observation, error) {
 	capabilities, gw, err := e.capabilities(ctx, target, true)
 	if target != e.config.Target {
 		return runtime.Observation{}, err
@@ -58,7 +64,7 @@ func (e *Executor) Observe(ctx context.Context, target runtime.TargetRef, ref ru
 	if backend != nil {
 		observation.Kubernetes.ServicePorts = observedServicePorts(backend.Spec.Ports)
 	}
-	err = e.observeServing(ctx, ref.ID, stamp, capabilities, gw, backend, deployment, &observation)
+	err = e.observeServing(ctx, gw, backend, deployment, &observation, allowUnrouted)
 	return observation, err
 }
 
@@ -80,27 +86,40 @@ func (e *Executor) observeWithoutRevision(ctx context.Context, stamp meta.Object
 
 // observeServing reports a ready revision and, when the stable Service serves
 // it, the conditions of the HTTPRoutes the connector owns for it.
-func (e *Executor) observeServing(ctx context.Context, resource work.ID, stamp meta.ObjectMeta, capabilities runtime.CapabilitySet,
-	gw *gateway.Gateway, backend *core.Service, deployment *apps.Deployment, observation *runtime.Observation) error {
+func (e *Executor) observeServing(ctx context.Context, gw *gateway.Gateway, backend *core.Service,
+	deployment *apps.Deployment, observation *runtime.Observation, allowUnrouted bool) error {
 	if !deploymentReady(deployment) {
 		return nil
 	}
 	observation.Conditions = append(observation.Conditions, work.ResourceReady)
+	capabilities := &observation.Kubernetes.Capabilities
 	if backend == nil {
 		observation.Ready = len(portsForDeployment(deployment)) == 0 && len(capabilities.Diagnostics) == 0
 		return nil
 	}
-	if len(capabilities.Diagnostics) != 0 || backend.Annotations[switchKey] != "" {
+	if len(capabilities.Diagnostics) != 0 || backend.Annotations[switchKey] != "" ||
+		backend.DeletionTimestamp != nil || !allowedService(&backend.Spec) {
 		return nil
 	}
-	if _, err := ownedStamp(backend, &stamp); err != nil {
+	routes, err := e.ownedRoutes(ctx, backend.Name, observation.Resource.ID, backend.Spec.Ports)
+	if err != nil {
 		return err
 	}
-	routes, err := e.ownedRoutes(ctx, backend.Name, resource, backend.Spec.Ports)
-	if err != nil || len(routes) == 0 {
+	if len(routes) != 0 {
+		return e.observeRoutes(ctx, routes, gw, backend, deployment, observation)
+	}
+	if !allowUnrouted {
+		return nil
+	}
+	ready, err := e.serving(ctx, backend, deploymentTarget(deployment, *deployment.Spec.Replicas), "",
+		runtime.ExpectedService{Resource: observation.Resource, Revision: observation.RevisionID})
+	if err != nil || !ready {
 		return err
 	}
-	return e.observeRoutes(ctx, routes, gw, backend, deployment, observation)
+	observation.ObservedAt = time.Now().UTC()
+	observation.Ready = true
+	observation.Conditions = append(observation.Conditions, work.ResourceServing)
+	return nil
 }
 
 func observedServicePorts(ports []core.ServicePort) []runtime.KubernetesPort {
@@ -158,9 +177,9 @@ func deploymentReady(deployment *apps.Deployment) bool {
 // observeRoutes reports the placement serving only when every owned route is
 // accepted on the listener, inside the listener hostname and probed.
 func (e *Executor) observeRoutes(ctx context.Context, routes []servingRoute, gw *gateway.Gateway, backend *core.Service, deployment *apps.Deployment, observation *runtime.Observation) error {
-	served := true
+	hosts := make([]runtime.ApprovedHostname, 0, len(routes))
 	for _, route := range routes {
-		host, addresses, err := e.routeStatus(ctx, route.stamp, gw, backend)
+		host, addresses, err := e.routeStatus(ctx, route, gw, backend)
 		if err != nil || host != route.host || !runtime.ValidKubernetesHostname(host) {
 			return err
 		}
@@ -172,15 +191,15 @@ func (e *Executor) observeRoutes(ctx context.Context, routes []servingRoute, gw 
 		if observation.RouteAddress == nil {
 			observation.RouteAddress = addresses
 		}
-		if e.config.Probe == nil {
-			served = false
-			continue
-		}
-		ready, err := e.serving(ctx, backend, deploymentTarget(deployment, *deployment.Spec.Replicas), host, runtime.ExpectedService{Resource: observation.Resource, Revision: observation.RevisionID, Path: "/"})
-		if err != nil {
-			return err
-		}
-		served = served && ready
+		hosts = append(hosts, host)
+	}
+	if e.config.Probe == nil {
+		return nil
+	}
+	served, _, err := e.servingHosts(ctx, backend, deploymentTarget(deployment, *deployment.Spec.Replicas), hosts,
+		runtime.ExpectedService{Resource: observation.Resource, Revision: observation.RevisionID, Path: "/"})
+	if err != nil {
+		return err
 	}
 	observation.ObservedAt = time.Now().UTC()
 	if served {
@@ -190,7 +209,8 @@ func (e *Executor) observeRoutes(ctx context.Context, routes []servingRoute, gw 
 	return nil
 }
 
-func (e *Executor) routeStatus(ctx context.Context, stamp meta.ObjectMeta, gw *gateway.Gateway, service *core.Service) (runtime.ApprovedHostname, *runtime.RouteAddressEvidence, error) {
+func (e *Executor) routeStatus(ctx context.Context, expected servingRoute, gw *gateway.Gateway, service *core.Service) (runtime.ApprovedHostname, *runtime.RouteAddressEvidence, error) {
+	stamp := expected.stamp
 	if e.config.Profile == runtime.ProfileIngress {
 		ingress, exists, err := readOwned(ctx, e.kube.NetworkingV1().Ingresses(e.config.Namespace), stamp)
 		if err != nil || !exists || len(ingress.Spec.Rules) != 1 ||
@@ -202,30 +222,34 @@ func (e *Executor) routeStatus(ctx context.Context, stamp meta.ObjectMeta, gw *g
 			return "", nil, nil
 		}
 		backend := rule.HTTP.Paths[0].Backend.Service
-		if backend.Name != service.Name || !servesPort(service, backend.Port.Number) {
+		if backend.Name != service.Name || !servesPort(service, backend.Port.Number, expected.portName) {
 			return "", nil, nil
 		}
 		return runtime.ApprovedHostname(rule.Host), ingressAddresses(ingress), nil
 	}
 	route, exists, err := readOwned(ctx, e.gateway.HTTPRoutes(e.config.Namespace), stamp)
-	if err != nil || !exists || len(route.Spec.Hostnames) != 1 || !e.routeAccepted(route) || !routeTargetsService(route, service) {
+	if err != nil || !exists || !matchesStamp(route, stamp) || len(route.Spec.Hostnames) != 1 ||
+		!e.routeAccepted(route) || !routeTargetsService(route, service, expected.portName) {
 		return "", nil, err
 	}
 	return runtime.ApprovedHostname(route.Spec.Hostnames[0]), gatewayAddresses(gw), nil
 }
 
-func routeTargetsService(route *gateway.HTTPRoute, service *core.Service) bool {
-	if len(route.Spec.Rules) != 1 || len(route.Spec.Rules[0].BackendRefs) != 1 {
+func routeTargetsService(route *gateway.HTTPRoute, service *core.Service, portName string) bool {
+	if route.Labels[backendKey] != service.Labels[domain+"resource"] ||
+		len(route.Spec.Rules) != 1 || len(route.Spec.Rules[0].BackendRefs) != 1 {
 		return false
 	}
 	ref := route.Spec.Rules[0].BackendRefs[0]
 	return (ref.Group == nil || *ref.Group == "") && (ref.Kind == nil || *ref.Kind == "Service") &&
 		(ref.Namespace == nil || string(*ref.Namespace) == service.Namespace) && string(ref.Name) == service.Name &&
-		ref.Port != nil && servesPort(service, int32(*ref.Port))
+		ref.Port != nil && servesPort(service, int32(*ref.Port), portName)
 }
 
-func servesPort(service *core.Service, port int32) bool {
-	return slices.ContainsFunc(service.Spec.Ports, func(candidate core.ServicePort) bool { return port > 0 && candidate.Port == port })
+func servesPort(service *core.Service, port int32, name string) bool {
+	return port > 0 && slices.ContainsFunc(service.Spec.Ports, func(candidate core.ServicePort) bool {
+		return candidate.Port == port && (name == "" || candidate.Name == name)
+	})
 }
 
 func (e *Executor) routeAccepted(route *gateway.HTTPRoute) bool {
@@ -265,7 +289,8 @@ func (e *Executor) ObserveCandidate(ctx context.Context, ref runtime.ResourceRef
 			continue
 		}
 		revision, err := work.ParseID(item.Labels[revisionKey])
-		if err != nil || !e.allowedCandidate(item, stamp, ref.ID, revision) || item.UID == "" ||
+		if err != nil || revision == (work.ID{}) || item.Annotations[revisionKey] != revision.String() ||
+			!e.allowedCandidate(item, stamp, ref.ID, revision) || item.UID == "" ||
 			item.Name != revisionDeploymentName(ref.ID, revision) || seen.Revision != (work.ID{}) {
 			return runtime.CandidateObservation{}, ErrForeignResource
 		}
@@ -293,17 +318,16 @@ func (e *Executor) candidateReady(ctx context.Context, item *apps.Deployment) (w
 		return work.Digest(instance.Sum(nil)), false, nil
 	}
 	target := deploymentTarget(item, *item.Spec.Replicas)
-	pods, err := e.readyDeploymentPods(ctx, item.Namespace, target)
+	pods, err := e.readyDeploymentPods(ctx, item.Namespace, target, labels.SelectorFromSet(item.Spec.Selector.MatchLabels))
 	if err != nil || len(pods) != int(target.Replicas) {
 		return work.Digest(instance.Sum(nil)), false, err
 	}
 	for _, id := range slices.Sorted(maps.Keys(pods)) {
-		pod := pods[id]
-		i := slices.IndexFunc(pod.Status.Conditions, func(c core.PodCondition) bool { return c.Type == core.PodReady })
-		if i < 0 || pod.Status.Conditions[i].LastTransitionTime.IsZero() {
+		since, ready := podReadySince(pods[id])
+		if !ready || since.IsZero() {
 			return work.Digest(instance.Sum(nil)), false, nil
 		}
-		transition := pod.Status.Conditions[i].LastTransitionTime.UTC().Format(time.RFC3339Nano)
+		transition := since.UTC().Format(time.RFC3339Nano)
 		_, _ = instance.Write([]byte("/" + string(id) + "/" + transition))
 	}
 	return work.Digest(instance.Sum(nil)), true, nil

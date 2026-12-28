@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	apps "k8s.io/api/apps/v1"
@@ -66,6 +67,11 @@ func (e *Executor) shiftRevision(ctx context.Context, stamp meta.ObjectMeta, act
 	}
 	revision := action.RevisionID.String()
 	pending := active.Annotations[switchKey] != ""
+	// The stored deadline and rollback state belong to the work that changed
+	// the selector. A later fence cannot commit or undo that work for it.
+	if pending && !matchesStamp(active, stamp) {
+		return errcode.WORK002
+	}
 	if !pending && matchesStamp(active, stamp) && active.Spec.Selector[revisionKey] == revision {
 		prior := ""
 		if action.ExpectedActiveRevisionID != (runtime.ID{}) {
@@ -244,9 +250,6 @@ func (e *Executor) switchRevision(ctx context.Context, active *core.Service, sta
 	revision := action.RevisionID.String()
 	if active.Annotations[failedSwitchKey] == revision {
 		if active.Annotations[switchKey] != "" {
-			if !matchesStamp(active, stamp) {
-				return errcode.WORK002
-			}
 			return e.finishRollback(ctx, active, stamp, action)
 		}
 		if matchesStamp(active, stamp) {
@@ -302,10 +305,9 @@ func (e *Executor) waitCandidate(ctx context.Context, stamp meta.ObjectMeta, ref
 		if err != nil || !exists {
 			return false, err
 		}
-		// The candidate keeps the stamp of the work that prepared it; only a
-		// later work's candidate is stale for this one.
-		made, err := ownedStamp(current, &stamp)
-		if err != nil || made.Generation > ref.Generation || made.Fence > ref.Fence || current.Labels[revisionKey] != revision.String() {
+		// readOwned already checked that the preparation stamp is no newer
+		// than the shift. The Deployment must also name the signed revision.
+		if current.Labels[revisionKey] != revision.String() || current.Annotations[revisionKey] != revision.String() {
 			return false, ErrStaleResource
 		}
 		// A Deployment can still be ready at its old size. Wait for the
@@ -467,6 +469,11 @@ func encodeAnnotation[T any](service *core.Service, key string, value T) error {
 
 func decodeAnnotation[T any](service *core.Service, key string, dest *T) error {
 	if raw := service.Annotations[key]; raw != "" {
+		// JSON null would erase a preallocated journal map, turning its next
+		// write into a panic or treating a prior drain as an unserved revision.
+		if strings.TrimSpace(raw) == "null" {
+			return ErrForeignResource
+		}
 		return json.Unmarshal([]byte(raw), dest)
 	}
 	return nil
@@ -478,34 +485,40 @@ func (e *Executor) updateService(ctx context.Context, service *core.Service) (*c
 
 func (e *Executor) waitServing(ctx context.Context, service *core.Service, action switchAction, target servingTarget) error {
 	expected := runtime.ExpectedService{Resource: action.Ref, Revision: action.RevisionID, Path: "/"}
+	hosts := make([]runtime.ApprovedHostname, len(action.routes))
+	for i, route := range action.routes {
+		hosts[i] = route.host
+	}
 	return e.waitRollout(ctx, func(ctx context.Context) (bool, error) {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
 		if len(action.routes) == 0 {
 			return retryServing(e.serving(ctx, service, target, "", expected))
 		}
-		for _, route := range action.routes {
-			routed, err := e.currentRoute(ctx, service, route)
-			if err != nil || !routed {
-				return false, err
-			}
-			served, err := retryServing(e.serving(ctx, service, target, route.host, expected))
-			if err != nil || !served {
-				return false, err
-			}
+		routed, err := e.currentRoutes(ctx, service, action.routes)
+		if err != nil || !routed {
+			return false, err
 		}
-		return true, nil
+		served, _, err := e.servingHosts(ctx, service, target, hosts, expected)
+		return retryServing(served, err)
 	})
 }
 
-func (e *Executor) currentRoute(ctx context.Context, service *core.Service, route servingRoute) (bool, error) {
+// All hosts on this placement share the approved Gateway and listener.
+// Read their capability evidence once per poll, never across attempts.
+func (e *Executor) currentRoutes(ctx context.Context, service *core.Service, routes []servingRoute) (bool, error) {
 	capability, gw, err := e.capabilities(ctx, e.config.Target, false)
-	if err != nil || len(capability.Diagnostics) != 0 || !capability.AllowsKubernetesHostname(route.host) {
+	if err != nil || len(capability.Diagnostics) != 0 {
 		return false, err
 	}
-	host, _, err := e.routeStatus(ctx, route.stamp, gw, service)
-	return host == route.host, err
+	for _, route := range routes {
+		if !runtime.ValidKubernetesHostname(route.host) || !capability.AllowsKubernetesHostname(route.host) {
+			return false, nil
+		}
+		host, _, err := e.routeStatus(ctx, route, gw, service)
+		if err != nil || host != route.host {
+			return false, err
+		}
+	}
+	return len(routes) != 0, nil
 }
 
 func (e *Executor) rolloutTimeout() time.Duration {
@@ -535,7 +548,33 @@ func cleanupContext(caller context.Context, timeout time.Duration) (context.Cont
 }
 
 func (e *Executor) waitRollout(ctx context.Context, check wait.ConditionWithContextFunc) error {
-	return wait.PollUntilContextTimeout(ctx, 200*time.Millisecond, e.rolloutTimeout(), true, check)
+	verify, cancel := context.WithTimeout(ctx, e.rolloutTimeout())
+	defer cancel()
+	return pollRollout(verify, check)
+}
+
+// Retry only observation calls within the original verification deadline.
+// A transient API outage need not undo an otherwise healthy switch. Writes
+// and their conflict handling stay outside this loop.
+func pollRollout(ctx context.Context, check wait.ConditionWithContextFunc) error {
+	var retryAt time.Time
+	return wait.PollUntilContextCancel(ctx, 200*time.Millisecond, true, func(ctx context.Context) (bool, error) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if !retryAt.IsZero() && time.Now().Before(retryAt) {
+			return false, nil
+		}
+		ready, err := check(ctx)
+		if err == nil || !(apierrors.IsServiceUnavailable(err) || apierrors.IsTooManyRequests(err) ||
+			apierrors.IsServerTimeout(err) || apierrors.IsTimeout(err)) {
+			return ready, err
+		}
+		if delay, ok := apierrors.SuggestsClientDelay(err); ok && delay > 0 {
+			retryAt = time.Now().Add(time.Duration(delay) * time.Second)
+		}
+		return false, nil
+	})
 }
 
 func (e *Executor) revisionDeployment(ctx context.Context, stamp meta.ObjectMeta, revision runtime.ID) (*apps.Deployment, error) {
@@ -549,6 +588,9 @@ func (e *Executor) revisionDeployment(ctx context.Context, stamp meta.ObjectMeta
 	stamp.Labels = maps.Clone(stamp.Labels)
 	stamp.Labels[revisionKey] = revision.String()
 	deployment, exists, err := readOwned(ctx, deployments, stamp)
+	if err == nil && exists && deployment.Annotations[revisionKey] != revision.String() {
+		return nil, ErrForeignResource
+	}
 	if exists || err != nil {
 		return deployment, err
 	}
@@ -568,7 +610,7 @@ func (e *Executor) retireRevision(ctx context.Context, action runtime.Kubernetes
 		return err
 	}
 	if !found {
-		return e.retireWorker(ctx, stamp, action)
+		return e.retireWithoutService(ctx, stamp, action)
 	}
 	draining := map[string]time.Time{}
 	if err := decodeAnnotation(active, drainKey, &draining); err != nil {
@@ -600,7 +642,7 @@ func (e *Executor) deleteUnservedRevision(ctx context.Context, stamp meta.Object
 	if deployment.Name == stamp.Name {
 		return errcode.RUN002
 	}
-	return e.deleteRevision(ctx, stamp, revision)
+	return e.deleteDeployment(ctx, deployment)
 }
 
 func (e *Executor) deleteRevision(ctx context.Context, stamp meta.ObjectMeta, revision runtime.ID) error {
@@ -608,7 +650,13 @@ func (e *Executor) deleteRevision(ctx context.Context, stamp meta.ObjectMeta, re
 	if err != nil || deployment == nil {
 		return err
 	}
-	err = e.kube.AppsV1().Deployments(e.config.Namespace).Delete(ctx, deployment.Name, meta.DeleteOptions{
+	return e.deleteDeployment(ctx, deployment)
+}
+
+// Delete the exact Deployment that passed the retirement checks. Looking it
+// up again could substitute a replacement under the same name or a legacy one.
+func (e *Executor) deleteDeployment(ctx context.Context, deployment *apps.Deployment) error {
+	err := e.kube.AppsV1().Deployments(e.config.Namespace).Delete(ctx, deployment.Name, meta.DeleteOptions{
 		Preconditions:     &meta.Preconditions{UID: &deployment.UID, ResourceVersion: &deployment.ResourceVersion},
 		PropagationPolicy: new(meta.DeletePropagationBackground),
 	})

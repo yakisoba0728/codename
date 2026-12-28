@@ -72,11 +72,21 @@ func TestRetireRemovesAFailedCandidateNoShiftSelected(t *testing.T) {
 	previous := executor.deployment(executor.metadata(prior.Ref), prior)
 	candidate := executor.deployment(executor.metadata(revision.Ref), revision)
 	active := service(executor.metadata(prior.Ref), previous, portsForDeployment(previous))
-	executor.kube = fake.NewSimpleClientset(active, previous, candidate)
+	client := fake.NewSimpleClientset(active, previous, candidate)
+	executor.kube = client
 	deployments := executor.kube.AppsV1().Deployments(executor.config.Namespace)
 	retire := runtime.KubernetesRetirementSpec{Ref: revision.Ref, RevisionID: revision.RevisionID, DrainTimeout: time.Hour}
 	if err := executor.retireRevision(t.Context(), retire); err != nil {
 		t.Fatalf("retire of an unserved candidate: %v", err)
+	}
+	reads := 0
+	for _, action := range client.Actions() {
+		if action.Matches("get", "deployments") {
+			reads++
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("retirement looked up its checked Deployment %d times", reads)
 	}
 	if _, err := deployments.Get(t.Context(), candidate.Name, meta.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("candidate still exists: %v", err)
@@ -87,6 +97,80 @@ func TestRetireRemovesAFailedCandidateNoShiftSelected(t *testing.T) {
 	retire.RevisionID = prior.RevisionID
 	if err := executor.retireRevision(t.Context(), retire); !errors.Is(err, errcode.RUN002) {
 		t.Fatalf("selected revision retirement: %v", err)
+	}
+}
+
+func TestRetireFirstCandidateBeforeAnyServiceExists(t *testing.T) {
+	c := newShiftCluster(t, time.Second)
+	prepared := guardedRevision()
+	prepared.Stage = runtime.KubernetesPrepare
+	candidate := c.addRevision(prepared)
+	retire := runtime.KubernetesRetirementSpec{Ref: prepared.Ref, RevisionID: prepared.RevisionID, DrainTimeout: time.Minute}
+	retire.Ref.Fence++
+	for attempt := range 2 {
+		if err := c.executor.retireRevision(t.Context(), retire); err != nil || c.exists(candidate) {
+			t.Fatalf("first candidate retirement, attempt %d: %v", attempt, err)
+		}
+	}
+	for _, action := range c.client.Actions() {
+		if action.Matches("create", "services") || action.Matches("update", "services") || action.Matches("delete", "services") {
+			t.Fatal("candidate retirement changed a Service")
+		}
+	}
+}
+
+func TestRetirementWithoutServiceStillRequiresOwnershipAndFence(t *testing.T) {
+	for name, change := range map[string]func(*apps.Deployment, *runtime.KubernetesRetirementSpec){
+		"foreign": func(d *apps.Deployment, _ *runtime.KubernetesRetirementSpec) { d.Labels[managedBy] = "other" },
+		"stale":   func(d *apps.Deployment, _ *runtime.KubernetesRetirementSpec) { d.Annotations[fenceKey] = "2" },
+		"legacy": func(d *apps.Deployment, r *runtime.KubernetesRetirementSpec) {
+			d.Name = "cn-" + r.Ref.ID.String()
+			delete(d.Labels, revisionKey)
+		},
+		"no ready worker successor": func(d *apps.Deployment, _ *runtime.KubernetesRetirementSpec) {
+			d.Spec.Template.Spec.Containers[0].Ports = nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newShiftCluster(t, time.Second)
+			prepared := guardedRevision()
+			item := c.executor.deployment(c.executor.metadata(prepared.Ref), prepared)
+			retire := runtime.KubernetesRetirementSpec{Ref: prepared.Ref, RevisionID: prepared.RevisionID}
+			change(item, &retire)
+			c.add(item)
+			if err := c.executor.retireRevision(t.Context(), retire); err == nil || !c.exists(item) {
+				t.Fatalf("unproved retirement: %v", err)
+			}
+		})
+	}
+}
+
+func TestNullDrainJournalCannotAuthorizeEarlyRetirement(t *testing.T) {
+	c, active, shift, candidate := switchFixture(t, time.Second)
+	active.Annotations[drainKey] = " null "
+	if err := c.client.Tracker().Update(serviceResource, active, active.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	retire := runtime.KubernetesRetirementSpec{Ref: shift.Ref, RevisionID: shift.RevisionID, DrainTimeout: time.Minute}
+	if err := c.executor.retireRevision(t.Context(), retire); !errors.Is(err, ErrForeignResource) || !c.exists(candidate) {
+		t.Fatalf("malformed drain journal was treated as empty: %v", err)
+	}
+}
+
+func TestInconsistentRevisionCannotBeObservedOrRetired(t *testing.T) {
+	c := newShiftCluster(t, time.Second)
+	spec := guardedRevision()
+	item := c.addRevision(spec)
+	item.Annotations[revisionKey] = (work.ID{41}).String()
+	if _, err := c.client.AppsV1().Deployments(item.Namespace).Update(t.Context(), item, meta.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := c.executor.ObserveCandidate(t.Context(), spec.Ref); !errors.Is(err, ErrForeignResource) || seen.Ready {
+		t.Fatalf("candidate with inconsistent identity: %+v %v", seen, err)
+	}
+	retire := runtime.KubernetesRetirementSpec{Ref: spec.Ref, RevisionID: spec.RevisionID}
+	if err := c.executor.retireRevision(t.Context(), retire); !errors.Is(err, ErrForeignResource) || !c.exists(item) {
+		t.Fatalf("retired a mismatched Deployment: %v", err)
 	}
 }
 
@@ -176,6 +260,9 @@ func TestEndpointSlicesOnlyStableServiceOwnedReadyPods(t *testing.T) {
 		}},
 		{name: "stale pod UID", mutate: func(_ *core.Service, _ *apps.ReplicaSet, _ *core.Pod, slice *discovery.EndpointSlice) {
 			slice.Endpoints[0].TargetRef.UID = "old-pod"
+		}},
+		{name: "terminal Pod with stale Ready", mutate: func(_ *core.Service, _ *apps.ReplicaSet, pod *core.Pod, _ *discovery.EndpointSlice) {
+			pod.Status.Phase = core.PodFailed
 		}},
 		{name: "other address", mutate: func(_ *core.Service, _ *apps.ReplicaSet, _ *core.Pod, slice *discovery.EndpointSlice) {
 			slice.Endpoints[0].Addresses[0] = "10.1.0.2"

@@ -241,6 +241,12 @@ func retryConflict(ctx context.Context, apply func(context.Context) error) (bool
 	err := wait.ExponentialBackoffWithContext(ctx, retry.DefaultBackoff, func(ctx context.Context) (bool, error) {
 		last = apply(ctx)
 		if apierrors.IsConflict(last) {
+			// A completed restore or an indeterminate mutation may retain
+			// the original conflict as its cause. Replaying the entire Apply
+			// would overwrite the outcome the recovery path just established.
+			if code := errcode.Of(last); code == errcode.ROUTE002 || code == errcode.WORK002 {
+				return false, last
+			}
 			retried = true
 			return false, nil
 		}

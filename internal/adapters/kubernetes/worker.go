@@ -47,7 +47,20 @@ func preferredWorker(candidate *apps.Deployment, candidateRef runtime.ResourceRe
 	return candidateRef.Generation > activeRef.Generation
 }
 
-func (e *Executor) retireWorker(ctx context.Context, stamp meta.ObjectMeta, action runtime.KubernetesRetirementSpec) error {
+func (e *Executor) retireWithoutService(ctx context.Context, stamp meta.ObjectMeta, action runtime.KubernetesRetirementSpec) error {
+	retiring, err := e.revisionDeployment(ctx, stamp, action.RevisionID)
+	if err != nil || retiring == nil {
+		return err
+	}
+	// PREPARE creates a Deployment before the first SHIFT creates a Service.
+	// A failed first candidate with ports has no selector or traffic to drain.
+	// Never infer that about a legacy Deployment or a portless worker.
+	if len(portsForDeployment(retiring)) != 0 {
+		if retiring.Name == stamp.Name || !e.allowedCandidate(retiring, stamp, action.Ref.ID, action.RevisionID) {
+			return errcode.RUN002
+		}
+		return e.deleteDeployment(ctx, retiring)
+	}
 	active, err := e.activeWorker(ctx, stamp)
 	if err != nil {
 		return err
@@ -59,7 +72,7 @@ func (e *Executor) retireWorker(ctx context.Context, stamp meta.ObjectMeta, acti
 	for _, condition := range active.Status.Conditions {
 		if condition.Type == apps.DeploymentAvailable && condition.Status == "True" &&
 			!time.Now().Before(condition.LastTransitionTime.Add(action.DrainTimeout)) {
-			return e.deleteRevision(ctx, stamp, action.RevisionID)
+			return e.deleteDeployment(ctx, retiring)
 		}
 	}
 	return errcode.RUN002

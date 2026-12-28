@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"time"
 
 	apps "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
@@ -97,13 +96,18 @@ func (e *Executor) waitRestart(ctx context.Context, expected *apps.Deployment, s
 	verify, cancel := context.WithTimeout(ctx, e.verificationTimeout(ctx))
 	defer cancel()
 	observed := false
-	err := wait.PollUntilContextCancel(verify, 200*time.Millisecond, true, func(ctx context.Context) (bool, error) {
+	err := pollRollout(verify, func(ctx context.Context) (bool, error) {
 		observed = false
 		current, err := e.kube.AppsV1().Deployments(ns).Get(ctx, expected.Name, meta.GetOptions{})
 		if err != nil {
 			return false, err
 		}
-		if current.UID != expected.UID || current.Generation != expected.Generation {
+		// Metadata-only work can supersede a restart without incrementing
+		// the Deployment generation. Never credit its Pods to this attempt.
+		if current.UID != expected.UID || current.Generation != expected.Generation || current.DeletionTimestamp != nil ||
+			current.Annotations[generationKey] != expected.Annotations[generationKey] ||
+			current.Annotations[fenceKey] != expected.Annotations[fenceKey] ||
+			current.Annotations[revisionKey] != expected.Annotations[revisionKey] {
 			return false, ErrStaleResource
 		}
 		if !deploymentReady(current) {
@@ -113,6 +117,10 @@ func (e *Executor) waitRestart(ctx context.Context, expected *apps.Deployment, s
 		controllers, err := e.deploymentControllers(ctx, ns, deploymentTarget(current, *expected.Spec.Replicas))
 		if err != nil {
 			return false, err
+		}
+		if len(controllers) == 0 {
+			observed = true
+			return false, nil
 		}
 		pods, err := e.kube.CoreV1().Pods(ns).List(ctx, meta.ListOptions{LabelSelector: selector})
 		if err != nil {

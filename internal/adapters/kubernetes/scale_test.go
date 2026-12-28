@@ -159,3 +159,39 @@ func (c *shiftCluster) markReadyTransitions(t *testing.T, namespace string) {
 	}
 
 }
+
+func TestReadinessScopesPodListsAndRequiresExactReplicaCount(t *testing.T) {
+	c := newShiftCluster(t, time.Second)
+	spec := guardedRevision()
+	deployment := c.addRevision(spec)
+	active := service(c.executor.metadata(spec.Ref), deployment, portsForDeployment(deployment))
+	active.UID = stableServiceUID
+	c.add(active)
+	c.markReadyTransitions(t, deployment.Namespace)
+	c.client.ClearActions()
+	if seen, err := c.executor.ObserveCandidate(t.Context(), spec.Ref); err != nil || !seen.Ready {
+		t.Fatalf("ready candidate: %+v %v", seen, err)
+	}
+	target := deploymentTarget(deployment, spec.Replicas)
+	if pods, err := c.executor.servingPods(t.Context(), active, target, spec.RevisionID); err != nil || len(pods) != 1 {
+		t.Fatalf("ready endpoints: %v %v", pods, err)
+	}
+	lists := 0
+	for _, action := range c.client.Actions() {
+		if !action.Matches("list", "pods") {
+			continue
+		}
+		lists++
+		selector := action.(k8stesting.ListAction).GetListRestrictions().Labels
+		if selected, ok := selector.RequiresExactMatch(revisionKey); !ok || selected != spec.RevisionID.String() {
+			t.Fatalf("listed unrelated Pods: %v", selector)
+		}
+	}
+	if lists != 2 {
+		t.Fatalf("candidate and serving checks issued %d Pod lists", lists)
+	}
+	c.addPod(deployment)
+	if pods, err := c.executor.servingPods(t.Context(), active, target, spec.RevisionID); err != nil || len(pods) != 0 {
+		t.Fatalf("extra ready endpoint during scale-down: %v %v", pods, err)
+	}
+}

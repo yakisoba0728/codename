@@ -293,7 +293,9 @@ func (s *State) recordCurrent(result Result) {
 	if reissuable(command, result) {
 		// The node refused the envelope without running it, such as for a
 		// policy generation that moved on. Nothing is settled: the same step
-		// is issued once more, bound to a new receipt.
+		// is issued once more, bound to a new receipt. A fresh rejection
+		// can also resolve an earlier unknown result for this attempt.
+		r.Status, r.UncertainAt = Pending, time.Time{}
 		r.Current.Reissued, r.Current.Receipt = true, nil
 		return
 	}
@@ -452,7 +454,9 @@ func (s *State) advance(command Command) {
 	case RestoreSelector:
 		s.updateTarget(command, func(target *TargetState) {
 			retain(target, RetainedInstance{Revision: target.Serving}, target.AppliedOrdinal)
-			target.Serving = command.Previous
+			// Restoring the selector brings back the same Deployment, including
+			// the last restart it completed before the failed replacement.
+			target.Serving, target.AppliedOrdinal = command.Previous, command.PreviousOrdinal
 		})
 		s.Run.Shifted--
 	case Drain:

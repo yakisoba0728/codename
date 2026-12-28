@@ -67,6 +67,28 @@ func TestRestartRequiresLiveReadyPodsFromDeployment(t *testing.T) {
 	}
 }
 
+func TestRestartRejectsASupersededDeploymentWithUnchangedGeneration(t *testing.T) {
+	for name, change := range map[string]func(*apps.Deployment){
+		"deleting":   func(d *apps.Deployment) { d.DeletionTimestamp = new(meta.Now()) },
+		"fence":      func(d *apps.Deployment) { d.Annotations[fenceKey] = "2" },
+		"generation": func(d *apps.Deployment) { d.Annotations[generationKey] = "2" },
+		"revision":   func(d *apps.Deployment) { delete(d.Annotations, revisionKey) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newShiftCluster(t, time.Second)
+			expected := c.addRevision(guardedRevision())
+			current := expected.DeepCopy()
+			change(current)
+			if _, err := c.client.AppsV1().Deployments(current.Namespace).Update(t.Context(), current, meta.UpdateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.executor.waitRestart(t.Context(), expected, "", "0"); !errors.Is(err, ErrStaleResource) {
+				t.Fatalf("credited the superseded restart: %v", err)
+			}
+		})
+	}
+}
+
 func TestRestartReservesLeaseAndPreservesCancellation(t *testing.T) {
 	dep := &apps.Deployment{ObjectMeta: meta.ObjectMeta{Name: "d", Namespace: "ns", UID: "u", Generation: 1}, Spec: apps.DeploymentSpec{Replicas: new(int32(1))}}
 	executor := &Executor{config: Config{Namespace: "ns"}, kube: fake.NewClientset(dep)}

@@ -60,6 +60,11 @@ func (e *Executor) applyRoute(ctx context.Context, spec runtime.KubernetesRouteS
 	if err != nil {
 		return err
 	}
+	// The listener accepting an HTTPRoute alone cannot confirm public serving.
+	// Avoid writing a route that this connector cannot probe and would undo.
+	if e.config.Probe == nil {
+		return errcode.RUN002
+	}
 	routes := e.gateway.HTTPRoutes(e.config.Namespace)
 	current, exists, err := readOwned(ctx, routes, stamp)
 	if err != nil {
@@ -76,7 +81,7 @@ func (e *Executor) applyRoute(ctx context.Context, spec runtime.KubernetesRouteS
 		return err
 	}
 	confirming, cancel := confirmContext(ctx)
-	err = e.confirmRoute(confirming, stamp, spec, backend)
+	err = e.confirmRoute(confirming, written, spec, backend)
 	cancel()
 	if err == nil {
 		return nil
@@ -111,8 +116,8 @@ func restoreContext(ctx context.Context) (context.Context, context.CancelFunc) {
 // restoreRoute is R-KR12: after a failed confirmation the Apply puts back the
 // owned HTTPRoute it read before writing, or deletes the one it created. Only
 // a restore read back as the starting state leaves no effect (E-ROUTE-002);
-// any other outcome is unknown (E-WORK-002). The restore error never wraps a
-// Kubernetes conflict, so applyVerified does not write the route again.
+// any other outcome is unknown (E-WORK-002). Both results stop conflict
+// retries even if the original confirmation failure was a conflict.
 func (e *Executor) restoreRoute(caller context.Context, previous, written *gateway.HTTPRoute, failed error) error {
 	ctx, cancel := restoreContext(caller)
 	defer cancel()
@@ -139,6 +144,14 @@ func (e *Executor) restoreRoute(caller context.Context, previous, written *gatew
 // errRouteChanged is a route another writer changed after this Apply wrote it.
 var errRouteChanged = errors.New("the HTTPRoute changed after this Apply wrote it")
 
+// The controller may update the status and resourceVersion during a probe.
+// A different object, spec or ownership stamp invalidates the observation.
+func sameRouteRevision(current, written *gateway.HTTPRoute) bool {
+	return current.UID == written.UID && current.Generation == written.Generation && current.DeletionTimestamp == nil &&
+		maps.Equal(current.Labels, written.Labels) && maps.Equal(current.Annotations, written.Annotations) &&
+		equality.Semantic.DeepEqual(current.Spec, written.Spec)
+}
+
 // undoRoute applies the previous HTTPRoute's spec, labels and annotations,
 // generation and fence marks included, or deletes the HTTPRoute this Apply
 // created. It first reads the route: the Gateway controller writes its status,
@@ -155,8 +168,7 @@ func undoRoute(ctx context.Context, routes gatewayclient.HTTPRouteInterface, pre
 	if err != nil {
 		return err
 	}
-	if current.UID != written.UID || current.Generation != written.Generation || current.DeletionTimestamp != nil ||
-		!maps.Equal(current.Labels, written.Labels) || !maps.Equal(current.Annotations, written.Annotations) {
+	if !sameRouteRevision(current, written) {
 		return errRouteChanged
 	}
 	if previous == nil {
@@ -241,7 +253,8 @@ func (e *Executor) stableService(ctx context.Context, placement runtime.ID) (*co
 		return nil, err
 	}
 	if _, err := ownedStamp(backend, &stamp); err != nil || backend.DeletionTimestamp != nil || !allowedService(&backend.Spec) ||
-		backend.Annotations[initialBindingKey] != "" || !validSelector(placement, backend.Spec.Selector, stamp.Labels) {
+		backend.Annotations[initialBindingKey] != "" || backend.Annotations[switchKey] != "" ||
+		!validSelector(placement, backend.Spec.Selector, stamp.Labels) {
 		return nil, ErrBackend
 	}
 	return backend, nil
@@ -272,17 +285,15 @@ func httpRoute(stamp meta.ObjectMeta, spec runtime.KubernetesRouteSpec, service 
 // confirmRoute waits until the controller accepts the current route generation
 // on the signed listener, the Gateway stays programmed and the host serves the
 // stable Service's ready revision.
-func (e *Executor) confirmRoute(ctx context.Context, stamp meta.ObjectMeta, spec runtime.KubernetesRouteSpec, backend *core.Service) error {
-	route := servingRoute{stamp: stamp, host: spec.Hostname, portName: spec.PortName}
+func (e *Executor) confirmRoute(ctx context.Context, written *gateway.HTTPRoute, spec runtime.KubernetesRouteSpec, backend *core.Service) error {
+	route := servingRoute{stamp: e.metadata(spec.Ref), host: spec.Hostname, portName: spec.PortName}
 	err := e.waitRollout(ctx, func(ctx context.Context) (bool, error) {
-		routed, err := e.currentRoute(ctx, backend, route)
+		routed, err := e.currentRoutes(ctx, backend, []servingRoute{route})
 		if err != nil || !routed {
 			return false, err
 		}
-		if e.config.Probe == nil {
-			return true, nil
-		}
-		return retryServing(e.routeServing(ctx, backend, spec.Placement, spec.Hostname))
+		ready, _, err := e.routeServingCertificate(ctx, backend, spec.Placement, spec.Hostname, written)
+		return retryServing(ready, err)
 	})
 	if err != nil {
 		return errcode.New(errcode.RUN002, err)
@@ -290,16 +301,10 @@ func (e *Executor) confirmRoute(ctx context.Context, stamp meta.ObjectMeta, spec
 	return nil
 }
 
-// routeServing probes host through the stable Service for the revision its
-// selector names.
-func (e *Executor) routeServing(ctx context.Context, backend *core.Service, placement runtime.ID, host runtime.ApprovedHostname) (bool, error) {
-	ready, _, err := e.routeServingCertificate(ctx, backend, placement, host)
-	return ready, err
-}
-
-// routeServingCertificate is routeServing that also returns the leaf the host probe verified.
+// routeServingCertificate binds the verified leaf to a host whose HTTPRoute
+// still selects the same backend and is still accepted after the probe.
 func (e *Executor) routeServingCertificate(ctx context.Context, backend *core.Service, placement runtime.ID,
-	host runtime.ApprovedHostname) (bool, *runtime.ServingCertificate, error) {
+	host runtime.ApprovedHostname, route *gateway.HTTPRoute) (bool, *runtime.ServingCertificate, error) {
 	revision, err := work.ParseID(backend.Spec.Selector[revisionKey])
 	if err != nil {
 		return false, nil, ErrBackend
@@ -317,7 +322,18 @@ func (e *Executor) routeServingCertificate(ctx context.Context, backend *core.Se
 		return false, nil, err
 	}
 	expected := runtime.ExpectedService{Resource: resource, Revision: revision, Path: "/"}
-	return e.servingCertificate(ctx, backend, deploymentTarget(deployment, *deployment.Spec.Replicas), host, expected)
+	ready, certificate, err := e.servingHosts(ctx, backend, deploymentTarget(deployment, *deployment.Spec.Replicas), []runtime.ApprovedHostname{host}, expected)
+	if err != nil || !ready {
+		return false, nil, err
+	}
+	current, err := e.gateway.HTTPRoutes(e.config.Namespace).Get(ctx, route.Name, meta.GetOptions{})
+	if apierrors.IsNotFound(err) || err == nil && !sameRouteRevision(current, route) {
+		return false, nil, errRouteChanged
+	}
+	if err != nil || !e.routeAccepted(current) {
+		return false, nil, err
+	}
+	return true, certificate, nil
 }
 
 // routeResource reads the HTTPRoute a route resource owns. Only a Gateway
@@ -368,13 +384,16 @@ func (e *Executor) observeRouteResource(ctx context.Context, route *gateway.HTTP
 		return ErrForeignResource
 	}
 	backend, err := e.stableService(ctx, placement)
-	if errors.Is(err, ErrBackend) || err == nil && !routeTargetsService(route, backend) || e.config.Probe == nil {
+	if errors.Is(err, ErrBackend) || err == nil && !routeTargetsService(route, backend, "") || e.config.Probe == nil {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	ready, served, err := e.routeServingCertificate(ctx, backend, placement, host)
+	ready, served, err := e.routeServingCertificate(ctx, backend, placement, host, route)
+	if errors.Is(err, errRouteChanged) {
+		return nil
+	}
 	if err != nil || !ready {
 		return err
 	}
@@ -436,15 +455,9 @@ func (e *Executor) ownedRoutes(ctx context.Context, service string, placement ru
 // number the Service serves for the route's port name.
 func (e *Executor) routeOnService(ctx context.Context, active *core.Service, route servingRoute) bool {
 	current, exists, err := readOwned(ctx, e.gateway.HTTPRoutes(e.config.Namespace), route.stamp)
-	if err != nil || !exists || len(current.Spec.Hostnames) != 1 || string(current.Spec.Hostnames[0]) != string(route.host) ||
-		len(current.Spec.Rules) != 1 || len(current.Spec.Rules[0].BackendRefs) != 1 {
-		return false
-	}
-	ref := current.Spec.Rules[0].BackendRefs[0]
-	return ref.Namespace == nil && string(ref.Name) == active.Name && ref.Port != nil &&
-		slices.ContainsFunc(active.Spec.Ports, func(port core.ServicePort) bool {
-			return port.Name == route.portName && port.Port == int32(*ref.Port)
-		})
+	return err == nil && exists && matchesStamp(current, route.stamp) &&
+		len(current.Spec.Hostnames) == 1 && string(current.Spec.Hostnames[0]) == string(route.host) &&
+		routeTargetsService(current, active, route.portName) && current.Spec.Rules[0].BackendRefs[0].Namespace == nil
 }
 
 // GatewayParent is the approved Gateway listener of this connector. Signed
