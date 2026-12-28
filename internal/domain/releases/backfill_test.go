@@ -45,6 +45,8 @@ func TestBackfillLeavesAmbiguousOrAbsentHistoryAlone(t *testing.T) {
 	serving, stray := revision(1), revision(3)
 	cases := map[string][]SlotEvent{
 		"none":                  nil,
+		"unreadable start":      {began(stray, 2, 7), {Operation: work.ID{8}}},
+		"unreadable retirement": {began(stray, 2, 7), {Operation: work.ID{8}, Retire: true}},
 		"retired":               {began(stray, 2, 7), {Revision: stray.ID, Ordinal: 2, Retire: true}},
 		"two ordinals":          {began(stray, 2, 7), began(stray, 3, 7)},
 		"two operations":        {began(stray, 2, 7), began(stray, 2, 8)},

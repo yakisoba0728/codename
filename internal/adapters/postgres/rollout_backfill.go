@@ -129,7 +129,7 @@ ORDER BY i.resource_fence,i.operation_id,i.step_no,i.sequence_no`,
 		}
 		revision, ordinal, ok := decode(input, retire)
 		if !ok {
-			// Work that names no instance cannot count for or against one.
+			// A zero revision marks an ambiguous slot history.
 			return releases.SlotEvent{Operation: operation.Bytes, Retire: retire}, nil
 		}
 		return releases.SlotEvent{Revision: revision, Ordinal: ordinal, Operation: operation.Bytes, Retire: retire}, nil
