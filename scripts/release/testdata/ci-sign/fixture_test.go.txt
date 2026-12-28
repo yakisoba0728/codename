@@ -3,8 +3,11 @@
 package agentupgrade
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -23,11 +26,34 @@ func TestCISignFixture(t *testing.T) {
 	write("trusted-root.json", lab.trustedRoot(t))
 	write("identity", []byte(labIdentity))
 	write("issuer", []byte(labIssuer))
+	// The offline lab can issue leaf certificates only during this test.
+	// Sign the channel's seven inputs here. The promotion test takes the
+	// actual files passed through the CI script, not copies from unsigned/.
+	leaf := signing{identity: labIdentity, issuer: labIssuer}
+	var sums strings.Builder
+	record := func(name string, data []byte) {
+		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(data), name)
+	}
+	for _, name := range []string{"SOURCE_COMMIT", "CHANNEL", "VERSION"} {
+		data, err := os.ReadFile(filepath.Join(dir, "unsigned", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		record(name, data)
+	}
 	for _, name := range []string{"codename", "codename-server", "codename-agent", "goose"} {
 		raw, err := os.ReadFile(filepath.Join(dir, "unsigned", "linux-amd64", name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		write(name+".sigstore.json", lab.bundle(t, raw, signing{identity: labIdentity, issuer: labIssuer}))
+		bundle := lab.bundle(t, raw, leaf)
+		write(name+".sigstore.json", bundle)
+		if name == "codename-server" || name == "codename-agent" {
+			record("linux-amd64/"+name, raw)
+			record("linux-amd64/"+name+".sigstore.json", bundle)
+		}
 	}
+	manifest := []byte(sums.String())
+	write("channel-manifest", manifest)
+	write("channel-manifest.sigstore.json", lab.bundle(t, manifest, leaf))
 }

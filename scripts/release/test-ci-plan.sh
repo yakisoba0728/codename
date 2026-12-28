@@ -56,6 +56,10 @@ expect denied GITHUB_REF=refs/heads/other
 expect denied GITHUB_EVENT_NAME=pull_request_target
 expect denied INPUT_CHANNEL=stable
 expect denied INPUT_VERSION=v0.1.0
+expect denied INPUT_VERSION=v0.01.0-rc.1
+expect denied INPUT_VERSION=v0.1.0-rc.01
+expect denied INPUT_VERSION="v0.1.0-rc.$(printf '%100d' 1 | tr ' ' 1)"
+expect false INPUT_VERSION=v10.1.0-rc.12
 expect denied INPUT_SOURCE="$(git rev-parse 'HEAD^{tree}')"
 expect denied PROTECTED_BRANCHES=maintenance
 

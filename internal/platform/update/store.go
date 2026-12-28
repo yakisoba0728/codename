@@ -96,7 +96,7 @@ func checkMetadata(role string, data []byte) error {
 		if err != nil {
 			return err
 		}
-		return separateRoles(root.Signed)
+		return ValidateRootRoles(root.Signed)
 	case metadata.TIMESTAMP:
 		timestamp, err := metadata.Timestamp().FromBytes(data)
 		if err != nil {
@@ -132,9 +132,9 @@ const (
 	minRootKeys      = 2
 )
 
-// separateRoles gives each key one role. Keys compare by their public key
+// ValidateRootRoles gives each key one role. Keys compare by their public key
 // bytes, as in go-tuf's VerifyDelegate, so encoding aliases count once.
-func separateRoles(root metadata.RootType) error {
+func ValidateRootRoles(root metadata.RootType) error {
 	assigned := make(map[string]bool)
 	for _, name := range []string{metadata.ROOT, metadata.TARGETS, metadata.SNAPSHOT, metadata.TIMESTAMP} {
 		role, ok := root.Roles[name]
@@ -343,6 +343,8 @@ func (s metadataStore) remove(name string) error {
 // them changes (for example a D-058 reinstall with a new root), cached
 // metadata and the floor are discarded with a notice, not reused. A new
 // repository URL alone keeps the trusted root and the floor (R6DRO-008).
+// A minor pin narrows the same channel. Changing it must not erase a
+// verified release floor or make a downgrade eligible for automatic use.
 func (s metadataStore) bind(cfg Config, notice io.Writer) error {
 	expected, err := json.Marshal([]string{cfg.RootSHA256, cfg.Channel, cfg.Component})
 	if err != nil {

@@ -194,6 +194,8 @@ components:
     - tools/*/**
   release-tools:
     in: scripts/release
+  channel-tools:
+    in: scripts/release/channel
   fixtures:
     in:
     - test/fixtures
@@ -821,6 +823,12 @@ deps:
   release-tools:
     canUse:
     - container-registry
+  channel-tools:
+    mayDependOn:
+    - release-update
+    canUse:
+    - tuf
+    - sigstore-signature
   fixtures:
     mayDependOn:
     - model

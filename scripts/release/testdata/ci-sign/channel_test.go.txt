@@ -1,0 +1,48 @@
+// Loaded only by test-ci-sign.sh. The isolated lab supplies the identity
+// and trust root for both the publisher and the installed clients.
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/codename-dev/codename/internal/platform/update"
+)
+
+func TestCISignChannel(t *testing.T) {
+	f := setup(t)
+	lab := os.Getenv("CI_SIGN_FIXTURE")
+	input := filepath.Join(lab, "pass", "bundle")
+	cosign := filepath.Join(f.dir, "cosign")
+	must(t, writeNew(cosign, read(t, os.Getenv("CODENAME_TEST_COSIGN"))))
+	must(t, os.Chmod(cosign, 0755))
+	policy := update.KeylessPolicy{
+		Executable:  cosign,
+		Identity:    string(read(t, filepath.Join(lab, "identity"))),
+		Issuer:      string(read(t, filepath.Join(lab, "issuer"))),
+		TrustedRoot: filepath.Join(lab, "trusted-root.json"),
+	}
+	verify, err := policy.Verifier()
+	must(t, err)
+	f.o.bundle = filepath.Join(f.dir, "signed")
+	for _, name := range []string{"SOURCE_COMMIT", "VERSION", "CHANNEL", "linux-amd64/codename-server", "linux-amd64/codename-agent"} {
+		must(t, writeNew(filepath.Join(f.o.bundle, name), read(t, filepath.Join(input, name))))
+		if strings.HasPrefix(name, "linux-amd64/") {
+			file := name + ".sigstore.json"
+			must(t, writeNew(filepath.Join(f.o.bundle, file), read(t, filepath.Join(input, file))))
+		}
+	}
+	for _, suffix := range []string{"", ".sigstore.json"} {
+		must(t, writeNew(filepath.Join(f.o.bundle, "SHA256SUMS"+suffix), read(t, filepath.Join(lab, "channel-manifest"+suffix))))
+	}
+	p := f.p.Promotion
+	p.Source = strings.TrimSpace(string(read(t, filepath.Join(input, "SOURCE_COMMIT"))))
+	p.ManifestSHA256 = digest(read(t, filepath.Join(f.o.bundle, "SHA256SUMS")))
+	f.signAndStage(t, verify, "targets", "snapshot", "timestamp")
+	for _, component := range []string{update.Server, update.Agent} {
+		client := f.verifiedClient(t, component, p.Channel, policy)
+		download(t, client, p.Version, string(read(t, filepath.Join(input, "linux-amd64", component))))
+	}
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline Linux amd64 test. Supply the pinned cosign and a populated Go module
-# cache. Only the updater invokes cosign, and only for offline verification.
+# cache. The staging tool and updater invoke cosign for offline verification.
 set -euo pipefail
 umask 077
 [[ $# == 1 ]] || { echo 'usage: test-ci-sign.sh COSIGN' >&2; exit 2; }
@@ -65,7 +65,8 @@ mkdir -p "$scratch/unsigned/"{linux-amd64,sbom,tools,oci/blobs/sha256}
 cat > "$scratch/overlay.json" <<'EOF'
 {"Replace":{
   "test/integration/agentupgrade/ci_sign_fixture_test.go":"scripts/release/testdata/ci-sign/fixture_test.go.txt",
-  "internal/platform/update/ci_sign_download_test.go":"scripts/release/testdata/ci-sign/download_test.go.txt"
+  "internal/platform/update/ci_sign_download_test.go":"scripts/release/testdata/ci-sign/download_test.go.txt",
+  "scripts/release/channel/ci_sign_channel_test.go":"scripts/release/testdata/ci-sign/channel_test.go.txt"
 }}
 EOF
 go test -count=1 -mod=readonly -overlay "$scratch/overlay.json" -tags=integration \
@@ -176,4 +177,7 @@ jq -e --arg source "$source_sha" --arg version "$version" '
 go test -v -count=1 -mod=readonly -overlay "$scratch/overlay.json" \
     -run '^TestCISignDownload$' ./internal/platform/update | tee "$scratch/download.log"
 grep -q '^--- PASS: TestCISignDownload ' "$scratch/download.log"
+go test -v -count=1 -mod=readonly -overlay "$scratch/overlay.json" \
+    -run '^TestCISignChannel$' ./scripts/release/channel | tee "$scratch/channel.log"
+grep -q '^--- PASS: TestCISignChannel ' "$scratch/channel.log"
 printf 'Release signing and update contract checks passed.\n'

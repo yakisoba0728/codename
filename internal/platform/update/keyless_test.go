@@ -78,7 +78,7 @@ func TestUPF09KeylessVerifierArgv(t *testing.T) {
 		Executable: cosign, Identity: "https://github.com/codename-dev/codename/.github/workflows/release.yml@refs/heads/main",
 		Issuer: "https://token.actions.githubusercontent.com", TrustedRoot: trusted,
 	}
-	verify, err := policy.verifier()
+	verify, err := policy.Verifier()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestUPF09KeylessVerifierArgv(t *testing.T) {
 	} {
 		broken := policy
 		change(&broken)
-		if _, err := broken.verifier(); err == nil {
+		if _, err := broken.Verifier(); err == nil {
 			t.Errorf("%s: policy accepted", name)
 		}
 	}
@@ -159,7 +159,7 @@ func TestUPF09RealCosign(t *testing.T) {
 		Issuer: "https://accounts.google.com", TrustedRoot: trusted,
 	}
 	check := func(policy KeylessPolicy, artifact string) error {
-		verify, err := policy.verifier()
+		verify, err := policy.Verifier()
 		if err != nil {
 			t.Fatal(err)
 		}
