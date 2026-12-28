@@ -21,8 +21,9 @@ import (
 const handshakeWait = 15 * time.Second
 
 var (
-	ErrAuthority = errors.New("agent session authority check failed")
-	ErrDiverged  = errors.New("agent journal or CP history diverged")
+	ErrAuthority    = errors.New("agent session authority check failed")
+	ErrDiverged     = errors.New("agent journal or CP history diverged")
+	errClockRefresh = errors.New("agent session needs a fresh time anchor")
 )
 
 type Journal interface {
@@ -207,6 +208,10 @@ func framesClosed(ctx context.Context) error {
 func (l *live) run(ctx context.Context) error {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
+	// Check locally between 15s heartbeats. An idle node that woke from
+	// suspend must reopen its session before the next dispatch arrives.
+	clockCheck := time.NewTicker(time.Second)
+	defer clockCheck.Stop()
 	reports := l.Reports
 	renewals := l.Renewals
 	for ctx.Err() == nil {
@@ -216,6 +221,10 @@ func (l *live) run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-clockCheck.C:
+			if _, safe := l.time.estimate(time.Now()); l.writable && l.time.safe && !safe {
+				return errClockRefresh
+			}
 		case <-ticker.C:
 			if err := l.onTick(ctx); err != nil {
 				return err
@@ -304,6 +313,9 @@ func (l *live) execute(ctx context.Context, w *workcodec.SignedEnvelope) error {
 		return nil
 	}
 	if err := l.time.validWork(w, received, received); err != nil {
+		if errors.Is(err, errClockRefresh) {
+			return err
+		}
 		return nil
 	}
 	if !received.Before(l.leaseUntil) {

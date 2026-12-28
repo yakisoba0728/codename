@@ -27,6 +27,10 @@ func establish(server, sent, received time.Time) timeAnchor {
 func (t timeAnchor) estimate(now time.Time) (time.Time, bool) {
 	elapsed := now.Sub(t.local)
 	wallElapsed := now.Round(0).Sub(t.local.Round(0))
+	return t.estimateElapsed(elapsed, wallElapsed)
+}
+
+func (t timeAnchor) estimateElapsed(elapsed, wallElapsed time.Duration) (time.Time, bool) {
 	uncertainty := t.uncertainty + elapsed/10000
 	return t.server.Add(elapsed).Add(uncertainty), t.safe && uncertainty <= 5*time.Second &&
 		(wallElapsed-elapsed).Abs() < time.Second
@@ -50,7 +54,16 @@ func (t timeAnchor) validWork(w *workcodec.SignedEnvelope, received, now time.Ti
 func (t timeAnchor) validWindow(issued, expires, received, now time.Time, limit time.Duration) error {
 	latest, safe := t.estimate(now)
 	ttl := expires.Sub(issued)
-	if !safe || ttl <= 0 || ttl > limit || issued.After(latest) ||
+	// A clock discontinuity invalidates the entire session. Only a new
+	// verified hello can establish time again. Never retry an invalid TTL
+	// or an initially unsafe clock as though a good anchor had gone stale.
+	if ttl <= 0 || ttl > limit {
+		return authorityFailure("time-window")
+	}
+	if t.safe && !safe {
+		return errClockRefresh
+	}
+	if !safe || issued.After(latest) ||
 		!latest.Before(expires) || !now.Before(received.Add(ttl)) {
 		return authorityFailure("time-window")
 	}

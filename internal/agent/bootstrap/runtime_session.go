@@ -376,9 +376,8 @@ func (p reconnectPolicy) loop(ctx context.Context, attempt func() (floor time.Du
 	return nil
 }
 
-// run opens sessions until one ends for any reason but the CP ending it as
-// unavailable. A refusal (permission_denied), a diverged journal or a local
-// failure still ends the node's session as before.
+// run opens a new session after a transient stream failure or loss of a
+// previously valid clock anchor. A refusal or diverged journal stops it.
 func (p reconnectPolicy) run(ctx context.Context, connect func(context.Context, int) error) error {
 	b := backoff{policy: p}
 	for attempt := 0; ; attempt++ {
@@ -389,7 +388,7 @@ func (p reconnectPolicy) run(ctx context.Context, connect func(context.Context, 
 		}
 		wait := b.next(started)
 		// The reason is a fixed label, never the raw error.
-		slog.WarnContext(ctx, "agent session ended as unavailable; connecting again",
+		slog.WarnContext(ctx, "agent session ended; connecting again",
 			"reason", session.FailureReason(err), "retry_in", wait)
 		if err := sleep(ctx, wait); err != nil {
 			return err
