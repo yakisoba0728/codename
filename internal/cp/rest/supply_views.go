@@ -50,7 +50,11 @@ func artifactView(ref model.ScopeRef, r ports.ArtifactRecord) server.Artifact {
 }
 
 func registryView(r ports.RegistryRecord) server.RegistrySummary {
-	return server.RegistrySummary{Uid: server.UID(r.ID), Name: r.Name, Origin: r.Origin, Repository: r.Repository}
+	view := server.RegistrySummary{Uid: server.UID(r.ID), Name: r.Name, Origin: r.Origin, Repository: r.Repository}
+	if generation := supplyGeneration(r.Generation); generation > 0 {
+		view.Generation = &generation
+	}
+	return view
 }
 
 func sourceView(r ports.SourceRecord, webhookAvailable bool) server.GitHubSourceSummary {

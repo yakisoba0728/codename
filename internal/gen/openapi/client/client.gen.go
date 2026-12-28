@@ -4618,10 +4618,11 @@ type RegistryPlan struct {
 
 // RegistrySummary defines model for RegistrySummary.
 type RegistrySummary struct {
-	Name       Name     `json:"name"`
-	Origin     HTTPSURL `json:"origin"`
-	Repository string   `json:"repository"`
-	Uid        UID      `json:"uid"`
+	Generation *Generation `json:"generation,omitempty"`
+	Name       Name        `json:"name"`
+	Origin     HTTPSURL    `json:"origin"`
+	Repository string      `json:"repository"`
+	Uid        UID         `json:"uid"`
 }
 
 // RegistrySummaryPage defines model for RegistrySummaryPage.

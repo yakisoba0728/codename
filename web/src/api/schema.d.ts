@@ -4185,6 +4185,7 @@ export interface components {
         RegistrySummary: {
             uid: components["schemas"]["UID"];
             name: components["schemas"]["Name"];
+            generation?: components["schemas"]["Generation"];
             origin: components["schemas"]["HTTPSURL"];
             repository: string;
         };

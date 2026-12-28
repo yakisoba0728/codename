@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
+	"github.com/codename-dev/codename/internal/platform/work"
 )
 
 // TestRoutedNodeCLI exercises both shipped installers. The isolated stack
@@ -24,7 +26,6 @@ func TestRoutedNodeCLI(t *testing.T) {
 	r := &deployTenant{stack: s, repository: "e2e/cli-routed"}
 	imageName := strings.TrimPrefix(s.registryOrigin(), "https://") + "/" + r.repository + ":baseline"
 	s.applyRoutedCLI(t, nil, "registry", "set", "--name", "images", "--image", imageName)
-	r.registry = s.supplyUID(t, r.orgPath()+"/registries", "images")
 	digest := r.publishCLIImage(t, imageName)
 	t.Log("CLI registry, CI signing and external approval publication passed")
 	daemon := s.daemons()[0]
@@ -79,9 +80,28 @@ func (n *stackNode) enrollConfigured(t *testing.T, config string, env ...string)
 	n.waitFirstCheckpoint(t)
 }
 
+func (r *deployTenant) cliRegistry(t *testing.T) server.Generation {
+	t.Helper()
+	s := r.stack
+	var page server.ListRegistry200JSONResponse
+	s.reviewCLI([]string{"registry", "list", "--org", s.org}, "", &page)
+	if len(page.Items) != 1 || page.Items[0].Name != "images" || page.Items[0].Generation == nil {
+		t.Fatal("registry list did not expose the new registry generation")
+	}
+	r.registry = work.ID(page.Items[0].Uid)
+	var reg server.RegistrySummary
+	s.reviewCLI([]string{"registry", "show", "--org", s.org, "--registry-id", r.registry.String()}, "", &reg)
+	if reg.Uid != page.Items[0].Uid || reg.Generation == nil || *reg.Generation != *page.Items[0].Generation ||
+		*reg.Generation < 1 || reg.Origin != s.registryOrigin() || reg.Repository != r.repository {
+		t.Fatal("registry details disagree with the selected image or generation")
+	}
+	return *reg.Generation
+}
+
 func (r *deployTenant) publishCLIImage(t *testing.T, imageName string) string {
 	t.Helper()
 	s := r.stack
+	generation := r.cliRegistry(t)
 	layout, digest := s.deployImageVariant(t, "baseline")
 	dir := t.TempDir()
 	key := filepath.Join(dir, "ci.pem")
@@ -92,7 +112,7 @@ func (r *deployTenant) publishCLIImage(t *testing.T, imageName string) string {
 		t.Fatal("missing CI key result")
 	}
 	var signed struct{ Subject, ArtifactType string }
-	s.reviewCLI([]string{"artifact", "sign", "--org", s.org, "--registry-id", r.registry.String(), "--registry-generation", "1",
+	s.reviewCLI([]string{"artifact", "sign", "--org", s.org, "--registry-id", r.registry.String(), "--registry-generation", strconv.FormatInt(generation, 10),
 		"--image", imageName, "--digest", digest, "--platform", "linux/" + runtime.GOARCH, "--ci-key-file", key,
 		"--annotation-file", annotation, "--trust-file", trust}, "", &signed)
 	require(t, os.Remove(key))
@@ -104,7 +124,7 @@ func (r *deployTenant) publishCLIImage(t *testing.T, imageName string) string {
 	require(t, err)
 	var keys []deployRegistryTrust
 	require(t, json.Unmarshal(data, &keys))
-	if len(keys) != 1 || keys[0].Registry != r.registry || keys[0].Organization.String() != s.org || keys[0].Generation != 1 {
+	if len(keys) != 1 || keys[0].Registry != r.registry || keys[0].Organization.String() != s.org || int64(keys[0].Generation) != generation {
 		t.Fatal("incorrect CI trust binding")
 	}
 	s.configureDeployIntake(t, keys)

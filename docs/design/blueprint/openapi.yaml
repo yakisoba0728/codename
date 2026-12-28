@@ -12565,6 +12565,8 @@ components:
           $ref: '#/components/schemas/UID'
         name:
           $ref: '#/components/schemas/Name'
+        generation:
+          $ref: '#/components/schemas/Generation'
         origin:
           $ref: '#/components/schemas/HTTPSURL'
         repository:
