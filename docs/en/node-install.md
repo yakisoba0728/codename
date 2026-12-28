@@ -44,7 +44,7 @@ For example, prepare `/etc/codename/node.json` in the format below. Replace the 
 }
 ```
 
-To collect [Docker application logs](../workload-logs.md) (Korean), add `"WorkloadLogBytes": 4194304` to the JSON above before the first installation. The default 0 turns collection off. Otherwise specify 65,536 to 67,108,864 bytes per app or service. The installer rejects out-of-range values, and non-zero values for the Kubernetes connector, before enrollment. The generated `agent.env` is used to verify the installation state, so do not edit it by hand.
+To collect [Docker application logs](../workload-logs.md) (Korean), collection is on by default at 4 MiB (4194304 bytes) per app or service. To turn it off, add `"WorkloadLogBytes": -1` to the JSON above before the first installation. To change the bound, specify 65,536 to 67,108,864 bytes; an absent value or 0 means the default. The installer rejects out-of-range values, and non-zero values for the Kubernetes connector, before enrollment. The generated `agent.env` is used to verify the installation state, so do not edit it by hand.
 
 ```sh
 state=/var/lib/codename-node

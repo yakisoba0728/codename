@@ -55,6 +55,9 @@ func TestDinD(t *testing.T) {
 	t.Run("single writer and retained data", func(t *testing.T) {
 		testPinnedVolume(t, nodes, repo, digest)
 	})
+	t.Run("stateful workload tmpfs", func(t *testing.T) {
+		testWorkloadTmpfs(t, nodes[0], repo, digest)
+	})
 	t.Run("F-BAK-002 stopped volume backup and restore", func(t *testing.T) {
 		testVolumeBackup(t, nodes[0], repo, digest)
 	})

@@ -117,3 +117,36 @@ var registry = map[Code]Entry{
 	CLI001:      {Title: "잘못된 플래그·충돌 컨텍스트·필수 확인 누락", HTTPStatus: 0, CLIExit: 2, Retryable: false},
 	CLI002:      {Title: "대기 시간 초과 또는 대기 중단", HTTPStatus: 0, CLIExit: 6, Retryable: false},
 }
+
+// CaseID names one closed occurrence of a registered code whose retry hint
+// differs from the code's default (N9 R-4).
+type CaseID string
+
+// ObservationPending is E-RUN-002 where only the stored node observation is
+// missing, so applying the same plan again later can succeed.
+const ObservationPending CaseID = "observation-pending"
+
+// CaseEntry only ever raises Retryable from false to true; HTTP status and CLI
+// exit code stay those of the code. Detail is fixed text with no runtime values.
+type CaseEntry struct {
+	Detail string
+}
+
+var cases = map[Code]map[CaseID]CaseEntry{
+	RUN002: {ObservationPending: {Detail: "노드 관측이 아직 저장되지 않았습니다. 잠시 뒤 같은 계획을 다시 적용하세요."}},
+}
+
+// LookupCase returns the registered case of code, if any.
+func LookupCase(code Code, id CaseID) (CaseEntry, bool) {
+	entry, ok := cases[code][id]
+	return entry, ok
+}
+
+// RetryableCase returns the case that makes code retryable, which the wire
+// carries only as retryable=true on a code whose default is false.
+func RetryableCase(code Code) (CaseID, CaseEntry, bool) {
+	for id, entry := range cases[code] {
+		return id, entry, true
+	}
+	return "", CaseEntry{}, false
+}

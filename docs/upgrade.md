@@ -107,6 +107,7 @@ sudo codename-agent upgrade
 - **CP를 먼저, 에이전트를 나중에** 올립니다. 구형 에이전트는 기존 하트비트로 연결 상태만 제공할 수 있습니다. CP가 신구 버전이 섞인 동안에는 에이전트 갱신을 미루세요([서버 연결과 자원 관측](fleet-observability.md#운영-확인-순서)).
 - 에이전트 상태는 `codename-agent status --state-dir "$state" --json`과 `codename agent show`로 확인합니다([노드 설치](node-install.md#중단-후-판단)).
 - 에이전트의 롤백도 CP와 같은 안전 하한을 씁니다.
+- **Docker 앱 로그 수집이 기본으로 켜집니다.** 이전에 `workloadLogBytes`를 설정하지 않은 `role=workload`, `runtime=docker` 노드는 새 에이전트를 시작한 뒤부터 앱·서비스별 4 MiB로 수집합니다. 이전 동작(꺼짐)을 유지하려면 업그레이드 전에 `workloadLogBytes`를 `-1`로 설정하세요([기본값과 끄기](workload-logs.md#수집-기본값과-끄기)).
 
 ## 안전 하한(release floor)
 

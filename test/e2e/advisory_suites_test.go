@@ -289,7 +289,8 @@ func sourceCases() []advisoryCase {
 			push := []byte(`{"ref":"refs/heads/main"}`)
 			hidden(t, h.deliver(t, "deliver by application name", "own-app", "push", push, nil))
 			hidden(t, h.deliver(t, "deliver to an unknown hook", newUUID(t), "push", push, nil))
-			malformed(t, h.deliver(t, "deliver an unsupported event", h.own.Hook, "pull_request", push, nil))
+			// pull_request became a stored event in 2ecd30da; issues stays unsupported.
+			malformed(t, h.deliver(t, "deliver an unsupported event", h.own.Hook, "issues", push, nil))
 			refused(t, h.deliverSigned(t, "push signed with a key the attacker chose", h.own.Hook, "push", push, attackerHookKey, nil),
 				http.StatusForbidden, "E-AUTH-002")
 			refused(t, h.deliver(t, "deliver plain text", h.own.Hook, "push", push, map[string]string{"Content-Type": "text/plain"}),

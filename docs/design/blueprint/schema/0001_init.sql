@@ -4305,6 +4305,13 @@ GRANT SELECT ON preview_groups, preview_pulls, preview_work TO codename_backup;
 -- 0167 · 조직별 감사 이력의 시간순 페이지
 CREATE INDEX audit_events_public_history ON audit_events (org_id, occurred_at DESC, public_id DESC);
 
+-- 0171 · N3 보류된 시크릿 전달의 세션 검토
+-- API의 보류 검토는 서명자와 같은 증거를 다시 계산한다. 전달의 용도, 노드의 현재 세션, 영수증이
+-- 어느 세션에서 발행됐는지(영수증 본문)가 필요하다. 쓰기 권한은 더하지 않는다.
+GRANT SELECT (delivery_purpose) ON step_signing_intents TO codename_api;
+GRANT SELECT (active_session_id) ON agent_progress_checkpoints TO codename_api;
+GRANT SELECT (report_signing_bytes) ON work_receipts TO codename_api;
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;
