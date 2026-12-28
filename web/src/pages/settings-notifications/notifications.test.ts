@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isEnabled, sortChannels, splitEvents, summarize } from "./notifications";
+import { channelHistory, isEnabled, sortChannels, splitEvents, summarize } from "./notifications";
 import type { NotificationSummary } from "../../api/types";
 import { notification } from "../../../test/fixtures";
 
@@ -7,6 +7,20 @@ const ID = "00000000-0000-4000-8000-0000000a1e01";
 const channel = (name: string, extra: Partial<NotificationSummary> = {}): NotificationSummary => notification(ID, name, extra);
 
 describe("notification helpers", () => {
+  it("limits a channel's history and keeps retries of the same event separate", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      eventId: i < 2 ? ID : String(i),
+      attempt: i === 0 ? 2 : 1,
+      eventType: "example.codename.deployment.failed",
+      attemptedAt: "2026-12-15T00:00:00Z",
+      status: i === 0 ? "delivered" as const : "failed" as const,
+    }));
+    const detail = channel("a", { recentDeliveries: rows });
+    expect(channelHistory(detail, ID)).toEqual(rows.slice(0, 10));
+    expect(channelHistory(detail, "other")).toBeUndefined();
+    expect(channelHistory(channel("a"), ID)).toEqual([]);
+  });
+
   it("treats a channel as enabled unless the API says otherwise", () => {
     expect(isEnabled(channel("a"))).toBe(true);
     expect(isEnabled(channel("a", { enabled: false }))).toBe(false);

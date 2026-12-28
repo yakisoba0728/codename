@@ -4,6 +4,18 @@
 export const PREFIXES = ["secrets.", "notifications."] as const;
 
 const ko = {
+  "notifications.history": "전송 이력",
+  "notifications.historyClose": "이력 닫기",
+  "notifications.historyHint": "최근 전송 시도 최대 10건입니다. 같은 사건을 재전송하면 사건 ID가 유지됩니다.",
+  "notifications.historyEmpty": "기록된 전송 시도가 없습니다.",
+  "notifications.historyOther": "채널 정보가 변경되었습니다. 목록을 새로 고치세요.",
+  "notifications.attemptedAt": "시도 시각",
+  "notifications.attempt": "시도",
+  "notifications.eventId": "사건 ID",
+  "notifications.failureCode": "실패 코드",
+  "notifications.retryAt": "재시도 가능 시각",
+  "notifications.historyRefresh": "이력 새로 고침",
+  "notifications.testHere": "이 채널에 시험 전송할 계획을 만듭니다. 적용하면 시험 알림이 한 번 전송됩니다.",
   // Secrets
   "secrets.description": "조직·프로젝트·환경에 등록된 시크릿 참조의 이름, 범위, 버전, 사용처, 상태입니다.",
   "secrets.valueNote": "시크릿 값은 쓰기 전용이라 이 화면은 물론 API 응답에도 나오지 않습니다. 메타데이터만 보여 줍니다.",
@@ -73,6 +85,18 @@ const ko = {
 } as const;
 
 const en: Record<keyof typeof ko, string> = {
+  "notifications.history": "Delivery history",
+  "notifications.historyClose": "Close history",
+  "notifications.historyHint": "The last 10 attempts are shown. Retries share the same event ID.",
+  "notifications.historyEmpty": "No delivery attempts are recorded.",
+  "notifications.historyOther": "The channel changed. Refresh the channel list.",
+  "notifications.attemptedAt": "Attempted at",
+  "notifications.attempt": "Attempt",
+  "notifications.eventId": "Event ID",
+  "notifications.failureCode": "Failure code",
+  "notifications.retryAt": "Next retry eligible",
+  "notifications.historyRefresh": "Refresh history",
+  "notifications.testHere": "Preview a test for this channel. Applying the plan sends a single test notification.",
   // Secrets
   "secrets.description": "Secret references registered for the organization, its projects and environments: name, scope, version, users and state.",
   "secrets.valueNote": "Secret values are write-only: they appear neither on this screen nor in any API response. Only metadata is shown.",

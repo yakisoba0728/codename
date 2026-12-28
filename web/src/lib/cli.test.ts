@@ -269,6 +269,8 @@ describe("settings: notifications", () => {
     it("builds set and test as plan-apply commands", () => {
       expect(notificationCli.set(ORG)).toBe(`codename notification set --dry-run --from-stdin --org ${ORG} < notification.json`);
       expect(notificationCli.test(ID, ORG)).toBe(`codename notification test ${ID} --dry-run --from-stdin --org ${ORG} < test.json`);
+      expect(notificationCli.test(ID, ORG, 5)).toBe(`codename notification test ${ID} --base-generation 5 --dry-run --org ${ORG}`);
+      expect(notificationCli.test(ID, ORG, -1)).not.toContain("--base-generation");
       expect(notificationCli.list(ORG)).toBe(`codename notification list --org ${ORG}`);
       expect(notificationCli.show(ID, ORG)).toBe(`codename notification show ${ID} --org-id ${ORG} -o json`);
     });

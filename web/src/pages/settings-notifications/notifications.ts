@@ -20,6 +20,18 @@ export function loadNotifications(client: ApiClient, orgId: string, signal: Abor
   );
 }
 
+export function loadChannel(client: ApiClient, orgId: string, notificationId: string, signal: AbortSignal) {
+  return client.get("/api/v1/organizations/{orgId}/notifications/{notificationId}", {
+    path: { orgId, notificationId },
+    signal,
+  });
+}
+
+export function channelHistory(detail: NotificationSummary, uid: string) {
+  if (uid !== detail.uid) return;
+  return (detail.recentDeliveries ?? []).slice(0, 10);
+}
+
 export const DELIVERY_TONES: Readonly<Record<DeliveryStatus, Tone>> = {
   delivered: "ok",
   pending: "progress",

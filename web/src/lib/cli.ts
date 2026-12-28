@@ -320,8 +320,10 @@ export const notificationCli = {
     `codename notification show ${id(notification, "notification-id")} --org-id ${id(orgId, "org-id")} -o json`,
   set: (orgId: string | undefined) =>
     `codename notification set --dry-run --from-stdin --org ${id(orgId, "org-id")} < notification.json`,
-  test: (notification: string | undefined, orgId: string | undefined) =>
-    `codename notification test ${id(notification, "notification-id")} --dry-run --from-stdin --org ${id(orgId, "org-id")} < test.json`,
+  test: (notification: string | undefined, orgId: string | undefined, generation?: number) =>
+    generation !== undefined && Number.isSafeInteger(generation) && generation > 0
+      ? `codename notification test ${id(notification, "notification-id")} --base-generation ${generation} --dry-run --org ${id(orgId, "org-id")}`
+      : `codename notification test ${id(notification, "notification-id")} --dry-run --from-stdin --org ${id(orgId, "org-id")} < test.json`,
 };
 
 /** The JSON body of `notification set`; event types look like example.codename.<area>.<event>. */
