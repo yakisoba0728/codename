@@ -331,13 +331,11 @@ func (s *State) recordCurrent(result Result) {
 		s.settleDiscard(command, result.Effect)
 		return
 	}
-	if result.Effect == Failed && command.Remove {
-		// The removed slot kept serving its revision, so nothing is retained.
-		r.fail()
-		return
-	}
 	if result.Effect == Failed {
 		switch {
+		case command.Remove:
+			// The removed slot kept serving its revision, so nothing is retained.
+			r.fail()
 		case discardable(command, result):
 			s.retainFailedCandidate(command, false, true)
 			r.Discarding, r.Status = true, Pending
