@@ -200,6 +200,8 @@ components:
     in:
     - test/fixtures
     - test/fixtures/**
+  acme-fixture:
+    in: test/integration/routing/acmefixture
   runtime-conformance:
     in: test/integration/runtime
   integration:
@@ -338,6 +340,8 @@ vendors:
     in: github.com/godbus/dbus/v5
   linux-syscalls:
     in: golang.org/x/sys/unix
+  windows-syscalls:
+    in: golang.org/x/sys/windows
   kube-sdk:
     in:
     - k8s.io/api/**
@@ -632,6 +636,8 @@ deps:
     - gen-client
     canUse:
     - crypto
+    # Windows ACLs for the private SSH configuration fixture.
+    - windows-syscalls
   agent-wire:
     mayDependOn:
     - gen-agent-types
@@ -656,6 +662,7 @@ deps:
   platform:
     canUse:
     - yaml
+    - windows-syscalls
   postgres:
     mayDependOn:
     - migrations
@@ -836,12 +843,17 @@ deps:
     - runtime-ports
     canUse:
     - testcontainers
+  acme-fixture:
+    canUse:
+    - testcontainers
+    - docker-sdk
   runtime-conformance:
     mayDependOn:
     - agent-wiring
     - runtime-ports
   integration:
     mayDependOn:
+    - acme-fixture
     - request-proof
     - builder-wiring
     - agent-build
