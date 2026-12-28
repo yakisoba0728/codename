@@ -12,6 +12,7 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 | [First administrator registration and resume](first-admin.md) | Set up the first administrator and MFA with the setup token |
 | [Node installation](node-install.md) | Install and register a node agent |
 | [First deployment](first-deployment.md) | Deploy the first application |
+| [Hello example](hello.md) | Verify two releases over HTTPS and roll back to the original revision |
 | [CLI](cli.md) | The `codename` command line |
 | [MCP](mcp.md) | The `codename` MCP server for AI clients |
 | [Recovery](recovery.md) | Recovery procedures |

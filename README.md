@@ -6,10 +6,11 @@ English: [docs/en/README.md](docs/en/README.md) — English edition of the core 
 
 ## 시작하기
 
-알파(v0.1) 단계이며 운영 사용은 권장하지 않는다. 지원 범위와 로드맵은 [`docs/README.md`](docs/README.md#지원-범위와-로드맵)에 있다.
+v0.1 공개 알파를 준비하고 있다. 개발 빌드는 평가용이며 운영 사용은 권장하지 않는다. [지원 범위와 로드맵](docs/README.md#지원-범위와-로드맵)과 [검증 기록](docs/alpha-lab-notes.md)에서 현재 범위를 확인할 수 있다.
 
 - [문서 시작 페이지](docs/README.md): 제품 소개, 지원 범위, 읽는 순서
-- [빠른 시작](docs/quickstart.md): 설치 → 첫 관리자 → 서버 추가 → 첫 앱 → 도메인·TLS → 로그
+- [빠른 시작](docs/quickstart.md)에서 설치, 첫 관리자 등록, 서버 추가, 첫 앱과 HTTPS 설정, 로그 조회를 다룬다.
+- [Hello 예제](docs/examples/hello/README.md)로 두 버전을 차례로 배포하고 이전 리비전으로 복귀한다.
 - [개념](docs/concepts.md): 조직·프로젝트·환경·앱, 릴리스, 계획과 승인, AI·MCP 안전장치
 - [웹 콘솔](docs/web-console.md), [CLI 사용법](docs/cli.md), [MCP 사용법](docs/mcp.md)
 - 공인 IP 없이 쓰기(알파 `preview`): [사설 접속과 터널 선택](docs/private-networking.md), [Cloudflare Tunnel](docs/cloudflare-tunnel.md), [Tailscale](docs/tailscale.md)

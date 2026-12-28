@@ -121,7 +121,7 @@ codename placement-group apply --name primary --server-name node-2 --dry-run
 
 ## Declaring the app
 
-The [Hello example](../examples/hello/README.md) (Korean) includes two versions for deployment and rollback.
+The [Hello example](hello.md) includes two versions for deployment and rollback. Use `--health-path /ready` for Hello.
 Prepare a prebuilt OCI image that the node can pull from an anonymously readable HTTPS repository.
 The container should listen on HTTP port 8080 and return success at `/`. Enter a real, fully qualified
 image name such as `registry.example.test/team/hello:v1`, replacing the example host and repository.
