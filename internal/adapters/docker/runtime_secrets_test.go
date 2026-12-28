@@ -58,20 +58,21 @@ func TestWriteSecretFrameEnforcesPayloadSize(t *testing.T) {
 	}
 }
 
+func wrapperSeedInspection(name, state, volume string, labels map[string]string) exchange {
+	return get("/containers/"+name+"-seed/json", encode(map[string]any{
+		"Id": "old-seed", "Name": "/" + name + "-seed",
+		"Config": map[string]any{"Labels": labels, "Entrypoint": []string{"/dev/null"}},
+		"State":  map[string]any{"Status": state},
+		"Mounts": []map[string]string{{"Type": "volume", "Name": volume, "Destination": wrapperSeedDir}},
+	}))
+}
+
 func TestWrapperRecoversOnlyItsInterruptedSeed(t *testing.T) {
 	in := secretPlacement()
 	name := secretWrapperName(in)
-	seed := func(state, volume string, labels map[string]string) exchange {
-		return get("/containers/"+name+"-seed/json", encode(map[string]any{
-			"Id": "old-seed", "Name": "/" + name + "-seed",
-			"Config": map[string]any{"Labels": labels, "Entrypoint": []string{"/dev/null"}},
-			"State":  map[string]any{"Status": state},
-			"Mounts": []map[string]string{{"Type": "volume", "Name": volume, "Destination": wrapperSeedDir}},
-		}))
-	}
 	labels := secretWrapperLabels(in)
 	createConflict := exchange{method: "POST", path: "/containers/create", status: 409, body: `{"message":"name already in use"}`}
-	owned := seed("created", name, labels)
+	owned := wrapperSeedInspection(name, "created", name, labels)
 	remove := mutate("DELETE", "/containers/old-seed", "")
 	t.Run("ensure", func(t *testing.T) {
 		e := fakeExecutor(t, secretVolumeCreation(t, in), createConflict, owned, remove, secretSeedCreation(t, in),
@@ -89,9 +90,9 @@ func TestWrapperRecoversOnlyItsInterruptedSeed(t *testing.T) {
 		}
 	})
 	for kind, inspect := range map[string]exchange{
-		"running":        seed("running", name, labels),
-		"foreign volume": seed("created", "other", labels),
-		"foreign owner":  seed("created", name, nil),
+		"running":        wrapperSeedInspection(name, "running", name, labels),
+		"foreign volume": wrapperSeedInspection(name, "created", "other", labels),
+		"foreign owner":  wrapperSeedInspection(name, "created", name, nil),
 	} {
 		t.Run(kind, func(t *testing.T) {
 			e := fakeExecutor(t, secretVolumeCreation(t, in), createConflict, inspect)
@@ -100,4 +101,22 @@ func TestWrapperRecoversOnlyItsInterruptedSeed(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInterruptedWrapperSeedDoesNotBlockObservationOrRetirement(t *testing.T) {
+	in := testPlacement()
+	in.RestartOrdinal, in.Docker.Operation = 3, runtime.DockerRetire
+	name := secretWrapperName(in)
+	list := get("/containers/json", `[{"Id":"old-seed"}]`)
+	seed := wrapperSeedInspection(name, "created", name, secretWrapperLabels(in))
+	byID := get("/containers/old-seed/json", seed.body)
+	path := "/volumes/" + name
+	e := fakeExecutor(t, list, byID, engineVersion(), list, byID, get("/containers/json", "[]"),
+		get(path, encode(secretVolumeFixture(in))), exchange{method: "DELETE", path: path, status: 409},
+		seed, mutate("DELETE", "/containers/old-seed", ""), mutate("DELETE", path, ""), get("/networks", "[]"))
+	seen, err := e.Observe(t.Context(), in.Target, in.Resource)
+	if err != nil || len(seen.Docker) != 0 || seen.Ready {
+		t.Fatalf("wrapper seed reported as a workload: %+v, %v", seen, err)
+	}
+	assertApply(t, e, in, runtime.OutcomeObserved, nil)
 }

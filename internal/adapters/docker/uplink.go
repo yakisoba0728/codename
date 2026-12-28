@@ -205,16 +205,22 @@ func (e *Executor) findUplink(ctx context.Context, name string, labels map[strin
 	return container.InspectResponse{}, nil
 }
 
-func (e *Executor) observeUplink(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica) (netip.AddrPort, bool, error) {
-	if e.uplink == nil || item.State.Status != container.StateRunning {
-		return netip.AddrPort{}, false, nil
+// Keep the probe on the same immutable relay ID as the reported endpoint.
+// A non-nil empty inspection records a missing relay for this observation.
+func (e *Executor) observeUplink(ctx context.Context, item container.InspectResponse, replica *runtime.DockerReplica) (*container.InspectResponse, error) {
+	if e.uplink == nil || !replica.Running {
+		replica.InstanceID = ""
+		return nil, nil
 	}
 	relay, err := e.relayFor(ctx, item)
 	if err != nil {
-		return netip.AddrPort{}, false, err
+		return nil, err
 	}
-	published := publishedUplink(relay, e.uplink.Address)
-	return published, published.IsValid() && e.verifyServingInstance(ctx, item, relay, replica), nil
+	replica.Uplink = publishedUplink(relay, e.uplink.Address)
+	if !replica.Uplink.IsValid() || !e.verifyServingInstance(ctx, item, relay, *replica) {
+		replica.InstanceID = ""
+	}
+	return &relay, nil
 }
 
 // Resolve the observed private IP only on this application's owned, isolated bridge.
@@ -277,15 +283,22 @@ func (e *Executor) relayFor(ctx context.Context, item container.InspectResponse)
 	return e.findUplink(ctx, strings.TrimPrefix(item.Name, "/")+"-uplink", labels)
 }
 
-func (e *Executor) probeThroughUplink(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica, health runtime.BackendHealth) bool {
+func (e *Executor) probeThroughUplink(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica,
+	health runtime.BackendHealth, relay *container.InspectResponse) bool {
 	timeout := health.Timeout
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	relay, err := e.relayFor(ctx, item)
-	if err != nil || !publishedUplink(relay, e.uplink.Address).IsValid() {
+	if relay == nil {
+		inspected, err := e.relayFor(ctx, item)
+		if err != nil {
+			return false
+		}
+		relay = &inspected
+	}
+	if !publishedUplink(*relay, e.uplink.Address).IsValid() {
 		return false
 	}
 	address, err := netip.ParseAddr(replica.Address)
@@ -299,7 +312,7 @@ func (e *Executor) probeThroughUplink(ctx context.Context, item container.Inspec
 	exec, err := e.engine.ExecCreate(ctx, relay.ID, client.ExecCreateOptions{
 		Cmd: uplinkProbeCommand(netip.AddrPortFrom(address, port), health), AttachStdout: true, AttachStderr: true,
 	})
-	if err != nil {
+	if err != nil || exec.ID == "" {
 		return false
 	}
 	stream, err := e.engine.ExecAttach(ctx, exec.ID, client.ExecAttachOptions{})
@@ -307,6 +320,8 @@ func (e *Executor) probeThroughUplink(ctx context.Context, item container.Inspec
 		return false
 	}
 	defer stream.Close()
+	stop := context.AfterFunc(ctx, stream.Close)
+	defer stop()
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := stream.Conn.SetDeadline(deadline); err != nil {
 			return false
@@ -316,7 +331,8 @@ func (e *Executor) probeThroughUplink(ctx context.Context, item container.Inspec
 		return false
 	}
 	result, err := e.engine.ExecInspect(ctx, exec.ID, client.ExecInspectOptions{})
-	return err == nil && ctx.Err() == nil && !result.Running && result.ExitCode == 0
+	return err == nil && ctx.Err() == nil && result.ID == exec.ID && result.ContainerID == relay.ID &&
+		!result.Running && result.ExitCode == 0
 }
 
 func readinessStatusRange(health runtime.BackendHealth) (uint16, uint16) {
@@ -373,7 +389,7 @@ func validUplinkConfig(relay container.InspectResponse, netID string, args []str
 }
 
 func publishedUplink(relay container.InspectResponse, address netip.Addr) netip.AddrPort {
-	if relay.State == nil || relay.State.Status != container.StateRunning || relay.NetworkSettings == nil {
+	if relay.State == nil || !runningWorkload(relay.State) || relay.NetworkSettings == nil {
 		return netip.AddrPort{}
 	}
 	port, _ := network.PortFrom(uplink.Port, network.TCP)

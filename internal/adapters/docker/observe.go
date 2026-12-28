@@ -9,12 +9,14 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 )
 
@@ -48,21 +50,20 @@ func (e *Executor) observeReplicas(ctx context.Context, target work.TargetRef, r
 		Resource: work.ResourceRef{ID: resource, Generation: applied.Generation},
 	}
 	for _, item := range items {
+		if isResourceHelper(item, resource) {
+			continue
+		}
 		replica, err := observedReplica(resource, item)
 		if err != nil {
 			return runtime.Observation{}, err
 		}
-		uplink, verified, err := e.observeUplink(ctx, item, replica)
+		relay, err := e.observeUplink(ctx, item, &replica)
 		if err != nil {
 			return runtime.Observation{}, err
 		}
-		replica.Uplink = uplink
-		if !verified {
-			replica.InstanceID = ""
-		}
 		if replica.RevisionID == applied.RevisionID && replica.RestartOrdinal == applied.RestartOrdinal && applied.Generation != 0 {
 			result.RevisionID = replica.RevisionID
-			if e.replicaReady(ctx, item, replica) {
+			if e.replicaReady(ctx, item, replica, relay) {
 				result.Ready = true
 				result.Conditions = []work.ResourceCondition{work.ResourceReady, work.ResourceServing}
 			}
@@ -98,7 +99,11 @@ func sortReplicas(replicas []runtime.DockerReplica, current runtime.AppliedResou
 	})
 }
 
-func (e *Executor) replicaReady(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica) bool {
+func (e *Executor) replicaReady(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica,
+	relay *container.InspectResponse) bool {
+	if !replica.Running {
+		return false
+	}
 	var health runtime.BackendHealth
 	if value, present := item.Config.Labels[readinessLabel]; present {
 		if err := json.Unmarshal([]byte(value), &health); err != nil || health.Path == "" || value != readinessValue(health) ||
@@ -106,7 +111,7 @@ func (e *Executor) replicaReady(ctx context.Context, item container.InspectRespo
 			return false
 		}
 	}
-	return replica.Running && e.probeRevision(ctx, item, replica, health)
+	return e.probeRevision(ctx, item, replica, health, relay)
 }
 
 func (e *Executor) ready(ctx context.Context, replica runtime.DockerReplica, health runtime.BackendHealth) bool {
@@ -166,6 +171,40 @@ func (e *Executor) inspectContainer(ctx context.Context, name string) (container
 	return result.Container, nil
 }
 
+// An interrupted copy can strand a wrapper seed or a volume helper. Both
+// carry resource labels but never run or carry a workload generation. Keep
+// their cleanup reachable without skipping malformed or fenced workloads.
+func isResourceHelper(item container.InspectResponse, resource work.ID) bool {
+	if item.ID == "" || item.State == nil || item.State.Status != container.StateCreated ||
+		item.State.Running || item.State.Restarting || item.State.Paused || item.State.Dead ||
+		item.Config == nil || !slices.Equal(item.Config.Entrypoint, helperEntrypoint) || len(item.Mounts) != 1 {
+		return false
+	}
+	labels, m := item.Config.Labels, item.Mounts[0]
+	_, generation := labels[genLabel]
+	_, fence := labels[fenceLabel]
+	if generation || fence || labels[resourceLabel] != resource.String() || m.Type != mount.TypeVolume {
+		return false
+	}
+	if labels[volumeHelperLabel] == "true" {
+		claim, err := work.ParseID(labels[claimLabel])
+		return err == nil && claim != (work.ID{}) && item.Name == "/"+volumeHelperName(claim) &&
+			m.Name == volumeName(claim) && m.Destination == volumeMount
+	}
+	revision, err := work.ParseID(labels[revisionLabel])
+	if err != nil || revision == (work.ID{}) || labels[secretWrapperLabel] != "true" ||
+		m.Destination != wrapperSeedDir || item.Name != "/"+m.Name+"-seed" {
+		return false
+	}
+	base := workloadContainerName(resource, revision, 0)
+	if m.Name == base+"-entrypoint" {
+		return true
+	}
+	suffix, ok := strings.CutPrefix(m.Name, base+"-")
+	ordinal, err := strconv.ParseUint(strings.TrimSuffix(suffix, "-entrypoint"), 10, 64)
+	return ok && err == nil && ordinal != 0 && m.Name == workloadContainerName(resource, revision, ordinal)+"-entrypoint"
+}
+
 func observedReplica(resource work.ID, item container.InspectResponse) (runtime.DockerReplica, error) {
 	labels := item.Config.Labels
 	generation, genErr := strconv.ParseUint(labels[genLabel], 10, 64)
@@ -214,6 +253,9 @@ func checkReplicas(items []container.InspectResponse, input runtime.ResolvedPlac
 	for _, item := range items {
 		if !labelsMatch(item.Config.Labels, expected) {
 			return conflict()
+		}
+		if isResourceHelper(item, input.Resource.ID) {
+			continue
 		}
 		replica, err := observedReplica(input.Resource.ID, item)
 		if err != nil {

@@ -146,7 +146,7 @@ func TestDockerHTTPReadinessRejectsDrift(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if matchesContainer(item, in, "network-id", item.Image) || fakeExecutor(t).replicaReady(t.Context(), item, replica) {
+			if matchesContainer(item, in, "network-id", item.Image) || fakeExecutor(t).replicaReady(t.Context(), item, replica, nil) {
 				t.Fatal("accepted a different or invalid readiness label")
 			}
 		})
@@ -168,7 +168,7 @@ func TestDockerReadinessWithoutAnExplicitPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, declared := item.Config.Labels[readinessLabel]; declared || !fakeExecutor(t).replicaReady(t.Context(), item, replica) {
+	if _, declared := item.Config.Labels[readinessLabel]; declared || !fakeExecutor(t).replicaReady(t.Context(), item, replica, nil) {
 		t.Fatal("implicit readiness must still use the image health check on a plain node")
 	}
 	cmd := uplinkProbeCommand(netip.MustParseAddrPort("172.19.0.2:8080"), in.Docker.Readiness)
@@ -201,7 +201,7 @@ func TestDockerHTTPReadinessRequiresPrivateOwnedNetwork(t *testing.T) {
 				t.Fatal("contacted an unapproved destination")
 				return 0, nil
 			}
-			if e.replicaReady(t.Context(), item, replica) {
+			if e.replicaReady(t.Context(), item, replica, nil) {
 				t.Fatal("image HEALTHCHECK masked an invalid destination")
 			}
 		})
@@ -219,12 +219,14 @@ func TestDockerHTTPReadinessUsesUplinkWithoutFallback(t *testing.T) {
 	labels[uplinkContainerLabel] = item.ID
 	name := item.Name + "-uplink"
 	list := get("/containers/json", encode([]map[string]any{{"Id": "relay", "Names": []string{name}}}))
-	relay := get("/containers/relay/json", encode(map[string]any{
-		"Id": "relay", "Name": name, "Config": map[string]any{"Labels": labels}, "State": item.State,
-		"NetworkSettings": map[string]any{"Ports": map[string]any{
-			"18090/tcp": []map[string]string{{"HostIp": "10.0.0.8", "HostPort": "32123"}},
-		}},
-	}))
+	relay := func(state *container.State) exchange {
+		return get("/containers/relay/json", encode(map[string]any{
+			"Id": "relay", "Name": name, "Config": map[string]any{"Labels": labels}, "State": state,
+			"NetworkSettings": map[string]any{"Ports": map[string]any{
+				"18090/tcp": []map[string]string{{"HostIp": "10.0.0.8", "HostPort": "32123"}},
+			}},
+		}))
+	}
 	create := exchange{method: "POST", path: "/containers/relay/exec", status: http.StatusInternalServerError}
 	create.check = func(req *http.Request) {
 		var command struct{ Cmd []string }
@@ -233,13 +235,35 @@ func TestDockerHTTPReadinessUsesUplinkWithoutFallback(t *testing.T) {
 			t.Fatalf("relay command %q, error %v", command.Cmd, err)
 		}
 	}
-	e := fakeExecutor(t, list, relay, create)
+	e := fakeExecutor(t, list, relay(item.State), create)
 	e.uplink = &UplinkOptions{Address: netip.MustParseAddr("10.0.0.8")}
 	e.readiness = func(context.Context, runtime.DockerReplica) (runtime.PublicProbe, error) {
 		t.Fatal("pathless callback replaced the signed probe")
 		return runtime.PublicProbe{}, nil
 	}
-	if e.replicaReady(t.Context(), item, replica) {
+	if e.replicaReady(t.Context(), item, replica, nil) {
 		t.Fatal("reported ready after the relay failed to run the signed probe")
+	}
+
+	// Observation must probe the very relay it just inspected. Looking up the
+	// name again could run the probe in a replacement with a different port.
+	paused := *item.State
+	paused.Paused = true
+	for _, tc := range []struct {
+		name  string
+		steps []exchange
+		port  uint16
+	}{
+		{"published", []exchange{list, relay(item.State), create}, 32123},
+		{"paused", []exchange{list, relay(&paused)}, 0},
+		{"missing", []exchange{get("/containers/json", "[]")}, 0},
+	} {
+		executor := fakeExecutor(t, tc.steps...)
+		executor.uplink, executor.readiness = e.uplink, e.readiness
+		applied := runtime.AppliedResource{Generation: in.Resource.Generation, RevisionID: in.RevisionID}
+		seen, err := executor.observeReplicas(t.Context(), in.Target, in.Resource.ID, applied, []container.InspectResponse{item})
+		if err != nil || seen.Ready || len(seen.Docker) != 1 || seen.Docker[0].Uplink.Port() != tc.port {
+			t.Fatalf("%s relay observation = %+v, err = %v", tc.name, seen, err)
+		}
 	}
 }

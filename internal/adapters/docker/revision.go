@@ -82,7 +82,7 @@ func (e *Executor) restartWriter(ctx context.Context, input runtime.ResolvedPlac
 		return revisionWriter{}, conflict()
 	}
 	// A replay after Stop still needs the old ID if the candidate fails.
-	stopped := prior.State.Status == container.StateExited && !prior.State.Running && !prior.State.Restarting
+	stopped := prior.State.Status == container.StateExited && inactiveWorkload(prior.State)
 	return revisionWriter{id: prior.ID, stopped: stopped}, nil
 }
 
@@ -198,7 +198,7 @@ func (e *Executor) waitReady(ctx context.Context, input runtime.ResolvedPlacemen
 		if err != nil {
 			return err
 		}
-		if e.probeRevision(ctx, item, replica, input.Docker.Readiness) {
+		if e.probeRevision(ctx, item, replica, input.Docker.Readiness, nil) {
 			return nil
 		}
 		select {
@@ -209,7 +209,8 @@ func (e *Executor) waitReady(ctx context.Context, input runtime.ResolvedPlacemen
 	}
 }
 
-func (e *Executor) probeRevision(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica, health runtime.BackendHealth) bool {
+func (e *Executor) probeRevision(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica,
+	health runtime.BackendHealth, relay *container.InspectResponse) bool {
 	if ctx.Err() != nil {
 		return false
 	}
@@ -218,18 +219,15 @@ func (e *Executor) probeRevision(ctx context.Context, item container.InspectResp
 		if !replica.Running || !runtime.ValidDockerHTTPReadiness(health, replica.Port) {
 			return false
 		}
-		if e.uplink != nil {
-			return e.probeThroughUplink(ctx, item, replica, health)
+		if e.uplink == nil {
+			return e.probePrivateHTTP(ctx, item, replica, health)
 		}
-		return e.probePrivateHTTP(ctx, item, replica, health)
-	}
-	if e.readiness != nil {
+	} else if e.readiness != nil {
 		return e.ready(ctx, replica, health)
-	}
-	if e.uplink == nil {
+	} else if e.uplink == nil {
 		return item.State.Health != nil && item.State.Health.Status == container.Healthy
 	}
-	return e.probeThroughUplink(ctx, item, replica, health)
+	return e.probeThroughUplink(ctx, item, replica, health, relay)
 }
 
 func (e *Executor) probePrivateHTTP(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica, health runtime.BackendHealth) bool {
@@ -248,6 +246,11 @@ func (e *Executor) probePrivateHTTP(ctx context.Context, item container.InspectR
 
 func runningWorkload(state *container.State) bool {
 	return state.Status == container.StateRunning && state.Running && !state.Paused && !state.Restarting && !state.Dead
+}
+
+// Missing or contradictory state is not proof that a volume writer stopped.
+func inactiveWorkload(state *container.State) bool {
+	return state != nil && !state.Running && !state.Paused && !state.Restarting && slices.Contains(inactiveStates, state.Status)
 }
 
 func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPlacement, candidate, prior string) error {
@@ -403,19 +406,23 @@ func (e *Executor) volumeWriter(ctx context.Context, input runtime.ResolvedPlace
 		return "", unknown(ctx)
 	}
 	var writer string
+	labels := resourceLabels(input)
 	for _, item := range list.Items {
-		if !labelsMatch(item.Labels, resourceLabels(input)) {
+		if !labelsMatch(item.Labels, labels) {
 			return "", conflict()
 		}
 		attached, err := e.inspectContainer(ctx, item.ID)
 		if err != nil {
 			return "", err
 		}
-		if attached.ID != item.ID || !labelsMatch(attached.Config.Labels, resourceLabels(input)) {
+		if attached.ID != item.ID || !labelsMatch(attached.Config.Labels, labels) {
 			return "", conflict()
 		}
-		if !attached.State.Running && !attached.State.Restarting {
+		if inactiveWorkload(attached.State) {
 			continue
+		}
+		if !attached.State.Running && !attached.State.Restarting {
+			return "", unknown(ctx)
 		}
 		if writer != "" {
 			return "", conflict()
@@ -473,7 +480,7 @@ func (e *Executor) stopWithTimeout(ctx context.Context, id string, timeout time.
 		return err
 	}
 	item := result.Container
-	if item.ID != id || item.Config == nil || item.State == nil || item.State.Running || item.State.Restarting {
+	if item.ID != id || item.Config == nil || !inactiveWorkload(item.State) {
 		return unknown(ctx)
 	}
 	return nil
