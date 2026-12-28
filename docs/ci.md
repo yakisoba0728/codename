@@ -13,7 +13,7 @@ CI는 세 단계로 나뉜다. PR마다 도는 검사는 빠르게 끝나는 것
 
 ### 브라우저 스모크
 
-`browser` 잡은 Go 검사가 도는 PR마다 `internal/cp/rest`의 `TestWebUIBrowserSmoke`를 실행한다. 이 시험은 러너에 깔린 Chrome(`/opt/google/chrome/chrome`)을 headless로 띄우고, 관리 라우트가 내장 번들과 쿠키 세션을 TLS 루프백 출처에서 서빙하는 모습을 연다. 확인 항목은 판정 [web-ui-v02](design/rulings/web-ui-v02.md) R-6 5·7과 06 §11.1 UI-12의 기본 스모크다.
+`browser` 잡은 Go 검사가 도는 PR마다 `internal/cp/rest`의 `TestWebUIBrowserSmoke`를 실행한다. 이 시험은 러너에 깔린 Chrome(`/opt/google/chrome/chrome`)을 headless로 띄우고, 관리 라우트가 내장 번들과 쿠키 세션을 TLS 루프백 출처에서 서빙하는 모습을 연다. 확인 항목은 판정 [web-ui-v02](design/rulings/web-ui-v02.md) R-6 5·7과 06 `11.1 UI-12의 기본 스모크다.
 
 - 응답마다 새로운 `index.html` nonce
 - SC-11이 API를 부르지 않음
@@ -65,7 +65,7 @@ python3 -I scripts/lab/suite.py --list        # suite 설명
 
 각 suite는 필요한 `CODENAME_TEST_*` 스위치를 켜고, goose·어댑터 바이너리·DinD 이미지 같은 픽스처를 준비한 뒤 `go test`나 해당 하니스 스크립트를 실행한다. 종료 코드는 시험 결과 그대로다. 실행 ID 라벨(`codename.example/ir0-gate`)이 붙은 컨테이너·네트워크·볼륨은 끝날 때 지운다. 실행 중 `-race`가 필요하면 `python3 -I scripts/lab/suite.py <suite> --race`를 쓴다.
 
-`e2e` 그룹은 출시 전 스모크다. 출시 바이너리 스택의 기동·등록(`e2e-stack`), 트래픽 중 노드 단절 여정 하나(`e2e-traffic`, E2E-05), 보안 권고 회귀, 웹 UI 브라우저 보안(`e2e-web`)만 돈다. 나머지 사용자 여정은 그룹 밖의 `e2e-journeys`로 필요할 때 하나씩 실행한다(`python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E09$'`). 여정 목록과 준비물은 `test/e2e/README.md`에 있다.
+`e2e` 그룹은 출시 전 스모크다. 출시 바이너리 스택의 기동·등록(`e2e-stack`), 트래픽 중 노드 단절 여정 하나(`e2e-traffic`, E2E-05), 보안 권고 회귀, 웹 UI 브라우저 보안(`e2e-web`)만 돈다. 예제의 빌드부터 설치형 CLI 배포, HTTPS 교체와 복귀까지는 `python3 -I scripts/lab/suite.py e2e-hello`로 실행한다. 나머지 사용자 여정은 그룹 밖의 `e2e-journeys`로 필요할 때 하나씩 실행한다(`python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E09$'`). 여정 목록과 준비물은 `test/e2e/README.md`에 있다.
 
 E2E·제품 시험은 시험 안에서 `go`로 픽스처를 빌드하는데, 실행 경계가 `PATH`의 `go`를 상위 디렉터리까지 root나 현재 사용자만 쓸 수 있을 때만 실행한다. 그룹 쓰기 권한이 있는 디렉터리에 받은 Go 도구 체인을 쓰면 `invalid executable policy`로 멈춘다.
 

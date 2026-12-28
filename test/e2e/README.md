@@ -8,9 +8,10 @@
 | `e2e-traffic` | `TestE2E05` | 출시 전 스모크. 두 노드에 라우트 배포, 트래픽 중 노드 하나 단절과 복귀 |
 | `e2e-cp`·`e2e-advisories`·`e2e-deploy`·`e2e-builder` | 보안 권고 회귀 | 출시 전 (`test/security/README.md`) |
 | `e2e-web` | `TestWebUIBrowser` | 출시 전. 실제 브라우저로 본 웹 UI 보안(판정 web-ui-v02 R-6 5~7, 아래 [웹 UI 브라우저 시험](#웹-ui-브라우저-시험)) |
+| `e2e-hello` | `TestRoutedHelloCLI` | 수동. 예제 이미지 두 개를 빌드하고 설치형 CLI 배포·교체·복귀 |
 | `e2e-journeys` | 나머지 사용자 여정 | 수동. `--run`으로 하나씩 고른다 |
 
-앞의 일곱 suite가 `e2e` 그룹이고 `make test-e2e`와 실환경 워크플로가 이 그룹을 돈다. `e2e-journeys`는 그룹에 넣지 않는다.
+앞의 일곱 suite가 `e2e` 그룹이고 `make test-e2e`와 실환경 워크플로가 이 그룹을 돈다. `e2e-hello`와 `e2e-journeys`는 수동으로 실행한다.
 
 시험 프로세스는 `go`로 픽스처(배포 이미지, 빌더 피어, 시험 바이너리)를 빌드한다. `internal/platform/execargv`는 경로의 모든 상위 디렉터리를 root나 현재 사용자만 쓸 수 있는 `go`만 실행하므로, 그룹 쓰기 권한이 있는 디렉터리의 Go 도구 체인을 `PATH`에 두면 스택이 `build codename-server: invalid executable policy`로 멈춘다.
 
@@ -124,6 +125,16 @@ python3 -I scripts/lab/suite.py e2e-traffic --run '^TestRoutedNodeCLI$'
 관리 CLI로 두 서버를 등록하고 설치 명령이 출력한 지문을 승인한다. 설치된 에이전트의 첫 체크포인트를 기다린 뒤 환경별 배치 그룹, 레지스트리와 앱을 만들고 실제 레지스트리 세대를 사용해 이미지 승인을 준비한다. 이미지 제출과 배포 후 서명된 리비전·라우트의 실행 기록, 전용 HTTP 준비 경로 `/cli-ready`, 라우트 세대와 백엔드, TLS 응답의 인스턴스 이름을 실제 컨테이너와 대조한다. 랩은 호스트 이름, 인증서와 라우트 권한을 미리 준비한다. 공개 DNS와 ACME 발급은 별도로 검증한다. 기본 E2E-05는 그대로 유지한다.
 
 ### Hello 예제 교체와 CLI 복귀
+
+Linux amd64에서 Docker Buildx와 containerd 이미지 저장소를 준비한 뒤 저장소 루트에서 실행한다.
+
+```bash
+python3 -I scripts/lab/suite.py e2e-hello
+```
+
+이 명령은 [예제 소스](../../docs/examples/hello/)에서 두 버전을 각각 임시 태그로 빌드하고 컨테이너 내부의 세 경로를 검사한다. 이미지를 저장한 뒤 실행마다 만든 태그를 지우고 랩에서 배포 시험을 시작한다. 기존 이미지 태그와 외부 레지스트리를 변경하지 않는다.
+
+#### 이미 빌드한 예제를 그대로 검증할 때
 
 [Hello 예제](../../docs/examples/hello/README.md)로 amd64 이미지 두 개를 준비한다. 아래 예시는 현재 Docker 엔진에서 검증한 `codename-demo/hello:v1`과 `:v2`를 사용한다. 이미지 저장소가 OCI 레이아웃(`index.json`과 `blobs/sha256`)을 출력해야 한다. 외부에서 받은 평가 패키지는 서명과 체크섬을 먼저 확인한 다음 압축된 Hello 아카이브를 새 전용 디렉터리에 풀어 같은 레이아웃을 쓸 수 있다.
 
