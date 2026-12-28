@@ -48,9 +48,8 @@ describe("SC-03 release", () => {
     expect(text).toContain("활성과 마지막 정상이 다름");
     expect(text).toContain("Shift");
     expect(text).toContain("받는 중");
-    // The CLI takes the app ID and reads the placement from the body (IDs, not names).
-    expect(text).toContain(`codename release rollback ${APP_ID} --dry-run --from-stdin --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID} < rollback.json`);
-    expect(text).toContain(`{"baseGeneration":<n>,"placementRef":"${PLACEMENT_API}"}`);
+    expect(text).toContain(`codename release rollback ${APP_ID} --previous --placement-id ${PLACEMENT_API} --dry-run --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID}`);
+    expect(text).not.toContain("rollback.json");
     expect(text).toContain(`codename plan apply <plan-id> --if-match '"<digest>"'`);
     expect(text).toContain("rolling");
     expect(text).toContain("safe");
@@ -78,6 +77,7 @@ describe("SC-03 release", () => {
     });
     expect(p.text()).toContain("되돌릴 이전 정상 리비전이 없습니다");
     expect(p.text()).toContain("관측된 대상이 없습니다");
+    expect(p.text()).not.toContain("codename release rollback");
   });
 
   it("falls back to UIDs when the secondary lists fail", async () => {

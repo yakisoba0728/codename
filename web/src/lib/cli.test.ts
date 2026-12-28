@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { APP_ID, ENV_ID, OP_ID, ORG_ID, PLAN_ID, PROJECT_ID } from "../../test/fixtures";
 import {
+  appChangeCommand,
   approvalCli,
   backupCli,
   bindBody,
@@ -12,7 +13,6 @@ import {
   projectCreateBody,
   restoreCli,
   revokeBody,
-  rollbackBody,
   rotateBody,
   routeScope,
   secretCli,
@@ -27,10 +27,45 @@ const SCOPE = { org: ORG_ID, project: PROJECT_ID, environment: ENV_ID };
 const FLAGS = `--org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID}`;
 
 describe("cli commands", () => {
+  it("pins previews to a single app generation and placement", () => {
+    const suffix = `--base-generation 7 --dry-run ${FLAGS}`;
+    const make = (change: Parameters<typeof appChangeCommand>[3]) => appChangeCommand(SCOPE, APP_ID, 7, change);
+    const digest = `sha256:${"a".repeat(64)}`;
+    const commit = "b".repeat(40);
+    const placement = "00000000-0000-4000-8000-000000000031";
+    const revision = "00000000-0000-4000-8000-000000000032";
+    expect(make({ kind: "image", digest })).toBe(`codename app deploy ${APP_ID} --digest ${digest} ${suffix}`);
+    expect(make({ kind: "git", commit })).toBe(`codename app deploy ${APP_ID} --source-sha ${commit} ${suffix}`);
+    expect(make({ kind: "revision", revision })).toBe(`codename app deploy ${APP_ID} --revision-id ${revision} ${suffix}`);
+    expect(make({ kind: "scale", placement, replicas: "100" })).toBe(
+      `codename app scale ${APP_ID} --placement-id ${placement} --replicas 100 ${suffix}`,
+    );
+    expect(make({ kind: "restart", placement })).toBe(`codename app restart ${APP_ID} --placement-id ${placement} ${suffix}`);
+    expect(make({ kind: "rollback", placement, revision })).toBe(
+      `codename release rollback ${APP_ID} --placement-id ${placement} --revision-id ${revision} ${suffix}`,
+    );
+  });
+
+  it("omits incomplete or malformed commands", () => {
+    const make = (change: Parameters<typeof appChangeCommand>[3]) => appChangeCommand(SCOPE, APP_ID, 7, change);
+    const change = { kind: "restart", placement: APP_ID } as const;
+    expect(appChangeCommand({ org: ORG_ID }, APP_ID, 7, change)).toBeUndefined();
+    expect(appChangeCommand(SCOPE, APP_ID, 0, change)).toBeUndefined();
+    expect(appChangeCommand(SCOPE, APP_ID, 2 ** 54, change)).toBeUndefined();
+    expect(appChangeCommand(SCOPE, "x;echo", 7, change)).toBeUndefined();
+    for (const replicas of ["", "0", "01", "1.0", "1e1", "101", "1|cat"]) {
+      expect(make({ kind: "scale", placement: APP_ID, replicas })).toBeUndefined();
+    }
+    expect(make({ kind: "restart", placement: APP_ID + "; echo" })).toBeUndefined();
+    expect(make({ kind: "rollback", placement: APP_ID, revision: "" })).toBeUndefined();
+    expect(make({ kind: "image", digest: `sha256:${"0".repeat(64)}` })).toBeUndefined();
+    expect(make({ kind: "git", commit: "main" })).toBeUndefined();
+    expect(make({ kind: "revision", revision: "--all" })).toBeUndefined();
+  });
   it("builds the plan-apply commands with the scope and a JSON body from stdin", () => {
     expect(cli.appDeploy(APP_ID, SCOPE)).toBe(`codename app deploy ${APP_ID} --dry-run --from-stdin ${FLAGS} < deploy.json`);
     expect(cli.releaseRollback(APP_ID, SCOPE)).toBe(
-      `codename release rollback ${APP_ID} --dry-run --from-stdin ${FLAGS} < rollback.json`,
+      `codename release rollback ${APP_ID} --previous --dry-run ${FLAGS}`,
     );
     expect(cli.specApply(SCOPE)).toBe(`codename spec apply --dry-run --from-stdin ${FLAGS} < spec-plan.json`);
     expect(cli.envCreate({ org: ORG_ID, project: PROJECT_ID })).toBe(
@@ -61,7 +96,7 @@ describe("cli commands", () => {
     expect(cli.operationWait(hostile)).toBe("codename operation wait <operation-id>");
     expect(cli.operationResolveHeld(OP_ID)).toBe(`codename operation resolve-held ${OP_ID} --dry-run --from-stdin < resolve.json`);
     expect(cli.planApply(PLAN_ID, `sha256:x' ; rm -rf ~ '`)).toBe(`codename plan apply ${PLAN_ID} --if-match '"<digest>"'`);
-    expect(rollbackBody(hostile)).toBe('{"baseGeneration":<n>,"placementRef":"<placement-id>"}');
+    expect(cli.releaseRollback(APP_ID, SCOPE, hostile)).toContain("--placement-id <placement-id>");
   });
 });
 

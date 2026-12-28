@@ -108,7 +108,7 @@ func TestPlanOptions(t *testing.T) {
 			`{"baseGeneration":0,"name":"edge","spec":{"applicationRef":"` + formApp + `","host":"app.example.test","service":"web","port":"http","routing":{"mode":"single","groupRefs":["` + formGroup + `"]},"exposure":{"mode":"edge"},"dns":{"mode":"manual"}}}`},
 		{"deploy " + formApp + " --source-sha " + sha + " --build-pool-id " + formGroup, 1, `{"baseGeneration":7,"git":{"sourceSha":"` + sha + `","buildPoolRef":"` + formGroup + `"}}`},
 		{"artifact submit " + formApp + " --registry-id " + formGroup + " --source-sha " + sha + " --digest " + digest + " --base-generation 2", 0, `{"baseGeneration":2,"registryRef":"` + formGroup + `","sourceSha":"` + sha + `","digest":"` + digest + `"}`},
-		{"app scale " + formApp + " --replicas 0", 1, `{"baseGeneration":7,"replicas":0,"placementRef":"` + formTarget + `"}`},
+		{"app scale " + formApp + " --replicas 2", 1, `{"baseGeneration":7,"replicas":2,"placementRef":"` + formTarget + `"}`},
 		{"app restart " + formApp + " --service web", 1, `{"baseGeneration":7,"service":"web"}`},
 		{"release rollback " + formApp + " --previous", 1, `{"baseGeneration":7,"placementRef":"` + formTarget + `"}`},
 		{"route set --name edge --host app.example.test --app-id " + formApp + " --group-id " + formGroup, 0,
@@ -127,7 +127,8 @@ func TestPlanOptions(t *testing.T) {
 
 func TestPlanOptionsRejectAmbiguousTargets(t *testing.T) {
 	for _, line := range []string{"app create hello --image busybox --group-id " + formGroup,
-		"app scale " + formApp + " --replicas -1", "app restart " + formApp + " --all --service web",
+		"app scale " + formApp + " --replicas -1", "app scale " + formApp + " --replicas 0",
+		"app restart " + formApp + " --all --service web",
 		"app deploy " + formApp + " --source-sha " + strings.Repeat("a", 40) + " --digest sha256:" + strings.Repeat("a", 64),
 		"project create --name demo --from-stdin", "app scale " + formApp + " --replicas 2 --base-generation 3",
 		"placement-group set --name prod --server-id " + formTarget + " --cluster-id " + formGroup,

@@ -42,6 +42,7 @@ import {
   type ServiceHealth,
 } from "./app";
 import { RevisionRef } from "./parts";
+import { AppPlanPanel } from "./AppPlanPanel";
 
 const RELEASES_SHOWN = 10;
 
@@ -93,23 +94,24 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
   const services = serviceHealth(app);
   const rows = placementReview(app, releases.items, assignments?.items ?? []);
   const never = releases.items.length === 0 && app.status.phase === "Pending";
-  const candidates = release ? rollbackCandidates(release).length : 0;
+  const candidates = release ? rollbackCandidates(release) : [];
 
   return (
     <>
       <Summary detail={detail} names={names} services={services} params={params} />
       {never ? (
-        <NextStep command={cli.appDeploy(params.app, routeScope(params))}>{t("appDetail.nextFirstDeploy")}</NextStep>
-      ) : release && candidates > 0 ? (
-        <NextStep command={cli.releaseRollback(params.app, routeScope(params))}>
-          {t("appDetail.nextRollback", { count: formatNumber(candidates) })}{" "}
+        <NextStep command={cli.appDeployHelp()}>{t("appDetail.nextFirstDeploy")}</NextStep>
+      ) : release && candidates.length > 0 ? (
+        <NextStep command={candidates.length === 1 ? cli.releaseRollback(params.app, routeScope(params), candidates[0]) : undefined}>
+          {t("appDetail.nextRollback", { count: formatNumber(candidates.length) })}{" "}
           <TextLink to={{ name: "release", params: { ...params, release: release.metadata.uid } }}>{t("appDetail.openRelease")}</TextLink>
         </NextStep>
       ) : release ? (
-        <NextStep command={cli.appDeploy(params.app, routeScope(params))}>{t("appDetail.nextNoRollback")}</NextStep>
+        <NextStep command={cli.appDeployHelp()}>{t("appDetail.nextNoRollback")}</NextStep>
       ) : (
         <NextStep>{t("appDetail.nextChange")}</NextStep>
       )}
+      <AppPlanPanel key={`${app.metadata.uid}/${app.metadata.generation}/${release?.metadata.uid ?? ""}`} detail={detail} params={params} />
       <ConditionsSection
         conditions={app.status.conditions}
         title={t("appDetail.conditionsTitle")}
@@ -642,7 +644,7 @@ function ReleasesSection({
     >
       {shown.length === 0 ? (
         <SectionBody>
-          <EmptyState compact icon={Package} command={cli.appDeploy(params.app, routeScope(params))}>
+          <EmptyState compact icon={Package} command={cli.appDeployHelp()}>
             {t("appDetail.releasesEmpty")}
           </EmptyState>
         </SectionBody>

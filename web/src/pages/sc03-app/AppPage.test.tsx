@@ -135,10 +135,12 @@ describe("SC-03 app", () => {
     expect(p.text()).not.toContain("codename release rollback");
   });
 
-  it("is read-only: no control other than refresh, copy and navigation", async () => {
+  it("keeps plan preparation local and offers no form submission", async () => {
     const p = await page();
-    const buttons = [...p.container.querySelectorAll("button")].map((b) => b.textContent);
-    expect(buttons.filter((b) => b && !/새로 고침|복사/.test(b))).toEqual([]);
+    const actions = [...p.container.querySelectorAll("button[aria-pressed]")];
+    expect(actions.map((b) => b.textContent)).toEqual(["배포", "복제 수 조절", "재시작", "이전 버전 복귀"]);
+    expect(actions.every((b) => b.getAttribute("type") === "button")).toBe(true);
+    expect(p.container.querySelector('button[type="submit"]')).toBeNull();
     expect(p.container.querySelector("form")).toBeNull();
   });
 

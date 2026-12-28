@@ -135,7 +135,7 @@ const ko = {
   "operation.rollbackHint": "웹은 조회 전용입니다. 롤백은 CLI에서 검토한 뒤 적용합니다.",
   "operation.rollbackWait": "작업이 끝나기를 기다립니다. 진행 중인 작업이 있는 동안 새 배포·롤백은 받지 않습니다.",
   "operation.rollbackReview":
-    "직전 정상 리비전으로 되돌리는 계획을 검토합니다. rollback.json에는 되돌릴 배치의 ID(아래 표)를 넣습니다. 이 명령은 변경 없이 계획만 만듭니다.",
+    "직전 정상 리비전과 현재 리비전을 비교하세요. 이전 정상 리비전이 있는 배치는 아래 명령으로 복귀 계획을 검토할 수 있습니다.",
   "operation.rollbackPartial":
     "자동으로 되돌리지 않았습니다. 배치별 활성 리비전을 확인하고, 실패한 배치를 다시 시도하거나 전환한 배치를 되돌립니다.",
   "operation.rollbackHeld":
@@ -282,7 +282,7 @@ const en: Record<keyof typeof ko, string> = {
   "operation.rollbackHint": "The web UI is read-only. Review a rollback in the CLI, then apply it there.",
   "operation.rollbackWait": "Wait for the operation to finish. New deployments and rollbacks are refused while one runs.",
   "operation.rollbackReview":
-    "Review a plan that returns to the last healthy revision. Put the ID of the placement to roll back (table below) in rollback.json. The command only makes the plan; nothing changes.",
+    "Compare the current and last healthy revisions. For placements with an earlier healthy revision, preview the rollback using the command below.",
   "operation.rollbackPartial":
     "Nothing was rolled back automatically. Check each placement's active revision, then retry the failed placement or undo the ones already switched.",
   "operation.rollbackHeld":

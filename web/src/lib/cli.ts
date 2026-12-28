@@ -5,10 +5,10 @@
 // older examples in the design:
 // - IDs are UUIDs, never names. The last path ID is the positional argument;
 //   the scope comes from --org, --project and --environment.
-// - Every plan-apply command (server add, app deploy, release rollback, ...)
-//   reads its JSON body from stdin. --dry-run makes the plan only.
+// - Direct options and JSON request bodies share the plan and approval flow.
+//   --dry-run makes the plan only.
 // - `plan apply` needs the plan digest in --if-match.
-// - Apps are created with `spec apply`; `app deploy` needs an existing app.
+// - Apps are created with `app create` or `spec apply` before `app deploy`.
 //
 // An ID, digest or name that does not have the expected shape becomes its
 // <placeholder>, so text from the URL or an API response never reaches the
@@ -85,9 +85,9 @@ export const cli = {
   specApply: (scope: CliScope) => `codename spec apply --dry-run --from-stdin ${environment(scope)} < spec-plan.json`,
   appDeploy: (app: string | undefined, scope: CliScope) =>
     `codename app deploy ${id(app, "app-id")} --dry-run --from-stdin ${environment(scope)} < deploy.json`,
-  /** The placement to roll back goes in the body: {"baseGeneration":<n>,"placementRef":"<placement-id>"}. */
-  releaseRollback: (app: string | undefined, scope: CliScope) =>
-    `codename release rollback ${id(app, "app-id")} --dry-run --from-stdin ${environment(scope)} < rollback.json`,
+  appDeployHelp: () => "codename app deploy --help",
+  releaseRollback: (app: string | undefined, scope: CliScope, placement?: string) =>
+    `codename release rollback ${id(app, "app-id")} --previous${placement === undefined ? "" : ` --placement-id ${id(placement, "placement-id")}`} --dry-run ${environment(scope)}`,
   appLogs: (app: string | undefined, scope: CliScope, service?: string) =>
     `codename app logs ${id(app, "app-id")} --follow${service !== undefined && NAME.test(service) ? ` --service ${service}` : ""} ${environment(scope)}`,
 
@@ -98,11 +98,6 @@ export const cli = {
   operationResolveHeld: (operation: string) =>
     `codename operation resolve-held ${id(operation, "operation-id")} --dry-run --from-stdin < resolve.json`,
 };
-
-/** The JSON body of `release rollback`, with the placement filled in when it is a UUID. */
-export function rollbackBody(placement?: string): string {
-  return `{"baseGeneration":<n>,"placementRef":"${id(placement, "placement-id")}"}`;
-}
 
 // The minimal valid JSON bodies of the commands the empty states show, built
 // from the request schemas of the API (ServerPlan, NamedPlan, EnvironmentPlan,
@@ -337,4 +332,43 @@ export function setBody(): string {
 /** The JSON body of `notification test`. */
 export function testBody(): string {
   return '{"baseGeneration":<n>}';
+}
+
+export type AppChange =
+  | { kind: "image"; digest: string }
+  | { kind: "git"; commit: string }
+  | { kind: "revision"; revision: string }
+  | { kind: "scale"; placement: string; replicas: string }
+  | { kind: "restart"; placement: string }
+  | { kind: "rollback"; placement: string; revision: string };
+
+/** Preview only. No command is offered for incomplete, stale or untrusted operands. */
+export function appChangeCommand(
+  scope: CliScope,
+  app: string,
+  generation: number,
+  change: AppChange,
+): string | undefined {
+  if (!isUuid(app) || !isUuid(scope.org) || !isUuid(scope.project) || !isUuid(scope.environment)) return;
+  if (!Number.isSafeInteger(generation) || generation < 1) return;
+  if ("placement" in change && !isUuid(change.placement)) return;
+  if ("revision" in change && !isUuid(change.revision)) return;
+  const suffix = `--base-generation ${generation} --dry-run ${environment(scope)}`;
+  switch (change.kind) {
+    case "image":
+      if (!DIGEST.test(change.digest) || /^sha256:0+$/.test(change.digest)) return;
+      return `codename app deploy ${app} --digest ${change.digest} ${suffix}`;
+    case "git":
+      if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(change.commit) || /^0+$/.test(change.commit)) return;
+      return `codename app deploy ${app} --source-sha ${change.commit} ${suffix}`;
+    case "revision":
+      return `codename app deploy ${app} --revision-id ${change.revision} ${suffix}`;
+    case "scale":
+      if (!/^(?:[1-9][0-9]?|100)$/.test(change.replicas)) return;
+      return `codename app scale ${app} --placement-id ${change.placement} --replicas ${change.replicas} ${suffix}`;
+    case "restart":
+      return `codename app restart ${app} --placement-id ${change.placement} ${suffix}`;
+    case "rollback":
+      return `codename release rollback ${app} --placement-id ${change.placement} --revision-id ${change.revision} ${suffix}`;
+  }
 }

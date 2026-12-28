@@ -42,7 +42,7 @@ func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) str
 		f.Bool("all", false, s.message("Restart the entire application", "앱 전체 재시작"))
 		example = "<app-id> --service web"
 	case "planAppScale":
-		f.Int("replicas", 0, s.message("Desired replica count (0–100)", "목표 복제 수 (0~100)"))
+		f.Int("replicas", 0, s.message("Desired replica count (1–100)", "목표 복제 수 (1~100)"))
 		example = "<app-id> --replicas 2"
 	case "planReleaseRollback":
 		f.Bool("previous", false, s.message("Use the previous healthy revision for this placement", "이 배치의 이전 정상 리비전 사용"))
@@ -143,7 +143,7 @@ func (f *planForm) applicationInput(id string, gen int64) (*appPlanInput, error)
 	}
 	replicas, _ := f.GetInt("replicas")
 	if id == "planAppScale" {
-		if !f.Changed("replicas") || replicas < 0 || replicas > 100 {
+		if !f.Changed("replicas") || replicas < 1 || replicas > 100 {
 			return nil, invalidOption("replicas")
 		}
 	} else {

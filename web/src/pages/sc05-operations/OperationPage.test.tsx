@@ -94,7 +94,7 @@ describe("SC-05 operation", () => {
     expect(page.calls.every((c) => c.method === "GET")).toBe(true);
   });
 
-  it("shows failure evidence as text and the rollback command", async () => {
+  it("shows failure evidence as text and omits rollback when no earlier revision was observed", async () => {
     const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
       routes: running({
         [get(OP_PATH)]: json(
@@ -135,7 +135,7 @@ describe("SC-05 operation", () => {
     expect(text).toContain(HOSTILE);
     expect(page.container.querySelector("script")).toBeNull();
     expect(page.container.querySelector('a[href*="evil.example"]')).toBeNull();
-    expect(text).toContain(`codename release rollback ${APP_ID} --dry-run --from-stdin --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID} < rollback.json`);
+    expect(text).not.toContain("codename release rollback");
     const states = [...page.container.querySelectorAll("ol[aria-label='단계'] li")].map((li) => li.getAttribute("data-state"));
     expect(states[2]).toBe("stopped");
   });

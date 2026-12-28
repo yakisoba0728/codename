@@ -20,7 +20,8 @@ import { Code, Dash, YesNo } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
-import { cli } from "@/lib/cli";
+import { Command } from "@/components/Command";
+import { cli, isUuid } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { rollbackAdvice, summarizeTraffic, type Step, type StepState, type Timeline } from "./operations";
 
@@ -362,7 +363,7 @@ export function RollbackBody({ op, release }: { op: Operation; release: Release 
           {t("operation.rollbackHeld")}
         </NextStep>
       ) : advice === "review" ? (
-        <NextStep icon={Undo2} command={cli.releaseRollback(app, { org, project, environment })}>
+        <NextStep icon={Undo2}>
           {op.status.phase === "PartiallyApplied" ? t("operation.rollbackPartial") : t("operation.rollbackReview")}
         </NextStep>
       ) : (
@@ -389,6 +390,11 @@ export function RollbackBody({ op, release }: { op: Operation; release: Release 
               </TableCell>
               <TableCell>
                 <Ident value={placement.lastHealthyRevision} />
+                {advice === "review" && isUuid(app) && isUuid(org) && isUuid(project) && isUuid(environment) &&
+                isUuid(placement.placementRef) && isUuid(placement.lastHealthyRevision) &&
+                placement.lastHealthyRevision !== placement.activeRevision ? (
+                  <Command>{cli.releaseRollback(app, { org, project, environment }, placement.placementRef)}</Command>
+                ) : null}
               </TableCell>
             </TableRow>
           ))}

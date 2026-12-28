@@ -3,7 +3,7 @@
 // R-3 and R-4. tsc and the tests cannot see these; check-dist.mjs checks the
 // built files.
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { posix } from "node:path";
 import ts from "typescript";
 
 const runtime = JSON.parse(readFileSync("scripts/runtime-packages.json", "utf8"));
@@ -61,7 +61,7 @@ const TEST_IMPORTS = new Set(["vitest"]);
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
+    const path = posix.join(dir, entry.name);
     return entry.isDirectory() ? walk(path) : [path];
   });
 }
