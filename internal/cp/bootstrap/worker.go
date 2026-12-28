@@ -432,7 +432,7 @@ func prepareDockerInput(installation work.ID, key ports.StepKey, s postgres.Dock
 	var raw []byte
 	var err error
 	switch {
-	case s.Stage == postgres.StagePrepare && retired == (retiredInstance{}):
+	case s.Stage == postgres.StagePrepare && !s.Reclaim && retired == (retiredInstance{}):
 		refs, readErr := s.RuntimeSecrets.Refs()
 		if readErr != nil {
 			return nil, work.Digest{}, readErr
@@ -443,7 +443,7 @@ func prepareDockerInput(installation work.ID, key ports.StepKey, s postgres.Dock
 			Slot: s.Slot, Repository: s.Repository, ImageDigest: s.ImageDigest, PullVersion: s.PullVersion, Port: s.Port, RestartOrdinal: s.RestartOrdinal,
 			Secrets: refs, Volumes: volumes, Availability: availability,
 		})
-	case s.Stage == postgres.StageDrain && retired.Revision != (work.ID{}):
+	case (s.Stage == postgres.StageDrain || s.Stage == postgres.StagePrepare && s.Reclaim) && retired.Revision != (work.ID{}):
 		input, raw, err = agentwire.PrepareDockerRetirement(agentwire.DockerRetirementInput{
 			Application: s.Application, Service: s.Service, Revision: retired.Revision,
 			RestartOrdinal: retired.Ordinal, DrainTimeout: s.Limits.DrainTimeout,
