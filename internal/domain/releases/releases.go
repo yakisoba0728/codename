@@ -23,6 +23,12 @@ type Target struct {
 	ResourceID work.ID
 	HostID     work.ID
 	Exclusive  bool
+	// Removed marks a Docker slot a live scale-down takes out of service. Its
+	// instance is retired after every kept slot has shifted, so the route no
+	// longer names it when it stops (docker-scale-down ruling).
+	Removed bool `json:",omitzero"`
+	// RemovalGap counts already retired slots immediately before this Drain.
+	RemovalGap work.StepNumber `json:",omitzero"`
 }
 
 type Deployment struct {
@@ -129,13 +135,16 @@ type Token struct {
 }
 
 type Command struct {
-	Token           Token
-	PlacementID     work.ID
-	Desired         Revision
-	Retiring        Revision
-	Previous        Revision
-	Exclusive       bool
-	Restart         bool
+	Token       Token
+	PlacementID work.ID
+	Desired     Revision
+	Retiring    Revision
+	Previous    Revision
+	Exclusive   bool
+	Restart     bool
+	// Remove retires the serving instance of a removed slot. It is the only
+	// step the slot gets, and Retiring names the instance it stops.
+	Remove          bool `json:",omitzero"`
 	Ordinal         uint64
 	PreviousOrdinal uint64
 	RouteShiftIndex uint32
@@ -245,10 +254,10 @@ func (s *State) checkStart(plan Plan) (bool, error) {
 		return false, nil
 	}
 	previous := s.Run.Plan
-	if plan.OperationID == previous.OperationID && samePlan(plan, previous) {
-		return true, nil
-	}
 	if plan.OperationID == previous.OperationID {
+		if samePlan(plan, previous) || samePlan(plan, s.Run.remainingPlan()) {
+			return true, nil
+		}
 		return false, errcode.WORK001
 	}
 	generation, fence := previous.Generation, previous.Fence
@@ -284,6 +293,9 @@ func (s *State) validateDeployments(plan Plan) ([]TargetProgress, error) {
 		if len(state.Targets) > len(deployment.Targets) || (plan.Rollback && len(state.Targets) != len(deployment.Targets)) {
 			return nil, errcode.RES002
 		}
+		if err := validateRemoved(plan, deployment, state); err != nil {
+			return nil, err
+		}
 		if err := validateTargets(deployment, state, resources); err != nil {
 			return nil, err
 		}
@@ -292,6 +304,36 @@ func (s *State) validateDeployments(plan Plan) ([]TargetProgress, error) {
 		}
 	}
 	return progress, nil
+}
+
+// validateRemoved admits a scale-down: removed slots follow every kept slot,
+// each serves the revision being kept, and at least one slot stays. A removed
+// slot never belongs to a rollback or restart.
+func validateRemoved(plan Plan, deployment Deployment, state PlacementState) error {
+	kept, removed := 0, 0
+	for _, target := range deployment.Targets {
+		if !target.Removed {
+			if removed > 0 || target.RemovalGap != 0 {
+				return errcode.RUN002
+			}
+			kept++
+			continue
+		}
+		removed++
+		current := state.Targets[target.Ref.TargetID]
+		serving := current.Serving
+		if len(current.Retained) != 0 {
+			return errcode.RES002
+		}
+		if plan.Rollback || plan.Restart || target.Ref.Kind != work.RuntimeDocker || target.Exclusive ||
+			serving != deployment.Revision || state.LastHealthy != deployment.Revision {
+			return errcode.RES002
+		}
+	}
+	if removed > 0 && kept == 0 {
+		return errcode.RUN002
+	}
+	return nil
 }
 
 func (s PlacementState) canRestart(deployment Deployment) bool {
@@ -314,7 +356,7 @@ func validateTargets(deployment Deployment, state PlacementState, resources map[
 		if targets[id] || resources[target.ResourceID] || (target.HostID != (work.ID{}) && hosts[target.HostID]) {
 			return errcode.RES002
 		}
-		if existing, ok := state.Targets[id]; ok && existing.Target != target {
+		if existing, ok := state.Targets[id]; ok && !existing.Target.sameSlot(target) {
 			return errcode.RES002
 		}
 		targets[id], resources[target.ResourceID], hosts[target.HostID] = true, true, true
@@ -325,6 +367,13 @@ func validateTargets(deployment Deployment, state PlacementState, resources map[
 		}
 	}
 	return nil
+}
+
+// sameSlot compares the slot a target names, ignoring a scale-down's mark.
+func (t Target) sameSlot(other Target) bool {
+	t.Removed, other.Removed = false, false
+	t.RemovalGap, other.RemovalGap = 0, 0
+	return t == other
 }
 
 func validateTarget(target Target, kind work.RuntimeKind, count int) error {
@@ -353,6 +402,34 @@ func clonePlan(plan Plan) Plan {
 	plan.Deployments = slices.Clone(plan.Deployments)
 	for i := range plan.Deployments {
 		plan.Deployments[i].Targets = slices.Clone(plan.Deployments[i].Targets)
+	}
+	return plan
+}
+
+// remainingPlan mirrors the worker's active assignments when it reloads a
+// running operation. Only a successful removal can disappear. Keep the
+// original plan and progress intact so an outstanding Drain never moves.
+func (r *Run) remainingPlan() Plan {
+	plan := clonePlan(r.Plan)
+	index := 0
+	for i, deployment := range plan.Deployments {
+		active := deployment.Targets[:0]
+		var gap work.StepNumber
+		for _, target := range deployment.Targets {
+			if index >= len(r.Progress) {
+				return Plan{}
+			}
+			progress := r.Progress[index]
+			index++
+			if target.Removed && progress.Phase == Drain && progress.Effect == Succeeded {
+				gap += target.RemovalGap + 1
+				continue
+			}
+			target.RemovalGap += gap
+			gap = 0
+			active = append(active, target)
+		}
+		plan.Deployments[i].Targets = active
 	}
 	return plan
 }

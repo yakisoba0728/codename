@@ -25,6 +25,21 @@ func prepareLiveScale(ctx context.Context, tx *tenantTx, evaluation *PlanEvaluat
 	if err != nil {
 		return unknownOperation(err)
 	}
+	if placement.Runtime == "docker" && replicas == input.Replicas && replicas > 0 {
+		// Active slots are positive and unique per placement. An equal count
+		// is a retry only when every kept slot is present and extras remain.
+		var active, kept, highest int32
+		err := tx.raw.QueryRow(ctx, `
+SELECT count(*), count(*) FILTER (WHERE slot <= $3), coalesce(max(slot),0)
+FROM assignments WHERE (org_id,placement_id)=($1,$2) AND retired_at IS NULL`,
+			tx.org(), placement.ID, replicas).Scan(&active, &kept, &highest)
+		if err != nil {
+			return databaseError("could not check pending Docker removals", err)
+		}
+		if active > replicas && kept == replicas && highest <= maxInitialDockerReplicas {
+			replicas, fence.Replicas = active, active
+		}
+	}
 	if err := validateLiveScale(placement, replicas, input.Replicas); err != nil {
 		return err
 	}
@@ -60,10 +75,10 @@ func validateLiveScale(binding sqlgen.ReadLiveScaleBoundaryRow, before, after in
 	}
 	switch binding.Runtime {
 	case "docker":
-		// Removing a serving slot also needs route withdrawal and drain evidence.
+		// docs/design/rulings/docker-scale-down.md: a shrink is planned like a
+		// grow. ReadyTargets is zero when any occupied host is not ready, which
+		// also refuses a shrink because the retiring Drain needs that node.
 		switch {
-		case after < before:
-			return errcode.WithDetail(errcode.REQ006, "실행 중인 Docker 배치는 증설만 지원합니다.")
 		case after > maxInitialDockerReplicas:
 			return errcode.WithDetail(errcode.REQ006, "Docker 배치는 복제본을 32개까지 지원합니다.")
 		case int64(after) > binding.ReadyTargets:

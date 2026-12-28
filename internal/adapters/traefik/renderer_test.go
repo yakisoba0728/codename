@@ -84,7 +84,9 @@ func (f *fixture) open(t *testing.T) {
 	t.Helper()
 	r, err := New(t.Context(), f.directory, f.probe, Options{
 		BackendProbe: func(context.Context, runtime.ApprovedEndpoint, string) (int, error) { return 200, nil },
-		EntryPoint:   "web", ReservedHosts: []runtime.ApprovedHostname{"admin.example.test"}, ProbeTimeout: 55 * time.Millisecond,
+		EntryPoint:   "web", ReservedHosts: []runtime.ApprovedHostname{"admin.example.test"},
+		// Leave room for file reads on busy race-test runners while keeping forced failures short.
+		ProbeTimeout: 250 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)

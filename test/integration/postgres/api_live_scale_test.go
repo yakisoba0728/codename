@@ -89,18 +89,54 @@ WHERE o.org_id = $1 AND o.id = $2 AND p.id = $3`, h.orgID(), work.ID(operation.M
 	reduced := h.apply(t, shrink, h.token, "", nil, 202)
 	lab.drive(t, work.ID(reduced.Metadata.Uid), 1, 0)
 	lab.addHost(t)
+	lab.addHost(t)
+	docker.Replicas = 3
 	docker.BaseGeneration = request.BaseGeneration + 1
 	plan := h.plan(t, path, h.token, docker, 201)
 	scaled := h.apply(t, plan, h.token, "", nil, 202)
-	lab.drive(t, work.ID(scaled.Metadata.Uid), 0, 2)
+	lab.drive(t, work.ID(scaled.Metadata.Uid), 0, 3)
 	docker.BaseGeneration++
 	docker.Replicas = 1
-	h.plan(t, path, h.token, docker, 422)
+	var removedHost work.ID
+	require(t, h.admin.QueryRow(h.ctx, `SELECT target_id::text FROM codename.assignments
+WHERE (org_id,placement_id,slot)=($1,$2,2) AND retired_at IS NULL`, h.orgID(), h.placement).Scan((*stringID)(&removedHost)))
+	shrunk := h.plan(t, path, h.token, docker, 201)
+	partial := h.apply(t, shrunk, h.token, "", nil, 202)
+	require(t, h.admin.QueryRow(h.ctx, `SELECT target_id::text FROM codename.assignments
+WHERE (org_id,placement_id,slot)=($1,$2,3) AND retired_at IS NULL`, h.orgID(), h.placement).Scan((*stringID)(&lab.rejectRemoval)))
+	lab.driveRemoving(t, work.ID(partial.Metadata.Uid), 0, 1, 2)
+	lab.rejectRemoval = work.ID{}
+	docker.BaseGeneration++
+	retry := h.plan(t, path, h.token, docker, 201)
+	if len(retry.Status.Diff) != 1 || retry.Status.Diff[0].Before == nil || retry.Status.Diff[0].Before.Text != "2" {
+		t.Fatalf("남은 활성 슬롯 수가 재시도 계획과 다릅니다: %+v", retry.Status.Diff)
+	}
+	retired := h.apply(t, retry, h.token, "", nil, 202)
+	lab.driveRemoving(t, work.ID(retired.Metadata.Uid), 0, 1, 1)
+	lab.replayRemoval(t, work.ID(retired.Metadata.Uid))
 	var generation int64
+	var closed, released, serving, kept, succeeded bool
+	require(t, h.admin.QueryRow(h.ctx, `SELECT a.generation,p.desired_replicas,
+  EXISTS (SELECT FROM codename.assignments s WHERE (s.org_id,s.placement_id,s.slot)=(p.org_id,p.id,2) AND s.target_id=$3 AND s.retired_at IS NOT NULL),
+  NOT EXISTS (SELECT FROM codename.runtime_reservations r JOIN codename.assignments s ON (s.org_id,s.target_id,s.reservation_id)=(r.org_id,r.target_id,r.id)
+              WHERE (s.org_id,s.placement_id,s.slot)=(p.org_id,p.id,2) AND r.released_at IS NULL),
+  EXISTS (SELECT FROM codename.release_target_states t JOIN codename.operations o ON (o.org_id,o.release_id)=(t.org_id,t.release_id)
+          WHERE (o.org_id,o.id)=(a.org_id,$4) AND t.phase='Ready' AND t.serving_revision_id=$5),
+  (SELECT count(*) FROM codename.assignments s WHERE (s.org_id,s.placement_id)=(p.org_id,p.id) AND s.retired_at IS NULL)=1
+    AND EXISTS (SELECT FROM codename.assignments s WHERE (s.org_id,s.placement_id,s.slot)=(p.org_id,p.id,1) AND s.target_id<>$3 AND s.retired_at IS NULL),
+  EXISTS (SELECT FROM codename.operations o WHERE (o.org_id,o.id)=(a.org_id,$4) AND o.phase='Succeeded')
+FROM codename.applications a JOIN codename.placements p ON (p.org_id,p.application_id)=(a.org_id,a.id)
+WHERE (p.org_id,p.id)=($1,$2)`, h.orgID(), h.placement, removedHost, work.ID(retired.Metadata.Uid), revision).
+		Scan(&generation, &desired, &closed, &released, &serving, &kept, &succeeded))
+	if desired != 1 || !closed || !released || !serving || !kept || !succeeded {
+		t.Fatalf("감축 결과 불일치: 복제 %d, 배정 종료 %t, 예약 해제 %t, 서비스 %t, 남은 슬롯 %t, 성공 %t", desired, closed, released, serving, kept, succeeded)
+	}
+	docker.BaseGeneration++
+	h.plan(t, path, h.token, docker, 422)
 	require(t, h.admin.QueryRow(h.ctx, `SELECT a.generation,p.desired_replicas FROM codename.applications a
 JOIN codename.placements p ON (p.org_id,p.application_id)=(a.org_id,a.id)
 WHERE (p.org_id,p.id)=($1,$2)`, h.orgID(), h.placement).Scan(&generation, &desired))
-	if generation != docker.BaseGeneration || desired != 2 {
+	if generation != docker.BaseGeneration || desired != 1 {
 		t.Fatalf("거절한 요청으로 세대 또는 복제 수가 바뀌었습니다: %d, %d", generation, desired)
 	}
 }
