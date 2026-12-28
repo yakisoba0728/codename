@@ -662,6 +662,9 @@ func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, 
 	if op.ID == "getChangePlan" {
 		return s.showPlan(data, guard, link, &input.ids[0])
 	}
+	if op.ID == "getOperation" && s.output == "table" {
+		return s.showOperation(data, guard, link, input.ids[0])
+	}
 	if op.ID == "getSecret" && s.output == "table" {
 		return s.showSecret(data, guard, input.ids)
 	}
