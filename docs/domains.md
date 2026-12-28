@@ -143,6 +143,8 @@ curl -I https://app.example.test/
 
 **반영 직후에는 다음 탐침까지 `lastProbeAt`과 `certificateExpiresAt`이 비어 있을 수 있습니다.** 잠시 뒤 `route show`를 다시 실행합니다.
 
+표 출력(`-o table`, 기본값)의 `route show`는 JSON 필드 앞에 TLS 종단, 인증서 소유자, 인증서 만료, 마지막 탐침을 먼저 보여 줍니다. 값이 없거나, 라우트의 현재 세대를 아직 반영하지 못해 이전 세대의 관측일 수 있으면 이전 값을 보여 주지 않고 `관측 없음`으로 표시합니다.
+
 `route verify`는 호스트 **소유권**을 다시 확인하고 조건 하나(`DNSVerified`)를 돌려줍니다. `status`가 `True`이면 이미 결속했거나(`ReservationBound`), 관리 DNS의 존을 확인했거나(`ZoneVerified`), TXT를 확인한 것(`TXTVerified`)입니다. `False`와 `OwnershipUnverified`는 소유권을 확인하지 못한 경우입니다. 인증서와 실제 응답은 `route show`의 필드와 `curl`로 확인합니다.
 
 ## 삭제
