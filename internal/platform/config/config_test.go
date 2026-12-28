@@ -22,7 +22,7 @@ func TestLoad_FileAndDefaults(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "public"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "large"), []byte(strings.Repeat(" ", maxFileBytes+1)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "large"), []byte(strings.Repeat(" ", MaxFileBytes+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("valid", filepath.Join(dir, "link")); err != nil {

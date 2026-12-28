@@ -16,7 +16,8 @@ import (
 	"github.com/codename-dev/codename/internal/platform/validate"
 )
 
-const maxFileBytes = 64 << 10
+// MaxFileBytes bounds the complete file, including a trailing newline, for both readers and generators.
+const MaxFileBytes = 64 << 10
 
 var (
 	ErrPath   = errors.New("configuration path is invalid")
@@ -129,8 +130,8 @@ func ReadPublic(path string) ([]byte, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, ErrFile
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
-	if err != nil || len(data) > maxFileBytes {
+	data, err := io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
+	if err != nil || len(data) > MaxFileBytes {
 		return nil, ErrFile
 	}
 	return data, nil
@@ -150,8 +151,8 @@ func readFile(root *os.Root, name string, allowed func(os.FileInfo) bool) ([]byt
 	if err != nil || !allowed(opened) || !os.SameFile(info, opened) {
 		return nil, ErrFile
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
-	if err != nil || len(data) > maxFileBytes {
+	data, err := io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
+	if err != nil || len(data) > MaxFileBytes {
 		return nil, ErrFile
 	}
 	return data, nil
@@ -162,7 +163,7 @@ func privateFile(info os.FileInfo) bool {
 }
 
 func secretFile(info os.FileInfo) bool {
-	return info.Mode().IsRegular() && validate.OwnedByRootOrUser(info) && info.Size() <= maxFileBytes
+	return info.Mode().IsRegular() && validate.OwnedByRootOrUser(info) && info.Size() <= MaxFileBytes
 }
 
 func decode(data []byte) (Config, error) {

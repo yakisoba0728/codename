@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
+	platformconfig "github.com/codename-dev/codename/internal/platform/config"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/spf13/cobra"
@@ -102,7 +103,25 @@ func readNodeConfig(cmd *cobra.Command, org client.UID, body []byte) (*nodeInsta
 	}
 	key, _ := flags.GetString("signing-public-key-file")
 	config.SigningPublicKey, err = readSigningPublicKey(key)
-	return config, err
+	if err != nil {
+		return nil, err
+	}
+	// Before MFA, reject settings that cannot fit even with the shortest
+	// possible enrollment origin. The actual origin arrives with the grant.
+	if !config.fitsMinimumFile() {
+		return nil, issue(errcode.CLI001, "node.size", "")
+	}
+	return config, nil
+}
+
+func (config nodeInstallConfig) fitsMinimumFile() bool {
+	config.CAFingerprint = "sha256:" + strings.Repeat("0", 64)
+	config.EnrollmentAddress = "https://a"
+	if config.Gateway == "" {
+		config.Gateway = "https://a:7443"
+	}
+	data, err := json.Marshal(config)
+	return err == nil && len(data)+1 <= platformconfig.MaxFileBytes
 }
 
 func nodePath(value string) bool {
@@ -226,7 +245,12 @@ func (config *nodeInstallConfig) encode(issued client.TokenIssued, now func() ti
 	if config.Gateway == config.EnrollmentAddress {
 		return nil, invalid
 	}
-	return json.Marshal(config, json.Deterministic(true))
+	data, err := json.Marshal(config, json.Deterministic(true))
+	// secretOutput.stage appends a newline to the serialized document.
+	if err != nil || len(data)+1 > platformconfig.MaxFileBytes {
+		return nil, invalid
+	}
+	return data, nil
 }
 
 type tokenOutput struct {

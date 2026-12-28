@@ -311,6 +311,21 @@ func TestNodeConfigRejectsRoleMixingAndInvalidPeersBeforeMFA(t *testing.T) {
 	a.counts(0, 0, 0)
 }
 
+func TestOversizedRoutingConfigStopsBeforeTokenIssuance(t *testing.T) {
+	a := newEnrollmentAPI(t)
+	f := a.login()
+	dir := configDirectory(t)
+	args := append(nodeConfigArgs(t, dir), "--roles", "edge", "--edge-directory", "/var/lib/routes",
+		"--edge-acme-resolver", "le", "--edge-peer", "10.8.0.12:23000-23100")
+	var hosts []string
+	for i := range 3000 {
+		hosts = append(hosts, fmt.Sprintf("reserved-%04d.example.test", i))
+	}
+	f.run(2, "", append(args, "--edge-reserved-host", strings.Join(hosts, ","))...)
+	a.counts(0, 0, 0)
+	checkNoNodeOutputs(t, dir)
+}
+
 func TestNodeConfigLogSettings(t *testing.T) {
 	for _, n := range []int{-1, 65536, 67108864} {
 		a := newEnrollmentAPI(t)

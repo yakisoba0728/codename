@@ -18,6 +18,7 @@ var messages = map[string]translation{
 	"ref.ambiguous":                   {"Several resources match this name. Choose an ID from the resource list.", "같은 이름이 여러 개입니다. 목록에서 ID를 확인해 지정하세요."},
 	"app.name-conflict":               {"Use one application selector. For a pinned retry, use the application ID.", "앱 대상을 하나만 지정하세요. 요청 키로 재시도할 때는 앱 ID를 사용하세요."},
 	"node.config":                     {"Write a new workload or edge node install JSON file separately from the enrollment token", "워크로드 또는 에지 노드 설치 JSON을 등록 토큰과 별도 새 파일에 저장"},
+	"node.size":                       {"Node configuration exceeds 64 KiB. Shorten paths or reduce the number of peers and reserved hosts.", "노드 설정이 64 KiB를 초과합니다. 경로를 줄이거나 허용 주소와 예약 호스트 수를 줄이세요."},
 	"node.installation":               {"Installation UUID verified with the control plane operator", "설치 관리자가 확인한 설치 UUID"},
 	"node.trust":                      {"Current installation trust generation", "설치의 현재 신뢰 세대"},
 	"node.key":                        {"Verified binary Ed25519 work public key (.pub, 32 bytes)", "검증한 바이너리 Ed25519 작업 공개 키(.pub, 32바이트)"},

@@ -32,7 +32,7 @@ const nodeUsage = `usage: codename-agent install --state-dir DIR [--config FILE]
        codename-agent uninstall --state-dir DIR [--apply]`
 
 // Generated files must fit the same limit on the next config.ReadPrivate.
-const nodeFileLimit = 64 << 10
+const nodeFileLimit = config.MaxFileBytes
 
 var (
 	errNodeConfig = errors.New("invalid node configuration, runtime or trust pins")
