@@ -74,6 +74,11 @@ func TestPostgresCheckpointSignerApprovals(t *testing.T) {
 	newProvider.Name, newProvider.BaseGeneration = "provider-created-after-backup", 0
 	createProvider := f.planned(t, connectPath, newProvider)
 	newAccount := work.ID(createProvider.Spec.SubjectRef.Uid)
+	// Resolve a second, unrevoked identity through the authorized API before
+	// restoration invalidates the session. Leave its plan unapplied.
+	fresh := newProvider
+	fresh.Name = "other-provider-after-restore"
+	freshAccount := work.ID(f.planned(t, connectPath, fresh).Spec.SubjectRef.Uid)
 	f.call(t, false, "POST", "/api/v1/auth/login", "", map[string]string{"account": "retiring-user", "password": f.password}, 200, nil)
 	_, _, node := seedRevocableNode(t, f, true)
 	restore := cloneCheckpointSnapshot(t, ctx, cli, dsn, dsns["recovery"])
@@ -177,7 +182,7 @@ func TestPostgresCheckpointSignerApprovals(t *testing.T) {
 	restore.reapply(t, ctx, installation, root.Public().(ed25519.PublicKey), base, batch[1:])
 	restore.assertReapplied(t, ctx, f.org, account, person, node)
 	t.Run("ReplayedProviderWithoutAccount", func(t *testing.T) {
-		restore.assertProviderCannotReconnect(t, ctx, dsns["api"], f, newAccount, newProvider)
+		restore.assertProviderCannotReconnect(t, ctx, dsns["api"], f, newAccount, newProvider, freshAccount, fresh)
 	})
 	assertCheckpointUserCannotReactivate(t, ctx, restore.db, installation, person)
 	cli.fenceRestoredCheckpoint(t, ctx, restore, batch)
@@ -200,7 +205,7 @@ func assertCheckpointSignerProgress(t *testing.T, ctx context.Context, db *pgx.C
 }
 
 func (s checkpointSnapshot) assertProviderCannotReconnect(t *testing.T, ctx context.Context, apiDSN string,
-	f *imageBinding, account work.ID, input server.ProviderAccountPlan,
+	f *imageBinding, account work.ID, input server.ProviderAccountPlan, freshAccount work.ID, fresh server.ProviderAccountPlan,
 ) {
 	t.Helper()
 	var tombstoneOnly bool
@@ -229,11 +234,7 @@ func (s checkpointSnapshot) assertProviderCannotReconnect(t *testing.T, ctx cont
 	})
 	require(t, err)
 	t.Run("RestoredCredentialRemainsOnHold", func(t *testing.T) {
-		fresh := input
-		fresh.Name = "other-provider-after-restore"
-		target, err := edge.Plans.ConfigurationTarget(ctx, scope, "planProviderAccountConnect", fresh.Name)
-		require(t, err)
-		resource := ports.ScopedResource{Scope: scope.Ref(), Resource: work.ResourceRef{ID: target}}
+		resource := ports.ScopedResource{Scope: scope.Ref(), Resource: work.ResourceRef{ID: freshAccount}}
 		raw, err := json.Marshal(fresh)
 		require(t, err)
 		err = api.InTenantTx(ctx, scope, ports.ReadWrite, func(ctx context.Context, tx ports.TenantTx) error {
