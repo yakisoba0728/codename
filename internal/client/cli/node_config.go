@@ -28,9 +28,10 @@ type nodeInstallConfig struct {
 	SigningKeyID, SigningPublicKey           string
 	CA, CAFingerprint                        string
 	EnrollmentAddress, Gateway               string
-	DockerSocket                             string                `json:",omitempty"`
-	WorkloadLogBytes                         int                   `json:",omitzero"`
-	Edge                                     *validate.EdgeInstall `json:",omitempty"`
+	DockerSocket                             string                 `json:",omitempty"`
+	DockerUplink                             *validate.DockerUplink `json:",omitempty"`
+	WorkloadLogBytes                         int                    `json:",omitzero"`
+	Edge                                     *validate.EdgeInstall  `json:",omitempty"`
 
 	server client.UID
 }
@@ -55,7 +56,7 @@ func nodeConfigSelected(cmd *cobra.Command) bool {
 			return true
 		}
 	}
-	return edgeOptionsSelected(cmd)
+	return edgeOptionsSelected(cmd) || uplinkOptionsSelected(cmd)
 }
 
 func readNodeConfig(cmd *cobra.Command, org client.UID, body []byte) (*nodeInstallConfig, error) {

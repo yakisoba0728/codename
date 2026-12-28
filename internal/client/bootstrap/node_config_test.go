@@ -325,3 +325,39 @@ func TestNodeConfigLogSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeConfigPinsWorkloadRelay(t *testing.T) {
+	const image = "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+	a := newEnrollmentAPI(t)
+	f := a.nodeConfigLogin(nodePlacement, nil)
+	dir := configDirectory(t)
+	args := nodeConfigArgs(t, dir)
+	valid := append(args, "--uplink-address", "10.23.1.9", "--uplink-peer", "10.23.1.10", "--uplink-image", image)
+	for _, flags := range [][]string{
+		{"--uplink-peer", "10.23.1.10"}, {"--uplink-peer", "8.8.8.8"}, {"--uplink-address", "[::1]"},
+		{"--uplink-address", "127.0.0.1"}, {"--uplink-image", "registry.example.test/relay:latest"},
+		{"--roles", "edge"}, {"--uplink-image", "invalid"},
+	} {
+		f.run(2, "", append(valid, flags...)...)
+		checkNoNodeOutputs(t, dir)
+	}
+	f.run(2, "", append(nodeConfigArgs(t, dir), "--uplink-address", "10.23.1.9")...)
+	a.counts(0, 0, 0)
+	f.run(0, nodeOTP+"\n", valid...)
+	a.counts(1, 1, 0)
+	data, err := os.ReadFile(filepath.Join(dir, "node.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.assertSafe(string(data))
+	var out struct {
+		DockerUplink struct {
+			Address, Image string
+			Peers          []string
+		}
+	}
+	if json.Unmarshal(data, &out) != nil || out.DockerUplink.Address != "10.23.1.9" ||
+		!reflect.DeepEqual(out.DockerUplink.Peers, []string{"10.23.1.10"}) || out.DockerUplink.Image != image {
+		t.Fatal("approved workload uplink configuration was not preserved")
+	}
+}

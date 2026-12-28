@@ -52,10 +52,11 @@ type nodeInstallConfig struct {
 	SigningKeyID, SigningPublicKey           string
 	CA, CAFingerprint                        string
 	EnrollmentAddress, Gateway               string
-	DockerSocket                             string                `json:",omitempty"`
-	WorkloadLogBytes                         int                   `json:",omitzero"`
-	Kubernetes                               jsontext.Value        `json:",omitempty"`
-	Edge                                     *validate.EdgeInstall `json:",omitempty"`
+	DockerSocket                             string                 `json:",omitempty"`
+	DockerUplink                             *validate.DockerUplink `json:",omitempty"`
+	WorkloadLogBytes                         int                    `json:",omitzero"`
+	Kubernetes                               jsontext.Value         `json:",omitempty"`
+	Edge                                     *validate.EdgeInstall  `json:",omitempty"`
 }
 
 type nodeCommand struct {
@@ -327,6 +328,9 @@ func (s nodeInstallConfig) valid(c sessionConfig) bool {
 	if !c.scoped() || !nodeOrigin(s.Gateway) || !nodeOrigin(s.EnrollmentAddress) || s.Gateway == s.EnrollmentAddress {
 		return false
 	}
+	if s.DockerUplink != nil && (s.Role != "workload" || s.DockerUplink.InvalidField() != "") {
+		return false
+	}
 	if s.Role != "edge" && s.Edge != nil {
 		return false
 	}
@@ -367,6 +371,9 @@ func (s nodeInstallConfig) environment(c sessionConfig) ([]byte, error) {
 	fmt.Fprintf(&env, "CODENAME_GATEWAY='%s'\nSTATE_DIRECTORY='%s'\n", s.Gateway, c.ReturnDirectory)
 	if c.workloadRole() {
 		registration["runtime"], registration["agentId"], registration["dockerSocket"] = "docker", c.AgentID, s.DockerSocket
+		if s.DockerUplink != nil {
+			registration["dockerUplink"] = s.DockerUplink
+		}
 		if s.WorkloadLogBytes != 0 {
 			registration["workloadLogBytes"] = s.WorkloadLogBytes
 		}

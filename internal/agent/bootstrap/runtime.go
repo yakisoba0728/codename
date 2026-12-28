@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
-	"net/netip"
 	"os"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	swarmexec "github.com/codename-dev/codename/internal/adapters/swarm"
 	"github.com/codename-dev/codename/internal/agent/journal"
 	"github.com/codename-dev/codename/internal/platform/errcode"
+	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	dockerplan "github.com/codename-dev/codename/internal/runtimeplan/docker"
@@ -73,11 +73,7 @@ type KubernetesRuntimeConfig struct {
 	Routing        kubeexec.Config         `json:"routing"`
 }
 
-type DockerUplinkConfig struct {
-	Address netip.Addr   `json:"address"`
-	Peers   []netip.Addr `json:"peers"`
-	Image   string       `json:"image"`
-}
+type DockerUplinkConfig = validate.DockerUplink
 
 // OpenRuntime only probes the runtime bound to the enrollment, even on a node that has both.
 func OpenRuntime(ctx context.Context, config RuntimeConfig) (RuntimeComponents, error) {

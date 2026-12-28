@@ -14,6 +14,9 @@ var edgeOptions = []string{"edge-directory", "edge-listener", "edge-api", "edge-
 
 func (s *session) addEdgeFlags(cmd *cobra.Command) {
 	f := cmd.Flags()
+	f.String("uplink-address", "", s.message("Private IPv4 of this workload host", "워크로드 호스트의 사설 IPv4"))
+	f.StringSlice("uplink-peer", nil, s.message("Allowed edge source IPv4, repeatable", "접근을 허용할 에지 출발지 IPv4, 반복 가능"))
+	f.String("uplink-image", "", s.message("Relay image pinned as repository@sha256:digest", "다이제스트로 고정한 릴레이 이미지 (저장소@sha256:다이제스트)"))
 	f.String("edge-directory", "", s.message("Absolute directory for the edge route store", "에지 라우트 전용 디렉터리의 절대 경로"))
 	f.String("edge-listener", "127.0.0.1:443", s.message("Local HTTPS listener (loopback IP:port)", "로컬 HTTPS 리스너의 루프백 IP:포트"))
 	f.String("edge-api", "127.0.0.1:8080", s.message("Local Traefik management listener (loopback IP:port)", "Traefik 관리 리스너의 루프백 IP:포트"))
@@ -35,7 +38,7 @@ func edgeOptionsSelected(cmd *cobra.Command) bool {
 func (config *nodeInstallConfig) configureRole(cmd *cobra.Command) error {
 	f := cmd.Flags()
 	if config.Role == "edge" {
-		if f.Changed("node-docker-socket") || f.Changed("node-log-bytes") {
+		if f.Changed("node-docker-socket") || f.Changed("node-log-bytes") || uplinkOptionsSelected(cmd) {
 			return issue(errcode.CLI001, "node.role", "")
 		}
 		return config.configureEdge(cmd)
@@ -51,6 +54,38 @@ func (config *nodeInstallConfig) configureRole(cmd *cobra.Command) error {
 	if n := config.WorkloadLogBytes; n != -1 && n != 0 && (n < 64<<10 || n > 64<<20) {
 		return invalidOption("node-log-bytes")
 	}
+	if uplinkOptionsSelected(cmd) {
+		return config.configureUplink(cmd)
+	}
+	return nil
+}
+
+func uplinkOptionsSelected(cmd *cobra.Command) bool {
+	f := cmd.Flags()
+	return f.Changed("uplink-address") || f.Changed("uplink-peer") || f.Changed("uplink-image")
+}
+
+func (config *nodeInstallConfig) configureUplink(cmd *cobra.Command) error {
+	f := cmd.Flags()
+	address, _ := f.GetString("uplink-address")
+	ip, err := netip.ParseAddr(address)
+	if err != nil {
+		return invalidOption("uplink-address")
+	}
+	image, _ := f.GetString("uplink-image")
+	uplink := &validate.DockerUplink{Address: ip, Image: image}
+	peers, _ := f.GetStringSlice("uplink-peer")
+	for _, raw := range peers {
+		peer, err := netip.ParseAddr(raw)
+		if err != nil {
+			return invalidOption("uplink-peer")
+		}
+		uplink.Peers = append(uplink.Peers, peer)
+	}
+	if field := uplink.InvalidField(); field != "" {
+		return invalidOption("uplink-" + field)
+	}
+	config.DockerUplink = uplink
 	return nil
 }
 

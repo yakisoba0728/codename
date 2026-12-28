@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -82,4 +83,28 @@ func TestNodeInstallEdgeValidatesBeforeEnrollment(t *testing.T) {
 	if f.served() != 0 || exists(filepath.Join(f.dir, "install.json")) {
 		t.Fatal("invalid edge settings pinned a configuration or consumed the enrollment token")
 	}
+}
+
+func TestNodeInstallPreservesApprovedUplink(t *testing.T) {
+	const image = "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+	f := newInstallFixture(t)
+	f.authority.phase = "issued"
+	uplink := map[string]any{"address": "10.23.1.9", "peers": []string{"10.23.1.10"}, "image": "busybox:latest"}
+	f.spec["DockerUplink"] = uplink
+	f.expect(f.args(), f.token(), 2, errNodeConfig.Error())
+	if f.served() != 0 || exists(filepath.Join(f.dir, "install.json")) {
+		t.Fatal("invalid relay image consumed the grant")
+	}
+	uplink["image"] = image
+	f.expect(f.args(), f.token(), 0, "local status enrolled")
+	f.env()
+	var reg runtimeRegistration
+	if json.Unmarshal([]byte(os.Getenv(runtimeConfigEnv)), &reg, json.RejectUnknownMembers(true)) != nil ||
+		reg.DockerUplink == nil || reg.DockerUplink.Address.String() != "10.23.1.9" ||
+		len(reg.DockerUplink.Peers) != 1 || reg.DockerUplink.Peers[0].String() != "10.23.1.10" || reg.DockerUplink.Image != image {
+		t.Fatal("installed workload did not retain the reviewed relay settings")
+	}
+	f.assertRerun()
+	uplink["peers"] = []string{"10.23.1.11"}
+	f.expect(f.args(), nil, 2, errNodeState.Error())
 }

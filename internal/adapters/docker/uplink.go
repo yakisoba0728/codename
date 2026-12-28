@@ -3,7 +3,6 @@ package docker
 import (
 	"archive/tar"
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -43,19 +42,11 @@ type UplinkOptions struct {
 }
 
 func (options UplinkOptions) validated() (UplinkOptions, error) {
-	repository, digest, hasDigest := strings.Cut(options.Image, "@sha256:")
-	decoded, digestErr := hex.DecodeString(digest)
-	if !options.Address.Is4() || !validate.PrivateBackendIP(options.Address) || len(options.Peers) == 0 ||
-		len(options.Peers) > 128 || !hasDigest || !validate.OCIRepository(repository) || digestErr != nil ||
-		len(decoded) != 32 || !filepath.IsAbs(options.Executable) {
+	uplink := validate.DockerUplink{Address: options.Address, Peers: options.Peers, Image: options.Image}
+	if uplink.InvalidField() != "" || !filepath.IsAbs(options.Executable) {
 		return UplinkOptions{}, policy()
 	}
 	options.Peers = slices.Clone(options.Peers)
-	for i, peer := range options.Peers {
-		if !peer.Is4() || !validate.PrivateBackendIP(peer) || slices.Contains(options.Peers[:i], peer) {
-			return UplinkOptions{}, policy()
-		}
-	}
 	slices.SortFunc(options.Peers, netip.Addr.Compare)
 	return options, nil
 }
