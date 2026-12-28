@@ -455,6 +455,9 @@ func (s *session) table(data []byte) error {
 			err = s.reclaimSummary(tw, object)
 		}
 		if err == nil {
+			err = s.appServices(tw, object)
+		}
+		if err == nil {
 			err = s.fields(tw, object)
 		}
 	case []any:

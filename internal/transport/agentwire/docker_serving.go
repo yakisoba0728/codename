@@ -112,6 +112,9 @@ func dockerReadyProjection(item *agentv1.ResourceObservation) bool {
 		if seen.RevisionId == item.RevisionId && seen.GetRestartOrdinal() == *item.RestartOrdinal &&
 			seen.PrivateUplink == item.PrivateUplink && bytes.Equal(seen.ImageDigest, item.ImageDigest) &&
 			bytes.Equal(seen.SpecDigest, item.SpecDigest) {
+			if (item.PlacementId != "" || item.Slot != 0) && (item.PlacementId != seen.PlacementId || item.Slot != seen.Slot) {
+				return false
+			}
 			if ref := seen.AppliedWork; ref != nil && (ref.OperationId != item.AppliedOperationId ||
 				ref.Step != item.GetAppliedStep() || !bytes.Equal(ref.WorkDigest, item.AppliedWorkDigest)) {
 				return false

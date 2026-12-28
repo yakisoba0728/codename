@@ -38,6 +38,7 @@ func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) str
 		}
 	case "planAppRestart":
 		f.String("service", "", s.message("Service name", "서비스 이름"))
+		f.String("placement-ref", "", s.message("Alias for --placement-id", "--placement-id의 별칭"))
 		f.Bool("all", false, s.message("Restart the entire application", "앱 전체 재시작"))
 		example = "<app-id> --service web"
 	case "planAppScale":
@@ -102,6 +103,15 @@ func (f *planForm) applicationInput(id string, gen int64) (*appPlanInput, error)
 	placement, err := f.optionalUID("placement-id")
 	if err != nil {
 		return nil, err
+	}
+	if f.Changed("placement-ref") {
+		if placement != nil {
+			return nil, issue(errcode.CLI001, "arguments", "")
+		}
+		placement, err = f.optionalUID("placement-ref")
+		if err != nil {
+			return nil, err
+		}
 	}
 	if id == "planAppDeploy" || id == "planArtifactSubmit" {
 		return f.sourceInput(id, gen, placement)

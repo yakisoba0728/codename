@@ -76,10 +76,15 @@ type DockerReplica struct {
 	ImageDigest    Digest
 	SpecDigest     Digest
 	RestartOrdinal uint64
-	Uplink         netip.AddrPort
-	Running        bool
-	Address        string
-	Port           uint16
+	// RestartCount is the engine's counter for this container, independent
+	// of the ordinal assigned to a user-requested replacement.
+	RestartCount uint32
+	LastExitCode *uint32
+	OOMKilled    bool
+	Uplink       netip.AddrPort
+	Running      bool
+	Address      string
+	Port         uint16
 }
 
 type DockerAction struct {

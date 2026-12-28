@@ -122,7 +122,7 @@ func (tx *tenantTx) RecordResourceObservation(ctx context.Context, report runtim
 	err := tx.raw.QueryRow(ctx, resourceObservationAuthority, tx.org(), postgresID(report.Agent), postgresID(report.Resource),
 		signedStepGeneration(uint64(report.Generation)), postgresID(report.Session), postgresID(tx.store.installation),
 		report.Route != nil || report.RouteTransition != nil, postgresID(applied.OperationID), signedStepNumber(uint32(applied.Step)),
-		applied.WorkDigest[:], group, hostname, report.DockerServing).
+		applied.WorkDigest[:], group, hostname, report.DockerServing || report.DockerWorkload).
 		Scan(&target, &trust, &der, &fingerprint, &targetRuntime)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

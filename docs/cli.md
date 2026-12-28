@@ -126,10 +126,7 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 배포 중 실패한 후보가 남으면 다음 롤아웃이 같은 대상에 새 후보를 준비하기 전에 회수를 시도한다. **회수를 시도한 작업**의 ID로 조회한다.
 
-```sh
-codename operation show --operation-id "$OPERATION_ID" --lang ko
-codename operation show --operation-id "$OPERATION_ID" -o json
-```
+한국어 표는 `codename operation show --operation-id "$OPERATION_ID" --lang ko`로, 원본 기록은 `codename operation show --operation-id "$OPERATION_ID" -o json`으로 확인한다.
 
 표의 `잔여 후보 회수` 행에서 `step`은 회수 단계 번호, `attempt`는 해당 단계의 시도 번호다. `revision`과 `ordinal`은 후보 리비전과 재시작 순번, `operation`은 **후보를 만든 이전 작업**이다. Docker의 순번은 0부터 시작한다. Kubernetes는 리비전으로 식별하므로 순번 자리에 `n/a`를 표시한다. 이전 기록으로 생성 작업을 특정할 수 없으면 `unknown`으로 표시한다.
 

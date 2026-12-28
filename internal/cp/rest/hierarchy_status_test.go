@@ -2,11 +2,35 @@ package rest
 
 import (
 	"testing"
+	"time"
 
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 )
+
+func TestApplicationViewDistinguishesExitedAndUnobservedServices(t *testing.T) {
+	row := ports.HierarchyRecord{Spec: []byte("{}"), Phase: "Ready", Generation: 5}
+	prior, err := applicationView(model.ScopeRef{}, row)
+	if err != nil || prior.Status.Services != nil {
+		t.Fatalf("absent samples = %+v, %v", prior.Status, err)
+	}
+	at := time.Unix(12345, 0).UTC()
+	row.Services = []ports.ServiceObservation{
+		{Name: "web", ReadyReplicas: 1, Restarts: 2, LastExitCode: new(137), OOMKilled: true, ObservedAt: at},
+		{Name: "job", LastExitCode: new(0), ObservedAt: at},
+		{Name: "worker", ReadyReplicas: 1, ObservedAt: at},
+	}
+	app, err := applicationView(model.ScopeRef{}, row)
+	if err != nil || app.Status.Services == nil || app.Metadata.ResourceVersion == prior.Metadata.ResourceVersion || app.Status.Phase != prior.Status.Phase {
+		t.Fatalf("reported application = %+v, %v", app, err)
+	}
+	got := *app.Status.Services
+	if len(got) != 3 || got[0].ReadyReplicas != 1 || got[0].ObservedAt != at || *got[0].LastExitCode != 137 || !*got[0].OomKilled ||
+		*got[0].Restarts != 2 || *got[1].LastExitCode != 0 || got[2].LastExitCode != nil || *got[2].Restarts != 0 {
+		t.Fatalf("services = %+v", got)
+	}
+}
 
 func TestApplicationViewPreservesReleaseStatus(t *testing.T) {
 	for _, phase := range []string{"Ready", "Degraded", "Mixed", "Progressing", ""} {

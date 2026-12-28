@@ -1,0 +1,59 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/codename-dev/codename/internal/platform/validate"
+)
+
+func (s *session) appServices(w io.Writer, object map[string]any) error {
+	if object["kind"] != "Application" {
+		return nil
+	}
+	status, _ := object["status"].(map[string]any)
+	services, _ := status["services"].([]any)
+	if len(services) == 0 {
+		return nil
+	}
+	metadata, _ := object["metadata"].(map[string]any)
+	uid := textField(metadata, "uid")
+	generation, _ := metadata["generation"].(json.Number)
+	base, _ := generation.Int64()
+	if _, err := fmt.Fprintln(w, s.message("SERVICE\tREADY\tLAST EXIT\tREASON\tRESTARTS\tOBSERVED AT",
+		"서비스\t준비됨\t종료 코드\t종료 원인\t재시작 횟수\t관측 시각")); err != nil {
+		return err
+	}
+	var recoveries []string
+	for _, item := range services {
+		service, _ := item.(map[string]any)
+		name := textField(service, "name")
+		exit, reason := "-", "-"
+		if code, ok := service["lastExitCode"].(json.Number); ok {
+			exit = code.String()
+			reason = s.message("Non-zero exit", "비정상 종료")
+			if exit == "0" {
+				reason = s.message("Normal exit", "정상 종료")
+			}
+			if service["oomKilled"] == true {
+				reason = s.message("Out of memory (OOM)", "메모리 부족 (OOM)")
+			}
+			if validate.UUID(uid) == nil && resourceName.MatchString(name) && base > 0 {
+				recoveries = append(recoveries, name)
+			}
+		}
+		if _, err := fmt.Fprintln(w, cell(name)+"\t"+cell(service["readyReplicas"])+"\t"+exit+"\t"+reason+
+			"\t"+first(cell(service["restarts"]), "-")+"\t"+cell(service["observedAt"])); err != nil {
+			return err
+		}
+	}
+	for _, name := range recoveries {
+		if _, err := fmt.Fprintf(w, "\ncodename app logs %s --service %s --limit 100\ncodename app restart %s --service %s --base-generation %d --dry-run\n",
+			uid, name, uid, name, base); err != nil {
+			return err
+		}
+	}
+	_, err := fmt.Fprintln(w)
+	return err
+}

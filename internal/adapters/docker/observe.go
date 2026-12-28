@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -181,7 +182,18 @@ func observedReplica(resource work.ID, item container.InspectResponse) (runtime.
 		InstanceID: item.ID, PlacementID: placement, Slot: uint32(slot),
 		Resource:   work.ResourceRef{ID: resource, Generation: work.Generation(generation), Fence: work.ResourceFence(fence)},
 		RevisionID: revision, RestartOrdinal: ordinal, ImageDigest: work.Digest(digest), SpecDigest: work.Digest(spec), Port: uint16(port),
-		Running: runningWorkload(item.State),
+		Running: item.State != nil && runningWorkload(item.State),
+	}
+	if item.RestartCount >= 0 && uint64(item.RestartCount) <= math.MaxUint32 {
+		replica.RestartCount = uint32(item.RestartCount)
+	}
+	// Docker also returns a zero ExitCode for containers that never exited.
+	// Keep an actual exit 0 distinct from an absent exit.
+	if state := item.State; state != nil && (state.Status == container.StateExited ||
+		state.Status == container.StateDead || state.Status == container.StateRestarting) &&
+		state.ExitCode >= 0 && state.ExitCode <= math.MaxUint8 {
+		replica.LastExitCode = new(uint32(state.ExitCode))
+		replica.OOMKilled = state.OOMKilled
 	}
 	if replica.Running && item.NetworkSettings != nil && len(item.NetworkSettings.Networks) == 1 {
 		for _, endpoint := range item.NetworkSettings.Networks {

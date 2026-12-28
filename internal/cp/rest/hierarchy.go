@@ -274,6 +274,16 @@ func applicationView(ref model.ScopeRef, row ports.HierarchyRecord) (server.Appl
 		return server.Application{}, err
 	}
 	body.Status.Placements = applicationPlacements(body.Spec, row.Placements)
+	if len(row.Services) != 0 {
+		services := make([]server.ServiceObservation, 0, len(row.Services))
+		for _, sample := range row.Services {
+			services = append(services, server.ServiceObservation{
+				Name: sample.Name, ObservedAt: sample.ObservedAt, ReadyReplicas: sample.ReadyReplicas,
+				LastExitCode: sample.LastExitCode, OomKilled: new(sample.OOMKilled), Restarts: new(sample.Restarts),
+			})
+		}
+		body.Status.Services = &services
+	}
 	// Rollout status can change without a new application spec version.
 	version, err := representation.Version(body)
 	body.Metadata.ResourceVersion = version

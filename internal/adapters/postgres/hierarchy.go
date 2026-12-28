@@ -17,6 +17,7 @@ import (
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func (s *IdentityStore) MemberOrganizations(ctx context.Context, principal ports.Principal) (result []work.ID, err error) {
@@ -147,7 +148,38 @@ func readHierarchyApplications(ctx context.Context, q *sqlgen.Queries, input por
 		}
 		result = append(result, record)
 	}
+	if len(result) != 0 {
+		if err := readDockerServices(ctx, q, ref, result); err != nil {
+			return nil, err
+		}
+	}
 	return result, nil
+}
+
+func readDockerServices(ctx context.Context, q *sqlgen.Queries, ref model.ScopeRef, apps []ports.HierarchyRecord) error {
+	byID := make(map[work.ID]*ports.HierarchyRecord, len(apps))
+	ids := make([]pgtype.UUID, len(apps))
+	for i := range apps {
+		ids[i] = postgresID(apps[i].ID)
+		byID[apps[i].ID] = &apps[i]
+	}
+	rows, err := q.ReadDockerServiceObservations(ctx, sqlgen.ReadDockerServiceObservationsParams{
+		OrgID: postgresID(ref.OrganizationID), ProjectID: postgresID(ref.ProjectID),
+		EnvironmentID: postgresID(ref.EnvironmentID), ApplicationIds: ids,
+	})
+	if err != nil {
+		return lookupError(err)
+	}
+	for _, row := range rows {
+		sample := ports.ServiceObservation{Name: row.ServiceName, ObservedAt: row.ObservedAt.Time,
+			ReadyReplicas: int(row.ReadyReplicas), Restarts: int(row.Restarts), OOMKilled: row.OomKilled}
+		if row.ExitCode >= 0 {
+			sample.LastExitCode = new(int(row.ExitCode))
+		}
+		app := byID[row.ApplicationID.Bytes]
+		app.Services = append(app.Services, sample)
+	}
+	return nil
 }
 
 func retainedCandidates(state releases.State) ([]ports.RetainedInstance, time.Time) {
