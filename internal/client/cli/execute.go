@@ -178,6 +178,9 @@ func (s *session) execute(ctx context.Context, cmd *cobra.Command, args []string
 	}
 	defer link.Credential.Destroy()
 	guard := guardFor(link)
+	if op.ID == "planNotificationSet" {
+		guard = protectNotificationEndpoint(guard, input.body)
+	}
 	if s.NewClient == nil {
 		return issue(errcode.PLATFORM001, "connection", "")
 	}
