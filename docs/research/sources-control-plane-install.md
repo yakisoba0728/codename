@@ -29,3 +29,9 @@
 ## 자료 7
 
 [goose 공식 사용법](https://github.com/pressly/goose)
+
+## 자료 8
+
+[ORAS attach](https://oras.land/docs/commands/oras_attach/)
+
+[외부 CI의 이미지 승인 절차](../oci-approval.md)에서 승인 주석과 이미지 다이제스트를 지정할 때 사용한다.

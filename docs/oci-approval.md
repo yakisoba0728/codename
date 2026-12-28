@@ -63,7 +63,7 @@ jq -e '{organization,registry,registryGeneration,subject,platforms,artifactType}
 
 ## 5. 승인 파일을 같은 저장소에 첨부한다
 
-CI에 저장소 게시 권한이 있어야 한다. 다음은 [ORAS attach](https://oras.land/docs/commands/oras_attach/)를 쓰는 예다. 로컬 OCI 레이아웃에서는 ORAS 1.5.0으로 주석과 대상 다이제스트가 보존되는 것을 확인했다. 기존 승인 객체가 있다면 먼저 대상과 서명을 대조한다. 같은 다이제스트에 승인 객체를 중복으로 만들지 않는다.
+CI에 저장소 게시 권한이 있어야 한다. 다음은 [ORAS attach](research/sources-control-plane-install.md#자료-8)를 쓰는 예다. 로컬 OCI 레이아웃에서는 ORAS 1.5.0으로 주석과 대상 다이제스트가 보존되는 것을 확인했다. 기존 승인 객체가 있다면 먼저 대상과 서명을 대조한다. 같은 다이제스트에 승인 객체를 중복으로 만들지 않는다.
 
 ```bash
 subject=$(jq -er '.subject' "$out/signed.json")
