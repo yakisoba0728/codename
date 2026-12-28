@@ -1,3 +1,4 @@
+import { ApiError } from "./errors";
 import type { Page } from "./types";
 
 export interface Collected<T> {
@@ -15,12 +16,16 @@ export async function collectPages<T>(
   maxPages = 10,
 ): Promise<Collected<T>> {
   const items: T[] = [];
+  const seen = new Set<string>();
   let token: string | undefined;
   for (let page = 0; page < maxPages; page++) {
     const result = await load(token);
     items.push(...result.items);
     token = result.nextPageToken;
     if (!token) return { items, complete: true };
+    // A cycle would duplicate entries and inflate the summary counts.
+    if (seen.has(token)) throw new ApiError("protocol", 200, "pagination token repeated");
+    seen.add(token);
   }
   return { items, complete: false };
 }
@@ -35,6 +40,7 @@ export async function mapLimit<T, R>(
   fn: (item: T) => Promise<R>,
   signal?: AbortSignal,
 ): Promise<R[]> {
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError("limit must be a positive integer");
   const results = new Array<R>(items.length);
   let next = 0;
   let failed = false;

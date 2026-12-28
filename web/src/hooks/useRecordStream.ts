@@ -69,6 +69,8 @@ export interface RecordStream {
 const DEFAULT_RETRY_MS: readonly number[] = [1000, 2000, 4000, 8000, 15000];
 /** A stale cursor that keeps coming back means the snapshot reload does not help. */
 const MAX_STALE_IN_A_ROW = 3;
+/** Throttle the status timestamp independently of the data consumer's own buffering. */
+const STATUS_INTERVAL_MS = 200;
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -152,27 +154,45 @@ export function useRecordStream(options: RecordStreamOptions, deps: DependencyLi
       while (!signal.aborted) {
         const opts = optionsRef.current;
         let reason: StreamEnd["reason"] | undefined;
+        let nextStatusAt = 0;
+        let pendingAt: string | undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        function publish(): void {
+          clearTimeout(timer);
+          timer = undefined;
+          const lastEventAt = pendingAt;
+          if (signal.aborted || !lastEventAt) return;
+          pendingAt = undefined;
+          nextStatusAt = performance.now() + STATUS_INTERVAL_MS;
+          setState((s) => s.status === "live" && s.lastEventAt === lastEventAt
+            ? s
+            : { ...s, status: "live", lastEventAt, error: undefined, end: undefined });
+        }
         try {
           for await (const record of opts.open(cursorRef.current, signal)) {
             if (signal.aborted) return;
             failures = 0;
             stale = 0;
-            if (record.kind === "heartbeat") {
-              setState((s) => ({ ...s, status: "live", lastEventAt: record.at }));
-              continue;
-            }
             if (record.kind === "end") {
+              publish();
               if (record.cursor) cursorRef.current = record.cursor;
               reason = record.reason;
               const end: StreamEndInfo = { reason: record.reason, at: record.at, problem: record.problem };
-              setState((s) => ({ ...s, end }));
+              setState((s) => ({ ...s, end, error: undefined }));
               break;
             }
-            cursorRef.current = record.cursor;
-            optionsRef.current.onRecord(record);
-            setState((s) => (s.status === "live" && s.lastEventAt === record.at ? s : { ...s, status: "live", lastEventAt: record.at }));
+            if (record.kind !== "heartbeat") {
+              optionsRef.current.onRecord(record);
+              cursorRef.current = record.cursor;
+            }
+            pendingAt = record.at;
+            const delay = nextStatusAt - performance.now();
+            if (delay <= 0) publish();
+            else timer ??= setTimeout(publish, delay);
           }
+          if (!signal.aborted && !reason) throw new ApiError("protocol", 200, "stream closed before its end record");
         } catch (error) {
+          publish();
           if (signal.aborted || isAbortError(error)) return;
           if (isStaleCursor(error)) {
             if (++stale > MAX_STALE_IN_A_ROW) {
@@ -196,13 +216,16 @@ export function useRecordStream(options: RecordStreamOptions, deps: DependencyLi
             setState((s) => ({ ...s, status: "failed", error }));
             return;
           }
-          const delay = delays[failures] ?? 0;
+          const delay = Math.max(delays[failures] ?? 0, error instanceof ApiError ? error.retryAfterMs ?? 0 : 0);
           failures++;
-          setState((s) => ({ ...s, status: "retrying", error }));
+          setState((s) => ({ ...s, status: "retrying", error, end: undefined }));
           await sleep(delay, signal);
+          if (signal.aborted) return;
           reconnects++;
           setState((s) => ({ ...s, reconnects }));
           continue;
+        } finally {
+          clearTimeout(timer);
         }
         if (signal.aborted) return;
         // The stream closed with an `end` record.
@@ -213,6 +236,7 @@ export function useRecordStream(options: RecordStreamOptions, deps: DependencyLi
         // deadline or limit: the connection hit a server cap, the stream itself goes on.
         setState((s) => ({ ...s, status: "retrying" }));
         await sleep(reason === "limit" ? (opts.limitDelayMs ?? 1000) : 0, signal);
+        if (signal.aborted) return;
         reconnects++;
         setState((s) => ({ ...s, reconnects }));
       }

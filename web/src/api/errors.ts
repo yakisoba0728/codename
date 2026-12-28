@@ -23,13 +23,16 @@ export class ApiError extends Error {
   /** HTTP status, or 0 when there was no response. */
   readonly status: number;
   readonly problem: Problem | undefined;
+  /** Delay requested by the control plane on a 429 or 503 response. */
+  readonly retryAfterMs?: number;
 
-  constructor(kind: ApiErrorKind, status: number, message: string, problem?: Problem, options?: ErrorOptions) {
+  constructor(kind: ApiErrorKind, status: number, message: string, problem?: Problem, options?: ErrorOptions & { retryAfterMs?: number }) {
     super(message, options);
     this.name = "ApiError";
     this.kind = kind;
     this.status = status;
     this.problem = problem;
+    this.retryAfterMs = options?.retryAfterMs;
   }
 
   /** The stable error code, when the server sent one. */
@@ -60,18 +63,30 @@ export function isProblem(value: unknown): value is Problem {
   );
 }
 
+/** RetryAfter is integer seconds in the API. Bound it to a valid timer delay. */
+function retryDelay(response: Response): number | undefined {
+  if (response.status !== 429 && response.status !== 503) return undefined;
+  const value = response.headers.get("retry-after");
+  if (value === null || !/^\d+$/.test(value) || Number(value) < 1) return undefined;
+  return Math.min(2 ** 31 - 1, Number(value) * 1000);
+}
+
 /** Reads an error response. A malformed body degrades to the HTTP status. */
 export async function errorFromResponse(response: Response): Promise<ApiError> {
   const type = response.headers.get("content-type") ?? "";
-  if (/^application\/(problem\+)?json\b/i.test(type)) {
+  const options = { retryAfterMs: retryDelay(response) };
+  if (/^application\/(problem\+)?json\s*(?:;|$)/i.test(type)) {
     try {
       const body: unknown = await response.json();
-      if (isProblem(body)) return new ApiError("problem", response.status, body.title, body);
-    } catch {
+      if (isProblem(body)) return new ApiError("problem", response.status, body.title, body, options);
+    } catch (error) {
+      if (isAbortError(error)) throw error;
       // Fall through to the status line.
     }
+  } else {
+    void response.body?.cancel().catch(() => undefined);
   }
-  return new ApiError("http", response.status, `HTTP ${response.status}`);
+  return new ApiError("http", response.status, `HTTP ${response.status}`, undefined, options);
 }
 
 /** True for a fetch or stream read cancelled through an AbortSignal. */

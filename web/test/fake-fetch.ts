@@ -42,6 +42,12 @@ export function ndjson(lines: string[], status = 200): Response {
   return new Response(lines.join(""), { status, headers: { "content-type": "application/x-ndjson" } });
 }
 
+/** Deterministic, unique page numbers for fixtures that intentionally exceed a page cap. */
+export function pageNumber(request: RecordedRequest): number {
+  const token = new URL(request.url, "http://ui.test").searchParams.get("pageToken");
+  return token === null ? 1 : Number(token.slice(1)) + 1;
+}
+
 export function fakeFetch(routes: Record<string, Reply>) {
   const calls: RecordedRequest[] = [];
   const impl = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
