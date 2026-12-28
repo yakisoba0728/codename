@@ -102,6 +102,58 @@ func writeTrafficEvidence(t *testing.T, name string, value any) {
 	}
 }
 
+type roleWorkload struct {
+	Container, Instance, Revision string
+}
+
+func (r *deployTenant) servingWorkload(t *testing.T, node *stackNode, digest string) roleWorkload {
+	t.Helper()
+	running := r.runningOn(t, node)
+	if len(running) != 1 || running[0].Labels["codename.example/digest"] != strings.TrimPrefix(digest, "sha256:") {
+		t.Fatalf("server %s must have one running workload at %s, found %d", node.server, digest, len(running))
+	}
+	engine, err := node.daemon.NewClient()
+	require(t, err)
+	defer func() { require(t, engine.Close()) }()
+	live, err := engine.ContainerInspect(t.Context(), running[0].ID, client.ContainerInspectOptions{})
+	require(t, err)
+	return roleWorkload{running[0].ID, live.Container.Config.Hostname, running[0].Labels["codename.example/revision"]}
+}
+
+func (s *fullStack) nodeBackend(t *testing.T, node *stackNode, backends []string) string {
+	t.Helper()
+	address, _ := s.nodeRouteNetwork(t, node.daemon)
+	for _, backend := range backends {
+		endpoint, err := url.Parse(backend)
+		require(t, err)
+		if endpoint.Hostname() == address.String() {
+			return backend
+		}
+	}
+	t.Fatalf("server %s has no approved endpoint in the route", node.server)
+	return ""
+}
+
+// Sample the same TLS listener and Host throughout. The fixture answers with
+// its Docker hostname, so two configured backends alone cannot pass this check.
+func (r *roleEdge) checkReplicas(t *testing.T, a, b roleWorkload, samples *[]roleRequestSample) {
+	t.Helper()
+	seen := make(map[string]bool)
+	for range roleStableSamples {
+		sample := r.sample(t.Context())
+		*samples = append(*samples, sample)
+		if sample.Status != http.StatusOK || sample.Error != "" || sample.Variant != "replicated" ||
+			(sample.Instance != a.Instance && sample.Instance != b.Instance) {
+			t.Fatal("unexpected response from the replicated route")
+		}
+		seen[sample.Instance] = true
+		time.Sleep(roleTrafficPeriod)
+	}
+	if len(seen) != 2 {
+		t.Fatal("the same HTTPS route did not serve both running replicas")
+	}
+}
+
 func TestE2E05(t *testing.T) {
 	r, edge, nodes, key := prepareRoutedApp(t, 2)
 	s := r.stack
@@ -109,27 +161,32 @@ func TestE2E05(t *testing.T) {
 	op := r.releaseImage(t, digest)
 	s.waitProductOperation(t, op.Metadata.Uid, server.OperationPhaseSucceeded)
 	route := r.checkRouteGeneration(t, op.Metadata.Uid)
-	if len(r.runningOn(t, nodes[0])) != 1 || len(r.runningOn(t, nodes[1])) != 1 {
-		t.Fatal("the two Docker nodes must each serve one instance before the outage")
+	first, survivor := r.servingWorkload(t, nodes[0], digest), r.servingWorkload(t, nodes[1], digest)
+	if first.Instance == "" || survivor.Instance == "" || first.Instance == survivor.Instance ||
+		first.Revision == "" || first.Revision != survivor.Revision {
+		t.Fatal("the two Docker nodes must serve distinct instances of the same revision")
 	}
 	before, err := edge.servingBackends(t.Context(), route)
 	require(t, err)
 	if len(before) != 2 {
 		t.Fatal("the edge must initially serve both Docker nodes")
 	}
-	address, _ := s.nodeRouteNetwork(t, nodes[0].daemon)
-	failed := 0
-	for _, backend := range before {
-		endpoint, err := url.Parse(backend)
-		require(t, err)
-		if endpoint.Hostname() == address.String() {
-			failed++
-		}
+	failed, healthy := s.nodeBackend(t, nodes[0], before), s.nodeBackend(t, nodes[1], before)
+	if failed == healthy {
+		t.Fatal("the two servers share a backend address")
 	}
-	if failed != 1 {
-		t.Fatal("the edge never served the approved endpoint of the node that will fail")
-	}
-	started := time.Now()
+	var started, excluded, stable, resumed time.Time
+	var baseline, samples, recovered []roleRequestSample
+	defer func() {
+		writeTrafficEvidence(t, "e2e-05-traffic.json", map[string]any{
+			"url": "https://" + roleRouteHost + "/", "route": route, "replicas": []roleWorkload{first, survivor},
+			"baseline": baseline, "injected": started, "excluded": excluded, "stable": stable, "requests": samples,
+			"resumed": resumed, "recovered": recovered,
+		})
+	}()
+	r.waitSlotServing(t, map[work.ID]bool{nodes[0].server: true, nodes[1].server: true}, 2)
+	edge.checkReplicas(t, first, survivor, &baseline)
+	started = time.Now()
 	_, err = s.engine.ContainerPause(t.Context(), nodes[0].daemon.Name, client.ContainerPauseOptions{})
 	require(t, err)
 	paused := true
@@ -141,28 +198,17 @@ func TestE2E05(t *testing.T) {
 			require(t, err)
 		}
 	})
-	var excluded, stable time.Time
-	var samples []roleRequestSample
-	defer func() {
-		writeTrafficEvidence(t, "e2e-05-traffic.json", map[string]any{
-			"injected": started, "excluded": excluded, "stable": stable, "requests": samples,
-		})
-	}()
 	streak := 0
 	deadline := started.Add(30 * time.Second)
 	for time.Now().Before(deadline) && (streak < roleStableSamples || excluded.IsZero()) {
 		if excluded.IsZero() {
-			if backends, err := edge.servingBackends(t.Context(), route); err == nil && len(backends) == 1 {
-				backend, err := url.Parse(backends[0])
-				require(t, err)
-				if backend.Hostname() != address.String() {
-					excluded = time.Now()
-				}
+			if backends, err := edge.servingBackends(t.Context(), route); err == nil && len(backends) == 1 && backends[0] == healthy {
+				excluded = time.Now()
 			}
 		}
 		sample := edge.sample(t.Context())
 		samples = append(samples, sample)
-		if !excluded.IsZero() && sample.Status == http.StatusOK && sample.Variant == "replicated" && sample.Instance != "" {
+		if !excluded.IsZero() && sample.Status == http.StatusOK && sample.Error == "" && sample.Variant == "replicated" && sample.Instance == survivor.Instance {
 			streak++
 			if streak == 1 {
 				stable = sample.Finished
@@ -179,17 +225,23 @@ func TestE2E05(t *testing.T) {
 	// The operator sees the excluded slot and the serving count, and Docker
 	// does not refill the slot on the surviving node.
 	r.waitSlotServing(t, map[work.ID]bool{nodes[0].server: false, nodes[1].server: true}, 1)
-	if len(r.runningOn(t, nodes[1])) != 1 {
-		t.Fatal("Docker refilled the excluded slot on the surviving node")
+	if r.servingWorkload(t, nodes[1], digest) != survivor {
+		t.Fatal("Docker replaced the surviving instance during the outage")
 	}
 	_, err = s.engine.ContainerUnpause(t.Context(), nodes[0].daemon.Name, client.ContainerUnpauseOptions{})
 	require(t, err)
 	paused = false
+	resumed = time.Now()
 	s.wait("the original two healthy nodes to serve again", "public-edge", func() bool {
 		backends, err := edge.servingBackends(s.ctx, route)
-		return err == nil && len(backends) == len(before)
+		return err == nil && len(backends) == 2 && slices.Contains(backends, failed) && slices.Contains(backends, healthy)
 	})
 	r.waitSlotServing(t, map[work.ID]bool{nodes[0].server: true, nodes[1].server: true}, 2)
+	if r.servingWorkload(t, nodes[0], digest) != first || r.servingWorkload(t, nodes[1], digest) != survivor {
+		t.Fatal("recovery did not preserve both original Docker instances")
+	}
+	edge.checkReplicas(t, first, survivor, &recovered)
+	t.Logf("QR-07 backend excluded in %s, stable in %s, original replicas restored on the same HTTPS route", excluded.Sub(started), stable.Sub(started))
 	assertRoleCanaries(t, s)
 }
 
@@ -204,9 +256,10 @@ func (r *deployTenant) waitSlotServing(t *testing.T, want map[work.ID]bool, serv
 		var page server.AssignmentPage
 		decode(t, r.owner.get(t, "read the slot serving view", r.environment+"/assignments?pageSize=50"), http.StatusOK, "assignment list", &page)
 		last = page.Items
-		matched := 0
+		matched := make(map[work.ID]bool)
 		for _, item := range page.Items {
-			ready, listed := want[work.ID(item.Spec.ServerRef)]
+			id := work.ID(item.Spec.ServerRef)
+			ready, listed := want[id]
 			if !listed || item.Spec.PlacementRef.String() != r.placement || item.Status == nil ||
 				len(item.Status.Conditions) != 1 {
 				continue
@@ -218,10 +271,10 @@ func (r *deployTenant) waitSlotServing(t *testing.T, want map[work.ID]bool, serv
 			}
 			if condition.Type == "Ready" && condition.Reason == reason && condition.Message != nil && *condition.Message == message &&
 				(item.Status.Phase == phase || (ready && item.Status.Phase == server.CommonPhasePending)) {
-				matched++
+				matched[id] = true
 			}
 		}
-		if matched == len(want) {
+		if len(matched) == len(want) && len(page.Items) == len(want) {
 			return
 		}
 		time.Sleep(time.Second)

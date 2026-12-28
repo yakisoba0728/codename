@@ -112,6 +112,21 @@ python3 -I scripts/lab/suite.py docker-r4 --run '^TestR4ProductPrivateImagePull$
 python3 -I scripts/lab/suite.py pg --run '^TestDocker(RuntimeSecret|RegistryPull)'
 ```
 
+### 두 Docker 호스트의 같은 URL과 단절 복구 (E2E-05)
+
+```sh
+export CN_E2E_ROLE_EVIDENCE_DIR="$(mktemp -d)"
+python3 -I scripts/lab/suite.py e2e-traffic
+```
+
+1. 두 워크로드 에이전트가 서로 다른 DinD에서 승인한 같은 digest를 한 개씩 실행한다. 에지의 두 백엔드와 할당 상태를 확인하고 `https://runtime.e2e.example.test/`에 20회 요청한다. 응답의 인스턴스 이름을 각 엔진에서 읽은 컨테이너 호스트 이름과 대조해 두 복제본 모두 응답했는지 판정한다. 클라이언트는 랩 CA를 신뢰하고 이 호스트 이름을 TLS와 HTTP에 쓰며 시험 에지의 로컬 리스너에 직접 연결한다.
+2. 시험이 만든 첫 번째 DinD만 일시 정지한다. 15초 안에 에지에 생존 호스트의 기존 주소만 남고, 30초 안에 이 인스턴스가 20회 연속 정상 응답해야 한다. 운영자는 할당 조회에서 목표 2개 중 서빙 1개와 제외된 대상을 확인한다. 생존 노드는 원래 인스턴스 하나를 유지한다.
+3. 원래 호스트의 연결을 복구한다. 에지의 기존 두 주소와 할당의 서빙 2개, 두 엔진의 기존 컨테이너 ID를 확인한다. 같은 URL에 다시 20회 요청해 두 인스턴스의 응답을 확인한다. 주입·제외·안정·재개 시각과 구간별 응답은 `$CN_E2E_ROLE_EVIDENCE_DIR/e2e-05-traffic.json`에 남는다.
+
+단일 에지와 원래 호스트가 복구되는 조건이다. 자동 재배치, 영구 손실 뒤 수동 이관, 실제 공인망과 인증서 발급은 이 판정에 포함하지 않는다.
+
+### 여정 공통 준비
+
 `e2e-journeys`는 PostgreSQL·DinD·BuildKit 스위치를 켜고 goose를 준비한다. E2E-03·06의 전용 빌더가 호스트 Docker의 고정 BuildKit·DinD 이미지를 복사하므로 suite가 먼저 `scripts/lab/prepare-runner images buildkit docker`로 받아 둔다. 같은 태그만 있거나 다른 Docker 컨텍스트에 있는 이미지는 쓸 수 없다. 빌더를 쓰는 스택은 이미지가 없으면 PostgreSQL을 시작하기 전에 실패한다.
 
 호스트 k3s·cert-manager·Pebble·참조 VM이 있어야 하던 여정은 지웠다. E2E-04(에지 ACME 발급과 k3s cert-manager 라우트), E2E-11(Docker·k3s 혼합 릴리스 중 커넥터 단절), E2E-29(1 GiB 평가 VM과 외부 관측기), 참조 VM 등록(`TestLocalCandidateVMEnrollment`)이다. k3s 라우트 발급과 혼합 릴리스의 구성요소는 `k3s-product`와 `mixed` suite가 계속 다룬다.
