@@ -433,6 +433,9 @@ func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes 
 		return s.applyRequest(cmd, args)
 	}
 	if op.ID == "planSecretSet" {
+		if cmd.Annotations[databasePassword] != "" {
+			return databasePasswordRequest(cmd, args, scopes)
+		}
 		return s.secretRequest(cmd, args, scopes)
 	}
 	if op.ID == "planServerAdd" && cmd.Flags().Changed("join-operation") {
@@ -751,6 +754,9 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 
 func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, input request, data []byte, guard protector) error {
 	var err error
+	if op.ID == "getApp" && cmd.Annotations[databaseStatus] != "" {
+		return s.showDatabase(data, input.ids, guard)
+	}
 	if op.ID == "getChangePlan" {
 		return s.showPlan(data, guard, link, &input.ids[0])
 	}

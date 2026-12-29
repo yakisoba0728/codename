@@ -15,6 +15,7 @@ import (
 // request without reading a newer generation or choosing a new placement.
 type appPlanInput struct {
 	generation  int64
+	inspect     bool        // derived plans must also validate the stored workload profile
 	application *client.UID // referenced in the body instead of the request path
 	placements  appPlacements
 	build       func(int64, *client.Application) (any, error)
@@ -98,7 +99,7 @@ func (s *session) resolveAppPlan(ctx context.Context, api client.ClientInterface
 	form := input.appPlan
 	generation := form.generation
 	var app *client.Application
-	if generation == 0 || len(form.placements.names) != 0 {
+	if form.inspect || generation == 0 || len(form.placements.names) != 0 {
 		ids, err := input.lookupIDs(link)
 		if err != nil {
 			return nil, err

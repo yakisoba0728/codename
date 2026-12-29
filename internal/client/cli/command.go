@@ -211,6 +211,7 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 	state.addHumanCommands(ctx, root)
 	state.addAppCreate(ctx, root, groups["spec apply"])
 	state.addPlacementApply(ctx, root, groups["spec apply"])
+	state.addDataCommands(ctx, root, groups)
 	state.addArtifactSigning(root)
 	state.addVersion(root)
 	state.addLocalCommands(root)
