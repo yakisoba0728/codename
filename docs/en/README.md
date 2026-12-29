@@ -8,11 +8,14 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 
 | Page | Content |
 |---|---|
-| [Single-host control plane installation](control-plane-install.md) | Install the four roles on one host and prepare a pre-created, empty dedicated PostgreSQL 18 database |
+| [Quickstart](quickstart.md) | Verify a signed package and use the CLI wizard through Hello deployment and rollback |
+| [Single-host control plane installation](control-plane-install.md) | Install the four roles and choose bundled or external PostgreSQL 18 |
 | [First administrator registration and resume](first-admin.md) | Set up the first administrator and MFA with the setup token |
 | [Node installation](node-install.md) | Install and register a node agent |
 | [First deployment](first-deployment.md) | Deploy the first application |
 | [Hello example](hello.md) | Verify two releases over HTTPS and roll back to the original revision |
+| [OCI approval](oci-approval.md) | Sign the reviewed image digest and attach the approval in CI |
+| [OCI public key registration](oci-trust-install.md) | Verify the independent key binding and reload the worker and API |
 | [CLI](cli.md) | The `codename` command line |
 | [MCP](mcp.md) | The `codename` MCP server for AI clients |
 | [Recovery](recovery.md) | Recovery procedures |
@@ -21,7 +24,6 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 
 These pages have no English edition yet.
 
-- [Quickstart](../quickstart.md)
 - [Concepts](../concepts.md)
 - [Web console](../web-console.md)
 - [Upgrade](../upgrade.md)

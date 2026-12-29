@@ -4,6 +4,25 @@
 컨테이너를 실행하고, 필요하면 별도 에지로 HTTPS를 연결합니다. 서버, 그룹, 앱과 레지스트리는 이름으로 선택합니다.
 HTTP 8080에서 응답하는 OCI 이미지와 [승인 서명](#앱-선언)을 게시할 CI를 준비하세요.
 
+## Hello는 첫 실행 마법사로 배포하기
+
+새 단일 Docker 노드와 공개 저장소에는 [빠른 시작의 마법사](quickstart.md#첫-실행-마법사로-hello-배포하기)를 사용할 수 있습니다.
+아래 개별 명령과 같은 API, 계획 확인, 별도 승인 및 MFA를 거칩니다. `first-run`은 기존 사람 계정의 로컬 관리 프로필을 확인하며
+`--yes`를 받지 않습니다. `first-run status`만 비대화형으로 조회할 수 있습니다.
+
+```bash
+codename first-run --context team --image "$IMAGE"
+codename first-run status -o json
+codename first-run hello --digest "$IMAGE_DIGEST"
+```
+
+마지막 명령 전에는 노드 `Ready`, [CI 서명](oci-approval.md)과 [공개 키 등록](oci-trust-install.md)을 확인합니다.
+`--digest`를 빼면 `primary` 배치 그룹, `hello` 앱과 `/ready` 준비 상태 검사를 만드는 단계에서 멈춥니다.
+기존 그룹의 멤버, 앱 선언 또는 저장소가 다르면 변경하지 않습니다. 다른 이름을 선택하려면 필요한 명령마다
+`--server-name`, `--group-name`, `--registry-name`을 맞추세요.
+이전 정상 리비전은 `codename first-run status`의 `rollbackRevision`을 대조한 뒤
+`codename first-run hello --rollback-to "$V1_REVISION"`으로 지정합니다.
+
 ## 대상과 계획 확인
 
 ### 처음 설치한다면

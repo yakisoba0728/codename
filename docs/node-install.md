@@ -27,6 +27,62 @@
   공유 쓰기는 sticky 상위 디렉터리에서만 허용한다. 로컬 잠금과 하드 링크를 지원하는
   영속 파일시스템을 쓴다. 설정과 CA 경로도 정규화된 절대 경로를 쓴다.
 
+## 첫 노드를 마법사로 연결하기
+
+[빠른 시작](quickstart.md#첫-실행-마법사로-hello-배포하기)의 `candidate` 함수를 같은 서명 패키지와 별도로 신뢰한 입력으로
+**워크로드 호스트에서** 준비합니다. 설치 대상은 Ubuntu 24.04 amd64입니다.
+기존 Docker Engine과 `/usr/bin/docker`, `/run/docker.sock`이 있으면 아래처럼 Linux amd64, API 1.57 이상과
+기존 파일의 일치 여부를 확인하고 검증된 `/usr/local/bin/codename-agent`만 설치합니다.
+
+```bash
+candidate --node-only
+candidate --node-only --apply
+```
+
+Docker가 없는 **전용 노드**에서는 iptables와 별도 실행 계정을 준비하고 다음 경로를 대신 사용합니다.
+`codename-node`는 이미 존재하는 비루트 계정의 예입니다. 기본 그룹 이름이 계정과 같고 다른 사용자가 없어야 합니다.
+설치기는 계정과 그룹을 만들거나 변경하지 않습니다. 소켓 접근이 호스트 root 수준의 권한을 부여하므로
+반드시 터미널에서 계획과 그룹을 확인하세요. 이 모드에는 `--yes`를 쓸 수 없습니다.
+
+```bash
+candidate --node-only --fetch-docker --node-user codename-node --apply
+```
+
+`--fetch-docker` 대신 `--docker-archive /root/docker-29.10.1.tgz`로 고정 압축 파일을 제공할 수 있습니다.
+중단되면 패키지와 신뢰 입력, 계정과 Docker 옵션을 유지해 같은 명령을 다시 실행합니다.
+진행 상태는 `/var/lib/codename-node-install`, 전용 Docker 유닛은 `codename-docker.service`입니다.
+별도 에이전트 상태 디렉터리는 아래 예시처럼 실행 계정 소유로 준비하세요.
+기존 경로의 소유권이나 권한을 바꾸지 말고 경로가 있다면 먼저 기존 설치 여부를 확인합니다.
+
+```bash
+sudo install -d -m 0700 -o codename-node -g codename-node /var/lib/codename-node
+```
+
+**관리 호스트**에서는 `codename first-run`으로 범위를 저장한 사람 계정을 사용합니다.
+처음 설치한 `work-initial`과 신뢰 세대 1을 확인한 경우에만 다음 예를 따릅니다.
+설치 UUID와 노드의 사설 IP는 실제 값으로 바꾸세요. 관리 PC에서는 제어면의 공개 `work.pub`를 안전하게 전달받아
+`sudo cat` 줄 대신 사용합니다. 릴레이·에지 설정, 키 교체, 다른 경로가 필요하면 아래 개별 명령을 사용합니다.
+
+```bash
+umask 077
+work=$(mktemp -d) || exit 1
+sudo cat /etc/codename/work.pub > "$work/work.pub" || exit 1
+codename first-run join --join-dir "$work" --installation-id "$INSTALLATION_ID" \
+  --trust-generation 1 --private-address 10.0.0.12
+```
+
+기본 서버 이름은 `node-2`입니다. 서버와 Docker 대상 ID를 구분하고 신규 서버 계획과 가입 파일 발급을 따로 확인합니다.
+발급 직전 표시된 작업 공개 키의 SHA-256을 신뢰하는 설치 호스트에서 직접 확인한 `sudo sha256sum /etc/codename/work.pub` 결과와 대조하세요.
+`join.json`은 발급한 곳에 보관하고 아래 [노드 준비](#2-노드에서-준비하고-등록)에서 `node.json`, `token`과 공개 노드 CA만 사용하세요.
+발급 결과가 불분명하면 빈 `join.json`도 지우지 말고 기존 가입을 확인합니다.
+
+노드가 결과를 기다릴 때 관리 터미널에서 `codename first-run approve --join-dir "$work"`를 실행합니다.
+신뢰하는 노드 터미널에서 가입 ID, 대상 ID와 CSR 지문을 별도로 확인하세요.
+직접 입력 대신 해당 노드의 `codename-agent status --state-dir /var/lib/codename-node --json` 출력을
+별도 경로로 전달받아 소유자 전용 `0600` 파일로 보관하고 `--node-status-file "$work/status.json"`을 지정할 수 있습니다.
+`--server-name`을 변경했다면 승인과 후속 조회에도 같은 이름을 지정합니다.
+승인 후에는 [기동 및 재접속](#4-실행과-재접속)으로 진행합니다. 아래 개별 발급·승인 명령을 중복 실행하지 마세요.
+
 ## 1. 관리 호스트에서 발급
 
 [첫 관리자 로그인](first-admin.md#접속-프로필과-첫-로그인) 또는 [CLI 연결 설정](cli.md#연결-설정)을

@@ -5,6 +5,11 @@ authenticator ready. The local Unix socket accepts the first administrator once.
 port private and leave the setup token in place. To enroll a second host, select a private IPv4 address
 reachable from that node with `--gateway-ip` during installation.
 
+With `--first-admin owner`, the [candidate installer](control-plane-install.md) starts the same local registration flow after startup checks.
+Once registration is complete, switch to a regular account without transferring secrets. To prepare the Hello scope at login,
+use `codename first-run --local --context team --account owner` as shown in the [quickstart](quickstart.md#save-the-profile-and-registry).
+The wizard cannot create or recover the first administrator.
+
 ## First-time registration
 
 Run the status check on the installation host. Continue with the second command if `next` is `begin`.

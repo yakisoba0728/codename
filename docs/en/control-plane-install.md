@@ -2,9 +2,46 @@
 
 The [candidate installer](../../deploy/install/install.py) verifies a signed v0.1 candidate and prepares the server, CLI, goose and a dedicated PostgreSQL database. It invokes the existing `codename-server install control-plane plan|preflight|apply` commands to install and start the four roles, run migrations and check the local management API. The server embeds the [role deployment files](../../deploy/roles/README.md).
 
+## Start on an empty host
+
+The [quickstart](quickstart.md) continues through registration, enrollment, a signed deployment and rollback. For an official RC archive, prepare a dedicated Ubuntu 24.04 amd64 host with systemd, Python 3.12, iproute2 and, for a new Docker installation, iptables. Use protected root-owned paths without links or group or other write access. Obtain the installer, expected commit and RC version independently of the candidate.
+
+```bash
+read -r -p 'Independently verified 40-character source commit ' SHA
+read -r -p 'Independently verified RC version ' RC
+candidate() {
+  sudo /usr/bin/python3 -I /root/install.py \
+    --archive /root/candidate-linux-amd64.tar.gz --source "$SHA" \
+    --version "$RC" --fetch-cosign "$@"
+}
+candidate --verify-only
+candidate --bundled --fetch-docker --isolation evaluation --gateway-ip 10.0.0.5 --first-admin owner
+```
+
+`--verify-only` checks signatures and versions, then exits before host or database configuration. `--archive` uses private staging under `/var/lib` and rejects traversal, links and duplicate files. Use `--bundle` for a pre-extracted directory. `--fetch-cosign` downloads SHA-256-pinned cosign v3.1.6 from GitHub for this invocation. Substitute `--cosign /absolute/path` for a pre-positioned executable. Official RC signature verification may still need network access.
+
+| Database and host | Options |
+| --- | --- |
+| Dedicated PostgreSQL on an existing local Docker Engine | `--bundled` |
+| Fresh control plane with no Docker | `--bundled --fetch-docker` |
+| Fresh host with a separately supplied pinned Docker archive | `--bundled --docker-archive /root/docker-29.10.1.tgz` |
+| Dedicated external PostgreSQL 18 | `--database-admin-dsn-file /root/codename-db-admin.dsn` |
+
+The installer and the candidate's signed [version lock](../../tools/versions.lock) must agree on the SHA-256 of the Linux x86_64 Docker 29.10.1 archive. `--fetch-docker` downloads that file from `download.docker.com`. The installer refuses to take over existing Docker binaries, data or services. The managed binaries live in `/usr/local/libexec/codename/docker`. The `codename-docker.service` unit uses `/var/lib/codename-install/engine-data` and a socket restricted to the root group. Docker manages host networking and firewall rules. Review possible conflicts before applying. Inspect the daemon with `sudo /usr/local/libexec/codename/docker/docker version`.
+
+Review the plan with the actual private address, append `--apply` to the final command and type `install`. `--first-admin owner` continues into the installed local `codename setup` terminal after startup checks. This requires interactive confirmation and cannot be combined with `--yes`. Use [standalone registration](first-admin.md) for a non-ASCII account name or non-interactive registration.
+
+If an installation record exists, resume as follows. Supply the original package, source, trust input and Docker option again. The installer restores the recorded UUID, IP, isolation profile and database selection, including port or admin file path. It does not remember confirmation or supply login credentials.
+
+```bash
+candidate --resume --fetch-docker --first-admin owner --apply
+```
+
+Omit `--fetch-docker` for an existing engine or an external database. If interrupted before the selection was saved, review the original plan again. A stopped, previously prepared database or engine requires operator attention. Removing the control plane service registrations leaves the dedicated Docker Engine and database data intact.
+
 ## Start from a signed candidate
 
-Use a dedicated Ubuntu 24.04 LTS amd64 host with systemd, Python 3.12, iproute2 and the system tools listed below. Bundled PostgreSQL requires a local Docker Engine, `/usr/bin/docker` and the standard `/run/docker.sock` socket. The external database path makes no Docker calls.
+Use a dedicated Ubuntu 24.04 LTS amd64 host with systemd, Python 3.12, iproute2 and the system tools listed below. The bundled PostgreSQL example here uses an existing local Docker Engine, `/usr/bin/docker` and the standard `/run/docker.sock` socket. The external database path makes no Docker calls.
 
 1. Unpack the [candidate](../../scripts/release/README.md) into its own directory, here `/root/candidate`. Obtain `/root/install.py` from a separately trusted source. Do not run scripts or binaries from the package before verification.
 2. Place Linux amd64 cosign v3.1.6 in `/usr/local/bin/cosign`, or use `--cosign /absolute/path`. The installer checks the SHA-256 pinned in the source repository's `tools/runner-tool-releases.lock` (`318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6`). Root must own the installer, tools, inputs, candidate files and parent directories. Disallow links and group or other write access. Preserve executable permissions on the candidate binaries.
@@ -108,7 +145,7 @@ sudo "$server" init --resume --installation "$installation_id" \
 
 - The default `standard` isolation separates workloads from the host and is sized for a 2 GiB environment. `evaluation` is for a single trusted team. On 1 GiB, use image deployments only. Allowing for kernel reservations, the lower bounds on `MemTotal` are 1,800 MiB and 900 MiB respectively. At least 64 MiB and 512 inodes are checked on each of `/etc`, `/run` and the temporary paths. These bounds are headroom for installation work; storage for the database, logs and builds is sized separately.
 - Filesystems holding the installed executables and progress records must support Linux `O_TMPFILE`. The candidate installer checks space for the executables, an additional 512 MiB for bundled data and, when the image is missing, 1 GiB for Docker storage.
-- The individual server commands do not install PostgreSQL or use Docker. The candidate installer uses Docker only for the bundled database. Configuring firewalls, DNS or private networks, creating cloud resources, adopting manual installations, upgrades, restores, public management access and Tailscale enrollment are outside this procedure.
+- The individual server commands do not install PostgreSQL or use Docker. The candidate installer uses Docker for the bundled database and for `--node-only` on a separate workload host. Configuring external firewalls, DNS or private networks, creating cloud resources, adopting manual installations, upgrades, restores, public management access and Tailscale enrollment are outside this procedure.
 - It includes the supply intake, edge relay and provider intake IPC and the worker release rollout configuration. Per-organization OCI trust keys, provider credentials, node registration and backup targets are configured separately. The initial server certificate and the job-signing key are valid for 365 days; the node CA for 5 years. The management CA private key is discarded right after issuance. Automatic renewal and merging of manual changes are outside the scope of the installation command.
 
 ## Basis for external product behavior

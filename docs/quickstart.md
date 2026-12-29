@@ -6,6 +6,118 @@
 시작 전에 HTTP 8080에서 응답하는 OCI 이미지와 [이미지 승인 서명](#6-첫-앱-배포)을 게시할 CI를 준비하세요.
 배포할 이미지가 없다면 [Hello 예제의 두 버전](examples/hello/README.md)으로 시작할 수 있습니다.
 
+## 첫 실행 마법사로 Hello 배포하기
+
+새 환경에서 [Hello](examples/hello/README.md)를 시험할 때는 이 경로 하나를 따르세요.
+아래 [개별 명령](#1-컨트롤-플레인-설치)은 다른 앱, 사설 레지스트리 또는 에지·HTTPS를 위한 별도 경로입니다.
+마법사는 사설망의 단일 Docker 워크로드만 사용하며 공개 경로를 만들지 않습니다.
+이미 등록한 노드에 에지 설정을 덮어쓸 수 없으므로 HTTPS가 필요하면 토큰 발급 전에 [에지 설치](edge-install.md)를 확인하세요.
+
+### 서명과 호스트 검토
+
+전용 Ubuntu 24.04 amd64 호스트 두 대에 systemd, Python 3.12와 iproute2를 준비하세요.
+각 호스트에서 독립적으로 신뢰한 `/root/install.py`, 후보와 공개 키를 root 소유의 보호된 경로에 둡니다.
+아래는 로컬 시험 후보입니다. 공식 RC에서는 `--bundle /root/candidate` 대신 `--archive /root/candidate-linux-amd64.tar.gz`,
+`--local-key /root/candidate-trust.pub` 대신 `--version "$RC"`로 별도 확인한 RC를 고정하세요.
+제어면과 노드 각각에서 아래 함수를 정의합니다.
+
+```bash
+read -r -p '독립적으로 확인한 소스 커밋 SHA 40자리 입력 ' SHA
+candidate() {
+  sudo /usr/bin/python3 -I /root/install.py --bundle /root/candidate \
+    --source "$SHA" --local-key /root/candidate-trust.pub --fetch-cosign "$@"
+}
+candidate --verify-only
+```
+
+기존 Docker는 그대로 사용합니다. **Docker가 없는 전용 호스트**에서는 iptables를 준비하고 해당 호스트의
+`candidate` 명령에 `--fetch-docker`를 추가하세요. 노드에서는 전용 실행 계정과 같은 이름의 비공유 기본 그룹도 필요합니다.
+[설치 점검과 선택지](control-plane-install.md)에서 내려받기를 생략하는 방법과 외부 DB 사용법을 확인할 수 있습니다.
+
+제어면에서 실제 사설 주소를 지정합니다. 노드에서 TCP 7443·7444로 접근할 수 있어야 합니다.
+`--apply`를 빼면 계획만 확인합니다. 적용할 때 `install`을 직접 입력한 뒤 로컬 터미널에서
+[비밀번호와 인증 앱](first-admin.md)을 설정합니다. 설치 UUID를 기록하고 복구 파일 두 개를 오프라인에 보관하세요.
+
+```bash
+candidate --bundled --gateway-ip 10.0.0.5 --isolation evaluation --first-admin owner --apply
+```
+
+설치 중단 시 `candidate --resume --first-admin owner --apply`로 이어갑니다. 새 Docker를 선택했다면
+동일한 Docker 옵션도 넣으세요. 설치를 마친 후 등록만 중단됐다면 `sudo codename setup --status -o json`으로
+`next`를 확인하세요. `verify`는 `sudo codename setup --resume`으로 이어갑니다.
+
+### 프로필과 노드
+
+키링을 잠금 해제한 일반 사용자로 진행합니다. 관리 PC에서는 [SSH 로그인](first-admin.md#접속-프로필과-첫-로그인) 후
+첫 명령의 `--local --account owner`를 빼세요. `CODENAME_TOKEN` 및 서버·범위 재지정은 해제합니다.
+저장소는 Hello를 푸시할 실제 주소입니다. 없는 `storefront` 프로젝트, `staging` 환경, `images` 레지스트리를
+하나씩 검토하고 범위 저장도 확인합니다.
+
+```bash
+read -r -p 'Hello 저장소 host/team/hello 입력 ' REPOSITORY
+codename first-run --local --account owner --context team --image "$REPOSITORY:v1"
+codename first-run status -o json
+```
+
+노드에서 먼저 `candidate --node-only --apply`로 에이전트를 설치하세요. 새 Docker라면
+`candidate --node-only --fetch-docker --node-user codename-node --apply`로 전용 계정에 해당 호스트의
+root 수준 권한을 부여하는 계획을 검토합니다. 기존 Docker를 사용한다면 에이전트 실행 계정의 소켓 접근을 미리 확인하세요.
+
+제어면의 일반 사용자로 돌아옵니다. 처음 설치한 `work-initial` 키와 신뢰 세대 1을 확인한 경우의 예입니다.
+기존 설치나 키 교체 후에는 [현재 키와 세대를 확인](node-install.md)하세요.
+
+```bash
+umask 077
+work=$(mktemp -d) || exit 1
+sudo cat /etc/codename/work.pub > "$work/work.pub" || exit 1
+read -r -p '설치 시 기록한 UUID 입력 ' INSTALLATION_ID
+codename first-run join --join-dir "$work" --installation-id "$INSTALLATION_ID" \
+  --trust-generation 1 --private-address 10.0.0.12
+```
+
+표시된 작업 공개 키 지문을 설치 호스트와 대조한 뒤 새 TOTP로 10분짜리 가입 권한을 발급합니다.
+`join.json`은 발급한 곳에 둡니다. [노드 설치](node-install.md#2-노드에서-준비하고-등록)에 따라
+노드에 `node.json`, 제어면의 공개 `ca.pem`과 일회용 `token`을 분리해 전달합니다.
+노드의 전용 실행 계정으로 다음 명령을 열어 둡니다.
+
+```bash
+state=/var/lib/codename-node
+codename-agent install --state-dir "$state" --config /etc/codename/node.json < /run/codename/enrollment-token
+```
+
+관리 터미널에서 `codename first-run approve --join-dir "$work"`를 실행합니다.
+신뢰하는 노드 터미널에서 가입 ID를 대조하고 CSR 지문 전체를 입력한 뒤 승인과 새 TOTP를 완료하세요.
+노드 설치가 성공하면 토큰 사본을 폐기하고 [생성된 agent.env로 에이전트를 기동](node-install.md#4-실행과-재접속)합니다.
+
+### 서명한 이미지 배포와 복귀
+
+`codename first-run status`에서 서버가 `Ready`이면 `codename first-run hello`로 배치 그룹과 앱을 준비합니다.
+출력한 `organization`, `registry`, `registryGeneration`, `imageRepository`를 대조해 CI에 알려 주세요.
+CI에서 [v1을 빌드하고 푸시](examples/hello/README.md)한 뒤 [승인 서명 및 첨부](oci-approval.md)를 진행합니다.
+[독립적으로 확인한 CI 공개 키](oci-trust-install.md)를 제어면에 등록하고 두 서비스의 재시작을 마치세요.
+
+```bash
+read -r -p 'CI에서 확인한 v1 매니페스트 다이제스트 입력 ' V1
+codename first-run hello --digest "$V1"
+codename first-run status -o json
+```
+
+`next=ready`, `readyReplicas=1`과 `digest`를 확인하고 `activeRevision`을 기록합니다.
+같은 저장소에 v2를 푸시하고 새 승인 서명을 첨부한 뒤 v2 다이제스트로 배포하세요.
+`rollbackRevision`이 기록한 v1 ID와 같은 경우에만 복귀합니다.
+
+```bash
+read -r -p '기록한 v1 리비전 ID 입력 ' V1_REVISION
+codename first-run hello --rollback-to "$V1_REVISION"
+codename first-run status -o json
+codename app logs hello --service web --limit 100
+```
+
+마법사는 각 계획과 적용 결과를 확인합니다. 작업 중 연결이 끊기면 표시된 `codename operation wait`를 먼저 실행하세요.
+이미 적용한 단계를 이어갈 때 같은 이름과 다이제스트 또는 같은 복귀 ID를 사용합니다. 같은 활성 버전은 다시 배포하지 않습니다.
+가입 발급이 중단되면 새 토큰을 요청하기 전에 [원래 가입 상태](node-install.md#중단-후-판단)를 확인하세요.
+승인 대기와 실패는 [계획별 복구](first-deployment.md#계획-한-건씩-적용하기)를 따르세요.
+
 ## 1. 컨트롤 플레인 설치
 
 - 전용 Ubuntu 24.04 LTS amd64 호스트에 systemd, Python 3.12, iproute2, Docker Engine과 CLI를 준비합니다.

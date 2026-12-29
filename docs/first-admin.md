@@ -5,6 +5,11 @@
 설정 토큰을 복사할 필요가 없습니다. 두 번째 호스트를 연결하려면 설치할 때부터 `--gateway-ip`에
 노드에서 도달할 수 있는 사설 IPv4 주소를 지정해야 합니다.
 
+[후보 설치기](control-plane-install.md)의 `--first-admin owner`를 선택하면 기동 확인 뒤 이 호스트에서 동일한 등록 절차를 시작합니다.
+등록이 끝나면 비밀 값을 전달하지 않고 일반 사용자로 전환합니다. 새 Hello 환경을 함께 준비하려면
+[첫 실행 마법사](quickstart.md#프로필과-노드)의 `codename first-run --local --context team --account owner`를 사용하세요.
+마법사는 첫 관리자를 생성하거나 복구하지 않습니다.
+
 ## 처음 등록할 때
 
 설치 호스트에서 다음 명령을 실행하세요. `--status`의 `next`가 `begin`이면 계속합니다.
