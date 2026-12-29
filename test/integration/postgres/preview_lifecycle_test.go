@@ -76,6 +76,16 @@ func (b *imageBinding) setupLivePreview(t *testing.T) *previewFixture {
 
 func (b *imageBinding) finalizePreview(t *testing.T, f *previewFixture, operation, app work.ID) work.ID {
 	t.Helper()
+	// Loading and finalizing here stands in for the build job, which can
+	// only run after its step 1 outbox notice has been published. Leave
+	// the finalizer's step 2 notice to the production rollout worker.
+	tag, err := b.admin.Exec(b.ctx, `UPDATE codename.outbox SET published_at=clock_timestamp()
+ WHERE org_id=$1 AND operation_id=$2 AND event_kind='operation.step'
+ AND payload->>'step_no'='1' AND published_at IS NULL`, b.org, operation)
+	require(t, err)
+	if tag.RowsAffected() != 1 {
+		t.Fatal("expected exactly one initial preview build notice")
+	}
 	intake, err := b.store.NewSupplyIntake(b.installation, f.actor, id.Random{}, attestation.OCIKeys(
 		func(work.ID, work.ID, work.Generation) (ed25519.PublicKey, bool) {
 			return b.signer.Public().(ed25519.PublicKey), true
