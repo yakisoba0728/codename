@@ -12,6 +12,7 @@ v0.1 공개 알파를 준비하고 있다. 개발 빌드는 평가용이며 운�
 - [빠른 시작](docs/quickstart.md)에서 설치, 첫 관리자 등록, 서버 추가, 첫 앱과 HTTPS 설정, 로그 조회를 다룬다.
 - [Hello 예제](docs/examples/hello/README.md)로 두 버전을 차례로 배포하고 이전 리비전으로 복귀한다.
 - [개념](docs/concepts.md): 조직·프로젝트·환경·앱, 릴리스, 계획과 승인, AI·MCP 안전장치
+- [PostgreSQL과 Compose](docs/data-workloads.md), [노드 예약 백업](docs/workload-backup-schedule.md), [GitHub PR 미리보기](docs/pr-previews.md)
 - [웹 콘솔](docs/web-console.md), [CLI 사용법](docs/cli.md), [MCP 사용법](docs/mcp.md)
 - 공인 IP 없이 쓰기(알파 `preview`): [사설 접속과 터널 선택](docs/private-networking.md), [Cloudflare Tunnel](docs/cloudflare-tunnel.md), [Tailscale](docs/tailscale.md)
 - 운영: [업그레이드](docs/upgrade.md), [복구](docs/recovery.md), [오류 코드별 조치](docs/problems.md)
@@ -29,7 +30,7 @@ v0.1 공개 알파를 준비하고 있다. 개발 빌드는 평가용이며 운�
 | `deploy/` | systemd 유닛, 역할 계정, Helm 차트, 설치 스크립트 |
 | `test/` | 통합·계약·E2E 시험 |
 | `scripts/`, `tools/` | 실험실·출시 스크립트, 개발 도구 잠금 |
-| `web/` | 웹 콘솔(v0.2, React·Vite). 조회 전용이며 변경은 CLI·MCP로 한다. 빌드 결과를 `codename-server`에 내장해 관리 출처에서 제공한다. 승격 조건(판정 web-ui-v02 R-6)은 브라우저 시험으로 확인한다. 개발 안내는 [`web/README.md`](web/README.md), 사용 안내는 [`docs/web-console.md`](docs/web-console.md) |
+| `web/` | 웹 콘솔(React·Vite). 앱과 인프라를 관리하고 계획을 검토·승인·적용한다. 빌드 결과를 `codename-server`에 내장해 관리 출처에서 제공한다. 승격 조건(판정 web-ui-v02 R-6)은 브라우저 시험으로 확인한다. 개발 안내는 [`web/README.md`](web/README.md), 사용 안내는 [`docs/web-console.md`](docs/web-console.md) |
 | `docs/` | 사용자 문서. 설치·운영·CLI·MCP·웹 콘솔·지원 안내. 시작은 [`docs/README.md`](docs/README.md) |
 | `docs/design/` | 설계 원본. 결정 로그, PRD, 아키텍처, 보안, 구현 청사진, 설계 판정(`rulings/`) |
 

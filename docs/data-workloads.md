@@ -82,6 +82,16 @@ codename compose deploy shop-api --registry-name images --dry-run
 호스트 환경은 가져오지 않습니다. 명시한 `--env-file`과 서비스 `env_file`은 Compose 디렉터리 안에서만 읽습니다.
 쓰기 볼륨은 `--volume-claim cache="$CLAIM"`처럼 연결하고 파일 시크릿과 분리하세요. 호스트 포트·바인드 마운트, 추가 네트워크, 명령 재정의, `depends_on`, 자동 재시작은 거부합니다. 기존 상태 검사를 대체하려면 `--health-path`를 지정하세요.
 
+### 웹 콘솔에서 비교하기
+
+환경 화면의 **Docker Compose 가져오기**에서 Docker 그룹과 준비된 워크로드 서버를 고릅니다. 위 예시의 `stack` 인자를 그대로 사용하고 `GROUP_ID`와 `SERVER_ID`에는 선택한 UUID를 넣습니다.
+
+```bash
+codename compose render "${stack[@]}" --group-id "$GROUP_ID" --server-id "$SERVER_ID" --spec-file codename-shop.json
+```
+
+`render`는 서버에 접속하지 않습니다. 기존 파일을 덮어쓰지 않으며, 웹에서 읽을 수 있는 최대 1 MiB의 JSON을 새 파일로 만듭니다. 공개 환경변수와 리소스 참조가 포함되므로 공유 전에 확인합니다. 환경 설정 JSON에서 파일을 선택해 비교합니다. 대상 이름과 세대를 확인한 다음 계획을 검토하고 적용합니다. 현재 세대, 배치와 시크릿을 서버에서 확인하는 단계와 각 앱의 이미지 제출·배포가 남습니다.
+
 ## 노드에서 앱 백업
 
 등록된 워크로드 노드 소유자가 실제 에이전트 상태 경로 `NODE`와 서로 분리한 절대 경로를 사용합니다. 저장소 `STORE`, 키 디렉터리 `KEYS`와 복구 파일 `RECOVERY`의 상위 디렉터리를 각각 `0700`으로 준비하세요.

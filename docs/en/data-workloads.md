@@ -82,6 +82,16 @@ Set `--generation api=7` to update an existing app at its reviewed generation. V
 The parser ignores host environment variables. Explicit `--env-file` and service `env_file` paths stay in the Compose directory.
 Map each writable volume with `--volume-claim cache="$CLAIM"` on a service without file secrets. Host ports and mounts, extra networks, command overrides, `depends_on` and automatic restart policies are rejected. Supply `--health-path` to replace an existing health check.
 
+### Review the conversion in the web console
+
+Select **Import Docker Compose** on the environment page, then select the Docker group and a ready workload server. Use their UUIDs as `GROUP_ID` and `SERVER_ID`. Keep the `stack` arguments from the preceding example.
+
+```bash
+codename compose render "${stack[@]}" --group-id "$GROUP_ID" --server-id "$SERVER_ID" --spec-file codename-shop.json
+```
+
+The command runs locally and writes a new JSON file up to 1 MiB. It refuses to overwrite an existing file. Check public variables and resource references before sharing the output. Choose the file under **Configuration JSON** to compare the declarations. The server validates current generations, placement and secret references during review. Apply the plan and submit and deploy each app's image separately.
+
 ## Back up on the workload node
 
 Run as the enrolled node owner with the agent's state directory `NODE`. Use separate absolute paths. Prepare the archive store `STORE`, key directory `KEYS` and parent of `RECOVERY` with mode `0700`.

@@ -1,6 +1,6 @@
 # 웹 UI (v0.2·v0.3)
 
-웹 1차(v0.2: 설치·서버·앱·배포·로그)와 v0.3 화면(보안·감사, 도메인·터널, 백업·복원, 승인함, 시크릿·알림 설정, 명령 팔레트)의 React 앱이다. 조회 전용이고, 변경은 CLI·MCP의 계획 → 검토 → 적용으로 한다.
+웹 1차(v0.2: 설치·서버·앱·배포·로그)와 v0.3 화면(보안·감사, 도메인·터널, 백업·복원, 승인함, 시크릿·알림 설정, 명령 팔레트)의 React 앱이다. 관리 화면에서 변경 계획을 만들고 검토·승인·적용한다. 호스트에서 실행하는 작업은 CLI 명령으로 안내한다.
 
 - 규칙의 근거는 [웹 UI v0.2 판정](../docs/design/rulings/web-ui-v02.md)이다. React 채택은 같은 문서의 「보충(2026-12-14): React 채택」, UI 부품(shadcn/ui·Tailwind CSS·Pretendard)과 CSP `style-src` nonce는 「보충(2026-12-14, 2차): UI 컴포넌트 라이브러리 채택」이다.
 - 화면 목록은 [05 §9](../docs/design/05-ux.md#9-웹-ui-정보-구조와-핵심-화면), 보안 규칙은 [03 §3.3·§3.5](../docs/design/03-security.md#35-관리-origin과-웹훅)다.
@@ -216,7 +216,7 @@ v0.2 화면과 상태는 다음과 같다.
 
 v0.2 화면은 모두 구현했다. 화면을 만들 동안 쓰던 스텁(`StubPage`, `stub.*` 문구)은 지웠다.
 
-v0.3 화면은 다음과 같다. 모두 조회 전용이고, 변경은 `cli.ts`의 명령으로 안내한다.
+v0.3 화면은 다음과 같다. 변경 화면은 공통 계획 대화상자와 승인·적용 경로를 사용한다.
 
 | 화면 | 경로 | 부르는 작업 |
 |---|---|---|
@@ -302,7 +302,7 @@ v0.3 화면은 다음과 같다. 모두 조회 전용이고, 변경은 `cli.ts`�
   - 목록은 `Section flush` 안의 `DataTable`이다. 수는 `Section`의 `count`(읽을 글자는 `countLabel`)다.
   - 숫자 요약은 SC-01의 `StatCard`, API phase는 `PhaseBadge`, phase가 아닌 상태는 `ToneBadge`다.
   - 빈 상태는 `EmptyState`, 다음 할 일은 `NextStep`(명령은 `cli.*`), 오류는 `ProblemCard`(`Alert variant="destructive"`)다. 로딩은 `Loading`(스피너 + 뼈대)이다.
-- **묶음 순서.** 요약 → 표 → 조건(`ConditionsSection`) → 다음 할 일(`NextSteps`, CLI 명령) 순이다. 화면 첫머리의 다음 할 일은 「CLI에서 … 합니다. 웹은 조회 전용입니다」 같은 화면 전체 안내 하나만 둔다(SC-04·SC-14).
+- **묶음 순서.** 요약 → 표 → 조건(`ConditionsSection`) → 다음 할 일(`NextSteps`, CLI 명령) 순이다. 화면 첫머리의 다음 할 일은 호스트에서 필요한 조치처럼 화면 전체 안내 하나만 둔다(SC-04·SC-14).
 - **아이콘.** `lucide-react`에서 이름으로 가져온다(`import { Server } from "lucide-react"`). 글자 없이 아이콘만 있는 버튼에는 `sr-only` 글자를 넣는다. 장식 아이콘은 lucide가 `aria-hidden`을 붙인다.
 - **버튼.** `Button`의 `variant`로 고른다. 주요 동작은 `default`, 보조는 `outline`, 도구 막대는 `ghost`, 아이콘만은 `size="icon-sm"`이다. 화면 이동은 `<Button asChild><Link …/></Button>`이다.
 - **간격.** 화면 본문은 `Shell`이 `max-w-6xl`과 여백을 준다. 화면 안의 묶음은 `gap-6`, `Section` 안은 `SectionBody`(`p-5`, `gap-4`)가 맞춘다.
@@ -339,7 +339,7 @@ v0.3 화면은 다음과 같다. 모두 조회 전용이고, 변경은 `cli.ts`�
 
 ### CLI 명령
 
-웹은 조회 전용이라 변경은 복사할 명령으로 안내한다. 화면에 보이는 명령은 모두 `src/lib/cli.ts`에서 만든다. v0.2 화면은 `cli.*`, v0.3은 영역별 객체(`securityCli`, `domainCli`, `backupCli`·`restoreCli`, `approvalCli`, `secretCli`, `notificationCli`)와 본문 도우미(`rotateBody`, `bindBody`·`revokeBody`, `setBody`·`testBody`, `rollbackBody`)다. 화면 폴더에 `commands.ts`를 두거나 명령 문자열을 직접 쓰지 않는다. 시험은 `cli.test.ts` 하나다.
+호스트에서 직접 실행하는 단계와 CLI로 진행할 수 있는 작업에는 복사할 명령을 제공한다. 공용 명령은 `src/lib/cli.ts`에서 만든다. v0.2 화면은 `cli.*`, v0.3은 영역별 객체(`securityCli`, `domainCli`, `backupCli`·`restoreCli`, `approvalCli`, `secretCli`, `notificationCli`)와 본문 도우미(`rotateBody`, `bindBody`·`revokeBody`, `setBody`·`testBody`, `rollbackBody`)다. 화면 폴더에 `commands.ts`를 두거나 명령 문자열을 직접 쓰지 않는다. 공용 명령은 `cli.test.ts`에서, 기능별 조합과 노출 범위는 각 화면 시험에서 확인한다.
 
 - **근거는 구현이다.** 명령 형식은 `internal/client/cli`를 따른다. ID는 UUID이고 마지막 경로 ID는 위치 인자, 범위는 `--org`·`--project`·`--environment`다. `--dry-run`으로 계획만 만든다. 승인 대기 중에는 계획 검토와 승인 목록을 안내한다. `approval approve`·`approval deny`·`plan apply`는 모두 `--plan-digest <digest>`를 쓰고, 승인 상세의 적용 명령에는 `--approval-ref <approval-id>`도 넣는다. 앱이 없는 환경의 첫 단계는 `spec apply`다(`app deploy`는 있는 앱만 받는다).
 - **화면 값은 검사해서 넣는다.** 형식이 맞지 않는 ID·digest·서비스 이름은 `<org-id>` 같은 자리표시자가 된다. URL이나 API가 준 글자가 복사한 명령을 타고 셸에 들어가지 않는다.
