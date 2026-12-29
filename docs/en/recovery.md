@@ -1,6 +1,6 @@
 # Control plane recovery rehearsal and production cutover
 
-This procedure targets the control plane management database and the installation keys contained in the archive. Check separately the apps' own databases, volumes and the retention in external registries. Check the input file formats and permissions in the [per-role operations guide](../../deploy/roles/README.md#cp-복원-대상-확인) (Korean).
+This procedure covers the control plane management database and the installation keys in the archive. Check [application database and volume recovery](data-workloads.md) and external registry retention separately. Check the input file formats and permissions in the [per-role operations guide](../../deploy/roles/README.md#cp-복원-대상-확인) (Korean).
 
 ## Before you start
 
