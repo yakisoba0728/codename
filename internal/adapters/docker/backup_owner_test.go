@@ -120,58 +120,65 @@ func TestPostgresBackupFramesExcludeStderrAndRejectTruncation(t *testing.T) {
 	}
 }
 
+type databaseRestoreScript struct {
+	t           *testing.T
+	fail, stage string
+	commands    []string
+}
+
+func (s *databaseRestoreScript) run(_ context.Context, cmd []string, in io.Reader, _ io.Writer) error {
+	tool := strings.TrimPrefix(cmd[0], "/usr/lib/postgresql/18/bin/")
+	last := cmd[len(cmd)-1]
+	if tool == "psql" && strings.Contains(last, "ALTER DATABASE") {
+		tool = "rename"
+	}
+	s.commands = append(s.commands, tool)
+	if !slices.Contains(cmd, "--no-password") || !slices.Contains(cmd, "--host=/var/run/postgresql") {
+		s.t.Fatal("nonlocal or interactive connection")
+	}
+	switch tool {
+	case "createdb":
+		s.stage = last
+		if !strings.HasPrefix(last, "cn_restore_") {
+			s.t.Fatal("created a requested database directly")
+		}
+	case "pg_restore":
+		if !slices.Contains(cmd, "--single-transaction") || !slices.Contains(cmd, "--dbname="+s.stage) {
+			s.t.Fatal("non-transactional or wrong target")
+		}
+		_, _ = io.Copy(io.Discard, in)
+	case "dropdb":
+		if last != s.stage {
+			s.t.Fatal("wrong cleanup target")
+		}
+	case "rename":
+		if !strings.Contains(last, "RENAME TO \"recovered\"") {
+			s.t.Fatal("wrong publication")
+		}
+	}
+	if tool == s.fail {
+		return os.ErrInvalid
+	}
+	return nil
+}
+
 func TestRestoreDatabasePublishesAfterImportAndDropsOnlyItsOwnStage(t *testing.T) {
-	for _, fail := range []string{"createdb", "pg_restore", "psql", "rename", ""} {
-		t.Run("failure-"+fail, func(t *testing.T) {
-			var commands []string
-			var stage string
-			run := func(_ context.Context, cmd []string, in io.Reader, _ io.Writer) error {
-				tool := strings.TrimPrefix(cmd[0], "/usr/lib/postgresql/18/bin/")
-				if tool == "psql" && strings.Contains(cmd[len(cmd)-1], "ALTER DATABASE") {
-					tool = "rename"
-				}
-				commands = append(commands, tool)
-				if !slices.Contains(cmd, "--no-password") || !slices.Contains(cmd, "--host=/var/run/postgresql") {
-					t.Fatal("nonlocal or interactive connection")
-				}
-				if tool == "createdb" {
-					stage = cmd[len(cmd)-1]
-					if !strings.HasPrefix(stage, "cn_restore_") {
-						t.Fatal("created a requested database directly")
-					}
-				}
-				if tool == "pg_restore" {
-					if !slices.Contains(cmd, "--single-transaction") || !slices.Contains(cmd, "--dbname="+stage) {
-						t.Fatal("non-transactional or wrong target")
-					}
-					_, _ = io.Copy(io.Discard, in)
-				}
-				if tool == "dropdb" && cmd[len(cmd)-1] != stage {
-					t.Fatal("wrong cleanup target")
-				}
-				if tool == "rename" && !strings.Contains(cmd[len(cmd)-1], "RENAME TO \"recovered\"") {
-					t.Fatal("wrong publication")
-				}
-				if tool == fail {
-					return os.ErrInvalid
-				}
-				return nil
-			}
-			target := DatabaseRestore{run: run, name: "recovered"}
+	for _, tc := range []struct {
+		fail     string
+		commands []string
+	}{
+		{"createdb", []string{"createdb"}},
+		{"pg_restore", []string{"createdb", "pg_restore", "dropdb"}},
+		{"psql", []string{"createdb", "pg_restore", "psql", "dropdb"}},
+		{"rename", []string{"createdb", "pg_restore", "psql", "rename", "dropdb"}},
+		{"", []string{"createdb", "pg_restore", "psql", "rename"}},
+	} {
+		t.Run("failure-"+tc.fail, func(t *testing.T) {
+			script := &databaseRestoreScript{t: t, fail: tc.fail}
+			target := DatabaseRestore{run: script.run, name: "recovered"}
 			err := target.Restore(t.Context(), strings.NewReader("PGDMP sample"))
-			switch fail {
-			case "":
-				if err != nil || !slices.Equal(commands, []string{"createdb", "pg_restore", "psql", "rename"}) {
-					t.Fatal(commands, err)
-				}
-			case "createdb":
-				if err == nil || len(commands) != 1 {
-					t.Fatal("attempted cleanup of another database")
-				}
-			default:
-				if err == nil || commands[len(commands)-1] != "dropdb" {
-					t.Fatal("staging cleanup missing", commands)
-				}
+			if (err == nil) != (tc.fail == "") || !slices.Equal(script.commands, tc.commands) {
+				t.Fatal(script.commands, err)
 			}
 		})
 	}

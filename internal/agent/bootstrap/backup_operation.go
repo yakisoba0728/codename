@@ -222,20 +222,24 @@ func (b *localBackup) list(ctx context.Context) error {
 			if !entry.IsDir() || !valid {
 				continue
 			}
-			published, err := b.objects.Committed(id)
-			if err != nil {
-				return errLocalArchive
-			}
-			if !published {
-				continue
-			}
-			m, err := b.load(ctx, id)
-			if err != nil {
-				return err
-			}
-			if err = b.report("manifest-authenticated", m); err != nil {
+			if err := b.listArchive(ctx, id); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+func (b *localBackup) listArchive(ctx context.Context, id work.Digest) error {
+	published, err := b.objects.Committed(id)
+	if err != nil {
+		return errLocalArchive
+	}
+	if !published {
+		return nil
+	}
+	m, err := b.load(ctx, id)
+	if err != nil {
+		return err
+	}
+	return b.report("manifest-authenticated", m)
 }
