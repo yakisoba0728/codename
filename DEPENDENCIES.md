@@ -14,6 +14,7 @@ Go 직접 모듈의 버전은 `go.mod`가 기준이다. Dependabot이 매주 올
 | `github.com/go-chi/chi/v5` | go-chi | strict API 생성기의 라우터. 수동 `net/http` 경로 등록을 피한다. | MIT |
 | `github.com/go-webauthn/webauthn` | go-webauthn | 관리자 패스키 등록과 동작별 사용자 확인, RP ID·출처·서명 검증에 사용한다. | BSD-3-Clause |
 | `github.com/godbus/dbus/v5` | godbus | 빌더 호스트의 firewalld 재적재 신호 구독. D-Bus 인증과 프레이밍을 재사용한다. | BSD-2-Clause |
+| `github.com/golang-jwt/jwt/v5` | golang-jwt 프로젝트 | 원격 MCP의 액세스 토큰을 파싱하고 등록한 키로 서명과 클레임을 검증한다. JWT 구문과 검증 절차를 직접 구현하지 않는다. | MIT |
 | `github.com/google/go-containerregistry` | Google | 로컬 출시 후보의 커넥터 OCI 이미지 구성과 루프백 레지스트리 게시. | Apache-2.0 |
 | `github.com/google/jsonschema-go` | Google | MCP 도구 입출력과 OpenAPI 레코드의 JSON Schema 2020-12 검증. 자체 스키마 검증기를 두지 않는다. | MIT |
 | `github.com/jackc/pgx/v5` | jackc | PostgreSQL의 트랜잭션·타입 및 실환경 왕복. `database/sql`보다 직접 드라이버 API를 쓴다. | MIT |
