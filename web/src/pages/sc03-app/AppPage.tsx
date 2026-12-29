@@ -41,6 +41,7 @@ import {
   type ServiceHealth,
 } from "./app";
 import { GitDeployment } from "./GitDeployment";
+import { PullRequestPreviews } from "./PullRequestPreviews";
 import { repositoryClaim, treePath, validBranch } from "./gitSource";
 import { useAppLabels } from "./labels";
 import { RevisionRef, VersionStamp } from "./parts";
@@ -109,6 +110,7 @@ function AppBody({ detail, params, reload }: { detail: AppDetail; params: AppPar
   return (
     <>
       <Summary detail={detail} rows={rows} services={services} params={params} />
+      <PullRequestPreviews app={app} scope={params} />
       {never ? (
         <NextStep command={cli.appDeployHelp()}>{t("appDetail.nextFirstDeploy")}</NextStep>
       ) : release && candidates.length > 0 ? (
