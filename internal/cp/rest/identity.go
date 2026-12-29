@@ -132,7 +132,11 @@ func (h *IdentityHandlers) startLogin(ctx context.Context, body server.LoginInpu
 		return server.MFAChallenge{}, err
 	}
 	challenge, err := revealOnce(login.Token)
-	return server.MFAChallenge{ChallengeToken: challenge, ExpiresAt: login.ExpiresAt}, err
+	response := server.MFAChallenge{ChallengeToken: challenge, ExpiresAt: login.ExpiresAt}
+	if login.Emergency {
+		response.EmergencyLogin = new(true)
+	}
+	return response, err
 }
 
 func (h *IdentityHandlers) finishLogin(ctx context.Context, body server.MFAInput) (server.SessionIssued, error) {

@@ -34,6 +34,8 @@ import (
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/codename-dev/codename/internal/transport/cpipc"
+	"github.com/codename-dev/codename/internal/transport/egress"
+	"github.com/codename-dev/codename/internal/transport/egress/oidclogin"
 )
 
 type ProviderMaterialSocket struct {
@@ -510,12 +512,13 @@ func IdentityAPIDependencies(identityService *identity.Service, backend *postgre
 		state, err := backend.Access(ctx)
 		now := time.Now()
 		notice := upgrade.ReadNotice(upgrade.NoticePath, now)
-		return AccessState{Ready: state.Ready, AdminMFAConfigured: state.AdminMFA,
+		return AccessState{Ready: state.Ready, AdminMFAConfigured: state.AdminMFA, LatestEmergency: state.LatestEmergency,
 			LoginRateLimitEnabled: identityService.LoginRateLimitEnabled(), DREvidenceConfigured: state.DREvidenceConfigured, RestoreLocked: state.RestoreLocked,
 			UpgradeLocked: state.UpgradeFailureLocked, UpgradeInProgress: state.UpgradeFailureLocked && upgrade.ReadProgress(upgrade.ProgressPath, now),
 			HistoryRegressed: state.HistoryRegressed,
 			AvailableVersion: notice.Version, MinSafeVersion: notice.MinSafeVersion}, err
 	})
+	deps.OIDC = oidclogin.New(egress.New())
 	deps.ReadOperation = func(ctx context.Context, principal ports.Principal, scope model.ScopeRef, application, operation work.ID) (rest.OperationView, error) {
 		value, detail, err := backend.ReadOperation(ctx, principal, scope, application, operation)
 		return rest.OperationView{Operation: value, Subject: detail.Subject, SubjectKind: detail.SubjectKind, Application: detail.Application,

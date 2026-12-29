@@ -41,6 +41,7 @@ var messages = map[string]translation{
 	"node.placement":                  {"Check the organization and server. Exactly one matching Docker placement target is required", "조직과 서버를 확인하세요. 일치하는 Docker 배치 대상이 정확히 하나여야 합니다"},
 	"node.issued":                     {"The issued metadata cannot produce a node configuration. Check enrollment state before requesting a new token", "노드 설정을 만들 수 없는 발급 메타데이터입니다. 새 토큰 요청 전 등록 상태를 확인하세요"},
 	"auth.password-file":              {"With --account and --totp-file, read the password from a private file", "--account 및 --totp-file과 함께 비공개 파일에서 비밀번호 읽기"},
+	"auth.emergency":                  {"Emergency administrator sign-in requires a TOTP code. Signing in records an audit event and notifies administrators.", "비상 관리자 로그인에는 인증 앱 코드가 필요합니다. 로그인하면 감사 기록과 관리자 알림이 남습니다."},
 	"auth.totp-file":                  {"Read a fresh six-digit login code from a separate private file", "새 로그인 인증 번호 6자리를 별도 비공개 파일에서 읽기"},
 	"auth.file-pair":                  {"Use --account, --password-file and --totp-file together with two distinct private files", "--account, --password-file, --totp-file과 서로 다른 비공개 파일 두 개를 사용하세요"},
 	"fleet.name":                      {"Create a new server with this name and generation zero, without a JSON request", "JSON 없이 이름으로 새 서버 생성, 기준 세대 0"},

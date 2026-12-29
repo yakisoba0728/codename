@@ -1163,6 +1163,12 @@ HTTP 429/503은 서버의 `Retry-After`를 따른다.
 | `finishLogin` | `POST /auth/login/verify` | `auth login` | 제외 · 사람 세션 인증 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
 | `reauthenticate` | `POST /auth/reauth` | `auth reauth` | 제외 · 사람 세션 인증 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
 | `logout` | `POST /auth/logout` | `auth logout` | 제외 · 사람 세션 인증 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `getOIDCStatus` | `GET /auth/oidc` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `read` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `startOIDCLogin` | `POST /auth/oidc/start` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `exchangeOIDCCode` | `POST /auth/oidc/callback` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `finishOIDCLogin` | `POST /auth/oidc/verify` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `sensitive` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `getOIDCSettings` | `GET /auth/oidc/settings` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `read` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `configureOIDC` | `POST /auth/oidc/settings` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `sensitive` | F-IAM-004·F-IAM-008·F-IAM-012 |
 | `listPasskeys` | `GET /auth/passkeys` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `read` | F-IAM-004 |
 | `startPasskeyRegistration` | `POST /auth/passkeys/registration` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `safe` | F-IAM-004 |
 | `finishPasskeyRegistration` | `POST /auth/passkeys/registration/verify` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `sensitive` | F-IAM-004 |

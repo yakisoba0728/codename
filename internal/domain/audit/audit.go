@@ -62,6 +62,7 @@ var identityActions = map[model.Action]struct{}{
 	"recoverAccount": {}, "refreshSession": {}, "reauthenticate": {}, "logout": {}, "revokeSubjectCredentials": {},
 	"startStepUp": {}, "finishStepUp": {}, "createToken": {}, "revokeToken": {},
 	"startPasskeyRegistration": {}, "finishPasskeyRegistration": {}, "revokePasskey": {},
+	"configureOIDC": {}, "startOIDCLogin": {}, "exchangeOIDCCode": {}, "finishOIDCLogin": {}, "emergencyLogin": {},
 }
 
 type IdentityEvent struct {

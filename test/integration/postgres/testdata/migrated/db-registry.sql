@@ -8,6 +8,7 @@ WITH relations AS (
                 'revocations','recovery_checkpoint_entries','recovery_checkpoint_destinations','recovery_states','recovery_targets','storage_key_history') THEN '3'
             WHEN c.relname IN ('audit_events','installation_audit','authentication_summary_runs') THEN '4'
             WHEN c.relname IN ('users','human_sessions','mfa_challenges','recovery_codes','step_up_challenges','administrator_passkeys',
+                'oidc_settings','oidc_links','oidc_pending','oidc_emergency_notices',
                 'mfa_consumptions','bootstrap_tokens','api_token_index','enrollment_token_index',
                 'source_hook_index','operation_index','plan_index','api_tokens','confirmation_tokens') THEN '5'
             ELSE '조직'

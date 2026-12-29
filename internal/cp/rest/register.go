@@ -196,9 +196,9 @@ func catalog(doc *openapi3.T) (map[routeKey]operation, error) {
 func checkSessionSchemes(entry exposure, contract *openapi3.Operation) error {
 	cookie := acceptsScheme(contract, humanCookieScheme)
 	bearer := acceptsScheme(contract, humanBearerScheme)
-	if passkeySettings(entry.id) {
+	if cookieOnlySettings(entry.id) {
 		if entry.surface != management || !cookie || bearer {
-			return errors.New("passkey settings require the management cookie")
+			return errors.New("identity settings require the management cookie")
 		}
 	} else if cookie && (entry.surface != management || !bearer) {
 		return errors.New("the web session cookie serves only management human-session operations")

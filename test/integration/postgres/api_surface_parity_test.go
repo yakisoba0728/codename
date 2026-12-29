@@ -544,7 +544,8 @@ func (s *surfaces) exposedOperations(t *testing.T) {
 	// TestProjectReaderMembership drives both accounts, their private files
 	// and the acceptance and revocation session boundaries.
 	special = append(special, "createMemberInvitation", "acceptMemberInvitation", "revokeMemberInvitation", "revokeMember")
-	webOnly := []string{"listPasskeys", "startPasskeyRegistration", "finishPasskeyRegistration", "revokePasskey"}
+	webOnly := []string{"listPasskeys", "startPasskeyRegistration", "finishPasskeyRegistration", "revokePasskey",
+		"getOIDCStatus", "startOIDCLogin", "exchangeOIDCCode", "finishOIDCLogin", "getOIDCSettings", "configureOIDC"}
 	expected := expectedCodes(exposedExpectations)
 	until := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
 	observed := map[string]string{}

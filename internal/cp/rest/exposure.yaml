@@ -2,6 +2,12 @@ management:
   - getAccess
   - startLogin
   - finishLogin
+  - getOIDCStatus
+  - startOIDCLogin
+  - exchangeOIDCCode
+  - finishOIDCLogin
+  - getOIDCSettings
+  - configureOIDC
   - reauthenticate
   - logout
   - getSession

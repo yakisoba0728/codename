@@ -41,6 +41,7 @@ type Service struct {
 	sealer            cipher.AEAD
 	dummyPHC          string
 	loginAttempts     attempts
+	oidcAttempts      attempts
 	accountAttempts   attempts
 	challengeAttempts attempts
 	sessionAttempts   attempts

@@ -51,7 +51,7 @@ human_sessions|5|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE
 idempotency_keys|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*
 installation_audit|4|codename_api:INSERT:*;codename_backup:SELECT:*;codename_recovery:INSERT:*;codename_signer:INSERT:*;codename_worker:INSERT:*
 installation_owners|3|codename_api:INSERT:*;codename_api:SELECT:*;codename_backup:SELECT:*;codename_recovery:SELECT:*;codename_signer:SELECT:*;codename_worker:SELECT:*
-installations|3|codename_api:SELECT:*;codename_api:UPDATE:bootstrapped_at;codename_backup:SELECT:*;codename_recovery:INSERT:*;codename_recovery:SELECT:*;codename_recovery:UPDATE:issuance_lock_reason,issuance_locked,policy_generation,restore_locked,revocation_sequence,trust_generation,upgrade_failed_locked;codename_signer:SELECT:*;codename_signer:UPDATE:issuance_lock_reason,issuance_locked;codename_worker:SELECT:*
+installations|3|codename_api:SELECT:*;codename_api:UPDATE:bootstrapped_at,login_generation;codename_backup:SELECT:*;codename_recovery:INSERT:*;codename_recovery:SELECT:*;codename_recovery:UPDATE:issuance_lock_reason,issuance_locked,policy_generation,restore_locked,revocation_sequence,trust_generation,upgrade_failed_locked;codename_signer:SELECT:*;codename_signer:UPDATE:issuance_lock_reason,issuance_locked;codename_worker:SELECT:*
 kubernetes_node_inventory|조직|codename_api:SELECT:*;codename_backup:SELECT:*;codename_signer:SELECT:*;codename_worker:INSERT:*;codename_worker:SELECT:*;codename_worker:UPDATE:*
 log_gaps|조직|codename_api:SELECT:*;codename_backup:SELECT:*;codename_worker:DELETE:*;codename_worker:INSERT:*;codename_worker:SELECT:*;codename_worker:UPDATE:*
 log_spool_offsets|조직|codename_backup:SELECT:*;codename_worker:INSERT:*;codename_worker:SELECT:*;codename_worker:UPDATE:*
@@ -63,6 +63,10 @@ mfa_consumptions|5|codename_api:INSERT:*;codename_backup:SELECT:*;codename_signe
 notification_channels|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*;codename_worker:SELECT:*
 notification_deliveries|조직|codename_api:SELECT:*;codename_backup:SELECT:*;codename_worker:INSERT:*;codename_worker:SELECT:*;codename_worker:UPDATE:*
 observation_stream_entries|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_backup:SELECT:*;codename_recovery:INSERT:application_id,environment_id,observed_at,operation_id,org_id,phase,project_id;codename_worker:DELETE:*;codename_worker:INSERT:*;codename_worker:SELECT:*
+oidc_emergency_notices|5|codename_api:INSERT:*;codename_api:SELECT:*;codename_backup:SELECT:*
+oidc_links|5|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:linked;codename_backup:SELECT:*
+oidc_pending|5|codename_api:DELETE:*;codename_api:INSERT:*;codename_api:SELECT:*;codename_backup:SELECT:*
+oidc_settings|5|codename_api:DELETE:*;codename_api:INSERT:*;codename_api:SELECT:*;codename_backup:SELECT:*
 operation_authorizations|조직|codename_api:INSERT:*;codename_backup:SELECT:*;codename_signer:SELECT:*;codename_worker:SELECT:*
 operation_index|5|codename_api:DELETE:*;codename_api:INSERT:*;codename_api:SELECT:*;codename_backup:SELECT:*
 operation_steps|조직|codename_api:SELECT:*;codename_backup:SELECT:*;codename_signer:SELECT:*;codename_worker:INSERT:*;codename_worker:SELECT:*;codename_worker:UPDATE:attempt,completed_at,lease_expires_at,lease_fence,lease_holder,provider_attempt,provider_attempt_started_at,tailnet_issue_started_at

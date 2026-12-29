@@ -83,6 +83,9 @@ func (s *session) loginJSON(ctx context.Context, api client.ClientInterface, dat
 	if challenge.ChallengeToken == "" {
 		return client.SessionIssued{}, issue(errcode.PLATFORM001, "response", "")
 	}
+	if err := s.checkEmergencyLogin(challenge, input.RecoveryCode != nil); err != nil {
+		return client.SessionIssued{}, err
+	}
 	guard = append(guard, challenge.ChallengeToken)
 	if input.TOTP != nil {
 		guard = append(guard, *input.TOTP)

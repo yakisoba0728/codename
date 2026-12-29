@@ -12,9 +12,9 @@ import (
 	"github.com/codename-dev/codename/internal/ports"
 )
 
-func passkeySettings(operation string) bool {
+func cookieOnlySettings(operation string) bool {
 	switch operation {
-	case "listPasskeys", "startPasskeyRegistration", "finishPasskeyRegistration", "revokePasskey":
+	case "listPasskeys", "startPasskeyRegistration", "finishPasskeyRegistration", "revokePasskey", "getOIDCSettings", "configureOIDC":
 		return true
 	default:
 		return false
@@ -101,7 +101,7 @@ func (s *strictServer) revokePasskey(ctx context.Context, request server.RevokeP
 
 func (h *IdentityHandlers) beginStepUp(ctx context.Context, intent ports.ActionIntent, method *server.StepUpIntentMethod) (server.StepUpChallenge, error) {
 	session, origin := authSession(ctx).session, webSessionOrigin(ctx)
-	if passkeySettings(string(intent.Action)) && origin == "" {
+	if cookieOnlySettings(string(intent.Action)) && origin == "" {
 		return server.StepUpChallenge{}, errcode.AUTH002
 	}
 	if method == nil || *method == server.Totp {

@@ -19,6 +19,7 @@ type Store interface {
 
 // Rows return zero-valued rows for missing lookups. Lookups that precede mutation lock the corresponding rows.
 type Rows interface {
+	OIDCRows
 	PasskeyRows
 	stepUpConsumer
 	TrustGeneration(context.Context) (work.Generation, error)

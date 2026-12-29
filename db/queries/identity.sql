@@ -81,8 +81,8 @@ AND expires_at > sqlc.arg(at);
 
 -- name: InsertIdentityChallenge :exec
 INSERT INTO mfa_challenges
-(id, installation_id, user_id, purpose, challenge_mac, pending_ciphertext, expires_at, credential_generation, trust_generation, bootstrap_token_mac, management_generation)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT i.management_generation FROM installations i WHERE i.id = $2 FOR SHARE));
+(id, installation_id, user_id, purpose, challenge_mac, pending_ciphertext, expires_at, credential_generation, trust_generation, bootstrap_token_mac, management_generation, login_generation)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, i.management_generation, i.login_generation FROM installations i WHERE i.id = $2 FOR SHARE;
 
 -- name: LockSetupChallenge :one
 SELECT id, user_id, challenge_mac::bytea, pending_ciphertext, expires_at, coalesce(credential_generation, 0)::bigint AS credential_generation, coalesce(trust_generation, 0)::bigint AS trust_generation FROM mfa_challenges c
@@ -99,7 +99,8 @@ WHERE installation_id = $1 AND challenge_mac = $2 AND purpose = 'login' AND cons
 -- name: LockLoginChallenge :one
 SELECT id, user_id, challenge_mac::bytea, pending_ciphertext, expires_at, coalesce(credential_generation, 0)::bigint AS credential_generation, coalesce(trust_generation, 0)::bigint AS trust_generation FROM mfa_challenges
 WHERE mfa_challenges.installation_id = $1 AND mfa_challenges.id = $2 AND purpose = 'login' AND consumed_at IS NULL
-  AND mfa_challenges.management_generation = (SELECT i.management_generation FROM installations i WHERE i.id = $1 FOR SHARE) FOR UPDATE;
+  AND (mfa_challenges.management_generation,mfa_challenges.login_generation) =
+      (SELECT i.management_generation,i.login_generation FROM installations i WHERE i.id = $1 FOR SHARE) FOR UPDATE;
 
 -- name: ConsumeIdentityChallenge :execrows
 UPDATE mfa_challenges SET consumed_at = now(),
@@ -118,12 +119,14 @@ SELECT id, user_id, session_mac::bytea, credential_generation::bigint, trust_gen
 
 -- name: LockHumanSession :one
 SELECT id, user_id, session_mac::bytea, credential_generation::bigint, trust_generation::bigint, authenticated_at, recent_mfa_at, last_seen_at, expires_at, revoked_at FROM human_sessions
-WHERE human_sessions.id = $1 AND human_sessions.management_generation = (SELECT i.management_generation FROM installations i WHERE i.id = sqlc.arg(installation_id) FOR SHARE) FOR UPDATE;
+WHERE human_sessions.id = $1 AND (human_sessions.management_generation,human_sessions.login_generation) =
+      (SELECT i.management_generation,i.login_generation FROM installations i WHERE i.id = sqlc.arg(installation_id) FOR SHARE) FOR UPDATE;
 
 -- name: InsertHumanSession :exec
 INSERT INTO human_sessions
-(id, user_id, session_mac, credential_generation, trust_generation, authenticated_at, recent_mfa_at, last_seen_at, expires_at, management_generation)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,(SELECT i.management_generation FROM installations i WHERE i.id = sqlc.arg(installation_id) FOR SHARE));
+(id, user_id, session_mac, credential_generation, trust_generation, authenticated_at, recent_mfa_at, last_seen_at, expires_at, management_generation, login_generation)
+SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,i.management_generation,i.login_generation
+FROM installations i WHERE i.id = sqlc.arg(installation_id) FOR SHARE;
 
 -- name: UpdateHumanSession :execrows
 UPDATE human_sessions SET last_seen_at = $2,

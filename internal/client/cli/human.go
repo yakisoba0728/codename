@@ -169,6 +169,17 @@ func (s *session) reauthenticateSession(ctx context.Context, api client.ClientIn
 	}, guard)
 }
 
+func (s *session) checkEmergencyLogin(challenge client.MFAChallenge, recovery bool) error {
+	if challenge.EmergencyLogin == nil || !*challenge.EmergencyLogin {
+		return nil
+	}
+	if recovery {
+		return issue(errcode.CLI001, "auth.emergency", "")
+	}
+	_, _ = fmt.Fprintln(s.Stderr, s.t("auth.emergency"))
+	return nil
+}
+
 func (s *session) login(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, saved SavedContext, link Connection, account, password string, read func(string) (string, error), guard protector) error {
 	response, callErr := api.StartLogin(ctx, &client.StartLoginParams{AcceptLanguage: &s.language}, client.LoginInput{Account: account, Password: &password})
 	if callErr != nil {
@@ -185,6 +196,9 @@ func (s *session) login(ctx context.Context, cmd *cobra.Command, api client.Clie
 		s.warnPublic()
 	}
 	recovery, _ := cmd.Flags().GetBool("recovery-code")
+	if err := s.checkEmergencyLogin(challenge, recovery); err != nil {
+		return err
+	}
 	prompt := s.message("TOTP code", "TOTP 코드")
 	if recovery {
 		prompt = s.message("Recovery code", "복구 코드")

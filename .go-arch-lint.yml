@@ -177,6 +177,8 @@ components:
     - internal/adapters/backup/**
   egress:
     in: internal/transport/egress
+  oidc-egress:
+    in: internal/transport/egress/oidclogin
   management-dial:
     in: internal/transport/egress/management
   data-probe:
@@ -363,6 +365,10 @@ vendors:
   webauthn:
     in:
     - github.com/go-webauthn/webauthn/**
+  oidc:
+    in:
+    - github.com/coreos/go-oidc/v3/oidc
+    - golang.org/x/oauth2
   yaml:
     in:
     - go.yaml.in/yaml/v3
@@ -452,6 +458,7 @@ deps:
     - registry-attestation
     - backup
     - egress
+    - oidc-egress
     - data-probe
     - domain-audit
     - domain-policy
@@ -820,6 +827,13 @@ deps:
     canUse:
     - aws-s3
     - crypto
+  oidc-egress:
+    mayDependOn:
+    - egress
+    - domain-identity
+    - outbound-ports
+    canUse:
+    - oidc
   egress:
     mayDependOn:
     - data-probe
@@ -921,6 +935,7 @@ deps:
     - github-read
     - registry
     - egress
+    - oidc-egress
     - gen-server
     - gen-client
     - gen-agent-types
@@ -1132,6 +1147,7 @@ deps:
     - crypto
   testkit:
     mayDependOn:
+    - outbound-ports
     - exec
     - egress
     - ports

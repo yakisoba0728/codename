@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/codename-dev/codename/internal/domain/audit"
@@ -112,6 +113,7 @@ func (s *IdentityStore) InTenant(transaction ports.TenantTx) (identity.TenantRow
 }
 
 type InstallationAccess struct {
+	LatestEmergency      time.Time
 	Profile              string
 	Isolation            string
 	Origin               string
@@ -137,14 +139,14 @@ func (s *IdentityStore) Access(ctx context.Context) (access InstallationAccess, 
 			return databaseError("could not read checkpoint verification status", err)
 		}
 		if access.Ready {
-			access.AdminMFA, err = rows.ownerAdminMFA(ctx)
+			access.AdminMFA, err = rows.ownerAdminMFA(ctx, &access)
 		}
 		return err
 	})
 	return access, err
 }
 
-func (r *identityRows) ownerAdminMFA(ctx context.Context) (bool, error) {
+func (r *identityRows) ownerAdminMFA(ctx context.Context, access *InstallationAccess) (bool, error) {
 	installation := postgresID(r.owner.installation)
 	org, err := r.q.OwnerOrganization(ctx, installation)
 	if err != nil {
@@ -156,6 +158,15 @@ func (r *identityRows) ownerAdminMFA(ctx context.Context) (bool, error) {
 	admins, err := r.q.OwnerAdministrators(ctx, org)
 	if err != nil {
 		return false, lookupError(err)
+	}
+	// An unauthenticated setup probe or a read-only member never sees this
+	// administrator notification. No provider, account or network data leaves it.
+	current := boundHumanSession(ctx)
+	if current.ID != (work.ID{}) && slices.Contains(admins, postgresID(work.ID(current.Subject))) {
+		access.LatestEmergency, err = r.LatestEmergencyNotice(ctx)
+		if err != nil {
+			return false, err
+		}
 	}
 	for _, admin := range admins {
 		if err := r.q.BindIdentitySubject(ctx, admin); err != nil {

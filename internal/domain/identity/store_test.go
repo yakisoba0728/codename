@@ -23,6 +23,7 @@ type memory struct {
 }
 
 type rows struct {
+	oidcRows
 	passkeys          []identity.PasskeyRecord
 	passkeyGeneration work.Generation
 	passkeyOrigin     string
@@ -58,6 +59,8 @@ func (m *memory) commit(fn func(*rows) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	candidate := *m.rows
+	candidate.links = slices.Clone(candidate.links)
+	candidate.pending = maps.Clone(candidate.pending)
 	candidate.passkeys = slices.Clone(candidate.passkeys)
 	candidate.logins = maps.Clone(candidate.logins)
 	candidate.recovery = maps.Clone(candidate.recovery)

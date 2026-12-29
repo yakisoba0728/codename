@@ -145,7 +145,7 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, session ports.H
 	if !validPasskeyLabel(input.Label) || input.RegistrationID == (work.ID{}) {
 		return s.reject(ctx, action, session.Subject, errcode.REQ006)
 	}
-	change := passkeyChange{action: action, target: input.RegistrationID, body: input}
+	change := securityChange{action: action, target: input.RegistrationID, body: input}
 	return s.changePasskeys(ctx, session, origin, change, proof, func(ctx context.Context, rows Rows, user User, rp passkeyRP) error {
 		return s.registerPasskey(ctx, rows, user, session, rp, input)
 	})
@@ -189,7 +189,7 @@ func (s *Service) registerPasskey(ctx context.Context, rows Rows, user User, ses
 }
 
 func (s *Service) RevokePasskey(ctx context.Context, session ports.HumanSession, origin string, id work.ID, proof ports.StepUpToken) error {
-	change := passkeyChange{action: "revokePasskey", target: id, body: map[string]work.ID{"passkeyId": id}}
+	change := securityChange{action: "revokePasskey", target: id, body: map[string]work.ID{"passkeyId": id}}
 	return s.changePasskeys(ctx, session, origin, change, proof, func(ctx context.Context, rows Rows, user User, rp passkeyRP) error {
 		if id == (work.ID{}) || !slices.ContainsFunc(rp.keys, func(k PasskeyRecord) bool { return k.ID == id }) {
 			return errcode.AUTH003
@@ -198,7 +198,7 @@ func (s *Service) RevokePasskey(ctx context.Context, session ports.HumanSession,
 	})
 }
 
-type passkeyChange struct {
+type securityChange struct {
 	action model.Action
 	target work.ID
 	body   any
@@ -207,7 +207,7 @@ type passkeyChange struct {
 // Enrolling or removing a factor always consumes a separate, TOTP-only proof
 // for this exact body and target. The user's credential generation, key set,
 // proof consumption and audit record are committed or rolled back together.
-func (s *Service) changePasskeys(ctx context.Context, session ports.HumanSession, origin string, change passkeyChange, proof ports.StepUpToken,
+func (s *Service) changePasskeys(ctx context.Context, session ports.HumanSession, origin string, change securityChange, proof ports.StepUpToken,
 	apply func(context.Context, Rows, User, passkeyRP) error) error {
 	return s.mutate(ctx, change.action, session.Subject, func(ctx context.Context, rows Rows) (model.SubjectID, error) {
 		user, err := liveSession(ctx, rows, session, s.clock.Now())
@@ -218,7 +218,7 @@ func (s *Service) changePasskeys(ctx context.Context, session ports.HumanSession
 		if err != nil {
 			return user.ID, err
 		}
-		if err := s.consumePasskeyChange(ctx, rows, session, change, proof); err != nil {
+		if err := s.consumeSecurityChange(ctx, rows, session, change, proof); err != nil {
 			return user.ID, err
 		}
 		if err := bumpGeneration(&user); err != nil {
@@ -231,7 +231,7 @@ func (s *Service) changePasskeys(ctx context.Context, session ports.HumanSession
 	})
 }
 
-func (s *Service) consumePasskeyChange(ctx context.Context, rows Rows, session ports.HumanSession, change passkeyChange, proof ports.StepUpToken) error {
+func (s *Service) consumeSecurityChange(ctx context.Context, rows Rows, session ports.HumanSession, change securityChange, proof ports.StepUpToken) error {
 	raw, err := json.Marshal(change.body)
 	if err != nil {
 		return errcode.REQ006
@@ -262,7 +262,7 @@ type passkeyRequest struct {
 }
 
 func (s *Service) BeginPasskeyStepUp(ctx context.Context, session ports.HumanSession, intent ports.ActionIntent, origin string) (ports.StepUpChallenge, PasskeyOptions, error) {
-	if intent.Action == "finishPasskeyRegistration" || intent.Action == "revokePasskey" || origin == "" {
+	if intent.Action == "finishPasskeyRegistration" || intent.Action == "revokePasskey" || intent.Action == "configureOIDC" || origin == "" {
 		return ports.StepUpChallenge{}, PasskeyOptions{}, s.reject(ctx, "startStepUp", session.Subject, errcode.AUTH002)
 	}
 	request := &passkeyRequest{origin: origin}
