@@ -44,7 +44,7 @@ describe("Docker service settings", () => {
     ]) expect(publicKey(key), key).toBe(false);
     expect(publicValue("")).toBe(true);
     expect(publicValue("한".repeat(2730) + "ab")).toBe(true);
-    for (const value of ["한".repeat(2731), "a\nb", "one\ttwo", "a\u0000b", "\ud800", "https://example.test", "://", "-----BEGIN", "Bearer x"]) {
+    for (const value of ["한".repeat(2731), "a\nb", "one\ttwo", "a\u0000b", "\ud800", "https://example.test", "://", "-----BEGIN", "Bearer x", " bEaReR value", "Basic value"]) {
       expect(publicValue(value)).toBe(false);
     }
   });

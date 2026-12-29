@@ -54,7 +54,7 @@ export function publicKey(key: string): boolean {
 
 export function publicValue(value: string): boolean {
   return byteLength(value) <= 8192 && !/[\p{Cc}\p{Cs}]/u.test(value) &&
-    !value.includes("://") && !/-----BEGIN|^Bearer\s+/i.test(value);
+    !value.includes("://") && !/-----begin|^\s*(?:bearer|basic)\s+/i.test(value);
 }
 
 export function editableKeys(service: Service) {

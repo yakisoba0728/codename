@@ -39,6 +39,11 @@ func TestPublicVariableBoundaries(t *testing.T) {
 			t.Errorf("accepted %s", name)
 		}
 	}
+	for _, value := range []string{"Bearer key", "  bEaReR key", "Basic value", "-----begin key"} {
+		if ValidPublicVariable("MODE", value) {
+			t.Fatal("credential-shaped value cannot be public")
+		}
+	}
 	if !ValidPublicVariable("LOG_LEVEL", "debug") || ValidPublicVariable("MODE", strings.Repeat("a", 8193)) ||
 		ValidPublicVariable("MODE", "line\nline") {
 		t.Fatal("public value policy not enforced")

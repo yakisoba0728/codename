@@ -67,6 +67,7 @@ func stackLabel(name string) bool {
 	return err == nil && canonical == name && !strings.Contains(name, ".")
 }
 
+var privateValue = regexp.MustCompile(`(?i)-----begin|^\s*(?:bearer|basic)\s+`)
 var privateVariable = regexp.MustCompile(`(?i)(password|passwd|passphrase|secret|token|credential|auth|cookie|private|access_?key|api_?key|connection_?string|database_?url|(^|_)(dsn|pwd|key|pass)($|_))`)
 
 // ValidPublicVariable is for explicitly reviewed non-secret configuration.
@@ -78,7 +79,7 @@ func ValidPublicVariable(key, value string) bool {
 		return false
 	}
 	return (value == "" || validate.Text(value, 8192) == nil) && !strings.Contains(value, "://") &&
-		!strings.ContainsAny(value, "\r\n\x00") && !strings.Contains(value, "-----BEGIN")
+		!strings.ContainsAny(value, "\r\n\x00") && !privateValue.MatchString(value)
 }
 
 func SortedVariables(values map[string]string) []PublicVariable {
