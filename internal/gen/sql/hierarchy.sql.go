@@ -219,9 +219,13 @@ const readHierarchyEnvironments = `-- name: ReadHierarchyEnvironments :many
 SELECT id, name::text AS name, generation::bigint AS generation, policy_generation::bigint AS version,
        created_at, updated_at, protected, mutable_keys, confirmation_risks::text[] AS confirmation_risks
 FROM environments
-WHERE org_id = $1 AND project_id = $2
-  AND ($3::uuid IS NULL OR id = $3)
-  AND ($4::uuid IS NULL OR id > $4)
+WHERE environments.org_id = $1 AND environments.project_id = $2
+  AND NOT EXISTS (
+      SELECT FROM preview_instances retired
+      WHERE (retired.org_id, retired.environment_id) = (environments.org_id, environments.id)
+        AND retired.retired_at IS NOT NULL)
+  AND ($3::uuid IS NULL OR environments.id = $3)
+  AND ($4::uuid IS NULL OR environments.id > $4)
 ORDER BY id LIMIT $5
 `
 

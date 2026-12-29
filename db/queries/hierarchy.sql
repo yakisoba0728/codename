@@ -21,9 +21,13 @@ ORDER BY id LIMIT sqlc.arg(page_limit);
 SELECT id, name::text AS name, generation::bigint AS generation, policy_generation::bigint AS version,
        created_at, updated_at, protected, mutable_keys, confirmation_risks::text[] AS confirmation_risks
 FROM environments
-WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id)
-  AND (sqlc.narg(id)::uuid IS NULL OR id = sqlc.narg(id))
-  AND (sqlc.narg(after_id)::uuid IS NULL OR id > sqlc.narg(after_id))
+WHERE environments.org_id = sqlc.arg(org_id) AND environments.project_id = sqlc.arg(project_id)
+  AND NOT EXISTS (
+      SELECT FROM preview_instances retired
+      WHERE (retired.org_id, retired.environment_id) = (environments.org_id, environments.id)
+        AND retired.retired_at IS NOT NULL)
+  AND (sqlc.narg(id)::uuid IS NULL OR environments.id = sqlc.narg(id))
+  AND (sqlc.narg(after_id)::uuid IS NULL OR environments.id > sqlc.narg(after_id))
 ORDER BY id LIMIT sqlc.arg(page_limit);
 
 -- name: ReadHierarchyApplications :many

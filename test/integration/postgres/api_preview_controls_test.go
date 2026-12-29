@@ -164,6 +164,41 @@ func (b *imageBinding) checkAutomaticPreview(t *testing.T, app, source work.ID) 
 	if count != 1 {
 		t.Fatal("retired preview could still advance")
 	}
+	b.checkQueuedPreviewRetirement(t, work.ID(*row.ApplicationRef), work.ID(*row.EnvironmentRef), work.ID(*row.OperationRef))
 	settings["enabled"], settings["autoDeploy"] = false, false
 	b.applySpec(t, doc)
+}
+
+func (b *imageBinding) checkQueuedPreviewRetirement(t *testing.T, app, environment, operation work.ID) {
+	t.Helper()
+	retire := func() {
+		t.Helper()
+		require(t, b.store.ReconcilePreviewRetirements(b.ctx, b.installation))
+	}
+	b.exec(t, "UPDATE codename.installations SET issuance_locked=true WHERE id=$1", b.installation)
+	retire()
+	var phase string
+	require(t, b.admin.QueryRow(b.ctx, "SELECT phase FROM codename.operations WHERE org_id=$1 AND id=$2", b.org, operation).Scan(&phase))
+	if phase != "Queued" {
+		t.Fatal("retirement ran while issuance was locked")
+	}
+	b.exec(t, "UPDATE codename.installations SET issuance_locked=false WHERE id=$1", b.installation)
+	retire()
+	retire()
+	var cleaned bool
+	require(t, b.admin.QueryRow(b.ctx, `SELECT EXISTS (
+ SELECT FROM codename.preview_instances pr
+ JOIN codename.operations o ON (o.org_id,o.subject_id,o.trigger_ref)=(pr.org_id,pr.application_id,pr.observation_id)
+ JOIN codename.applications a ON (a.org_id,a.id)=(pr.org_id,pr.application_id)
+ JOIN codename.preview_work w ON (w.org_id,w.group_id,w.number,w.candidate_generation)=
+      (pr.org_id,pr.group_id,pr.number,pr.candidate_generation)
+ WHERE pr.org_id=$1 AND pr.application_id=$2 AND o.id=$3 AND o.phase='Cancelled' AND o.cancel_requested_at IS NOT NULL
+   AND pr.retired_at=a.archived_at AND pr.stop_operation_id IS NULL AND w.effect='retire' AND w.consumed_at IS NOT NULL
+)`, b.org, app, operation).Scan(&cleaned))
+	if !cleaned {
+		t.Fatal("unstarted preview was not cancelled, archived and acknowledged")
+	}
+	path := b.orgPath + "/projects/" + b.project.String() + "/environments/"
+	b.call(t, false, "GET", path+environment.String(), b.bearer, nil, 404, nil)
+	b.call(t, false, "GET", b.env, b.bearer, nil, 200, nil)
 }
