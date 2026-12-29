@@ -200,7 +200,7 @@ func (w *firstRun) join(ctx context.Context, in firstRunOptions) error {
 	if err != nil {
 		return err
 	}
-	op, err := firstOperation("createToken")
+	op, err := exposedOperation("createToken")
 	if err != nil {
 		return err
 	}

@@ -244,27 +244,8 @@ func (w *firstRun) checkAccess(ctx context.Context) error {
 	return nil
 }
 
-func firstOperation(id string) (operation, error) {
-	for _, op := range operations {
-		if op.ID == id && op.exposed && op.call != nil {
-			return op, nil
-		}
-	}
-	return operation{}, issue(errcode.CLI001, "unavailable", "")
-}
-
-// Reuse the generated parameter decoding and reply ownership of ordinary
-// read commands. reviewedResource or scanNamedPages consumes each response.
 func (w *firstRun) read(ctx context.Context, action string, ids []client.UID, params any) (reply, error) {
-	op, err := firstOperation(action)
-	if err != nil || op.Flow != "read" || len(op.paths) != len(ids) {
-		return reply{}, issue(errcode.CLI001, "unavailable", "")
-	}
-	data, err := json.Marshal(params)
-	if err != nil {
-		return reply{}, err
-	}
-	return op.call(ctx, w.api, request{ids: ids, params: data})
+	return callRead(ctx, w.api, action, ids, params)
 }
 
 func getFirst[T any](ctx context.Context, w *firstRun, action string, ids []client.UID, params any) (T, error) {
@@ -280,7 +261,7 @@ func getFirst[T any](ctx context.Context, w *firstRun, action string, ids []clie
 // approval, MFA and wait path. The private command has no caller-settable
 // flags, so there is no blanket --yes or silent acceptance of a later step.
 func (w *firstRun) plan(ctx context.Context, action string, ids []client.UID, body any) error {
-	op, err := firstOperation(action)
+	op, err := exposedOperation(action)
 	if err != nil || op.Flow != "plan-apply" || len(op.paths) != len(ids) {
 		return issue(errcode.CLI001, "unavailable", "")
 	}

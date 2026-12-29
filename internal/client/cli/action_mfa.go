@@ -81,11 +81,11 @@ func (s *session) mutationIntent(ctx context.Context, api client.ClientInterface
 
 func (s *session) approvalIntent(ctx context.Context, api client.ClientInterface, intent client.StepUpIntent, input *request, guard protector) (client.StepUpIntent, error) {
 	id := input.ids[1]
-	response, err := api.GetApproval(ctx, *intent.OrgRef, id, &client.GetApprovalParams{AcceptLanguage: &s.language})
+	response, err := callRead(ctx, api, "getApproval", []client.UID{*intent.OrgRef, id}, client.GetApprovalParams{AcceptLanguage: &s.language})
 	if err != nil {
 		return intent, executionError(err)
 	}
-	approval, err := credentialResponse[client.Approval](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	approval, err := credentialResponse[client.Approval](response, guard)
 	if err != nil {
 		return intent, err
 	}
