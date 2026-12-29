@@ -5,7 +5,7 @@ export const PREFIXES = ["backups."] as const;
 
 const ko = {
   "backups.description": "컨트롤 플레인(CP) 백업과 앱 데이터 백업의 검증 상태, 백업 위치, 정책, 복원 경로입니다.",
-  "backups.emptyAll": "백업 정책도 백업 위치도 없습니다. CLI에서 백업 위치와 정책을 등록합니다.",
+  "backups.emptyAll": "백업 정책도 백업 위치도 없습니다. 위치를 추가하고 연결을 확인한 다음 일일 백업 정책을 만듭니다.",
 
   // --- Scopes -----------------------------------------------------------------
   "backups.cpTitle": "컨트롤 플레인 백업",
@@ -60,8 +60,8 @@ const ko = {
   "backups.usedPolicy": "정책 {name}",
   "backups.usedCheckpoint": "체크포인트 {name}",
   "backups.unused": "쓰는 정책 없음",
-  "backups.noDestinations": "등록된 백업 위치가 없습니다. CLI에서 위치를 등록하고 검증합니다.",
-  "backups.nextVerifyDestination": "검증이 안 됐거나 오래된 백업 위치는 CLI에서 연결과 권한을 다시 확인합니다.",
+  "backups.noDestinations": "등록된 백업 위치가 없습니다. 상단에서 위치를 추가합니다.",
+  "backups.nextVerifyDestination": "검증 기록이 없거나 오래된 위치는 읽기·쓰기 권한을 다시 확인합니다.",
   "backups.staleNote": "마지막 확인이 {days}일을 넘으면 «오래된 검증»으로 표시합니다.",
 
   // --- Failures -----------------------------------------------------------------
@@ -103,7 +103,7 @@ const ko = {
 
 const en: Record<keyof typeof ko, string> = {
   "backups.description": "Verification state, destinations, policies and the restore path for control-plane (CP) backups and app data backups.",
-  "backups.emptyAll": "There are no backup policies or destinations. Register a destination and a policy in the CLI.",
+  "backups.emptyAll": "No backup policies or destinations yet. Add a destination, check storage access, then create a daily policy.",
 
   "backups.cpTitle": "Control-plane backups",
   "backups.cpHint": "Snapshots of the whole installation. Visible only with installation-level access.",
@@ -155,8 +155,8 @@ const en: Record<keyof typeof ko, string> = {
   "backups.usedPolicy": "policy {name}",
   "backups.usedCheckpoint": "checkpoint {name}",
   "backups.unused": "No policy uses it",
-  "backups.noDestinations": "No backup destinations are registered. Register and verify one in the CLI.",
-  "backups.nextVerifyDestination": "Check the connection and permissions of a destination that is not verified or is stale in the CLI.",
+  "backups.noDestinations": "No destinations yet. Add a destination at the top of this page.",
+  "backups.nextVerifyDestination": "Check read and write access for destinations with missing or stale evidence.",
   "backups.staleNote": "A check older than {days} days is shown as «Stale check».",
 
   "backups.nextFailed": "A backup failed. Look at the cause in the CLI.",

@@ -1,8 +1,5 @@
-// SC-13 backups and restore (docs/design/05-ux.md §9, §5.5). Read-only: the
-// control-plane (CP) and app data backups are shown apart, with their policies,
-// destinations and last verification. A restore goes to a new location and
-// needs local re-trust on the install host, so it is guidance and commands,
-// never a button.
+// Installation backups can be planned here. Restore and re-trust stay on the installation host.
+import { CheckDestination, DestinationPlan, PolicyPlan, RunBackup, VerifyBackup } from "./BackupActions";
 import { ArchiveRestore, Database, DatabaseBackup, HardDrive, ListChecks, RotateCcw, Server, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useAppContext } from "@/app/AppContext";
@@ -74,7 +71,7 @@ export function BackupsPage({ query }: PageProps<"backups">) {
         screen="SC-13"
         icon={ArchiveRestore}
         description={t("backups.description")}
-        actions={<RefreshButton onClick={data.reload} />}
+        actions={<><DestinationPlan /><RefreshButton onClick={data.reload} /></>}
       />
       {recoveryInProgress(access) ? <RecoveryProgress /> : null}
       <AsyncContent
@@ -104,7 +101,7 @@ export function BackupsPage({ query }: PageProps<"backups">) {
                 })}
               </PartialNote>
             ) : null}
-            <BackupContent key={selected} selected={selected} initial={d} />
+            <BackupContent key={selected} selected={selected} initial={d} reload={data.reload} />
           </>
         )}
       </AsyncContent>
@@ -128,7 +125,7 @@ function RecoveryProgress() {
   );
 }
 
-function BackupContent({ initial, selected }: { initial: BackupsData; selected: string | undefined }) {
+function BackupContent({ initial, selected, reload }: { initial: BackupsData; selected: string | undefined; reload: () => void }) {
   const { client, access } = useAppContext();
   const { locale } = useI18n();
   const copy = backupMessages[locale];
@@ -165,7 +162,7 @@ function BackupContent({ initial, selected }: { initial: BackupsData; selected: 
           <BackupsTable backups={unresolved} policies={data.policies.items} complete={data.backups.complete} />
         </Section>
       ) : null}
-      {"error" in data.destinations ? null : <DestinationsSection data={data} />}
+      {"error" in data.destinations ? null : <DestinationsSection data={data} reload={reload} />}
       {recoveryInProgress(access) ? null : <RestoreSection data={data} selected={selected} chosen={chosen} />}
     </>
   );
@@ -311,6 +308,10 @@ function PoliciesTable({ policies, destinations }: { policies: readonly BackupPo
               <TableRow key={policy.metadata.uid}>
                 <TableCell className="font-medium">
                   <UntrustedText text={policy.metadata.name} source="backup-policy" />
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <RunBackup policy={policy} />
+                    <PolicyPlan policy={policy} destinations={destinations} />
+                  </div>
                 </TableCell>
                 <TableCell>
                   <PhaseBadge phase={policy.status.phase} />
@@ -504,7 +505,7 @@ function DestinationBadge({ destination, now }: { destination: BackupDestination
   );
 }
 
-function DestinationsSection({ data }: { data: BackupsData }) {
+function DestinationsSection({ data, reload }: { data: BackupsData; reload: () => void }) {
   const { t, locale } = useI18n();
   const copy = backupMessages[locale];
   const destinations = data.destinations.items;
@@ -515,6 +516,7 @@ function DestinationsSection({ data }: { data: BackupsData }) {
       <Section
         icon={ShieldCheck}
         title={t("backups.destinationsTitle")}
+        aside={<PolicyPlan destinations={destinations} />}
         description={t("backups.destinationsHint")}
         count={destinations.length}
         flush
@@ -550,6 +552,10 @@ function DestinationsSection({ data }: { data: BackupsData }) {
                   </TableCell>
                   <TableCell className="max-w-80 whitespace-normal">
                     <DestinationBadge destination={destination} now={now} />
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <CheckDestination destination={destination} reload={reload} />
+                      <DestinationPlan destination={destination} />
+                    </div>
                     {state !== "verified" ? (
                       <details className="mt-1">
                         <summary className="cursor-pointer text-xs">{copy.inspectDestination}</summary>
@@ -630,6 +636,7 @@ function BackupDetail({ backup, data }: { backup: Backup; data: BackupsData }) {
           ]}
         />
         {running ? <PartialNote>{copy.incomplete}</PartialNote> : null}
+        {backupScope(backup, data.policies.items) === "cp" ? <VerifyBackup backup={backup} /> : null}
         {canVerify(backup) && !recoveryInProgress(access) ? (
           !isCurrentlyVerified(backup) ? (
             <NextStep command={backupCli.verify(backup.metadata.uid)} example={verifyExample(backup)}>
