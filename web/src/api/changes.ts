@@ -1,12 +1,15 @@
 import type { ApiClient } from "./client";
 import { ApiError } from "./errors";
-import type { Approval, ChangePlan, Operation, Schemas } from "./types";
+import type { AccessStatus, Approval, ChangePlan, Operation, Schemas } from "./types";
 import { isUuid } from "@/lib/cli";
 
 interface Options {
   signal: AbortSignal;
   headers: Record<string, string>;
 }
+
+export const writesLocked = (access: AccessStatus) =>
+  Boolean(access.writeLockReason || access.restoreLocked || access.upgradeFailureLocked);
 
 export const validId = (id: string | undefined): id is string =>
   isUuid(id) && id !== "00000000-0000-0000-0000-000000000000";

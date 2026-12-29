@@ -1,6 +1,6 @@
 import { ClipboardCheck, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { applyReviewed, canApply, decideReviewed, requiresTOTP, type Decision } from "@/api/changes";
+import { applyReviewed, canApply, decideReviewed, requiresTOTP, writesLocked, type Decision } from "@/api/changes";
 import type { Approval, ChangePlan, Operation } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import { CheckField, TextField, TotpField } from "@/components/ActionFields";
@@ -14,6 +14,12 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { navigate } from "@/router/navigation";
 
 export function ApplyReviewedPlan({ plan, approval }: { plan: ChangePlan; approval?: Approval }) {
+  const { access } = useAppContext();
+  if (writesLocked(access) || !canApply(plan)) return null;
+  return <ApplyForm key={[plan.metadata.uid, plan.status.digest, approval?.metadata.uid].join(":")} plan={plan} approval={approval} />;
+}
+
+function ApplyForm({ plan, approval }: { plan: ChangePlan; approval?: Approval }) {
   const { client } = useAppContext();
   const ko = useI18n().locale === "ko";
   const { status } = plan;
@@ -21,7 +27,6 @@ export function ApplyReviewedPlan({ plan, approval }: { plan: ChangePlan; approv
   const [confirmation, setConfirmation] = useState("");
   const [totp, setTotp] = useState("");
   const action = useSubmission<Operation>((op) => navigate({ name: "operation", params: { operation: op.metadata.uid } }));
-  if (!canApply(plan)) return null;
 
   const destructive = status.risk === "destructive";
   const needsCode = requiresTOTP(plan);
@@ -58,6 +63,13 @@ export function ApplyReviewedPlan({ plan, approval }: { plan: ChangePlan; approv
 }
 
 export function DecideApproval({ approval, plan, reload }: { approval: Approval; plan?: ChangePlan; reload: () => void }) {
+  const { access } = useAppContext();
+  if (writesLocked(access)) return null;
+  return <DecisionForm key={[approval.metadata.uid, approval.spec.planDigest, plan?.status.digest].join(":")}
+    approval={approval} plan={plan} reload={reload} />;
+}
+
+function DecisionForm({ approval, plan, reload }: { approval: Approval; plan?: ChangePlan; reload: () => void }) {
   const { client } = useAppContext();
   const ko = useI18n().locale === "ko";
   const [decision, setDecision] = useState<Decision>();

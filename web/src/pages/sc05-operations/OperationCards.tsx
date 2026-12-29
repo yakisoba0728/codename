@@ -22,6 +22,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import { Command } from "@/components/Command";
 import { cli, heldCommands, isUuid, rollbackTarget, type HeldResolution } from "@/lib/cli";
+import { ResolveHeld } from "./OperationActions";
 import { cn } from "@/lib/utils";
 import { rollbackAdvice, summarizeTraffic, type Step, type StepState, type Timeline } from "./operations";
 
@@ -344,7 +345,7 @@ export function EvidenceBody({ op }: { op: Operation }) {
 }
 
 // ---------------------------------------------------------------------------
-// Rollback path (read-only: the command is shown, never run)
+// Recovery choices and their CLI equivalents
 
 const HELD_LABELS: Record<HeldResolution, [MessageKey, MessageKey]> = {
   retry: ["operation.heldRetry", "operation.heldRetryHint"],
@@ -376,6 +377,7 @@ export function HeldRecovery({ op }: { op: Operation }) {
               <summary className="cursor-pointer py-3 font-medium">{t(label)}</summary>
               <div className="flex min-w-0 flex-col items-start gap-2 pb-4">
                 <SectionNote>{t(hint)}</SectionNote>
+                <ResolveHeld op={op} resolution={resolution} label={t(label)} hint={t(hint)} />
                 <Command>{command}</Command>
               </div>
             </details>

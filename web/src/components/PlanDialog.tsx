@@ -1,6 +1,7 @@
 import { ClipboardList, type LucideIcon } from "lucide-react";
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { ApiClient } from "@/api/client";
+import { writesLocked } from "@/api/changes";
 import { ApiError, STABLE_CODE } from "@/api/errors";
 import type { ChangePlan } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
@@ -64,8 +65,7 @@ type PlanDialogProps = {
 /** Keep fields and errors scoped to one resource, even when a live list updates. */
 export function PlanDialog(props: PlanDialogProps) {
   const { access } = useAppContext();
-  const locked = access.writeLockReason || access.restoreLocked || access.upgradeFailureLocked;
-  if (locked) return null;
+  if (writesLocked(access)) return null;
   return <Editor key={props.target ?? props.title} {...props} />;
 }
 

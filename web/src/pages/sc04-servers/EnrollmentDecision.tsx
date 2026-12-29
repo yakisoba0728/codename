@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ApiClient } from "@/api/client";
-import { assertResponse, proveAction, validId } from "@/api/changes";
+import { assertResponse, proveAction, validId, writesLocked } from "@/api/changes";
 import type { Schemas } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import { TextField, TotpField } from "@/components/ActionFields";
@@ -61,7 +61,7 @@ export function EnrollmentDecision({ org, request, reload }: { org: string; requ
   const [totp, setTotp] = useState("");
   const action = useSubmission<Enrollment>(reload);
   const now = useExpiryClock([request.expiresAt]);
-  if (!pending(request, now) || access.writeLockReason) return null;
+  if (!pending(request, now) || writesLocked(access)) return null;
   if (!open) return <Button className="mt-2" type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
     {ko ? "등록 검토" : "Review enrollment"}
   </Button>;

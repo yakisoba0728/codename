@@ -139,7 +139,7 @@ const ko = {
   "operation.rollbackPartial":
     "자동으로 되돌리지 않았습니다. 배치별 활성 리비전을 확인하고, 실패한 배치를 다시 시도하거나 전환한 배치를 되돌립니다.",
   "operation.rollbackHeld":
-    "검토 사유를 REASON에 기밀 없이 적고 아래에서 한 가지 계획을 선택합니다. 명령은 계획만 만듭니다. 적용에는 MFA가 필요합니다.",
+    "해결 방법을 선택하고 기밀을 제외한 검토 사유를 입력합니다. CLI에서는 REASON을 지정합니다. 적용에는 MFA가 필요합니다.",
   "operation.heldHost": "컨트롤 플레인 이력이 역행했습니다. 설치 호스트의 복구 절차로 잠금을 해제합니다.",
   "operation.heldUnavailable": "이 작업에는 보류 해제 명령을 제시할 수 없습니다. 최신 상태와 실패 근거를 확인해야 합니다.",
   "operation.heldUnknown": "노드의 실행 결과가 불명확합니다. 다시 연결한 뒤 최종 보고가 도착했는지 확인해야 합니다. 보고로 보류가 풀릴 수 있습니다.",
@@ -298,7 +298,7 @@ const en: Record<keyof typeof ko, string> = {
   "operation.rollbackPartial":
     "Nothing was rolled back automatically. Check each placement's active revision, then retry the failed placement or undo the ones already switched.",
   "operation.rollbackHeld":
-    "Set REASON to a review note without credentials and choose one preview. The command only creates a plan. Applying it requires MFA.",
+    "Choose one resolution and explain it without credentials. Set REASON in the CLI. Applying requires MFA.",
   "operation.heldHost": "Control plane history has regressed. Follow the recovery procedure on the installation host to lift this hold.",
   "operation.heldUnavailable": "No release command is available for this hold. Check the latest status and failure evidence.",
   "operation.heldUnknown": "The node’s result is unknown. Reconnect it and check for a final receipt, which may clear the hold.",

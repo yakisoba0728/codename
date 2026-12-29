@@ -34,6 +34,7 @@ import { checkLogRecord } from "../sc06-logs/logs";
 import { LogViewer } from "../sc06-logs/LogViewer";
 import { useLogBuffer } from "../sc06-logs/useLogBuffer";
 import { EvidenceBody, hasEvidence, HeldRecovery, RollbackBody, StepList, TargetsBody, UrlBody } from "./OperationCards";
+import { OperationActions } from "./OperationActions";
 import {
   applyProgress, buildTimeline, elapsedMs, filterQuery, formatDuration, isTerminal, operationWindow, parseFilters, pushBounded,
 } from "./operations";
@@ -293,7 +294,8 @@ const ReceivedCard = memo(function ReceivedCard({ op, appName }: { op: Operation
       </TextLink>
     ) : undefined;
   return (
-    <Section icon={ClipboardList} title={t("operation.receivedTitle")} description={t("operation.receivedHint")}>
+    <Section icon={ClipboardList} title={t("operation.receivedTitle")} description={t("operation.receivedHint")}
+      aside={<OperationActions op={op} />}>
       <Facts
         items={[
           [t("operation.factPhase"), <PhaseBadge key="phase" phase={op.status.phase} />],
