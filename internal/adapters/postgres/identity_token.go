@@ -79,6 +79,26 @@ func (r *identityRows) TokenByMAC(ctx context.Context, mac work.Digest) (identit
 	if err != nil {
 		return identity.TokenRecord{}, lookupError(err)
 	}
+	return r.apiCredential(ctx, row, mac)
+}
+
+// RemoteAIGrant resolves only the locally configured binding. No token material
+// (including the bearer MAC) is needed to check the delegated permissions.
+func (r *identityRows) RemoteAIGrant(ctx context.Context, grant identity.RemoteAIGrant) (identity.TokenRecord, error) {
+	org := postgresID(grant.Organization)
+	if err := r.q.BindIdentityOrganization(ctx, org); err != nil {
+		return identity.TokenRecord{}, lookupError(err)
+	}
+	row, err := r.q.ReadRemoteAIGrant(ctx, sqlgen.ReadRemoteAIGrantParams{
+		OrgID: org, ID: postgresID(grant.Token), IssuedBy: postgresID(work.ID(grant.User)),
+	})
+	if err != nil {
+		return identity.TokenRecord{}, lookupError(err)
+	}
+	return r.apiCredential(ctx, sqlgen.ReadAPICredentialRow(row), work.Digest{})
+}
+
+func (r *identityRows) apiCredential(ctx context.Context, row sqlgen.ReadAPICredentialRow, mac work.Digest) (identity.TokenRecord, error) {
 	scope := r.credentialScope(row.OrgID, row.ProjectID, row.EnvironmentID)
 	issuerRevoked := false
 	if err := r.owner.authorizedTokenIssuer(ctx, r.q, scope, row.IssuedBy); err != nil {
