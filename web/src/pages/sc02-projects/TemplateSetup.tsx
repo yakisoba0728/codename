@@ -173,6 +173,12 @@ function Instructions({ commands }: { commands: ReturnType<typeof templateComman
       <p className="break-all">{ko ? `${commands.file} 파일을 작업 폴더로 옮겨 15분 안에 실행합니다.` :
         `Transfer ${commands.file} to your working directory and run within 15 minutes.`}</p>
       <Command>{commands.plan}</Command>
+      <strong>{ko ? "3. 검토한 계획으로 앱 생성" : "3. Create the app from the reviewed plan"}</strong>
+      <p>{ko ? "변경 내용을 검토하고 필요한 승인을 받으세요. 위 CLI가 출력한 --plan-digest 값을 PLAN_DIGEST에, --idempotency-key 값을 REQUEST_KEY에 설정합니다. 템플릿 digest와 계획 digest는 다릅니다." :
+        "Review the changes and obtain any required approval. Set PLAN_DIGEST and REQUEST_KEY to the --plan-digest and --idempotency-key values printed by the CLI. The plan digest differs from the template digest."}</p>
+      <p>{ko ? "관측 파일이 만료되면 같은 서버에서 새로 받아 교체합니다. 앱 생성 후 이미지 등록과 배포는 앱 화면에서 진행합니다." :
+        "If the report expires, replace it with a fresh one from the same host. Register the image and deploy separately on the app page."}</p>
+      <Command>{commands.apply}</Command>
       <details>
         <summary className="cursor-pointer">{ko ? "선택 사항 · 일반 선언 JSON 비교" : "Optional · compare plain JSON declarations"}</summary>
         <p className="my-2">{ko ? "아래 환경 설정에서 비교할 파일을 만듭니다. 가져온 JSON에는 템플릿 서명과 노드 검증 결과가 포함되지 않습니다. 설치 계획은 위 명령을 사용합니다." :

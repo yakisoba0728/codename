@@ -45,9 +45,11 @@ export function templateCommands(path: EnvPath, group: string, server: string, n
   const args = `${pinned} --accept-development --group-id ${group} --server-id ${server} ${flags}`;
   const scope = `--org-id ${path.orgId} --project-id ${path.projectId} --environment-id ${path.environmentId}`;
   const file = `codename-${name}-target.json`;
+  const target = `${args} --target-file ${file} ${scope}`;
   return {
-    report: `(set -C && codename-agent template-target --state-dir "$NODE" > ${file})`,
-    plan: `codename template plan ${args} --target-file ${file} ${scope}`,
+    report: `(set -C && codename-agent template-target --state-dir "\${NODE:?}" > ${file})`,
+    plan: `codename template plan ${target}`,
+    apply: `codename template apply ${target}` + ' --plan-digest "${PLAN_DIGEST:?}" --idempotency-key "${REQUEST_KEY:?}"',
     render: `codename template render ${args} --spec-file codename-${name}.json`,
     file,
   };

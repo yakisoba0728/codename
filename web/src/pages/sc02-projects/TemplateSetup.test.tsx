@@ -72,6 +72,9 @@ describe("development template guide", () => {
     expect(commands?.plan).toContain(`--template-digest ${entry.digest} --accept-development`);
     expect(commands?.plan).toContain(`--org-id ${ORG_ID} --project-id ${PROJECT_ID} --environment-id ${ENV_ID}`);
     expect(commands?.plan).toContain("--target-file codename-status-target.json");
+    expect(commands?.apply).toEqual(commands?.plan.replace("template plan ", "template apply ") +
+      ' --plan-digest "${PLAN_DIGEST:?}" --idempotency-key "${REQUEST_KEY:?}"');
+    expect(commands?.apply).not.toContain("--yes");
     expect(commands?.render).toContain("--spec-file codename-status.json");
     expect(commands?.render).not.toContain("--target-file");
     expect(commands?.report).not.toContain(ORG_ID);
@@ -98,8 +101,10 @@ describe("development template guide", () => {
     expect(form.textContent).not.toContain("--accept-development");
     await enter(form, "appName", "shop");
     expect(form.textContent).toContain("codename template plan shop");
+    expect(form.textContent).toContain("codename template apply shop");
     await select(form, "server", "");
     expect(form.textContent).not.toContain("codename template plan");
+    expect(form.textContent).not.toContain("codename template apply");
     await select(form, "server", SERVER_ID);
     expect(form.querySelector<HTMLSelectElement>('select[name="volume"]')?.value).toBe("");
     await select(form, "template", "uptime-kuma");
