@@ -69,6 +69,7 @@ WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='do
 }
 
 const dockerReservationSupported = `(` + dockerRevisionVolumes + `)
+       AND (` + dockerRevisionNetwork + `)
        AND (` + dockerReservationEnvironmentPredicate + `)
        AND NOT EXISTS (
            SELECT FROM jsonb_array_elements(revision.immutable_spec->'placements') declared

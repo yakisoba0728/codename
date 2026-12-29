@@ -2,12 +2,26 @@ package postgres
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/domain/plans"
 	"github.com/codename-dev/codename/internal/platform/managedpg"
 	"github.com/codename-dev/codename/internal/platform/work"
 )
+
+func TestPrivateNetworkAuthorizationIsSharedAcrossRolloutAndSigning(t *testing.T) {
+	for _, statement := range []string{dockerReservationSupported, dockerStepInput, managedStepEvidence} {
+		if strings.Count(statement, dockerRevisionNetwork) != 1 {
+			t.Fatal("the current application binding must be checked when reserving, preparing and signing")
+		}
+	}
+	for _, key := range []string{work.DatabaseApplicationKey, work.DatabasePasswordKey, work.ComposeProjectKey} {
+		if !strings.Contains(dockerRevisionNetwork, "'"+key+"'") {
+			t.Fatalf("revision check no longer recognizes %s", key)
+		}
+	}
+}
 
 func TestDatabaseClientsAreExclusiveAndMustUseExactPinAndSecret(t *testing.T) {
 	db := managedpg.Instance{Server: work.ID{1}, Password: work.ID{2}, Spec: managedpg.Spec{GroupRef: work.ID{3}}}

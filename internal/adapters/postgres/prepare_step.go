@@ -203,9 +203,8 @@ const approvedGitArtifact = approvedGitRevision + `
 
 const dockerRevisionImage = `
   AND (` + dockerRevisionVolumes + `)
-  AND (NOT coalesce(image.service_spec->'env' ? 'CODENAME_COMPOSE_PROJECT',false)
-       OR (placement.server_pin IS NOT NULL AND (stage.phase=2 OR placement.server_pin=target.server_id)
-           AND placement.desired_replicas=1))
+  AND (stage.phase=3 OR stage.reclaim OR (` + dockerRevisionNetwork + `))
+  AND (stage.phase=2 OR placement.server_pin IS NULL OR placement.server_pin=target.server_id)
   AND ((` + approvedGitArtifact + `) OR (true` + matchesRevisionImage + `))`
 
 // A Shift addresses the edge but keeps the ordinal approved for its workload

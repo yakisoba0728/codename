@@ -10,6 +10,29 @@ import (
 	"github.com/codename-dev/codename/internal/platform/work"
 )
 
+// A rollback or a restart may select a revision older than the application.
+// Never let it rejoin a bridge that the current declaration has left. Both
+// the worker and the signer check live membership before authorizing work.
+const dockerRevisionNetwork = `
+  (NOT coalesce(revision.immutable_spec->'services'->service.name::text->'env' ? 'CODENAME_COMPOSE_PROJECT',false)
+   OR (placement.server_pin IS NOT NULL AND placement.desired_replicas=1
+       AND service.spec->'env'->>'CODENAME_COMPOSE_PROJECT'
+           = revision.immutable_spec->'services'->service.name::text->'env'->>'CODENAME_COMPOSE_PROJECT'))
+  AND (NOT coalesce(revision.immutable_spec->'services'->service.name::text->'env' ? 'CODENAME_POSTGRESQL_APPLICATION',false)
+   OR (placement.server_pin IS NOT NULL AND placement.desired_replicas=1
+       AND service.availability='replicated'
+       AND service.spec->'env' = revision.immutable_spec->'services'->service.name::text->'env'
+       AND service.spec->'secretDelivery'->>'POSTGRES_PASSWORD'='file'
+       AND EXISTS (
+           SELECT FROM applications db
+           WHERE (db.org_id,db.project_id,db.environment_id)=(application.org_id,application.project_id,application.environment_id)
+             AND db.id<>application.id AND db.archived_at IS NULL
+             AND db.id::text=service.spec->'env'->>'CODENAME_POSTGRESQL_APPLICATION'
+             AND db.spec->'services'->'postgresql'->'env'->'POSTGRES_PASSWORD'=service.spec->'env'->'POSTGRES_PASSWORD'
+             AND db.spec->'placements'->0->>'groupRef'=placement.group_id::text
+             AND db.spec->'placements'->0->'scheduling'->>'serverRef'=placement.server_pin::text
+       )))`
+
 // Check a whole change set as well as the persisted applications. The same
 // check is rerun under the environment configuration lock when applying.
 func uniqueDatabaseClients(docs []plans.SpecificationDocument) bool {
