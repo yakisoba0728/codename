@@ -141,10 +141,32 @@ func StartReleaseAPI(ctx context.Context, config APIConfig, deps APIDependencies
 		return nil, err
 	}
 	deps.PlanAppRestart = deps.Releases.PlanAppRestart
+	return startReleaseWithPreviews(ctx, config, deps, releases)
+}
+
+func startReleaseWithPreviews(ctx context.Context, config APIConfig, deps APIDependencies, releases ReleaseDependencies) (*API, error) {
+	run, cancel := context.WithCancel(ctx)
+	var api *API
+	var err error
 	if config.WebhookAddress == "" && releases.GitHubIntake == (cpipc.Endpoint{}) {
-		return StartAPI(ctx, config, deps)
+		api, err = StartAPI(run, config, deps)
+	} else {
+		api, err = startReleaseWithGitHubIntake(run, config, deps, releases)
 	}
-	return startReleaseWithGitHubIntake(ctx, config, deps, releases)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	// Expiry must continue after a webhook listener is disabled.
+	wait := api.Task.Wait
+	api.Task = lifecycle.Start(func() error {
+		return waitProductPair(cancel, wait, func() error {
+			return runPreviewExpiry(run, func(cycle context.Context) error {
+				return releases.Store.ExpirePreviewCandidates(cycle, releases.Installation)
+			})
+		})
+	})
+	return api, nil
 }
 
 func startReleaseWithGitHubIntake(ctx context.Context, config APIConfig, deps APIDependencies, releases ReleaseDependencies) (*API, error) {
