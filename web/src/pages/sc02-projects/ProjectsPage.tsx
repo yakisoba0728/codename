@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { Ident } from "@/components/Ident";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
+import { BuildConnections } from "./BuildConnections";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { ProblemCard } from "@/components/ProblemCard";
@@ -57,6 +58,7 @@ export function ProjectsPage({ params }: PageProps<"projects">) {
           </>
         }
       />
+      {orgName ? <BuildConnections key={orgId} orgId={orgId} /> : null}
       <AsyncContent
         state={view}
         isEmpty={(data) => data.projects.complete && data.entries.length === 0}

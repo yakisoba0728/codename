@@ -7,6 +7,7 @@ import { IdField, NameField, PlanDialog } from "@/components/PlanDialog";
 import { ProblemCard } from "@/components/ProblemCard";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
+import { eligibleGroupMember, groupSpec, GroupFields, validateGroup } from "./PlacementGroupFields";
 import { loadProjects } from "../sc02-projects/projects";
 
 const roles: Schemas["AgentRole"][] = ["workload", "edge", "builder", "cluster-connector"];
@@ -130,56 +131,17 @@ export function ConnectCluster({ orgId }: { orgId: string }) {
   );
 }
 
-function GroupFields({ servers, clusters }: { servers: readonly Server[]; clusters: readonly Cluster[] }) {
-  const ko = useI18n().locale === "ko";
-  const [docker, setDocker] = useState(true);
-  const targets = docker ? servers.filter((s) => s.spec.roles.includes("workload")) : clusters;
-  return (
-    <>
-      <NameField placeholder="default-group" />
-      <SelectField label={ko ? "런타임" : "Runtime"} name="runtime" onChange={(e) => setDocker(e.target.value === "docker")}>
-        <option value="docker">Docker</option><option value="kubernetes">Kubernetes</option>
-      </SelectField>
-      <fieldset className="grid min-w-0 gap-2">
-        <legend className="mb-2 text-sm font-medium">{ko ? "배치 대상" : "Placement targets"}</legend>
-        {targets.map(({ metadata }) =>
-          <CheckField name="target" key={metadata.uid} value={metadata.uid} label={metadata.name} />)}
-        {targets.length ? null : <p className="text-sm text-muted-foreground">{ko ? "연결 가능한 대상이 없습니다." : "No eligible targets."}</p>}
-      </fieldset>
-      {docker ? (
-        <SelectField label={ko ? "에지 서버" : "Edge server"} name="edge">
-          <option value="">{ko ? "지정 안 함" : "None"}</option>
-          {servers.filter((s) => s.spec.roles.includes("edge")).map(({ metadata }) =>
-            <option value={metadata.uid} key={metadata.uid}>{metadata.name}</option>)}
-        </SelectField>
-      ) : null}
-      <NameField label={ko ? "지역 (선택)" : "Region (optional)"} name="region" hint={null} required={false} />
-    </>
-  );
-}
-
 export function CreateGroup({ orgId, servers, clusters }: { orgId: string; servers: readonly Server[]; clusters: readonly Cluster[] }) {
   const ko = useI18n().locale === "ko";
-  const eligible = (item: Server | Cluster) => item.metadata.org === orgId && item.status.phase !== "Decommissioned";
+  const eligible = (item: Server | Cluster) => eligibleGroupMember(item, orgId);
   return (
     <PlanDialog target={orgId} icon={Layers3} title={ko ? "배치 그룹 만들기" : "New placement group"}
-      description={ko ? "앱을 실행할 대상을 선택하세요. 적용 후 사용할 환경에 그룹을 연결하세요." :
-        "Choose where applications can run. Grant the group to an environment after applying."}
-      validate={(input) => {
-        const total = input.all("target").length;
-        if (!total || total > 100) return ko ? "대상을 1~100개 선택하세요." : "Select between 1 and 100 targets.";
-        return undefined;
-      }}
-      create={(client, input, options) => {
-        const docker = input.get("runtime") === "docker";
-        return client.post("/api/v1/organizations/{orgId}/placement-groups/plan", {
-          path: { orgId }, body: { name: input.get("name"), baseGeneration: 0, spec: {
-            runtime: docker ? "docker" : "kubernetes",
-            region: input.get("region") || undefined, edgeServerRef: input.get("edge") || undefined,
-            targetRefs: input.all("target").map((uid) => ({ kind: docker ? "Server" : "Cluster", uid })),
-          } }, ...options,
-        });
-      }}>
+      description={ko ? "조직 인벤토리에만 그룹을 등록합니다. 앱 배포용 그룹은 프로젝트의 환경 화면에서 만드세요." :
+        "Register an inventory group only. To deploy applications, create a group from the project environment."}
+      validate={(input) => validateGroup(input, ko)}
+      create={(client, input, options) => client.post("/api/v1/organizations/{orgId}/placement-groups/plan", {
+        path: { orgId }, body: { name: input.get("name"), baseGeneration: 0, spec: groupSpec(input) }, ...options,
+      })}>
       <GroupFields servers={servers.filter(eligible)} clusters={clusters.filter(eligible)} />
     </PlanDialog>
   );
