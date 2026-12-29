@@ -307,3 +307,20 @@ func TestWorkloadS3RequiresUnambiguousSeparatePrivateFiles(t *testing.T) {
 	_, _, err = cmd.credentials()
 	requireError(t, err, ErrTransferConfig)
 }
+
+func TestWorkloadWriteRequiresOneCreateOnlyCondition(t *testing.T) {
+	if !createOnly(map[string][]string{"if-none-match": {"*"}, "other": {"x"}}) {
+		t.Fatal("single create-only condition was rejected")
+	}
+	for _, header := range []map[string][]string{
+		nil,
+		{"If-None-Match": nil},
+		{"If-None-Match": {"etag"}},
+		{"If-None-Match": {"*", "etag"}},
+		{"If-None-Match": {"*"}, "if-none-match": {"*"}},
+	} {
+		if createOnly(header) {
+			t.Fatal("absent or ambiguous create-only condition accepted")
+		}
+	}
+}

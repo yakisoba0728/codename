@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -79,7 +78,7 @@ func (o *workloadObjects) Put(ctx context.Context, key string, body []byte) erro
 type workloadEgress struct{ next ports.Egress }
 
 func (e workloadEgress) Do(ctx context.Context, scope ports.ApprovedDestination, r ports.BoundedRequest) (ports.BoundedResponse, error) {
-	if r.FollowRedirects || r.Method != "GET" && (r.Method != "PUT" || http.Header(r.Header).Get("If-None-Match") != "*") {
+	if r.FollowRedirects || r.Method != "GET" && (r.Method != "PUT" || !createOnly(r.Header)) {
 		return ports.BoundedResponse{}, ErrStorage
 	}
 	policy := retry.Policy{Attempts: 3, Initial: 250 * time.Millisecond, Maximum: time.Second, Budget: 35 * time.Second}
@@ -90,6 +89,20 @@ func (e workloadEgress) Do(ctx context.Context, scope ports.ApprovedDestination,
 			return response, err
 		}
 	}
+}
+
+func createOnly(header map[string][]string) bool {
+	present := false
+	for name, values := range header {
+		if !strings.EqualFold(name, "If-None-Match") {
+			continue
+		}
+		if present || len(values) != 1 || values[0] != "*" {
+			return false
+		}
+		present = true
+	}
+	return present
 }
 
 func repeatWorkloadRequest(status int, err error) bool {
