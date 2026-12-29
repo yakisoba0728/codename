@@ -123,6 +123,7 @@ describe("development template guide", () => {
     await select(form, "server", SERVER_ID);
     expect(form.querySelector<HTMLSelectElement>('select[name="volume"]')?.value).toBe("");
     await select(form, "template", "uptime-kuma");
+    expect(form.textContent).toContain("기존 볼륨의 소유권은 변경하지 않습니다.");
     expect(form.querySelector<HTMLInputElement>('input[name="development"]')?.checked).toBe(false);
     expect(form.textContent).not.toContain("--password-secret-id");
     await chooseHost();
@@ -135,6 +136,8 @@ describe("development template guide", () => {
   it("only allows two distinct ready runtime keys from this environment for analytics", async () => {
     const { form, chooseHost, calls } = await openTemplates();
     await select(form, "template", "umami");
+    expect(form.textContent).toContain("앱 내부망");
+    expect(form.textContent).toContain("/api/heartbeat");
     await chooseHost();
     expect(form.querySelector('[name="volume"]')).toBeNull();
     await select(form, "database", APP_ID);

@@ -17,7 +17,7 @@ codename template show uptime-kuma -o json
 | 예제와 출력 파일 | 서버·배치 그룹 외 추가 입력 | 배포 전 확인 |
 |---|---|---|
 | [PostgreSQL 18.7](examples/template-postgresql.json) | `--volume-claim-id`, `--password-secret-id` | 새 로컬 볼륨과 환경 런타임 시크릿 참조 ID를 사용한다. 기존 PostgreSQL 프로필이 암호를 파일로 전달한다. |
-| [Uptime Kuma 2.5.13 rootless](examples/template-uptime-kuma.json) | `--volume-claim-id` | `/app/data`에 새 로컬 볼륨을 지정한다. 실행기가 지정하는 UID로 쓸 수 있는지 확인한다. Docker 소켓 모니터와 내장 MariaDB는 이 예제에서 제외한다. |
+| [Uptime Kuma 2.5.13 rootless](examples/template-uptime-kuma.json) | `--volume-claim-id` | `/app/data`에 새 로컬 볼륨을 지정한다. 고정된 이미지의 새 볼륨만 UID·GID 10000, 권한 0700으로 준비한다. Docker 소켓 모니터와 내장 MariaDB는 이 예제에서 제외한다. |
 | [Umami 3.5.1](examples/template-umami.json) | `--database-url-secret-id`, `--app-secret-id` | 운영자가 직접 관리하는 서로 다른 런타임 시크릿 참조를 `DATABASE_URL`과 `APP_SECRET`으로 전달한다(`compat`). 접근 승인을 받은 PostgreSQL의 앱 전용 계정을 사용한다. |
 
 [환경과 워크로드 서버, 배치 그룹](first-deployment.md)을 선택한다. 각 참조에는 `metadata.uid`를 쓴다. 볼륨이 필요하면 같은 서버에 1 GiB 이상의 미사용 `ReadWriteOnce` 볼륨을 준비한다. 예를 들어 `codename volume-claim create status-data --server-id "$SERVER" --size 2Gi --dry-run`의 계획을 검토해 먼저 적용한다. `codename volume-claim list -o json`과 `codename secret list -o json`에서 참조를 확인한다.
@@ -79,4 +79,9 @@ codename app status status -o json
 
 PostgreSQL은 [data-service submit과 deploy](data-workloads.md)를 사용한다. 비공개 상태에서 준비 여부를 확인한다. Kuma는 HTTP 3001, Umami는 HTTP 3000의 `/api/heartbeat`를 확인한다. 관리자 설정과 초기 암호 변경을 마친 뒤 별도 `Route` 공개를 검토한다. 템플릿은 호스트 포트 공개, DNS 생성, 데이터 복원을 수행하지 않는다. 백업과 [새 대상으로 복원](data-workloads.md)은 따로 검증한다.
 
-이미지 참조는 [PostgreSQL 기록](https://github.com/docker-library/repo-info/blob/c0314bde8d86ef4bdf06678d1dd8634e9afdcb86/repos/postgres/remote/18.7.md), [Kuma 태그 메타데이터](https://hub.docker.com/v2/repositories/louislam/uptime-kuma/tags/2.5.13-rootless), [Kuma 비루트 실행 안내](https://github.com/louislam/uptime-kuma/wiki/Docker-Tags), [Umami 패키지](https://github.com/umami-software/umami/pkgs/container/umami), [Umami 설정](https://umami.is/docs/environment-variables)을 확인했다. 일반 레지스트리·서명·배포 검사는 계속 적용된다.
+### 배포 전 확인할 사항
+
+- **Kuma**는 이미지의 `/app/data` 소유권을 새 볼륨에 복사하지 않는다. 기존 볼륨은 소유권과 데이터를 그대로 둔다. 이전에 쓰기 권한 오류가 발생했다면 데이터를 보존하고 새 볼륨으로 계획한다.
+- **Umami**는 앱 전용 내부망에서 접근할 수 있는 PostgreSQL이 필요하다. 템플릿은 네트워크를 연결하거나 DB와 계정을 생성하지 않는다. `DATABASE_URL` 등록만으로 외부 DB나 다른 앱에 연결되지는 않는다. 배포 전에 내부망에서 접속할 수 있는지 확인한다.
+
+[이미지와 설정 참고 자료](research/sources-app-templates.md)와 [격리 시험 범위](design/rulings/development-app-templates.md)를 참고한다. 일반 레지스트리·서명·배포 검사는 계속 적용된다.

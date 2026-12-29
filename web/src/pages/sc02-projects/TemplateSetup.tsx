@@ -30,8 +30,8 @@ function ChooseTemplate({ path }: Scope) {
   const item = templateCatalog.entries.find((entry) => entry.name === choice);
   return (
     <form className="grid min-w-0 gap-3 border-t p-4 text-sm" onSubmit={(event) => event.preventDefault()}>
-      <p>{ko ? "단일 Linux amd64 Docker 서버에서 시험할 개발용 예제입니다. 공식 지원과 배포 검증은 완료되지 않았습니다." :
-        "These examples target one Linux amd64 Docker host. Official support and deployment testing are pending."}</p>
+      <p>{ko ? "단일 Linux amd64 Docker 서버용 개발 예제입니다. 공식 지원과 전체 배포 검증은 준비 중입니다." :
+        "Development examples for one Linux amd64 Docker host. Official support and end-to-end deployment checks are pending."}</p>
       {currentCatalog(now) ? (
         <>
           <SelectField name="template" label={ko ? "앱 템플릿" : "App template"} value={choice}
@@ -63,10 +63,13 @@ function ConfigureTemplate({ path, item, now }: Settings) {
         <span>{cpus} CPU · {memoryBytes / (1 << 20)} MiB RAM{size > 0 && ` · ${size / (1 << 30)} GiB ${ko ? "볼륨" : "volume"}`}</span>
         <code className="break-all text-xs">{item.digest}</code>
         <p>{item.name === "umami" ? ko ?
-          "앱 전용 PostgreSQL 계정의 DATABASE_URL과 별도 APP_SECRET이 필요합니다. 배포 후 초기 관리자 암호를 변경합니다." :
-          "Prepare DATABASE_URL for a dedicated PostgreSQL account and a separate APP_SECRET. Change the initial admin password after deployment."
+          "앱 내부망에서 접속 가능한 PostgreSQL 전용 계정의 DATABASE_URL과 별도 APP_SECRET이 필요합니다. 템플릿은 네트워크를 연결하지 않습니다. 배포 후 /api/heartbeat를 확인하고 초기 관리자 암호를 변경합니다." :
+          "Provide DATABASE_URL for a dedicated PostgreSQL account reachable from the private app network and a separate APP_SECRET. The template does not connect networks. Check /api/heartbeat and change the initial admin password."
           : ko ? "서버에 고정된 비어 있는 볼륨을 고릅니다. 볼륨 사용 여부는 계획 단계에서 확인합니다." :
             "Choose an unused volume pinned to this host. The plan checks availability."}</p>
+        {item.name === "uptime-kuma" && <p>{ko ?
+          "새 볼륨의 /app/data만 실행 사용자에 맞게 준비합니다. 기존 볼륨의 소유권은 변경하지 않습니다." :
+          "Only a fresh /app/data volume is initialized for the workload user. Existing ownership is preserved."}</p>}
       </div>
       <Command>{`codename template show ${item.name} -o json`}</Command>
       <CheckField name="development" checked={accepted} onChange={(event) => setAccepted(event.currentTarget.checked)}

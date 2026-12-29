@@ -125,8 +125,10 @@ func (s *session) templateDetails(out *strings.Builder, t templatecatalog.Templa
 		fmt.Fprintln(out, s.message("One writer on a new claim. The password is delivered as a file.", "새 볼륨에 단일 쓰기 프로세스를 배치하고 암호를 파일로 전달합니다."))
 	case templatecatalog.UptimeKuma:
 		fmt.Fprintln(out, s.message("Private HTTP 3001. Configure the administrator privately. No Docker socket access.", "내부 HTTP 3001. 비공개 상태에서 관리자를 설정하세요. Docker 소켓에 접근하지 않습니다."))
+		fmt.Fprintln(out, s.message("Use a new claim for /app/data. Existing ownership is preserved.", "/app/data에 새 볼륨을 지정합니다. 기존 볼륨의 소유권은 변경하지 않습니다."))
 	case templatecatalog.Umami:
 		fmt.Fprintln(out, s.message("Private HTTP 3000. Supply separate DATABASE_URL and APP_SECRET references (compat). Change the initial administrator password before publishing.", "내부 HTTP 3000. DATABASE_URL과 APP_SECRET에 별도 시크릿 참조를 지정합니다(compat). 공개 전 초기 관리자 암호를 변경하세요."))
+		fmt.Fprintln(out, s.message("Use a dedicated PostgreSQL account reachable from the private app network. The template does not connect networks. Check /api/heartbeat.", "앱 내부망에서 접속 가능한 PostgreSQL 전용 계정을 사용합니다. 템플릿은 네트워크를 연결하지 않습니다. 배포 후 /api/heartbeat를 확인합니다."))
 	}
 	fmt.Fprintln(out, s.message("Use --accept-development. Planning and applying also require --target-file from codename-agent template-target.",
 		"--accept-development로 개발용 예제 사용을 확인하세요. 계획·적용에는 codename-agent template-target으로 만든 --target-file이 필요합니다."))

@@ -17,7 +17,7 @@ Use the selected row's `version` and **template** `digest`. The `image` index, `
 | Example and sample output | Inputs in addition to the server and group | Before deployment |
 |---|---|---|
 | [PostgreSQL 18.7](../examples/template-postgresql.json) | `--volume-claim-id` and `--password-secret-id` | Use a new local claim and the environment runtime SecretRef ID. The existing PostgreSQL profile delivers the password as a file. |
-| [Uptime Kuma 2.5.13 rootless](../examples/template-uptime-kuma.json) | `--volume-claim-id` | Use a new local claim for `/app/data`. Check write access under the enforced runtime UID. Docker socket monitors and embedded MariaDB are outside this example. |
+| [Uptime Kuma 2.5.13 rootless](../examples/template-uptime-kuma.json) | `--volume-claim-id` | Use a new local claim for `/app/data`. Only a fresh volume for the pinned image is initialized with UID and GID 10000 and mode 0700. Docker socket monitors and embedded MariaDB are outside this example. |
 | [Umami 3.5.1](../examples/template-umami.json) | `--database-url-secret-id` and `--app-secret-id` | Supply two different operator-managed runtime SecretRefs for `DATABASE_URL` and `APP_SECRET` via `compat`. Use a dedicated, authorized application account on a reachable PostgreSQL database. |
 
 Select the [environment, workload server and group](first-deployment.md). Use `metadata.uid` for each reference. For an app with storage, prepare an unused `ReadWriteOnce` claim of at least 1 GiB on that server. For example, review `codename volume-claim create status-data --server-id "$SERVER" --size 2Gi --dry-run` and apply its ordinary plan first. Check `codename volume-claim list -o json` and `codename secret list -o json`.
@@ -79,4 +79,9 @@ codename app status status -o json
 
 For PostgreSQL use [data-service submit and deploy](data-workloads.md#private-postgresql-18). Check readiness privately, including Kuma HTTP 3001 or Umami HTTP 3000 `/api/heartbeat`. Set up the administrator and change any initial password before considering a separate `Route`. No template opens a host port, creates DNS or restores data. Verify backups and [restore to a new target](data-workloads.md#restore-to-a-new-target) separately.
 
-Image references were checked against the [PostgreSQL snapshot](https://github.com/docker-library/repo-info/blob/c0314bde8d86ef4bdf06678d1dd8634e9afdcb86/repos/postgres/remote/18.7.md), [Kuma tag metadata](https://hub.docker.com/v2/repositories/louislam/uptime-kuma/tags/2.5.13-rootless), [Kuma rootless notes](https://github.com/louislam/uptime-kuma/wiki/Docker-Tags), [Umami package](https://github.com/umami-software/umami/pkgs/container/umami) and [Umami configuration](https://umami.is/docs/environment-variables). The normal registry, signature and deployment checks remain mandatory.
+### Before deployment
+
+- **Kuma** skips the copy of image ownership onto a new `/app/data` volume. Existing volumes keep their ownership and data. If an earlier attempt failed with a write permission error, preserve the data and plan with a new claim.
+- **Umami** needs PostgreSQL access from its private app network. The template does not connect networks, create a database or provision an account. A `DATABASE_URL` alone cannot connect an isolated app to an external database or another app. Confirm reachability before deploying.
+
+See the [image and configuration references](../research/sources-app-templates.md) and [isolated test scope](../design/rulings/development-app-templates.md). Normal registry, signature and deployment checks apply.

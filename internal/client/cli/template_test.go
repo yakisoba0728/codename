@@ -83,6 +83,17 @@ func TestTemplateListShowHelpAndExpiry(t *testing.T) {
 			}
 		}
 	}
+	for _, tc := range []struct{ app, en, ko string }{
+		{"umami", "private app network", "앱 내부망"},
+		{"uptime-kuma", "Existing ownership", "기존 볼륨의 소유권"},
+	} {
+		for lang, want := range map[string]string{"en": tc.en, "ko": tc.ko} {
+			exit, out, _ := offlineTemplate(t, templateNow, "template", "show", tc.app, "--lang", lang)
+			if exit != 0 || !strings.Contains(out, want) {
+				t.Fatalf("missing %s deployment guidance for %s", lang, tc.app)
+			}
+		}
+	}
 	if exit, _, _ := offlineTemplate(t, catalog.ExpiresAt, "template", "list"); exit == 0 {
 		t.Fatal("listed expired pins")
 	}
