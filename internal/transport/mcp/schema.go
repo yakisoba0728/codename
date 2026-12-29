@@ -72,7 +72,7 @@ func (doc document) parameterSchema(operation, name string, value any) (object, 
 		if schema == nil {
 			return nil, errInvalidSpec
 		}
-		schema["default"], schema["maximum"] = defaultLogLimit, maxLogLimit
+		schema["default"], schema["maximum"] = DefaultLogLimit, maxLogLimit
 	}
 	return schema, nil
 }

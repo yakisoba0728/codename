@@ -11,7 +11,7 @@ const (
 	planTrailer    = "Creates a ChangePlan only (risk: %s); nothing changes until plan_apply is called with this plan's ID and digest."
 	approvalSuffix = " Applying requires a human's action MFA approval in the CLI."
 	applyTrailer   = "Applies a reviewed ChangePlan and fails if the plan digest does not match. Sensitive or destructive plans require a human's action MFA approval in the CLI."
-	applyID        = "applyChangePlan"
+	ApplyID        = "applyChangePlan"
 )
 
 // summaryOverrides replace OpenAPI summaries that describe the endpoint rather than the tool.
@@ -21,7 +21,7 @@ var summaryOverrides = map[string]string{
 }
 
 // description is static: the OpenAPI summary plus a trailer derived from the risk class.
-func (t tool) description() string {
+func (t Tool) description() string {
 	summary := t.Summary
 	if override, ok := summaryOverrides[t.ID]; ok {
 		summary = override
@@ -32,9 +32,9 @@ func (t tool) description() string {
 	return strings.TrimSpace(summary + " " + t.trailer())
 }
 
-func (t tool) trailer() string {
+func (t Tool) trailer() string {
 	switch {
-	case t.ID == applyID:
+	case t.ID == ApplyID:
 		return applyTrailer
 	case t.Risk == "read":
 		return readTrailer
@@ -46,18 +46,18 @@ func (t tool) trailer() string {
 	return trailer
 }
 
-func (t tool) title() string {
+func (t Tool) title() string {
 	words := strings.ReplaceAll(t.MCP.Name, "_", " ")
 	return strings.ToUpper(words[:1]) + words[1:]
 }
 
 // annotations are hints only; the management API still enforces every approval.
-func (t tool) annotations() *mcpsdk.ToolAnnotations {
+func (t Tool) annotations() *mcpsdk.ToolAnnotations {
 	read := t.Risk == "read"
 	return &mcpsdk.ToolAnnotations{
 		Title:           t.title(),
 		ReadOnlyHint:    read,
-		DestructiveHint: new(t.Risk == "destructive" || t.ID == applyID),
+		DestructiveHint: new(t.Risk == "destructive" || t.ID == ApplyID),
 		IdempotentHint:  read,
 		OpenWorldHint:   new(false),
 	}

@@ -1,3 +1,4 @@
+// Package mcp projects the OpenAPI tool catalog and sanitizes replies for both MCP transports.
 package mcp
 
 import (
@@ -35,12 +36,11 @@ type operation struct {
 	Responses  map[string]object
 }
 
-type tool struct {
+type Tool struct {
 	operation
 	input, output *jsonschema.Resolved
 	status        int
 	textLimit     int
-	call          invoke
 }
 
 var (
@@ -52,7 +52,9 @@ var (
 	errInvalidSpec = errors.New("invalid MCP OpenAPI contract")
 )
 
-func loadCatalog(spec io.Reader, sets []string) ([]tool, *jsonschema.Resolved, error) {
+// LoadCatalog checks the declared MCP surface against the caller's bindings.
+// A nil set of bindings permits a separately checked subset on the server.
+func LoadCatalog(spec io.Reader, sets []string, bindings map[string]bool) ([]Tool, *jsonschema.Resolved, error) {
 	if len(sets) == 0 {
 		sets = defaultSets
 	}
@@ -65,13 +67,17 @@ func loadCatalog(spec io.Reader, sets []string) ([]tool, *jsonschema.Resolved, e
 	if err != nil {
 		return nil, nil, err
 	}
-	tools, err := doc.catalog(sets)
+	tools, err := doc.catalog(sets, bindings)
 	if err != nil {
 		return nil, nil, err
 	}
 	problem, err := doc.compile(doc.Components["schemas"]["Problem"])
 	return tools, problem, err
 }
+
+func KnownSet(set string) bool { return slices.Contains(knownSets, set) }
+
+func DefaultSets() []string { return slices.Clone(defaultSets) }
 
 func readDocument(spec io.Reader) (document, error) {
 	const maxSpec = 2 << 20
@@ -87,8 +93,8 @@ func readDocument(spec io.Reader) (document, error) {
 	return doc, nil
 }
 
-func (doc document) catalog(sets []string) ([]tool, error) {
-	var tools []tool
+func (doc document) catalog(sets []string, bindings map[string]bool) ([]Tool, error) {
+	var tools []Tool
 	names, ids := map[string]bool{}, map[string]bool{}
 	for _, item := range doc.Paths {
 		operations, params, err := pathOperations(item)
@@ -96,10 +102,10 @@ func (doc document) catalog(sets []string) ([]tool, error) {
 			return nil, err
 		}
 		for _, op := range operations {
-			if err := register(op, names, ids); err != nil {
+			if err := register(op, names, ids, bindings); err != nil {
 				return nil, err
 			}
-			if !op.enabled(sets) {
+			if !op.Enabled(sets) {
 				continue
 			}
 			t, err := doc.project(op, params)
@@ -109,7 +115,7 @@ func (doc document) catalog(sets []string) ([]tool, error) {
 			tools = append(tools, t)
 		}
 	}
-	if len(ids) != len(bindings) {
+	if bindings != nil && len(ids) != len(bindings) {
 		return nil, errInvalidSpec
 	}
 	return tools, nil
@@ -141,8 +147,8 @@ func pathParameters(item map[string]json.RawMessage) ([]object, error) {
 	return parameters, nil
 }
 
-func register(op operation, names, ids map[string]bool) error {
-	if !toolName.MatchString(op.MCP.Name) || bindings[op.ID] == nil ||
+func register(op operation, names, ids, bindings map[string]bool) error {
+	if !toolName.MatchString(op.MCP.Name) || op.ID == "" || bindings != nil && !bindings[op.ID] ||
 		len(op.MCP.Toolset) == 0 || !slices.Contains(risks, op.Risk) ||
 		slices.Contains(op.MCP.Toolset, "read") != (op.Risk == "read") ||
 		names[op.MCP.Name] || ids[op.ID] {
@@ -157,22 +163,22 @@ func register(op operation, names, ids map[string]bool) error {
 	return nil
 }
 
-func (op operation) enabled(sets []string) bool {
+func (op operation) Enabled(sets []string) bool {
 	return slices.ContainsFunc(op.MCP.Toolset, func(set string) bool {
 		return slices.Contains(sets, set)
 	})
 }
 
-func (doc document) project(op operation, inherited []object) (tool, error) {
+func (doc document) project(op operation, inherited []object) (Tool, error) {
 	input, err := doc.inputSchema(op, inherited)
 	if err != nil {
-		return tool{}, fmt.Errorf("%s input schema invalid", op.ID)
+		return Tool{}, fmt.Errorf("%s input schema invalid", op.ID)
 	}
 	status, output, err := doc.outputSchema(op)
 	if err != nil {
-		return tool{}, fmt.Errorf("%s output schema invalid", op.ID)
+		return Tool{}, fmt.Errorf("%s output schema invalid", op.ID)
 	}
-	return tool{operation: op, input: input, output: output, status: status, call: bindings[op.ID]}, nil
+	return Tool{operation: op, input: input, output: output, status: status}, nil
 }
 
 func (doc document) compile(raw object) (*jsonschema.Resolved, error) {

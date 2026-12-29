@@ -16,7 +16,7 @@ import (
 	"github.com/codename-dev/codename/internal/platform/redact"
 )
 
-const untrustedTextBudget = 16 << 10
+const DefaultTextBudget = 16 << 10
 
 var redactor = redact.New()
 
@@ -68,13 +68,13 @@ func validSchema(schema *jsonschema.Resolved, value any) bool {
 	return valid && schema.Validate(normalized) == nil
 }
 
-func (t tool) result(response apiResponse, args object, problem *jsonschema.Resolved) (*mcpsdk.CallToolResult, error) {
-	payload := decodeObject(response.body)
+func (t Tool) result(response Response, args object, problem *jsonschema.Resolved) (*mcpsdk.CallToolResult, error) {
+	payload := decodeObject(response.Body)
 	if payload == nil {
 		return nil, internalError()
 	}
 	switch {
-	case response.status == t.status && response.media == jsonMedia:
+	case response.Status == t.status && response.Media == jsonMedia:
 		if !validSchema(t.output, payload) || !sanitize(payload) {
 			return nil, internalError()
 		}
@@ -83,7 +83,7 @@ func (t tool) result(response apiResponse, args object, problem *jsonschema.Reso
 		}
 		limit := t.textLimit
 		if limit == 0 {
-			limit = untrustedTextBudget
+			limit = DefaultTextBudget
 		}
 		budget := textBudget{remaining: limit}
 		if t.ID == "getAppLogs" {
@@ -97,8 +97,8 @@ func (t tool) result(response apiResponse, args object, problem *jsonschema.Reso
 			return nil, internalError()
 		}
 		return &mcpsdk.CallToolResult{StructuredContent: payload}, nil
-	case response.status >= 400 && response.media == problemMedia:
-		return problemResult(payload, response.status, problem)
+	case response.Status >= 400 && response.Media == problemMedia:
+		return problemResult(payload, response.Status, problem)
 	default:
 		return nil, internalError()
 	}
@@ -110,11 +110,11 @@ func sanitize(node any) bool {
 	switch value := node.(type) {
 	case object:
 		for key, child := range value {
-			if redactor.Text(key, maxAPIResponse) != key {
+			if redactor.Text(key, MaxAPIResponse) != key {
 				return false
 			}
 			if text, ok := child.(string); ok {
-				value[key] = redactor.Text(text, maxAPIResponse)
+				value[key] = redactor.Text(text, MaxAPIResponse)
 			} else if !sanitize(child) {
 				return false
 			}
@@ -122,7 +122,7 @@ func sanitize(node any) bool {
 	case []any:
 		for i, child := range value {
 			if text, ok := child.(string); ok {
-				value[i] = redactor.Text(text, maxAPIResponse)
+				value[i] = redactor.Text(text, MaxAPIResponse)
 			} else if !sanitize(child) {
 				return false
 			}

@@ -7,7 +7,7 @@ import (
 )
 
 func TestPlacementExplainProjectsReviewedSlots(t *testing.T) {
-	tools, problem, err := loadCatalog(bytes.NewReader(testSpec(t)), []string{"servers"})
+	tools, problem, err := LoadCatalog(bytes.NewReader(testSpec(t)), []string{"servers"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestPlacementExplainProjectsReviewedSlots(t *testing.T) {
 		if tool.ID != "explainPlacement" {
 			continue
 		}
-		result, err := tool.result(apiResponse{status: 200, media: jsonMedia, body: []byte(response)}, nil, problem)
+		result, err := tool.result(Response{Status: 200, Media: jsonMedia, Body: []byte(response)}, nil, problem)
 		if err != nil || result.IsError {
 			t.Fatalf("placement result rejected: %v", err)
 		}

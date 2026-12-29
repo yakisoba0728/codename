@@ -9,11 +9,11 @@ import (
 )
 
 func TestToolMetadataMatchesRisk(t *testing.T) {
-	tools, _, err := loadCatalog(bytes.NewReader(testSpec(t)), knownSets)
+	tools, _, err := LoadCatalog(bytes.NewReader(testSpec(t)), knownSets, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	byName := map[string]tool{}
+	byName := map[string]Tool{}
 	for _, tl := range tools {
 		byName[tl.MCP.Name] = tl
 	}
@@ -47,11 +47,11 @@ func TestToolMetadataMatchesRisk(t *testing.T) {
 }
 
 func TestDescriptionIsSummaryPlusStaticTrailer(t *testing.T) {
-	read := tool{operation: operation{ID: "listApps", Summary: "앱 목록을 조회한다.", Risk: "read"}}
+	read := Tool{operation: operation{ID: "listApps", Summary: "앱 목록을 조회한다.", Risk: "read"}}
 	if got, want := read.description(), "앱 목록을 조회한다. Read-only."; got != want {
 		t.Errorf("description = %q, want %q", got, want)
 	}
-	operation := tool{operation: operation{ID: "getOperation", Summary: "권한이 있는 작업의 정식 조회 주소다.", Risk: "read"}}
+	operation := Tool{operation: operation{ID: "getOperation", Summary: "권한이 있는 작업의 정식 조회 주소다.", Risk: "read"}}
 	if got := operation.description(); strings.Contains(got, "주소") {
 		t.Errorf("operation_show still describes a URL: %q", got)
 	}

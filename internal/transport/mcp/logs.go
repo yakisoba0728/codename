@@ -3,8 +3,6 @@ package mcp
 import (
 	"encoding/json"
 	"time"
-
-	openapi "github.com/codename-dev/codename/internal/gen/openapi/client"
 )
 
 // Check explicit bounds only. The server supplies and anchors omitted bounds
@@ -25,18 +23,9 @@ func validLogWindow(args object) bool {
 }
 
 const (
-	defaultLogLimit = 100
+	DefaultLogLimit = 100
 	maxLogLimit     = 200
 )
-
-func logDefaults(params *openapi.GetAppLogsParams) *openapi.GetAppLogsParams {
-	if params.Limit == nil {
-		params.Limit = new(defaultLogLimit)
-	}
-	// The server anchors its default time window in the cursor. Supplying a
-	// client timestamp only on page one changes the binding on resume.
-	return params
-}
 
 func logLimit(args object) int {
 	if n, ok := args["limit"].(json.Number); ok {
@@ -44,7 +33,7 @@ func logLimit(args object) int {
 			return int(count)
 		}
 	}
-	return defaultLogLimit
+	return DefaultLogLimit
 }
 
 func (budget *textBudget) projectLogPage(payload, args object) bool {

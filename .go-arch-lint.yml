@@ -76,6 +76,8 @@ components:
     in:
     - internal/client/mcp
     - internal/client/mcp/**
+  mcp-transport:
+    in: internal/transport/mcp
   rest-client:
     in: internal/client/rest
   agent-wire:
@@ -637,6 +639,11 @@ deps:
     - rest-client
     - gen-client
     - mcp
+    - mcp-transport
+    - openapi-spec
+    canUse:
+    - mcp-sdk
+  mcp-transport:
     canUse:
     - mcp-sdk
     - jsonschema

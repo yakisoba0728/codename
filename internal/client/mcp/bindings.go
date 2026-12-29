@@ -5,22 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"io"
-	"mime"
 
 	openapi "github.com/codename-dev/codename/internal/gen/openapi/client"
+	transport "github.com/codename-dev/codename/internal/transport/mcp"
 )
 
 //go:generate python3 generate-bindings.py
 
-const maxAPIResponse = 1 << 20
-
-type apiResponse struct {
-	status int
-	media  string
-	body   []byte
-}
+type apiResponse = transport.Response
 
 type invoke func(context.Context, *openapi.ClientWithResponses, json.RawMessage) (apiResponse, error)
 
@@ -42,17 +35,14 @@ func requestBody(raw json.RawMessage) io.Reader {
 }
 
 func readResponse(status int, contentType string, body io.ReadCloser) (apiResponse, error) {
-	defer func() { _ = body.Close() }()
-	media, _, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		return apiResponse{}, err
+	return transport.ReadResponse(status, contentType, body)
+}
+
+func logDefaults(params *openapi.GetAppLogsParams) *openapi.GetAppLogsParams {
+	if params.Limit == nil {
+		params.Limit = new(transport.DefaultLogLimit)
 	}
-	data, err := io.ReadAll(io.LimitReader(body, maxAPIResponse+1))
-	if err != nil {
-		return apiResponse{}, err
-	}
-	if len(data) > maxAPIResponse {
-		return apiResponse{}, errors.New("REST response exceeds the MCP byte limit")
-	}
-	return apiResponse{status, media, data}, nil
+	// The server anchors its default time window in the cursor. Supplying a
+	// client timestamp only on page one changes the binding on resume.
+	return params
 }

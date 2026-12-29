@@ -8,8 +8,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
-	openapi "github.com/codename-dev/codename/internal/gen/openapi/client"
 )
 
 func TestLogCursorFallbackAndNoProgress(t *testing.T) {
@@ -40,12 +38,12 @@ func TestLogWindowValidationBeforeREST(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	logs := tool{operation: operation{ID: "getAppLogs", Risk: "read"}, input: schema, output: schema, status: 200,
-		call: func(_ context.Context, _ *openapi.ClientWithResponses, _ json.RawMessage) (apiResponse, error) {
-			calls++
-			return apiResponse{200, jsonMedia, []byte(`{"items":[],"truncated":false}`)}, nil
-		}}
-	handler := logs.handler(t.Context(), nil, nil, planScope{})
+	logs := Tool{operation: operation{ID: "getAppLogs", Risk: "read"}, input: schema, output: schema, status: 200}
+	call := func(_ context.Context, _ json.RawMessage, _ map[string]any) (Response, error) {
+		calls++
+		return Response{200, jsonMedia, []byte(`{"items":[],"truncated":false}`)}, nil
+	}
+	handler := logs.handler(t.Context(), call, nil)
 	req := &mcpsdk.CallToolRequest{Params: &mcpsdk.CallToolParamsRaw{}}
 	for _, raw := range []string{
 		`{"from":"not-a-timestamp"}`,
@@ -79,8 +77,8 @@ func TestListResultRejectsUnchangedPageToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := tool{operation: operation{ID: "listApp", Risk: "read"}, input: schema, output: schema, status: 200}
-	response := apiResponse{200, jsonMedia, []byte(`{"items":[],"nextPageToken":"same"}`)}
+	list := Tool{operation: operation{ID: "listApp", Risk: "read"}, input: schema, output: schema, status: 200}
+	response := Response{200, jsonMedia, []byte(`{"items":[],"nextPageToken":"same"}`)}
 	if _, err := list.result(response, object{"pageToken": "same"}, nil); err == nil {
 		t.Fatal("non-advancing page accepted")
 	}
