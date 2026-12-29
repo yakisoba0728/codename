@@ -5,6 +5,8 @@
 알파의 `codename mcp serve`는 AI 클라이언트가 실행하는 로컬 stdio MCP 서버다. 관리 API를 CLI와 같은 생성 클라이언트로 호출한다.
 사람이 쓰는 명령과 연결 설정은 [CLI 사용법](cli.md#연결-설정)을 본다.
 
+원격 연결은 [비공개 원격 MCP](#비공개-원격-mcp)를 본다. 아래 실행과 도구 예제는 stdio 기준이다.
+
 ## 실행
 
 - AI 클라이언트에 stdio 서버 명령 `codename mcp serve`를 등록한다. `--toolsets`에 쉼표로 구분한 도구 묶음(`read`, `deploy`, `config`, `routes`, `servers`, `backups`)을 지정할 수 있다. 기본값은 `read,deploy`다. `codename mcp serve --help`가 플래그, 기본값, 환경 변수를 `--lang`에 맞춰 보여 준다.
@@ -344,3 +346,39 @@ D-063의 알파 읽기 전용 프로필은 `codename mcp serve --toolsets=read`�
 ```json
 {"jsonrpc": "2.0", "id": 7, "error": {"code": -32603, "message": "E-MCP-002"}}
 ```
+
+## 비공개 원격 MCP
+
+기존 HTTPS 관리 출처에서 API 역할이 상태를 저장하지 않는 Streamable HTTP를 제공한다. 기본값은 꺼짐이다. 원격에서는 지정한 리소스를 조회하고 변경 계획을 작성할 수 있다. **원격 승인과 직접 적용은 지원하지 않는다.** 위의 stdio 실행 방법과 자격 증명, 도구 선택 방식은 그대로 유지된다.
+
+### 리소스 서버 켜기
+
+1. 기존 비공개 관리 프로필(`local`, `lan`, `tailscale`)을 사용한다. API가 직접 TLS를 처리하거나 지원하는 루프백 전용 TLS 종단을 사용한다. 종단에서는 관리 Host를 보존한다. API는 설정한 Host와 요청에 포함된 Origin을 확인한다. IP 허용 목록은 실제 연결 상대를 기준으로 검사한다. 종단 뒤에서는 루프백 주소가 적용된다. 전달 헤더는 주소나 신원 판단에 쓰지 않는다. 공개 리스너, 웹훅, 부트스트랩 소켓에는 원격 MCP를 노출하지 않는다.
+2. 권한이 있는 사람이 기존 [토큰 발급 절차](cli.md)에서 MFA를 거쳐 필요한 권한만 갖는 전용 AI 토큰을 발급한다. `userId`에는 이 토큰을 발급한 로컬 사용자를 지정한다. `grantId`에는 AI 토큰의 `metadata.uid` 또는 `codename token list`의 UID를 넣는다. 토큰 원문은 비공개로 보관한다. 리소스 서버는 원문을 요구하지 않는다. 외부 주체와 클라이언트의 조합 하나에 로컬 사용자, 조직, AI 토큰을 하나씩 연결한다. 각 조합에 별도의 AI 토큰을 사용한다.
+3. [설정 파일 예제](examples/mcp/remote.json)의 자리표시자를 실제 값으로 바꾼다. HTTPS 발급자 하나와 PKIX 형식의 RSA 공개 키 하나(2,048~8,192비트)를 지정한다. 서명용 개인 키는 발급자가 보관한다. Linux에서 API 역할이 소유하는 64 KiB 이하의 일반 파일을 권한 `0400`으로 준비한다. 심볼릭 링크를 사용하지 않는다. 정규화한 절대 경로를 API 역할의 `CODENAME_REMOTE_MCP_FILE` 환경 변수에 지정하고 API를 시작한다. 설정이 잘못되면 시작에 실패한다. 환경 변수를 지정하지 않으면 두 경로가 모두 꺼진다.
+
+### 클라이언트 연결
+
+- 같은 출처의 `GET /.well-known/oauth-protected-resource/mcp`에서 리소스, 인가 서버, 지원 범위를 확인한다. 리소스는 관리 출처 뒤에 `/mcp`를 붙인 정확한 URL이다. 설정된 발급자에게 해당 리소스용 액세스 토큰을 요청한다. Codename은 이 경로에서 인가 서버 운영, 클라이언트 등록, 비밀번호 처리, 서명 키 자동 탐색, REST로의 자격 증명 전달을 하지 않는다.
+- JWT 헤더에는 `alg=RS256`, `typ=at+jwt`, 고정한 `kid`만 넣는다. 설정한 `iss`, 리소스 하나만 지정한 `aud`, `sub`, `client_id`, 고유한 `jti`, `iat`, `nbf`, `exp`, 공백으로 구분한 `scope`가 필요하다. 최대 수명은 5분이다. `cnf`가 없는 8,192바이트 이하의 Bearer 토큰을 사용한다. 모든 요청에 `mcp:read`가 필요하다. 계획 기능이 필요할 때만 `mcp:plan`을 추가한다.
+- `POST /mcp` 한 번에 ID가 있는 128 KiB 이하의 JSON-RPC 요청 한 건을 보낸다. `Authorization: Bearer <access-token>`, `Content-Type: application/json`, `Accept: application/json, text/event-stream`, `Mcp-Protocol-Version: 2026-07-28` 및 메서드와 일치하는 `Mcp-Method`를 지정한다. `tools/call`에는 `Mcp-Name`도 지정한다. 위 예제의 프로토콜과 클라이언트 메타데이터를 포함한다. 지원하는 메서드는 `server/discover`, `ping`, `tools/list`, `tools/call`이다. 응답은 JSON이다. 쿠키, 쿼리 매개변수, 세션 ID는 보내지 않는다.
+
+| OAuth 범위 | 파일에 허용할 작업 ID | 대응하는 MCP 도구 |
+|---|---|---|
+| `mcp:read` | `listOrg`, `getOrg`, `listProject`, `getProject` | `org_list`, `org_show`, `project_list`, `project_show` |
+| `mcp:read` | `listEnv`, `getEnv`, `listApp`, `getApp` | `env_list`, `env_show`, `app_list`, `app_status` |
+| `mcp:read` | `listRevision`, `getRevision`, `listRelease`, `getRelease`, `getOperation` | `revision_list`, `revision_show`, `release_list`, `release_show`, `operation_show` |
+| `mcp:read mcp:plan` | `planAppDeploy`, `planAppRestart`, `planAppScale`, `planReleaseRollback` | `app_deploy`, `app_restart`, `app_scale`, `release_rollback` |
+| `mcp:read mcp:plan` | `getChangePlan` | `plan_show` |
+
+요청마다 설정 파일, OAuth 범위, 현재 AI 토큰에서 모두 허용한 작업만 제공한다. 조직·프로젝트·환경 범위, 권한, 도구 묶음, 최대 위험도를 확인한다. 실제 작업에는 기존 REST 검증, 호출 한도, 승인 규칙, AI 쓰기 중지 정책, 감사 주체를 그대로 적용한다. 감사 주체는 AI 토큰의 UID다. 누가 사용했는지 확인할 수 있도록 연결 이력을 관리한다. 로그, 비밀, 임의 설정 변경은 제외된다.
+
+계획을 사용하려면 필요한 계획 작업을 추가하고 조회가 필요하면 `getChangePlan`을 함께 넣는다. AI 권한과 도구 묶음, 위험도도 해당 작업을 허용해야 한다. `plan_show`는 원래 계획 작업을 사용할 수 있어야 한다. 도구 스키마가 요구하는 세대, 리비전, 배치를 확인해 입력한다. `Idempotency-Key`는 영문자, 숫자, 하이픈, 밑줄로 구성한 16~128자 문자열이다. 같은 입력을 재시도할 때만 재사용한다. 반환된 `ChangePlan`과 다이제스트를 기존 승인·적용 절차에서 검토한다. 계획이 생성돼도 배포가 실행되지는 않는다.
+
+### 접근 철회
+
+연결을 삭제하거나 허용 작업을 줄이거나 해당 JWT의 `jti`를 `revokedTokenIds`에 추가한 뒤 같은 보호 요건을 갖춘 파일로 원자적으로 교체한다. 다음 인증 요청에서 파일과 AI 토큰의 멤버십, 만료, 철회 상태를 다시 확인한다. 교체한 파일을 읽지 못하거나 형식이 잘못되면 접근을 거부한다. 시작 시 허용한 범위를 넓히거나 새 연결을 추가하거나 발급자 또는 키를 교체할 때는 API를 재시작한다. 영구적으로 차단하려면 로컬 AI 토큰을 철회한다. 외부 발급자의 철회 목록은 조회하지 않는다. 만료 전에 차단하려면 해당 JWT를 로컬에서도 철회한다.
+
+HTTP 401에는 메타데이터 위치가 담긴 인증 요청이 포함된다. 계획 범위가 없으면 HTTP 403이 반환된다. 완료된 도구 호출은 `isError`와 구조화된 Problem 코드를 확인한다. 문제를 조사할 때는 요청 ID를 기록하고 자격 증명은 로그에 남기지 않는다.
+
+관련 규격은 [MCP Authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html), [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728.html)을 참고한다.
