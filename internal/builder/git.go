@@ -111,7 +111,7 @@ func (b GitBuild) checkout(ctx context.Context, job ports.SupplyJob, destination
 	git := job.Source.Git
 	source, ok := github.BuildSource(git.Installation, git.Repository, string(git.Revision.Ref), git.PreviewBase)
 	if !ok {
-		return errcode.WORK001
+		return github.ErrInput
 	}
 	jwt, err := b.AppJWT(ctx, job)
 	defer jwt.Destroy()
