@@ -103,32 +103,37 @@ func runAgent(ctx context.Context, args []string, output io.Writer) int {
 	}
 	defer func() { _ = runtime.Close() }()
 
-	if runtime.builder != nil {
-		if err := runtime.runBuilder(ctx, gateway, output); err != nil {
+	return runtime.startAgent(ctx, gateway, args, output)
+}
+
+func (c RuntimeComponents) startAgent(ctx context.Context, gateway string, args []string, output io.Writer) int {
+	if c.builder != nil {
+		if err := c.runBuilder(ctx, gateway, output); err != nil {
 			_, _ = fmt.Fprintln(output, err)
 			return 2
 		}
 		return 0
 	}
 	if path := os.Getenv(sessionConfigEnv); path != "" {
-		if runtime.preview != nil {
+		if c.preview != nil {
+			_, _ = fmt.Fprintln(output, "preview access requires an edge session")
 			return 2
 		}
-		if err := runConfiguredSession(ctx, gateway, path, runtime.Executor, runtime.workloadLogs); err != nil {
+		if err := runConfiguredSession(ctx, gateway, path, c.Executor, c.workloadLogs); err != nil {
 			_, _ = fmt.Fprintln(output, err)
 			return 2
 		}
 		return 0
 	}
 	if file := os.Getenv(edgeSessionConfigEnv); file != "" {
-		if err := runEdgeSession(ctx, args, file, runtime); err != nil {
+		if err := runEdgeSession(ctx, args, file, c); err != nil {
 			_, _ = fmt.Fprintln(output, "edge session startup or serving failed")
 			return 1
 		}
 		return 0
 	}
-	if runtime.session != nil {
-		if err := runtime.Serve(ctx, gateway); err != nil && ctx.Err() == nil {
+	if c.session != nil {
+		if err := c.Serve(ctx, gateway); err != nil && ctx.Err() == nil {
 			// The reason is a fixed label (session.FailureReason), never the raw error.
 			_, _ = fmt.Fprintln(output, "agent session failed: reason="+session.FailureReason(err))
 			return 2

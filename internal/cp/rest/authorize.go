@@ -71,19 +71,27 @@ func (s *strictServer) authorizeLogin(ctx context.Context, op operation, next se
 	return next(ctx, w, r, request)
 }
 
+// Match the mounted operation before admitting any credentials. Preview
+// exchanges also require an enabled, same-origin management endpoint.
+func (s *strictServer) checkedOperation(ctx context.Context, listener surface, name string, w http.ResponseWriter, r *http.Request) (operation, bool) {
+	op, ok := ctx.Value(operationKey{}).(operation)
+	if !ok || op.surface != listener || op.route.Operation.OperationID != name {
+		return operation{}, false
+	}
+	if !previewOperation(op.id) {
+		return op, true
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	return op, listener == management && s.allowPreviewRequest(r)
+}
+
 func (s *strictServer) authorize(listener surface) server.StrictMiddlewareFunc {
 	return func(next server.StrictHandlerFunc, name string) server.StrictHandlerFunc {
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-			op, ok := ctx.Value(operationKey{}).(operation)
-			if !ok || op.surface != listener || op.route.Operation.OperationID != name {
+			op, ok := s.checkedOperation(ctx, listener, name, w, r)
+			if !ok {
 				return nil, errcode.RES001
-			}
-			if previewOperation(op.id) {
-				w.Header().Set("Cache-Control", "no-store")
-				w.Header().Set("Referrer-Policy", "no-referrer")
-				if listener != management || !s.allowPreviewRequest(r) {
-					return nil, errcode.RES001
-				}
 			}
 			ctx = s.withPeer(ctx, listener, r)
 			switch op.policy {

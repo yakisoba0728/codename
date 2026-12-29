@@ -78,42 +78,47 @@ func TestServerMemoryAndDiskUnits(t *testing.T) {
 func TestNegotiatedServerMetricsHeartbeat(t *testing.T) {
 	for _, negotiated := range []bool{true, false} {
 		synctest.Test(t, func(t *testing.T) {
-			s, p, j, _, _ := fakeSession()
-			s.Identity.TargetKind = agentwire.ServerTarget
-			j.counter = 0
-			public, private, err := ed25519.GenerateKey(nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			s.Sign = func(_ context.Context, b []byte) ([]byte, error) { return ed25519.Sign(private, b), nil }
-			cp, result, cancel := startTest(t, s, p)
-			defer cancel()
-			if negotiated {
-				cp.Capabilities = append(cp.Capabilities, agentwire.ServerMetricsCapability)
-			}
-			p.recv <- cp
-			receiveTest(t, p.out)
-			first := receiveTest(t, p.out).(*workcodec.Heartbeat)
-			p.recv <- testLease(cp, first)
-			time.Sleep(15 * time.Second)
-			beat := receiveTest(t, p.out).(*workcodec.Heartbeat)
-			if !negotiated {
-				if first.ServerMetrics != nil || beat.ServerMetrics != nil {
-					t.Fatal("legacy control plane received a new field")
-				}
-			} else {
-				assertServerMetricsSignature(t, beat, public, cp.ServerTime.AsTime())
-				if beat.ServerMetrics.NetworkRxBytes != nil || beat.ServerMetrics.NetworkTxBytes != nil {
-					t.Fatal("legacy server-metrics-v1 peer received extra network counters")
-				}
-			}
-			p.recv <- testLease(cp, beat)
-			synctest.Wait()
-			cancel()
-			if err := receiveTest(t, result); !errors.Is(err, context.Canceled) {
-				t.Fatal(err)
-			}
+			checkServerMetricsHeartbeat(t, negotiated)
 		})
+	}
+}
+
+func checkServerMetricsHeartbeat(t *testing.T, negotiated bool) {
+	t.Helper()
+	s, p, j, _, _ := fakeSession()
+	s.Identity.TargetKind = agentwire.ServerTarget
+	j.counter = 0
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Sign = func(_ context.Context, b []byte) ([]byte, error) { return ed25519.Sign(private, b), nil }
+	cp, result, cancel := startTest(t, s, p)
+	defer cancel()
+	if negotiated {
+		cp.Capabilities = append(cp.Capabilities, agentwire.ServerMetricsCapability)
+	}
+	p.recv <- cp
+	receiveTest(t, p.out)
+	first := receiveTest(t, p.out).(*workcodec.Heartbeat)
+	p.recv <- testLease(cp, first)
+	time.Sleep(15 * time.Second)
+	beat := receiveTest(t, p.out).(*workcodec.Heartbeat)
+	if !negotiated {
+		if first.ServerMetrics != nil || beat.ServerMetrics != nil {
+			t.Fatal("legacy control plane received a new field")
+		}
+	} else {
+		assertServerMetricsSignature(t, beat, public, cp.ServerTime.AsTime())
+		if beat.ServerMetrics.NetworkRxBytes != nil || beat.ServerMetrics.NetworkTxBytes != nil {
+			t.Fatal("legacy server-metrics-v1 peer received extra network counters")
+		}
+	}
+	p.recv <- testLease(cp, beat)
+	synctest.Wait()
+	cancel()
+	if err := receiveTest(t, result); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }
 
