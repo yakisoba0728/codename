@@ -1,0 +1,21 @@
+{
+  "source": { "image": "catalog-image" },
+  "services": {
+    "postgresql": {
+      "type": "worker",
+      "availability": "stateful",
+      "image": "catalog-image",
+      "ports": [{ "name": "postgresql", "port": 5432, "protocol": "tcp" }],
+      "env": { "POSTGRES_PASSWORD": { "secretRef": "00000000-0000-4000-8000-000000000502" } },
+      "secretDelivery": { "POSTGRES_PASSWORD": "file" },
+      "volumes": [{ "claimRef": "00000000-0000-4000-8000-0000000000b1", "mountPath": "/var/lib/postgresql" }]
+    }
+  },
+  "placements": [{
+    "name": "primary",
+    "service": "postgresql",
+    "groupRef": "00000000-0000-4000-8000-0000000000c1",
+    "replicas": 1,
+    "scheduling": { "serverRef": "00000000-0000-4000-8000-000000000101" }
+  }]
+}

@@ -18,25 +18,15 @@ func (s workEvidenceStore) removing(ctx context.Context, tx *postgres.SigningSte
 	evidence postgres.ManagedStepEvidence) (retiredInstance, error) {
 	proposed, err := proposedRetirement(evidence.Input)
 	removed := retiredInstance{Revision: evidence.Revision, Ordinal: evidence.RestartOrdinal}
-	if err != nil || proposed != removed {
+	if err != nil || proposed != removed || !evidence.RemovedSlot() || !evidence.CurrentAuthority {
 		return retiredInstance{}, trust.ErrDenied
 	}
 	shifts, err := approvedRouteSet(ctx, tx, evidence)
-	if err != nil {
+	if err != nil || evidence.Stop && len(shifts) != 0 {
 		return retiredInstance{}, trust.ErrDenied
 	}
 	if len(shifts) == 0 {
-		// The approval recorded no route, but a route may have been attached
-		// since: re-read the live routes in this transaction and sign only if
-		// there is still none that could name the slot.
-		live, err := tx.LiveRouteCount(ctx, evidence)
-		if err != nil {
-			return retiredInstance{}, err
-		}
-		if !emptyRouteSetSigns(len(shifts), live) {
-			return retiredInstance{}, trust.ErrDenied
-		}
-		return removed, nil
+		return checkUnroutedRemoval(ctx, tx, evidence, removed)
 	}
 	if err := tx.LockDiscardRoutes(ctx, shifts); err != nil {
 		return retiredInstance{}, err
@@ -64,6 +54,22 @@ func (s workEvidenceStore) removing(ctx context.Context, tx *postgres.SigningSte
 		return retiredInstance{}, trust.ErrDenied
 	}
 	return removed, nil
+}
+
+func checkUnroutedRemoval(ctx context.Context, tx *postgres.SigningStepTx, evidence postgres.ManagedStepEvidence, removed retiredInstance) (retiredInstance, error) {
+
+	// The approval recorded no route, but a route may have been attached
+	// since: re-read the live routes in this transaction and sign only if
+	// there is still none that could name the slot.
+	live, err := tx.LiveRouteCount(ctx, evidence)
+	if err != nil {
+		return retiredInstance{}, err
+	}
+	if !emptyRouteSetSigns(0, live) {
+		return retiredInstance{}, trust.ErrDenied
+	}
+	return removed, nil
+
 }
 
 // routesClearOfRemovedSlot decides whether no signed or served route work

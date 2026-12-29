@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
@@ -118,8 +119,10 @@ type request struct {
 	nodeConfig   *nodeInstallConfig
 	auditAction  string
 	appPlan      *appPlanInput
+	template     *templateReview
 	names        []namedReference
 	namedQuery   map[string]any
+	resolve      func(context.Context, client.ClientInterface, []client.UID, protector) (any, error)
 	prepare      func() (any, error)
 	params, body []byte
 }
@@ -128,6 +131,10 @@ type reply struct {
 	status int
 	mime   string
 	body   io.ReadCloser
+}
+
+func replyFrom(response rest.Response) reply {
+	return reply{status: response.StatusCode, mime: response.MediaType, body: response.Body}
 }
 
 func New(ctx context.Context, options Options) *cobra.Command {
@@ -207,9 +214,13 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 	}
 	state.addContexts(ctx, root)
 	root.AddCommand(state.setupCommand(ctx, installedSetupHost))
+	root.AddCommand(state.firstRunCommand(ctx))
 	state.addHumanCommands(ctx, root)
 	state.addAppCreate(ctx, root, groups["spec apply"])
 	state.addPlacementApply(ctx, root, groups["spec apply"])
+	state.addDataCommands(ctx, root, groups)
+	state.addComposeCommands(ctx, root, groups)
+	state.addTemplateCommands(ctx, root, groups)
 	state.addArtifactSigning(root)
 	state.addVersion(root)
 	state.addLocalCommands(root)

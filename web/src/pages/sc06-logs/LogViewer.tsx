@@ -1,6 +1,9 @@
-import { ArrowDownToLine, CircleSlash, EyeOff, Pause, Play, Scissors, Search, X } from "lucide-react";
-import { memo, useDeferredValue, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { TONE_CLASSES, ToneBadge } from "@/components/PhaseBadge";
+import {
+  ArrowDownToLine, ChevronDown, ChevronUp, CircleAlert, CircleSlash, EyeOff, Pause, Play, Scissors,
+  Search, TriangleAlert, X,
+} from "lucide-react";
+import { memo, useDeferredValue, useId, useMemo, useState, type RefObject } from "react";
+import { TONE_CLASSES } from "@/components/PhaseBadge";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Badge } from "@/components/ui/badge";
@@ -10,40 +13,20 @@ import { Label } from "@/components/ui/label";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import { cn } from "@/lib/utils";
+import { exploreLogs, signals, SIGNALS, type Diagnostic } from "./diagnostics";
 import {
-  filterLogs, foldedText, isLong, isRedacted, itemKey,
-  type GapRecord, type LogFilter, type LogItem, type LogRecord, type LogWindow,
+  foldedText, isLong, itemKey, localSearch, type GapRecord, type LogItem, type LogRecord, type LogSource,
 } from "./logs";
 import type { useLogBuffer } from "./useLogBuffer";
+import { useLogScroll } from "./useLogScroll";
 
-const ko = {
-  search: "불러온 로그 검색",
-  hint: "내용, 서비스 또는 작업 ID",
-  filter: "로그 필터",
-  all: "모든 로그",
-  clear: "검색과 필터 지우기",
-  pause: "표시 일시중지",
-  resume: "표시 재개",
-  latest: "맨 아래로",
-  paused: "표시를 멈춘 뒤 받은 기록",
-  removed: "화면에서 비운 이전 기록",
-  empty: "조건에 맞는 로그가 없습니다.",
-  gaps: "검색 중에도 관측 공백은 표시합니다.",
-};
-const en: Record<keyof typeof ko, string> = {
-  search: "Search loaded logs",
-  hint: "Text, service or operation ID",
-  filter: "Filter logs",
-  all: "All logs",
-  clear: "Clear search and filter",
-  pause: "Pause display",
-  resume: "Resume display",
-  latest: "Jump to bottom",
-  paused: "Records received while paused",
-  removed: "Older records removed from view",
-  empty: "No loaded logs match these filters.",
-  gaps: "Observation gaps remain visible during searches.",
-};
+const INDICATORS = {
+  errors: { label: "logs.errors", icon: CircleAlert },
+  warnings: { label: "logs.warnings", icon: TriangleAlert },
+  truncated: { label: "logs.flagTruncated", icon: Scissors },
+  redacted: { label: "logs.flagRedacted", icon: EyeOff },
+  gaps: { label: "logs.gapTitle", icon: CircleSlash },
+} as const;
 
 type Props = Pick<ReturnType<typeof useLogBuffer>, "view" | "paused" | "pending" | "togglePause" | "dropped"> & {
   active: boolean;
@@ -53,170 +36,266 @@ type Props = Pick<ReturnType<typeof useLogBuffer>, "view" | "paused" | "pending"
 /** Both operation and application views handle log text identically. The
  * search stays in memory, never in a URL, API parameter or CLI command. */
 export const LogViewer = memo(function LogViewer({ view, paused, pending, togglePause, dropped, active, operation }: Props) {
-  const { t, locale, formatNumber } = useI18n();
-  const labels = locale === "ko" ? ko : en;
+  const { t, formatNumber } = useI18n();
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<LogFilter>("all");
+  const [source, setSource] = useState<LogSource>("all");
+  const [diagnostic, setDiagnostic] = useState<Diagnostic>("all");
+  const [matchCase, setMatchCase] = useState(false);
+  const [context, setContext] = useState(false);
+  const [selected, setSelected] = useState<string>();
   const needle = useDeferredValue(search);
   const searchId = useId();
-  const filterId = useId();
+  const sourceId = useId();
+  const hintId = useId();
+  const regionId = useId();
   const items = view.items;
-  const visible = useMemo(() => filterLogs(items, needle, filter), [items, needle, filter]);
-  const gaps = useMemo(() => items.reduce((count, row) => count + Number(row.kind === "gap"), 0), [items]);
-  const matches = visible.length - gaps;
-  const filtered = !!needle.trim() || filter !== "all";
-  const region = useRef<HTMLDivElement>(null);
-  const [pinned, setPinned] = useState(true);
-  const previous = useRef<LogWindow>(view);
-  const position = useRef({ top: 0, height: 0 });
-  useLayoutEffect(() => {
-    const el = region.current;
-    if (!el) return;
-    // Keep the reader's position when inserting an older page above it.
-    const first = previous.current.items[0];
-    const prepended = first && first !== view.items[0] && view.items.includes(first);
-    previous.current = view;
-    if (prepended) {
-      el.scrollTop = position.current.top + Math.max(0, el.scrollHeight - position.current.height);
-      setPinned(false);
-    } else if (pinned && !paused) {
-      el.scrollTop = el.scrollHeight;
-    }
-    position.current = { top: el.scrollTop, height: el.scrollHeight };
-  }, [visible, view, pinned, paused]);
-
+  const matcher = useMemo(() => localSearch(needle, matchCase), [needle, matchCase]);
+  const { visible, counts, positions, neighbors, lastLineAt } = useMemo(
+    () => exploreLogs(items, { source, diagnostic, search: matcher, context }),
+    [items, source, diagnostic, matcher, context],
+  );
+  const scroll = useLogScroll(view, visible, paused);
+  const filtered = !!matcher || source !== "all" || diagnostic !== "all";
+  const gapsOnly = diagnostic === "gaps";
+  const current = selected === undefined ? -1 : positions.findIndex((index) => itemKey(visible[index]!) === selected);
+  const busy = search !== needle;
+  const navigate = (step: -1 | 1) => {
+    if (busy || !positions.length) return;
+    const next = current < 0 ? (step === 1 ? 0 : positions.length - 1) : (current + step + positions.length) % positions.length;
+    const index = positions[next]!;
+    setSelected(itemKey(visible[index]!));
+    scroll.reveal(index);
+  };
+  const clear = () => {
+    setSelected(undefined);
+    setSearch("");
+    setSource("all");
+    setDiagnostic("all");
+    setMatchCase(false);
+    setContext(false);
+  };
   return (
     <>
       <div className="flex flex-wrap items-end gap-3 border-b px-4 py-3">
         <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-2">
-          <Label htmlFor={searchId}>{labels.search}</Label>
+          <Label htmlFor={searchId}>{t("logs.search")}</Label>
           <div className="relative">
             <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
             <Input
               id={searchId}
               type="search"
               className="pl-9"
-              placeholder={labels.hint}
+              placeholder={t("logs.searchHint")}
               value={search}
-              disabled={filter === "gaps"}
+              disabled={gapsOnly}
+              aria-describedby={hintId}
+              aria-controls={regionId}
               autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
               spellCheck={false}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { setSelected(undefined); setSearch(event.currentTarget.value); }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Enter" && filtered) {
+                  event.preventDefault();
+                  navigate(event.shiftKey ? -1 : 1);
+                }
+              }}
             />
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-2">
-          <Label htmlFor={filterId}>{labels.filter}</Label>
+          <Label htmlFor={sourceId}>{t("logs.channel")}</Label>
           <select
-            id={filterId}
+            id={sourceId}
             className="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value as LogFilter)}
+            value={source}
+            disabled={gapsOnly}
+            onChange={(event) => { setSelected(undefined); setSource(event.currentTarget.value as LogSource); }}
           >
-            <option value="all">{labels.all}</option>
+            <option value="all">{t("logs.allChannels")}</option>
             <option value="build">build</option>
             <option value="runtime">runtime</option>
-            <option value="truncated">{t("logs.flagTruncated")}</option>
-            <option value="redacted">{t("logs.flagRedacted")}</option>
-            <option value="gaps">{t("logs.gapTitle")}</option>
+            <option value="stdout">runtime · [stdout]</option>
+            <option value="stderr">runtime · [stderr]</option>
+            <option value="unknown">{t("logs.unmarked")}</option>
           </select>
         </div>
-        {search || filter !== "all" ? (
-          <Button type="button" size="icon" variant="ghost" title={labels.clear} onClick={() => {
-            setSearch("");
-            setFilter("all");
-          }}>
+        <label className="flex h-9 items-center gap-1.5 text-sm">
+          <input type="checkbox" className="accent-primary" checked={matchCase} disabled={gapsOnly}
+            onChange={(event) => { setSelected(undefined); setMatchCase(event.currentTarget.checked); }} />
+          {t("logs.matchCase")}
+        </label>
+        {search || filtered || matchCase ? (
+          <Button type="button" size="icon" variant="ghost" title={t("logs.clear")} onClick={clear}>
             <X />
-            <span className="sr-only">{labels.clear}</span>
+            <span className="sr-only">{t("logs.clear")}</span>
           </Button>
         ) : null}
         {active || paused ? (
-          <Button type="button" variant="outline" onClick={togglePause}>
-            {paused ? <Play /> : <Pause />}
-            {paused ? labels.resume : labels.pause}
-          </Button>
+          <>
+            <label className="flex h-9 items-center gap-1.5 text-sm">
+              <input
+                type="checkbox"
+                className="accent-primary"
+                checked={scroll.automatic}
+                disabled={paused}
+                onChange={(event) => {
+                  if (event.currentTarget.checked) { setSelected(undefined); scroll.jump(); }
+                  else scroll.hold();
+                }}
+              />
+              {t("logs.automatic")}
+            </label>
+            <Button type="button" variant="outline" onClick={togglePause}>
+              {paused ? <Play /> : <Pause />}
+              {t(paused ? "logs.resume" : "logs.pause")}
+            </Button>
+          </>
         ) : null}
-        {!pinned ? (
-          <Button type="button" variant="ghost" onClick={() => {
-            const el = region.current;
-            if (el) el.scrollTop = el.scrollHeight;
-            setPinned(true);
-          }}>
+        {!scroll.automatic ? (
+          <Button type="button" variant="outline" onClick={() => { setSelected(undefined); scroll.jump(); }}>
             <ArrowDownToLine />
-            {labels.latest}
+            {t("logs.latest")}
           </Button>
         ) : null}
+        <div className="flex basis-full flex-wrap items-center gap-2" role="group" aria-label={t("logs.signals")}>
+          {SIGNALS.map((key) => {
+            const { label, icon: Icon } = INDICATORS[key];
+            const pressed = diagnostic === key;
+            return (
+              <Button
+                type="button"
+                key={key}
+                size="sm"
+                variant={pressed ? "default" : "outline"}
+                className="text-xs tabular-nums"
+                aria-controls={regionId}
+                aria-pressed={pressed}
+                onClick={() => { setSelected(undefined); setDiagnostic(pressed ? "all" : key); }}
+              >
+                <Icon />
+                {key === "gaps" ? t("logs.gapCount", { count: formatNumber(counts.gaps) }) :
+                  t(label) + " " + formatNumber(counts[key])}
+              </Button>
+            );
+          })}
+        </div>
+        <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span>{t("logs.signalHint")}</span>
+          <span id={hintId} className={cn((!filtered || gapsOnly) && "sr-only")}>{t("logs.matchHint")}</span>
+        </div>
         <div className="flex basis-full flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {filter !== "gaps" ? (
+          {!gapsOnly ? (
             <Badge variant="secondary" className="tabular-nums">
-              {filtered ? formatNumber(matches) + " / " : ""}
-              {t("logs.count", { count: formatNumber(items.length - gaps) })}
+              {filtered ? formatNumber(positions.length) + " / " : ""}
+              {t("logs.count", { count: formatNumber(items.length - counts.gaps) })}
             </Badge>
           ) : null}
-          {gaps > 0 ? <ToneBadge tone="warn">{t("logs.gapCount", { count: formatNumber(gaps) })}</ToneBadge> : null}
-          {filtered && gaps > 0 && filter !== "gaps" ? <span>{labels.gaps}</span> : null}
-          {paused ? <span className="font-medium text-info">{labels.paused} {formatNumber(pending)}</span> : null}
+          {filtered && counts.gaps > 0 && !gapsOnly ? <span>{t("logs.gapsVisible")}</span> : null}
+          {active && lastLineAt ? <span>{t("logs.lastLine")} <Time value={lastLineAt} mode="relative" /></span> : null}
+          {paused ? <span className="font-medium text-info">{t("logs.paused", { count: formatNumber(pending) })}</span> : null}
+          {scroll.unseen > 0 ? (
+            <span className="font-medium text-info">{t("logs.unseen", { count: formatNumber(scroll.unseen) })}</span>
+          ) : null}
           {dropped > 0 ? (
             <span className="text-warning">
               {paused || (!active && !operation && !view.received)
-                ? labels.removed + " " + formatNumber(dropped)
+                ? t("logs.removed", { count: formatNumber(dropped) })
                 : operation
                 ? t("operation.logsDropped", { count: formatNumber(items.length), dropped: formatNumber(dropped) })
                 : t("logs.dropped", { dropped: formatNumber(dropped) })}
             </span>
           ) : null}
         </div>
+        {filtered ? (
+          <div className="flex basis-full flex-wrap items-center gap-2 text-xs">
+            <Button type="button" size="sm" variant="outline" aria-controls={regionId} disabled={!positions.length || busy} onClick={() => navigate(-1)}>
+              <ChevronUp /> {t("logs.previousMatch")}
+            </Button>
+            <Button type="button" size="sm" variant="outline" aria-controls={regionId} disabled={!positions.length || busy} onClick={() => navigate(1)}>
+              <ChevronDown /> {t("logs.nextMatch")}
+            </Button>
+            {selected !== undefined ? (
+              <span className="tabular-nums">{current < 0 ? t("logs.matchGone") :
+                t("logs.matchPosition", { current: formatNumber(current + 1), total: formatNumber(positions.length) })}</span>
+            ) : null}
+            {!gapsOnly && (matcher || diagnostic !== "all") ? (
+              <>
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" className="accent-primary" checked={context}
+                    onChange={(event) => setContext(event.currentTarget.checked)} />
+                  {t("logs.context")}
+                </label>
+                {context ? <span className="text-muted-foreground">{t("logs.contextHint")}</span> : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       <div
-        ref={region}
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          position.current = { top: el.scrollTop, height: el.scrollHeight };
-          setPinned(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
-        }}
+        id={regionId}
+        ref={scroll.region}
+        onScroll={scroll.onScroll}
         tabIndex={0}
         role="region"
         aria-label={t(operation ? "operation.logsTitle" : "logs.title")}
-        aria-busy={search !== needle}
-        className={cn("overflow-auto bg-muted/20 font-mono focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset",
+        aria-busy={busy}
+        className={cn("overflow-auto bg-muted/20 font-mono [overflow-anchor:none] focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset",
           operation ? "max-h-80" : "max-h-[70vh] min-h-48")}
       >
-        {visible.length === 0 || (matches === 0 && filtered && filter !== "gaps") ? (
+        {visible.length === 0 || (!positions.length && filtered && !gapsOnly) ? (
           <p className="p-5 font-sans text-sm text-muted-foreground">
-            {filtered ? labels.empty : operation ? t("operation.logsEmpty") : active ? t("logs.waiting") : t("logs.empty")}
+            {filtered ? t("logs.noMatches") : operation ? t("operation.logsEmpty") : active ? t("logs.waiting") : t("logs.empty")}
           </p>
         ) : null}
-        <LogRows items={visible} />
+        <LogRows list={scroll.list} items={visible} neighbors={neighbors} selected={selected} />
       </div>
     </>
   );
 });
 
-const LogRows = memo(function LogRows({ items }: { items: readonly LogItem[] }) {
+const LogRows = memo(function LogRows({ list, items, neighbors, selected }: {
+  list: RefObject<HTMLOListElement | null>;
+  items: readonly LogItem[];
+  neighbors: ReadonlySet<LogItem>;
+  selected?: string;
+}) {
+  const { t } = useI18n();
   if (!items.length) return null;
   return (
-    <ol className="flex flex-col text-xs leading-relaxed">
-      {items.map((item) => (
-        <li key={itemKey(item)} className="border-b border-border/50 last:border-b-0">
-          {item.kind === "gap" ? <GapRow record={item.record} /> : <LogRow record={item.record} />}
-        </li>
-      ))}
+    <ol ref={list} className="flex flex-col text-xs leading-relaxed">
+      {items.map((item) => {
+        const key = itemKey(item);
+        return (
+          <li
+            key={key}
+            aria-current={key === selected ? "true" : undefined}
+            className={cn("border-b border-border/50 last:border-b-0", key === selected && "bg-info/10 ring-2 ring-info ring-inset")}
+          >
+            {neighbors.has(item) ? <span className="px-4 font-sans text-muted-foreground">{t("logs.contextLine")}</span> : null}
+            {item.kind === "gap" ? <GapRow record={item.record} /> : <LogRow record={item.record} />}
+          </li>
+        );
+      })}
     </ol>
   );
 });
 
 const LogRow = memo(function LogRow({ record }: { record: LogRecord }) {
   const { t, formatTime } = useI18n();
-  const absolute = formatTime(record.at);
+  const fraction = /T\d\d:\d\d:\d\d(\.\d{1,9})/.exec(record.at)?.[1] ?? "";
+  const time = formatTime(record.at);
+  const absolute = time.slice(0, 19) + fraction + time.slice(19);
   const [open, setOpen] = useState(false);
   const text = record.entry.text;
   const long = isLong(text);
-  const redacted = isRedacted(text);
-  const truncated = record.entry.truncated;
+  const { level, redacted, truncated } = signals(record);
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-4 py-1.5 sm:grid-cols-[auto_5.5rem_4rem_minmax(0,1fr)]">
       <time dateTime={record.at} title={absolute} aria-label={absolute} className="text-muted-foreground tabular-nums">
-        {absolute.slice(11, 19)}
+        {time.slice(11, 19)}{fraction.slice(0, 4)}
       </time>
       <UntrustedText source="service" text={record.service ?? ""} mono truncate className="text-muted-foreground" />
       <span className="text-muted-foreground">{record.stream}</span>
@@ -224,8 +303,14 @@ const LogRow = memo(function LogRow({ record }: { record: LogRecord }) {
         <div className={cn("min-w-0", long && !open && "line-clamp-6 overflow-hidden")}>
           <UntrustedText block={long && !open ? { ...record.entry, text: foldedText(text), truncated: false } : record.entry} mono />
         </div>
-        {long || truncated || redacted ? (
+        {long || truncated || redacted || level ? (
           <div className="flex flex-wrap items-center gap-2 font-sans">
+            {level ? (
+              <Badge variant="outline" className={cn("gap-1", level === "errors" ? TONE_CLASSES.bad : TONE_CLASSES.warn)}>
+                {level === "errors" ? <CircleAlert /> : <TriangleAlert />}
+                {t(INDICATORS[level].label)}
+              </Badge>
+            ) : null}
             {truncated ? (
               <Badge variant="outline" className={cn("gap-1", TONE_CLASSES.warn)}>
                 <Scissors />

@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"slices"
@@ -48,6 +49,7 @@ type VolumeRestore struct {
 	executor *Executor
 	request  VolumeRequest
 	target   work.ID
+	nonce    string
 }
 
 func (e *Executor) checkVolumeRequest(request VolumeRequest) error {
@@ -71,7 +73,7 @@ func (e *Executor) VolumeRestore(request VolumeRequest, target work.ID) (*Volume
 	if target == (work.ID{}) || target == request.Claim {
 		return nil, policy()
 	}
-	return &VolumeRestore{executor: e, request: request, target: target}, nil
+	return &VolumeRestore{executor: e, request: request, target: target, nonce: rand.Text()}, nil
 }
 
 // Held returns ErrWritersHeld when the last DumpVolume could not restart every writer.
@@ -80,13 +82,18 @@ func (s *VolumeSnapshot) Held() error { return s.held }
 // DumpVolume restarts the writers before returning, so the caller can upload
 // while the service runs again. A failed restart is reported by Held, not here.
 func (s *VolumeSnapshot) DumpVolume(ctx context.Context, out io.Writer) (runtime.VolumeEvidence, error) {
-	e, input, name := s.executor, s.request.Placement, volumeName(s.request.Claim)
+	e := s.executor
 	// Hold the writer-transition lock so an apply cannot restart a writer mid-copy.
 	root, lock, err := e.lock(ctx)
 	if err != nil {
 		return runtime.VolumeEvidence{}, err
 	}
 	defer func() { _ = root.Close(); _ = lock.Close() }()
+	return s.dumpLocked(ctx, out)
+}
+
+func (s *VolumeSnapshot) dumpLocked(ctx context.Context, out io.Writer) (runtime.VolumeEvidence, error) {
+	e, input, name := s.executor, s.request.Placement, volumeName(s.request.Claim)
 	if err := e.requireVolume(ctx, input, s.request.Claim); err != nil {
 		return runtime.VolumeEvidence{}, err
 	}
@@ -123,29 +130,39 @@ func (r *VolumeRestore) RestoreVolume(ctx context.Context, archive io.Reader, ev
 	if err := r.checkClaim(evidence); err != nil {
 		return err
 	}
+	root, lock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close(); _ = lock.Close() }()
+	return r.restoreLocked(ctx, archive, evidence)
+}
+
+func (r *VolumeRestore) restoreLocked(ctx context.Context, archive io.Reader, evidence runtime.VolumeEvidence) error {
+	e := r.executor
+	if err := r.checkClaim(evidence); err != nil {
+		return err
+	}
 	if err := r.requireNewVolume(ctx); err != nil {
 		return err
 	}
-	if err := e.ensureVolume(ctx, r.request.Placement, runtime.DockerVolume{ClaimID: r.target}); err != nil {
-		return err
-	}
-	err := e.withVolumeHelper(ctx, r.request, r.target, false, func(helper string) error {
-		// Preflight confined every entry to the volume root, so extracting at
-		// the helper's root writes only into the new volume.
-		if _, err := e.engine.CopyToContainer(ctx, helper, client.CopyToContainerOptions{
-			DestinationPath: "/", Content: archive,
-		}); err != nil {
-			return unknown(ctx)
-		}
-		got, err := e.readVolume(ctx, helper, r.request.Claim, io.Discard)
-		return sameEvidence(got, err, evidence)
+	return e.populateFreshVolume(ctx, r.fresh(), func() error {
+		return e.withVolumeHelper(ctx, r.request, r.target, false, func(helper string) error {
+			// Preflight confined every entry to the volume root, so extracting at
+			// the helper's root writes only into the new volume.
+			if _, err := e.engine.CopyToContainer(ctx, helper, client.CopyToContainerOptions{
+				DestinationPath: "/", Content: archive,
+			}); err != nil {
+				return unknown(ctx)
+			}
+			got, err := e.readVolume(ctx, helper, r.request.Claim, io.Discard)
+			return sameEvidence(got, err, evidence)
+		})
 	})
-	if err != nil {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
-		defer cancel()
-		return errors.Join(err, r.RemoveRestoredVolume(cleanup))
-	}
-	return nil
+}
+
+func (r *VolumeRestore) fresh() freshVolume {
+	return freshVolume{placement: r.request.Placement, claim: r.target, nonce: r.nonce}
 }
 
 func (r *VolumeRestore) checkClaim(evidence runtime.VolumeEvidence) error {
@@ -176,16 +193,14 @@ func sameEvidence(got runtime.VolumeEvidence, err error, want runtime.VolumeEvid
 	return nil
 }
 
-// RemoveRestoredVolume reclaims a rehearsal volume. Only a volume that carries
-// this placement's labels for the target claim is removed.
+// RemoveRestoredVolume only reclaims a rehearsal created by this same operation.
 func (r *VolumeRestore) RemoveRestoredVolume(ctx context.Context) error {
-	e, name := r.executor, volumeName(r.target)
-	exists, err := e.inspectVolume(ctx, r.request.Placement, name, runtime.DockerVolume{ClaimID: r.target})
-	if err != nil || !exists {
+	root, lock, err := r.executor.lock(ctx)
+	if err != nil {
 		return err
 	}
-	_, err = e.engine.VolumeRemove(ctx, name, client.VolumeRemoveOptions{})
-	return removal(ctx, err)
+	defer func() { _ = root.Close(); _ = lock.Close() }()
+	return r.executor.removeFreshVolume(ctx, r.fresh())
 }
 
 func (e *Executor) requireVolume(ctx context.Context, input runtime.ResolvedPlacement, claim work.ID) error {
@@ -214,6 +229,11 @@ func (e *Executor) stopWriters(ctx context.Context, input runtime.ResolvedPlacem
 			return nil, conflict()
 		}
 		if item.State == container.StateRunning {
+			// A plain ContainerStart cannot re-deliver a secret wrapper's
+			// authorized stdin frames. Use a logical dump for a running DB.
+			if item.Labels[secretWrapperLabel] != "" || item.Labels[secretBindingLabel] != "" {
+				return nil, conflict()
+			}
 			running = append(running, item.ID)
 		} else if !slices.Contains(inactiveStates, item.State) {
 			return nil, conflict()
@@ -221,7 +241,9 @@ func (e *Executor) stopWriters(ctx context.Context, input runtime.ResolvedPlacem
 	}
 	for index, id := range running {
 		if _, err := e.engine.ContainerStop(ctx, id, client.ContainerStopOptions{}); err != nil {
-			return nil, errors.Join(unknown(ctx), e.startWriters(ctx, running[:index]))
+			// The daemon may have stopped this container before its response
+			// was lost. Include it in recovery, and never copy on uncertainty.
+			return running[:index+1], unknown(ctx)
 		}
 	}
 	return running, nil
@@ -232,7 +254,11 @@ func (e *Executor) startWriters(ctx context.Context, ids []string) error {
 	defer cancel()
 	var held error
 	for _, id := range ids {
-		if _, err := e.engine.ContainerStart(restart, id, client.ContainerStartOptions{}); err != nil {
+		// A start can reply before the writer exits, or lose the reply after
+		// starting successfully. Check the original container in either case.
+		_, _ = e.engine.ContainerStart(restart, id, client.ContainerStartOptions{})
+		item, err := e.inspectContainer(restart, id)
+		if err != nil || item.ID != id || !runningWorkload(item.State) {
 			held = ErrWritersHeld
 		}
 	}
@@ -251,6 +277,7 @@ func (e *Executor) withVolumeHelper(ctx context.Context, request VolumeRequest, 
 			Mounts: []mount.Mount{{Type: mount.TypeVolume, Source: volumeName(claim), Target: volumeMount, ReadOnly: readOnly,
 				VolumeOptions: &mount.VolumeOptions{NoCopy: true}}}},
 	}
+	maskImageVolume(request.Placement, spec.HostConfig)
 	helper, err := e.engine.ContainerCreate(ctx, spec)
 	if errdefs.IsConflict(err) {
 		if err := e.removeVolumeHelper(ctx, name, labels); err != nil {

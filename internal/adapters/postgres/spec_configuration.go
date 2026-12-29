@@ -7,7 +7,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -49,6 +48,7 @@ type specApplication struct {
 	Build struct {
 		Secrets     []work.ID
 		RegistryRef work.ID
+		Strategy    string
 	}
 	Services   map[string]specService
 	Placements []specPlacement
@@ -56,6 +56,8 @@ type specApplication struct {
 
 type specService struct {
 	serviceChecks
+	Type         string
+	Image        string
 	Availability string
 	Build        struct{ Secrets []work.ID }
 	Env          map[string]json.RawMessage
@@ -144,6 +146,10 @@ func evaluateSpecification(ctx context.Context, tx *tenantTx, action model.Actio
 
 func specificationDifference(key string, change specChange) ports.PlanDifferenceRecord {
 	difference := ports.PlanDifferenceRecord{Component: key, Change: change.change}
+	if change.document.Kind == "PreviewGroup" {
+		difference.Before = previewSettingsDescription(change.current.Spec)
+		difference.After = previewSettingsDescription(change.document.Spec)
+	}
 	if git := change.document.Git; git != nil {
 		difference.After = git.SourceName + " (" + git.RepositoryID + ")"
 	}
@@ -152,7 +158,7 @@ func specificationDifference(key string, change specChange) ports.PlanDifference
 
 func sensitiveSpecChange(change specChange) bool {
 	switch change.document.Kind {
-	case "SecretRef", "Route", "PlacementGroup", "VolumeClaim":
+	case "SecretRef", "Route", "PlacementGroup", "VolumeClaim", "PreviewGroup":
 		return true
 	case "Application":
 		return changedApplicationConfiguration(change)
@@ -192,7 +198,7 @@ func reviewSpecification(ctx context.Context, tx *tenantTx, request plans.Specif
 	for _, doc := range request.Documents {
 		keys = append(keys, doc.Key())
 	}
-	if duplicateScopeEntries(keys) {
+	if duplicateScopeEntries(keys) || !uniqueSpecClaims(request.Documents) || !uniqueDatabaseClients(request.Documents) {
 		return nil, nil, errcode.REQ006
 	}
 	rows, err := readEnvironmentDeclarations(ctx, tx, keys)
@@ -215,6 +221,9 @@ func reviewSpecification(ctx context.Context, tx *tenantTx, request plans.Specif
 			return nil, nil, err
 		}
 		changes = append(changes, specChange{document: doc, current: row, change: change})
+	}
+	if !independentPreviewChanges(changes) {
+		return nil, nil, errcode.REQ006
 	}
 	return changes, generations, nil
 }
@@ -243,6 +252,8 @@ func reviewSpecDocument(ctx context.Context, tx *tenantTx, doc plans.Specificati
 
 func validateSpecChange(ctx context.Context, tx *tenantTx, doc plans.SpecificationDocument, row ports.DeclarationRecord) error {
 	switch doc.Kind {
+	case "PreviewGroup":
+		return tx.validatePreviewGroup(ctx, doc, row)
 	case "Application":
 		return validateSpecApplication(ctx, tx, doc, row)
 	case "PlacementGroup":
@@ -313,10 +324,20 @@ func validateSpecApplication(ctx context.Context, tx *tenantTx, doc plans.Specif
 			return errcode.WithDetail(errcode.REQ006, "HTTP 준비 확인에는 HTTP 포트 하나와 유효한 경로, 주기, 제한 시간이 필요합니다. 다른 종류의 탐침은 지원하지 않습니다.")
 		}
 	}
+	var raw struct{ Services map[string]json.RawMessage }
+	if json.Unmarshal(doc.Spec, &raw) != nil {
+		return errcode.REQ006
+	}
 	for _, placement := range app.Placements {
-		if err := tx.reviewSpecificationPlacement(ctx, placement); err != nil {
+		if err := tx.reviewSpecificationPlacement(ctx, placement, doc.Name, raw.Services[placement.Service]); err != nil {
 			return err
 		}
+	}
+	if err := tx.reviewDatabaseClient(ctx, doc.Name, row.ID, app, raw.Services); err != nil {
+		return err
+	}
+	if err := tx.reviewVolumeBindings(ctx, doc, row, app); err != nil {
+		return err
 	}
 	return verifyApplicationStorage(ctx, tx, app)
 }
@@ -396,6 +417,9 @@ func validateExistingApplication(ctx context.Context, tx *tenantTx, app specAppl
 		return errcode.REQ006
 	}
 	application := postgresID(row.ID)
+	if err := tx.checkPreviewTemplate(ctx, row.ID, app); err != nil {
+		return err
+	}
 	if specInventoryChanges(old, app) {
 		if err := specDependency(tx.queries.SpecApplicationHasReleaseWork(ctx, sqlgen.SpecApplicationHasReleaseWorkParams{
 			OrgID: tx.org(), SubjectID: application,
@@ -517,15 +541,7 @@ func validateSpecReference(ctx context.Context, tx *tenantTx, kind string, id wo
 }
 
 func specBytes(size string) int64 {
-	if len(size) < 3 {
-		return 0
-	}
-	n, err := strconv.ParseInt(size[:len(size)-2], 10, 64)
-	multiple := map[string]int64{"Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40}[size[len(size)-2:]]
-	if err != nil || multiple == 0 || n <= 0 || n > (1<<63-1)/multiple {
-		return 0
-	}
-	return n * multiple
+	return validate.VolumeBytes(size)
 }
 
 func (s EdgeConfiguration) applySpecification(ctx context.Context, tx ports.TenantTx, plan model.ChangePlan) error {
@@ -582,8 +598,11 @@ func (s EdgeConfiguration) writeSpecification(ctx context.Context, db *tenantTx,
 func lockSpecificationApplications(ctx context.Context, db *tenantTx, documents []plans.SpecificationDocument) error {
 	keys := make([]string, 0, len(documents))
 	for _, doc := range documents {
-		if doc.Kind == "Application" {
+		switch doc.Kind {
+		case "Application":
 			keys = append(keys, doc.Key())
+		case "PreviewGroup":
+			keys = append(keys, "Application/"+doc.Name)
 		}
 	}
 	if len(keys) == 0 {
@@ -616,6 +635,8 @@ func writeSpecDocument(ctx context.Context, db *tenantTx, change specChange) err
 	}
 	project, environment := postgresID(ref.ProjectID), postgresID(ref.EnvironmentID)
 	switch doc.Kind {
+	case "PreviewGroup":
+		return db.writePreviewGroup(ctx, change, target)
 	case "Application":
 		return writeSpecApplication(ctx, db, change, target)
 	case "PlacementGroup":

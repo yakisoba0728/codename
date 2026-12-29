@@ -51,6 +51,7 @@ import {
 import { domainText } from "./domainText";
 import { ListSelect, ListTools, useTablePage } from "./ListTools";
 import { CertificateBadge, CERT_TEXT, DnsSummaryBadge, OwnershipBadge } from "./parts";
+import { RouteActions, RoutePlan } from "./RouteActions";
 
 export function DomainsPage({ params, query }: PageProps<"domains">) {
   const { client } = useAppContext();
@@ -70,6 +71,7 @@ export function DomainsPage({ params, query }: PageProps<"domains">) {
         back={{ to: { name: "environment", params: { org, project, env } }, label: t("domains.backEnv") }}
         actions={
           <>
+            <RoutePlan params={params} />
             <HeaderLink to={{ name: "tunnels", params: { org } }}>{t("domains.linkTunnels")}</HeaderLink>
             <RefreshButton onClick={view.reload} />
           </>
@@ -288,6 +290,7 @@ function RouteDetail({ params, view, row, now }: { params: EnvParams; view: Rout
         description={t("domains.infoHint")}
         aside={<PhaseBadge phase={status.phase} />}
       >
+        <RouteActions params={params} route={route} />
         <Facts
           items={[
             [t("domains.app"), <TextLink key="app" to={{ name: "app", params: { ...params, app: spec.applicationRef } }}>{appName(view.apps, spec.applicationRef)}</TextLink>],

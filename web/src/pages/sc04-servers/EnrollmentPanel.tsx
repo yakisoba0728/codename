@@ -21,6 +21,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { cli } from "@/lib/cli";
 import { inventoryText } from "./inventoryText";
 import { enrollmentOrder, loadEnrollments } from "./servers";
+import { EnrollmentDecision } from "./EnrollmentDecision";
 
 interface Props {
   org: string;
@@ -49,7 +50,8 @@ function EnrollmentList({ org, servers, clusters }: Props) {
   const { t, locale, formatNumber } = useI18n();
   const copy = inventoryText[locale];
   const requests = useApi((signal) => loadEnrollments(client, org, signal), [client, org]);
-  const names = new Map([...servers, ...clusters].map((item) => [item.metadata.uid, item.metadata.name]));
+  const targets = new Map([...servers, ...clusters].filter((item) => item.metadata.org === org)
+    .map((item) => [item.metadata.uid, item]));
   return (
     <>
       <SectionBody>
@@ -66,7 +68,8 @@ function EnrollmentList({ org, servers, clusters }: Props) {
               ]}>
                 {enrollmentOrder(items, Date.now()).map(({ request, overdue }) => {
                   const { uid, kind } = request.targetRef;
-                  const name = names.get(uid);
+                  const target = targets.get(uid);
+                  const name = target?.kind === kind ? target.metadata.name : undefined;
                   const to = kind === "Server" ? { name: "server", params: { org, server: uid } } as const
                     : { name: "cluster", params: { org, cluster: uid } } as const;
                   return (
@@ -83,6 +86,9 @@ function EnrollmentList({ org, servers, clusters }: Props) {
                       <TableCell className="min-w-60 whitespace-normal">
                         <Code className="break-all">{request.fingerprint}</Code>
                         {request.identityQuarantine ? <Quarantine incident={request.identityQuarantine} /> : null}
+                        {target?.kind === kind && target.status.phase === "Pending" && request.phase === "Pending" && !overdue ? (
+                          <EnrollmentDecision key={request.uid + "/" + request.generation} request={request} org={org} reload={requests.reload} />
+                        ) : null}
                       </TableCell>
                     </TableRow>
                   );

@@ -1,5 +1,7 @@
 # v0.2 Docker PostgreSQL 카드(F-DB-001) 구현 설계
 
+> 2026-12-29 후속 구현의 CLI·Docker 지원 범위는 [앱 데이터와 Compose 운영 판정](data-workload-operations.md)을 참조한다.
+
 - **날짜**: 2026-12-15
 - **근거 브랜치**: `feat/docker-postgres`(`main` `8e3b4303` 위)
 - **정본 근거**: [D-020](../00-decisions.md#d-020-앱-데이터), [D-027](../00-decisions.md#d-027-비밀-전달-기본값), D-039 개정(DR-07-07: PostgreSQL 단독 카드는 일반 `DataService` 작업), F-DB-001·F-PLC-009, 02 A.2·A.3의 `DataService` 행, 12 §11의 번들 PostgreSQL 고정 참조

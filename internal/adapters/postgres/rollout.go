@@ -31,7 +31,7 @@ func (store *Store) SettleRollout(ctx context.Context, scope model.TenantScope, 
 		if run == nil || run.Current == nil || run.Current.Token != result.Token {
 			return state.Record(result)
 		}
-		if run.Current.Receipt != nil || run.Current.RouteShiftIndex != routeShiftIndex {
+		if run.Current.Remove || run.Current.Receipt != nil || run.Current.RouteShiftIndex != routeShiftIndex {
 			return errcode.WORK001
 		}
 		if err := state.Record(result); err != nil {
@@ -215,6 +215,12 @@ func (db *tenantTx) projectRollout(ctx context.Context, args sqlgen.VerifyRollou
 	switch run.Status {
 	case releases.Successful:
 		phase = "Ready"
+		if run.Plan.Stop {
+			if err := db.confirmDockerStop(ctx, args, state); err != nil {
+				return err
+			}
+			phase = "Reconciled"
+		}
 	case releases.PartiallyApplied:
 		phase = "Mixed"
 	case releases.Unsuccessful, releases.EffectUnknown:
@@ -238,6 +244,19 @@ func (db *tenantTx) projectRollout(ctx context.Context, args sqlgen.VerifyRollou
 			return databaseError("could not project release placement progress", err)
 		}
 	}
+	allActive, allPrevious := sharedRolloutRevisions(state)
+	count, err := db.queries.RecordReleaseProgress(ctx, sqlgen.RecordReleaseProgressParams{
+		OrgID: args.OrgID, ID: args.ID, ActiveRevisionID: postgresID(allActive), PreviousHealthyRevisionID: postgresID(allPrevious),
+		ObservedGeneration: generation, Phase: phase,
+	})
+	if err := affected("could not project release progress", count, err); err != nil {
+		return err
+	}
+	return db.projectRolloutOperation(ctx, args, run)
+}
+
+func sharedRolloutRevisions(state releases.State) (work.ID, work.ID) {
+	run := state.Run
 	allActive := work.ID{}
 	allPrevious := work.ID{}
 	if !state.Mixed() && len(run.Plan.Deployments) > 0 {
@@ -253,14 +272,7 @@ func (db *tenantTx) projectRollout(ctx context.Context, args sqlgen.VerifyRollou
 			}
 		}
 	}
-	count, err := db.queries.RecordReleaseProgress(ctx, sqlgen.RecordReleaseProgressParams{
-		OrgID: args.OrgID, ID: args.ID, ActiveRevisionID: postgresID(allActive), PreviousHealthyRevisionID: postgresID(allPrevious),
-		ObservedGeneration: generation, Phase: phase,
-	})
-	if err := affected("could not project release progress", count, err); err != nil {
-		return err
-	}
-	return db.projectRolloutOperation(ctx, args, run)
+	return allActive, allPrevious
 }
 
 func (db *tenantTx) projectRolloutOperation(ctx context.Context, args sqlgen.VerifyRolloutReleaseParams, run *releases.Run) error {
@@ -289,7 +301,9 @@ func rolloutOperationStatus(run *releases.Run) (model.OperationPhase, string, bo
 	case releases.Pending:
 		// A run that retires its failed candidate keeps the failed stage as its
 		// phase. The retirement shows in the step history, not as a Drain.
-		if len(run.Results) > 0 {
+		if run.Plan.Stop {
+			phase = model.OperationDrain
+		} else if len(run.Results) > 0 {
 			phase = operationPhase(run.Results[len(run.Results)-1].Token.Phase)
 		}
 	}
@@ -318,9 +332,15 @@ func (db *tenantTx) projectRolloutTargets(ctx context.Context, args sqlgen.Verif
 			continue
 		}
 		target, present := state.Placements[item.PlacementID].Targets[item.Target.TargetID]
+		phase := targetPhase(item, run.Plan.Restart)
 		if !present && removedInPlan(run.Plan, item) {
-			// A retired slot has left the placement; its release row stays as written.
-			continue
+			if !run.Plan.Stop {
+				// A retired slot has left the placement; its release row stays as written.
+				continue
+			}
+			// Preserve the retirement observation with no serving revision,
+			// including after a held step previously reported an unknown result.
+			phase = "Drain"
 		}
 		applied := target.AppliedOrdinal
 		if target.Serving.ID == (work.ID{}) {
@@ -332,7 +352,7 @@ func (db *tenantTx) projectRolloutTargets(ctx context.Context, args sqlgen.Verif
 		count, err := db.queries.SaveReleaseTarget(ctx, sqlgen.SaveReleaseTargetParams{
 			OrgID: args.OrgID, ProjectID: args.ProjectID, EnvironmentID: args.EnvironmentID, ApplicationID: args.ApplicationID,
 			ReleaseID: args.ID, PlacementID: postgresID(item.PlacementID), TargetID: postgresID(item.Target.TargetID),
-			ServingRevisionID: postgresID(target.Serving.ID), Phase: targetPhase(item, run.Plan.Restart), ObservedAt: timestamp(item.ObservedAt),
+			ServingRevisionID: postgresID(target.Serving.ID), Phase: phase, ObservedAt: timestamp(item.ObservedAt),
 			ObservedGeneration: generation, AppliedRestartOrdinal: int64(applied),
 		})
 		if err := affected("could not project release target progress", count, err); err != nil {

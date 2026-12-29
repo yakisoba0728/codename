@@ -19,6 +19,10 @@ func TestRemovedSlotsAllowedOnlyForReplicatedScale(t *testing.T) {
 		{"deploy never retires extra slots", 3, 1, false, "replicated", false},
 		{"stateful is never scaled down", 3, 1, true, "stateful", false},
 		{"missing slots stay a planning error", 1, 3, true, "replicated", false},
+		{"stop with slots", 2, 0, true, "replicated", true},
+		{"empty stop", 0, 0, true, "replicated", false},
+		{"ordinary deploy at zero", 1, 0, false, "replicated", false},
+		{"stateful stop", 1, 0, true, "stateful", false},
 	} {
 		if got := removedSlotsAllowed(test.active, test.desired, test.scale, test.availability); got != test.want {
 			t.Errorf("%s: got %v", test.name, got)
@@ -36,6 +40,9 @@ func TestScaleSlotsPreserveGapsOnlyAboveDesired(t *testing.T) {
 	}
 	if validScaleSlots(rows(1, 3, 4), 2) {
 		t.Fatal("accepted a missing kept slot")
+	}
+	if validScaleSlots(nil, 0) || !validScaleSlots(rows(2, 4), 0) {
+		t.Fatal("a stop requires at least one remaining slot and preserves outstanding gaps")
 	}
 	for _, test := range []struct {
 		name  string

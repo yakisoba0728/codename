@@ -44,6 +44,7 @@ type DockerStep struct {
 	// Volumes are set only for the stage that ensures a revision.
 	Volumes   DockerVolumes
 	Readiness work.HTTPReadiness
+	Stack     work.DockerStack
 }
 
 // Equal reports whether two reads describe the same step, mounts included.
@@ -200,8 +201,20 @@ const approvedGitRevision = `
 const approvedGitArtifact = approvedGitRevision + `
       AND registry.id = application.registry_id AND registry.pull_version_id IS NULL`
 
+// This authority has exactly one possible effect. The signer additionally
+// joins the revoked instance and the original builder's completed receipt.
+const previewDrain = `(o.authority='preview-retire' AND p.actor_kind='system'
+      AND o.action='planAppScale' AND p.action=o.action AND o.subject_id=application.id
+      AND stage.phase=3 AND NOT stage.reclaim AND p.typed_input->'replicas'='0'::jsonb
+      AND placement.desired_replicas=0 AND revision.id=o.confirmed_revision_ref
+      AND revision.id=o.authority_ref AND revision.verified_build_ref IS NOT NULL
+      AND registry.id=application.registry_id AND registry.pull_version_id IS NULL)`
+
 const dockerRevisionImage = `
-  AND ((` + approvedGitArtifact + `) OR (true` + matchesRevisionImage + `))`
+  AND (` + dockerRevisionVolumes + `)
+  AND (stage.phase=3 OR stage.reclaim OR (` + dockerRevisionNetwork + `))
+  AND (stage.phase=2 OR placement.server_pin IS NULL OR placement.server_pin=target.server_id)
+  AND ((` + approvedGitArtifact + `) OR (` + previewDrain + `) OR (true` + matchesRevisionImage + `))`
 
 // A Shift addresses the edge but keeps the ordinal approved for its workload
 // slot. A held shift retry shares its parent's release.
@@ -223,7 +236,7 @@ SELECT o.project_id, o.environment_id, application.id, service.id, revision.id, 
        shift.route_generation, shift.enrollment_generation, shift.host, approved_shift.profile,
        ` + dockerShiftStep + `,stage.logical_step,
        pull.version_id,pull_version.secret_id,stage.pull_delivery,seal.key_id::bytea,placement.desired_replicas,stage.reclaim,
-       ` + revisionReadiness + `
+       ` + revisionReadiness + `, application.name::text,service.name::text,image.service_spec
 FROM operations AS o
 JOIN change_plans AS p ON (p.org_id, p.id, p.plan_digest) = (o.org_id, o.plan_id, o.plan_digest)
 ` + dockerStageSQL("$4", plannedRestartTargets) + `
@@ -267,7 +280,8 @@ LEFT JOIN agent_sealing_keys seal
  AND seal.revoked_at IS NULL AND seal.retired_at IS NULL
 ` + rolloutLimitsJoin + revisionImageJoin + dockerRouteShiftJoin + `
 WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $3
-  AND (o.authority = 'managed' OR (o.authority = 'github-trigger' AND p.actor_kind = 'trigger' AND (` + approvedGitArtifact + `)))
+  AND (o.authority = 'managed' OR (o.authority = 'github-trigger' AND p.actor_kind = 'trigger' AND (` + approvedGitArtifact + `))
+    OR (` + previewDrain + `))
   AND o.action IN ('planAppDeploy', 'planAppRestart', 'planReleaseRollback','planResolveHeldOperation','planAppScale') AND o.scope_kind = 'environment' AND p.phase = 'Applied'
 ` + dockerRevisionImage + approvedRolloutGeneration + registryPullApprovalPredicate + `
   AND (o.release_id IS NULL OR revision.id = release.revision_id)
@@ -278,8 +292,9 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $3
     ) OR (` + approvedGitArtifact + `)))
     OR (o.action = 'planAppRestart' AND o.release_id IS NULL
       AND placement.issued_restart_ordinal > 0 AND restart.change->>'After' = placement.issued_restart_ordinal::text
-      AND (restart.change->>'Target', restart.change->>'Interruption') = (target.id::text, '')
-      AND service.availability = 'replicated' AND serving.active_revision_id = revision.id)
+      AND restart.change->>'Target' = target.id::text AND serving.active_revision_id = revision.id
+      AND ((restart.change->>'Interruption' = '' AND service.availability = 'replicated')
+           OR (restart.change->>'Interruption' = service.availability AND ` + dockerWriterRestart + `)))
     OR (o.action = 'planReleaseRollback' AND o.release_id IS NOT NULL
       AND p.typed_input->>'placementRef' = placement.id::text
       AND coalesce(p.typed_input->>'revisionRef', revision.id::text) = revision.id::text)
@@ -371,15 +386,34 @@ func (store *Store) prepareDockerStepWith(ctx context.Context, key ports.StepKey
 		if err != nil {
 			return err
 		}
-		if fence.WorkDigest != digest {
-			return errcode.WORK001
-		}
-		return store.insertDockerIntent(ctx, tx, fence, source, raw)
+		return store.persistPreparedDockerIntent(ctx, tx, q, key, fence, source, raw, digest, discard)
 	})
 	if err == nil && held {
 		err = errcode.WORK002
 	}
 	return fence, err
+}
+
+func (store *Store) persistPreparedDockerIntent(ctx context.Context, tx pgx.Tx, q *sqlgen.Queries, key ports.StepKey, fence ports.LeaseFence, source DockerStep, raw []byte, digest work.Digest, discard bool) error {
+	if fence.WorkDigest != digest {
+		return errcode.WORK001
+	}
+	if err := prepareStopPhase(ctx, q, key, source, discard); err != nil {
+		return err
+	}
+	return store.insertDockerIntent(ctx, tx, fence, source, raw)
+}
+
+func prepareStopPhase(ctx context.Context, q *sqlgen.Queries, key ports.StepKey, source DockerStep, discard bool) error {
+	if source.Replicas != 0 {
+		return nil
+	}
+	// The first step of a stop is already a Drain. Persist that phase
+	// with its lease so normal signing authority still applies.
+	if !source.Lifecycle || source.Stage != StageDrain || discard {
+		return errcode.WORK001
+	}
+	return settleStep(ctx, q, key, sqlgen.OperationPhaseDrain, "")
 }
 
 // DockerStepSource reads the approved description of a step without leasing it.
@@ -403,7 +437,8 @@ func insertDockerStep(ctx context.Context, q *sqlgen.Queries, key ports.StepKey,
 func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerStep, error) {
 	var input DockerStep
 	var project, env, app, service, revision, placement, assignment, target, agent, resource, server pgtype.UUID
-	var digest, pullKey, checks []byte
+	var digest, pullKey, checks, serviceSpec []byte
+	var applicationName, serviceName string
 	var pullVersion, pullSecret pgtype.UUID
 	var slot, port int32
 	var policy, generation, enrollment, ordinal int64
@@ -424,7 +459,8 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	if err := rows.Scan(&project, &env, &app, &service, &revision, &placement, &assignment, &target, &agent, &server, &slot, &port, &input.Repository,
 		&digest, &policy, &generation, &enrollment, &resource, &ordinal, &input.Lifecycle, &stage, &minReady, &drain, &routes,
 		&input.HasShift, &shift.ID, &shift.Group, &shift.Target, &shift.Agent, &shift.Generation, &shift.Enrollment, &shift.Host, &shift.Profile,
-		&shift.Step, &logicalStep, &pullVersion, &pullSecret, &input.PullDelivery, &pullKey, &replicas, &input.Reclaim, &checks); err != nil {
+		&shift.Step, &logicalStep, &pullVersion, &pullSecret, &input.PullDelivery, &pullKey, &replicas, &input.Reclaim, &checks,
+		&applicationName, &serviceName, &serviceSpec); err != nil {
 		return input, databaseError("could not read planned worker step", err)
 	}
 	if rows.Next() || len(digest) != 32 || port <= 0 || port > 65535 {
@@ -433,6 +469,11 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	if input.Readiness, err = revisionHTTPReadiness(checks); err != nil {
 		return input, err
 	}
+	stack, valid := work.DockerStackSpec(applicationName, serviceName, serviceSpec)
+	if !valid {
+		return input, errcode.WORK001
+	}
+	input.Stack = stack
 	input.Project, input.Environment, input.Application, input.Service = project.Bytes, env.Bytes, app.Bytes, service.Bytes
 	input.Revision, input.Placement, input.Assignment, input.Target, input.Agent = revision.Bytes, placement.Bytes, assignment.Bytes, target.Bytes, agent.Bytes
 	input.Slot, input.Port, input.ImageDigest = unsignedStepNumber(slot), unsignedStepNumber(port), work.Digest(digest)
@@ -445,7 +486,9 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	input.Replicas = unsignedStepNumber(replicas)
 	// Only a live scale-down's Drain addresses a slot above the replica count;
 	// approvedDockerSlot admits no other stage there.
-	if input.Slot == 0 || input.Replicas == 0 || input.Slot > input.Replicas && input.Stage != StageDrain {
+	if input.Slot == 0 || replicas < 0 || input.Slot > input.Replicas && input.Stage != StageDrain ||
+		input.Replicas == 0 && (!input.Lifecycle || input.Slot > maxInitialDockerReplicas || input.Routes != 0 ||
+			input.HasShift || input.PullDelivery || input.Reclaim) {
 		return input, errcode.WORK001
 	}
 	if input.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {

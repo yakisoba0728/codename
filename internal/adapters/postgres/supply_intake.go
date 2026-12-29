@@ -229,6 +229,11 @@ func (db *tenantTx) revalidateSupplyReview(ctx context.Context, approved approve
 	if err != nil {
 		return err
 	}
+	if git := job.Source.Git; git != nil && git.PreviewBase != "" {
+		if err := db.bindPreviewSource(ctx, approved.row.SubjectID, approved.row.TriggerRef, git.Revision, &source); err != nil {
+			return err
+		}
+	}
 	if !sameDeploymentSource(intent.Source, &source) {
 		return errcode.PLAN003
 	}

@@ -2,14 +2,15 @@ package runtime
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"net/netip"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
+	"github.com/codename-dev/codename/internal/platform/managedpg"
 	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/platform/work"
 )
@@ -25,7 +26,7 @@ const (
 const (
 	WorkloadUID        = 10000
 	WorkloadGID        = 10000
-	WorkloadEntrypoint = "/usr/local/bin/codename-entrypoint"
+	WorkloadEntrypoint = validate.WorkloadEntrypoint
 	WorkloadSecretDir  = "/run/secrets"
 )
 
@@ -44,6 +45,7 @@ type DockerPlacement struct {
 	Replicas       uint32
 	Volumes        []DockerVolume
 	Tmpfs          []string
+	Stack          work.DockerStack
 	Availability   string
 	FixedPort      uint16
 	Readiness      BackendHealth
@@ -146,8 +148,20 @@ func RestartInterruption(availability string, fixedPort, volume bool) string {
 func validDockerWorkload(input ResolvedPlacement) bool {
 	spec := input.Docker
 	return input.ImageDigest != (Digest{}) && validate.OCIRepository(spec.Repository) && spec.Pull.valid() &&
+		validDockerStack(spec) &&
 		(spec.Readiness == (BackendHealth{}) || ValidDockerHTTPReadiness(spec.Readiness, spec.Port)) &&
-		spec.Port != 0 && spec.Replicas == 1 && ValidDockerVolumes(input) && ValidDockerTmpfs(input) && validDockerSecrets(spec)
+		spec.Port != 0 && spec.Replicas == 1 && ValidDockerVolumes(input) && ValidDockerTmpfs(input) && validDockerSecrets(input)
+}
+
+func validDockerStack(spec *DockerPlacement) bool {
+	if spec.Stack.Empty() {
+		return true
+	}
+	if (spec.Stack.Networked() || spec.Stack.Database != "") && spec.Slot != 1 {
+		return false
+	}
+	return spec.Stack.ValidRuntime(spec.Secrets) && spec.Slot != 0 && spec.PlacementID != (ID{}) &&
+		spec.FixedPort == 0 && len(spec.Tmpfs) == 0 && (len(spec.Volumes) == 0 || len(spec.Secrets) == 0)
 }
 
 // ValidDockerHTTPReadiness checks both signed placements and probes recovered from container labels.
@@ -158,13 +172,23 @@ func ValidDockerHTTPReadiness(health BackendHealth, servicePort uint16) bool {
 		health.Timeout >= time.Second && health.Timeout <= 60*time.Second && health.Timeout%time.Second == 0
 }
 
-func validDockerSecrets(spec *DockerPlacement) bool {
+func validDockerSecrets(input ResolvedPlacement) bool {
+	spec := input.Docker
 	if len(spec.Secrets) == 0 {
 		return spec.SecretScope == (DockerSecretScope{})
 	}
 	scope := spec.SecretScope
 	return scope.Project != (ID{}) && scope.Trust != 0 && scope.Enrollment != 0 &&
-		!spec.StopBeforeStart() && work.ValidRuntimeSecrets(spec.Secrets)
+		work.ValidRuntimeSecrets(spec.Secrets) && (!spec.StopBeforeStart() || ManagedPostgreSQL(input))
+}
+
+// ManagedPostgreSQL is the sole exclusive writer that may receive a secret.
+func ManagedPostgreSQL(input ResolvedPlacement) bool {
+	spec := input.Docker
+	return spec != nil && spec.Stack.Empty() && len(spec.Volumes) == 1 && spec.FixedPort == 0 && spec.Slot == 1 &&
+		spec.PlacementID != (ID{}) && spec.Readiness == (BackendHealth{}) &&
+		slices.Equal(spec.Tmpfs, managedpg.ScratchPaths()) &&
+		managedpg.RuntimeProfile(spec.Repository, input.ImageDigest, uint32(spec.Port), spec.Availability, spec.Volumes[0].MountPath, spec.Secrets)
 }
 
 func (p DockerImagePull) valid() bool {
@@ -212,24 +236,9 @@ func ValidDockerTmpfs(input ResolvedPlacement) bool {
 	return true
 }
 
-// ValidMountPath applies the D-025 container-side mount rules shared by native specs and Compose.
-func ValidMountPath(value string) bool {
-	if !strings.HasPrefix(value, "/") || value == "/" || path.Clean(value) != value ||
-		validate.Text(value, 128) != nil || strings.Contains(value, "\\") {
-		return false
-	}
-	for _, denied := range []string{"/proc", "/sys", "/dev", "/run/secrets", WorkloadEntrypoint} {
-		if MountPathsOverlap(denied, value) {
-			return false
-		}
-	}
-	return true
-}
-
-// MountPathsOverlap reports whether two mount paths are equal or one lies under the other.
-func MountPathsOverlap(a, b string) bool {
-	return a == b || strings.HasPrefix(b, a+"/") || strings.HasPrefix(a, b+"/")
-}
+// ValidMountPath and MountPathsOverlap apply the same rules as Compose.
+func ValidMountPath(value string) bool   { return validate.ValidMountPath(value) }
+func MountPathsOverlap(a, b string) bool { return validate.MountPathsOverlap(a, b) }
 
 func cloneDockerPlacement(input ResolvedPlacement) ResolvedPlacement {
 	if input.Docker != nil {
@@ -237,6 +246,7 @@ func cloneDockerPlacement(input ResolvedPlacement) ResolvedPlacement {
 		spec.Volumes = slices.Clone(spec.Volumes)
 		spec.Secrets = slices.Clone(spec.Secrets)
 		spec.Tmpfs = slices.Clone(spec.Tmpfs)
+		spec.Stack.Environment = slices.Clone(spec.Stack.Environment)
 		input.Docker = &spec
 	}
 	return input
@@ -270,14 +280,14 @@ func DockerSpecDigestWithTmpfs(repository string, image Digest, port uint16, ord
 	return sha256.Sum256([]byte(strings.Join(fields, "\x00")))
 }
 
-// VolumeEvidence binds a named-volume archive to its claim and to the content,
-// numeric ownership, permission bits and extended attributes of every entry.
-type VolumeEvidence struct {
-	Claim   ID
-	Entries int64
-	Content Digest
+// DockerStackDigest preserves all earlier workload digests when no Compose
+// settings were signed. The environment is in canonical key order.
+func DockerStackDigest(base Digest, stack work.DockerStack) Digest {
+	if stack.Empty() {
+		return base
+	}
+	encoded, _ := json.Marshal(stack)
+	return sha256.Sum256(append(base[:], encoded...))
 }
 
-func (e VolumeEvidence) Valid() bool {
-	return e.Claim != (ID{}) && e.Entries > 0 && e.Content != (Digest{})
-}
+type VolumeEvidence = work.VolumeEvidence

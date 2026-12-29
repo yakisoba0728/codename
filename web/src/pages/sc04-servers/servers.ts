@@ -2,6 +2,7 @@
 // ordering, exclusion and next-step logic out of the components makes it
 // testable without rendering.
 import type { ApiClient } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import { collectPages, type Collected } from "../../api/paging";
 import type { Capability, Cluster, Condition, Schemas, Server } from "../../api/types";
 import { cli } from "../../lib/cli";
@@ -44,8 +45,17 @@ export function enrollmentOrder(items: readonly Schemas["EnrollmentStatus"][], n
 }
 
 /** getServer. A server's cluster is not looked up: the design keeps Kubernetes nodes apart from inventory servers. */
-export function loadServer(client: ApiClient, orgId: string, serverId: string, signal: AbortSignal): Promise<Server> {
-  return client.get("/api/v1/organizations/{orgId}/servers/{serverId}", { path: { orgId, serverId }, signal });
+export async function loadServer(client: ApiClient, orgId: string, serverId: string, signal: AbortSignal): Promise<Server> {
+  const route = "/api/v1/organizations/{orgId}/servers/{serverId}";
+  const path = { orgId, serverId };
+  try {
+    return await client.get(route, { path, query: { includeMetricsHistory: true }, signal });
+  } catch (error) {
+    // A rolling upgrade can leave an older strict API behind a new console.
+    // Retry an unsupported query once. Never retry denial, throttling or loss.
+    if (signal.aborted || !(error instanceof ApiError) || (error.status !== 400 && error.status !== 422)) throw error;
+    return client.get(route, { path, signal });
+  }
 }
 
 /** getCluster. */
@@ -212,7 +222,7 @@ export function clusterExclusionReasons(cluster: Cluster): ExclusionReason[] {
 }
 
 // ---------------------------------------------------------------------------
-// Next steps (CLI commands; the web UI is read-only)
+// Next steps for CLI users
 
 export interface NextCommand {
   /** Message key suffix: what the command is for. */

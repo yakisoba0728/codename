@@ -1,0 +1,58 @@
+{
+  "baseGenerations": {
+    "Application/main": 0
+  },
+  "documents": [
+    {
+      "apiVersion": "codename.example/v1alpha1",
+      "kind": "Application",
+      "metadata": {
+        "name": "main"
+      },
+      "spec": {
+        "placements": [
+          {
+            "groupRef": "00000000-0000-4000-8000-000000000005",
+            "name": "primary",
+            "replicas": 1,
+            "scheduling": {
+              "serverRef": "00000000-0000-4000-8000-000000000006"
+            },
+            "service": "postgresql"
+          }
+        ],
+        "services": {
+          "postgresql": {
+            "availability": "stateful",
+            "env": {
+              "POSTGRES_PASSWORD": {
+                "secretRef": "00000000-0000-4000-8000-000000000008"
+              }
+            },
+            "image": "docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+            "ports": [
+              {
+                "name": "postgresql",
+                "port": 5432,
+                "protocol": "tcp"
+              }
+            ],
+            "secretDelivery": {
+              "POSTGRES_PASSWORD": "file"
+            },
+            "type": "worker",
+            "volumes": [
+              {
+                "claimRef": "00000000-0000-4000-8000-000000000007",
+                "mountPath": "/var/lib/postgresql"
+              }
+            ]
+          }
+        },
+        "source": {
+          "image": "docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+        }
+      }
+    }
+  ]
+}

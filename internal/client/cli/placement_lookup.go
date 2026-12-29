@@ -16,13 +16,7 @@ func resolvePlacementServers(ctx context.Context, api client.ClientInterface, or
 		wanted[ref.name] = append(wanted[ref.name], ref)
 	}
 	err := scanNamedPages(guard, func(token *string) (reply, error) {
-		response, err := api.ListServer(ctx, org, &client.ListServerParams{
-			PageSize: new(100), PageToken: token, AcceptLanguage: &lang,
-		})
-		if err != nil {
-			return reply{}, err
-		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		return callRead(ctx, api, "listServer", []client.UID{org}, client.ListServerParams{PageSize: new(100), PageToken: token, AcceptLanguage: &lang})
 	}, func(server client.Server) error {
 		return matchPlacementServer(org, server, wanted[server.Metadata.Name])
 	})

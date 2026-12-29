@@ -1,12 +1,14 @@
 import { act } from "react";
 import { describe, expect, it } from "vitest";
 import { json, problem } from "../../../test/fake-fetch";
-import { click, renderPage } from "../../../test/render";
+import { click, renderPage, submit } from "../../../test/render";
 import { ReleasePage } from "./ReleasePage";
 import {
+  access,
   APP_ID,
   APP_PATH,
   application,
+  changePlan,
   ENV_ID,
   newRelease,
   ORG_ID,
@@ -34,6 +36,16 @@ const routes = (over: Record<string, () => Response | Promise<Response>> | Recor
 const page = (over?: Parameters<typeof routes>[0]) => renderPage(<ReleasePage params={PARAMS} query={{}} />, { routes: routes(over) });
 
 describe("SC-03 release", () => {
+  it("keeps rollback details visible and hides the form during a write lock", async () => {
+    const p = await renderPage(<ReleasePage params={PARAMS} query={{}} />, {
+      routes: routes(), context: { access: access({ upgradeFailureLocked: true }) },
+    });
+    expect(p.text()).toContain("쓰기가 잠겨");
+    expect(p.text()).toContain("api-v2");
+    expect(p.container.querySelector("form")).toBeNull();
+    expect(p.calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
   it("shows the revision, per-placement and per-target state, timing and the rollback commands", async () => {
     const p = await page();
     const text = p.text();
@@ -51,7 +63,7 @@ describe("SC-03 release", () => {
     expect(text).toContain("활성과 마지막 정상이 다름");
     expect(text).toContain("Shift");
     expect(text).toContain("받는 중");
-    expect(text).toContain(`codename release rollback ${APP_ID} --placement-id ${PLACEMENT_API} --revision-id ${REV_OLD} --dry-run --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID}`);
+    expect(text).toContain(`codename release rollback ${APP_ID} --placement-id ${PLACEMENT_API} --revision-id ${REV_OLD} --base-generation 3 --dry-run --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID}`);
     expect(text).not.toContain("rollback.json");
     expect(text).toContain(`codename plan apply <plan-id> --plan-digest <digest>`);
     expect(text).toContain("위험 등급과 승인 요건");
@@ -62,10 +74,16 @@ describe("SC-03 release", () => {
     expect(hrefs).toContain(`#/operations?org=${ORG_ID}&app=${APP_ID}`);
   });
 
-  it("is read-only: only refresh and copy buttons", async () => {
-    const p = await page();
-    const buttons = [...p.container.querySelectorAll("button")].map((b) => b.textContent);
-    expect(buttons.filter((b) => b && !/새로 고침|복사/.test(b))).toEqual([]);
+  it("plans a rollback for the exact prior revision and leaves execution to plan review", async () => {
+    const plan = changePlan();
+    plan.spec.subjectRef.uid = APP_ID;
+    const path = `${APP_PATH}/releases/rollback/plan`;
+    const p = await page({ [`POST ${path}`]: json(plan, 201) });
+    await submit(p.container.querySelector("form")!);
+    expect(p.calls.filter((c) => c.method !== "GET")).toMatchObject([{
+      method: "POST", path, body: { baseGeneration: 3, placementRef: PLACEMENT_API, revisionRef: REV_OLD },
+    }]);
+    expect(window.location.hash).toBe(`#/change-plans/${plan.metadata.uid}`);
   });
 
   it("requires a single placement when several can roll back, and binds its exact previous revision", async () => {
@@ -85,10 +103,20 @@ describe("SC-03 release", () => {
       choice.value = PLACEMENT_WORKER;
       choice.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(p.text()).toContain(`--placement-id ${PLACEMENT_WORKER} --revision-id ${REV_NEW} --dry-run`);
+    expect(p.text()).toContain(`--placement-id ${PLACEMENT_WORKER} --revision-id ${REV_NEW} --base-generation 3 --dry-run`);
     expect(p.text()).not.toContain(`--placement-id ${PLACEMENT_API}`);
     expect(p.text()).toContain("이미지 비교 불가");
     expect(p.calls).toHaveLength(initialRequests);
+    expect(p.calls.every((c) => c.method === "GET")).toBe(true);
+  });
+
+  it("discards a rollback selection on cancel and gives focus back to the launcher", async () => {
+    const p = await page();
+    await click([...p.container.querySelectorAll("button")].find((b) => b.textContent === "취소")!);
+    expect(p.container.querySelector("form")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("이전 버전 복귀");
+    await click(document.activeElement!);
+    expect(p.container.querySelector("form")).not.toBeNull();
     expect(p.calls.every((c) => c.method === "GET")).toBe(true);
   });
 

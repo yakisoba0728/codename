@@ -8,6 +8,13 @@ import (
 type translation struct{ en, ko string }
 
 var messages = map[string]translation{
+	"template.catalog":                {"The bundled development catalog is invalid or expired. Check the clock and obtain a current CLI build.", "내장 개발용 카탈로그를 확인할 수 없거나 만료되었습니다. 시계와 CLI 최신 빌드를 확인하세요."},
+	"template.pin":                    {"Select an unrevoked name, version and template digest from codename template list.", "codename template list에서 철회되지 않은 이름·판본·템플릿 다이제스트를 선택하세요."},
+	"template.target":                 {"Obtain a fresh report from codename-agent template-target on the enrolled workload server. Check the server and agent identities.", "등록한 워크로드 서버에서 codename-agent template-target으로 새 관측 파일을 만들고 서버·에이전트 신원을 확인하세요."},
+	"template.resources":              {"Check the Docker workload version, architecture, capabilities and minimum resources in codename template show.", "codename template show에서 Docker 워크로드 버전·아키텍처·필수 기능·최소 자원을 확인하세요."},
+	"template.claim":                  {"Use an unused ReadWriteOnce claim on this server with at least the template's minimum size.", "같은 서버의 미사용 ReadWriteOnce 볼륨 중 템플릿 최소 용량 이상을 지정하세요."},
+	"template.secret":                 {"Use a separate, current operator-provided runtime SecretRef in this environment.", "같은 환경에 운영자가 등록한 유효한 런타임 시크릿 참조를 각각 지정하세요."},
+	"template.review":                 {"Check the target and references again, then review a new creation plan.", "대상과 참조 상태를 다시 확인한 뒤 새 생성 계획을 검토하세요."},
 	"scope.unknown":                   {"The selected ID is unavailable in this scope.", "선택한 범위에서 해당 ID를 확인할 수 없습니다."},
 	"scope.session":                   {"Use a saved human login without CODENAME_TOKEN to select a default scope.", "CODENAME_TOKEN을 해제하고 사람 계정으로 로그인한 컨텍스트에서 기본 범위를 선택하세요."},
 	"scope.environment":               {"A CODENAME_* scope variable would override this selection. Clear the conflicting variable first.", "CODENAME_* 환경 변수가 새 범위보다 우선합니다. 충돌하는 변수를 먼저 해제하세요."},
@@ -41,6 +48,7 @@ var messages = map[string]translation{
 	"node.placement":                  {"Check the organization and server. Exactly one matching Docker placement target is required", "조직과 서버를 확인하세요. 일치하는 Docker 배치 대상이 정확히 하나여야 합니다"},
 	"node.issued":                     {"The issued metadata cannot produce a node configuration. Check enrollment state before requesting a new token", "노드 설정을 만들 수 없는 발급 메타데이터입니다. 새 토큰 요청 전 등록 상태를 확인하세요"},
 	"auth.password-file":              {"With --account and --totp-file, read the password from a private file", "--account 및 --totp-file과 함께 비공개 파일에서 비밀번호 읽기"},
+	"auth.emergency":                  {"Emergency administrator sign-in requires a TOTP code. Signing in records an audit event and notifies administrators.", "비상 관리자 로그인에는 인증 앱 코드가 필요합니다. 로그인하면 감사 기록과 관리자 알림이 남습니다."},
 	"auth.totp-file":                  {"Read a fresh six-digit login code from a separate private file", "새 로그인 인증 번호 6자리를 별도 비공개 파일에서 읽기"},
 	"auth.file-pair":                  {"Use --account, --password-file and --totp-file together with two distinct private files", "--account, --password-file, --totp-file과 서로 다른 비공개 파일 두 개를 사용하세요"},
 	"fleet.name":                      {"Create a new server with this name and generation zero, without a JSON request", "JSON 없이 이름으로 새 서버 생성, 기준 세대 0"},

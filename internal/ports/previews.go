@@ -35,3 +35,24 @@ type PreviewSecretRef struct {
 	Binding    SecretVersionRef
 	Generation work.Generation
 }
+
+// ValidPreviewRuntimeKeys keeps one service's file-only bindings within its
+// delivery limit. The generated KEY_FILE names cannot shadow another key.
+func ValidPreviewRuntimeKeys(keys []string) bool {
+	if len(keys) > 64 {
+		return false
+	}
+	seen := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		if !ValidSecretKey(key) || seen[key] {
+			return false
+		}
+		seen[key] = true
+	}
+	for _, key := range keys {
+		if seen[key+"_FILE"] {
+			return false
+		}
+	}
+	return true
+}

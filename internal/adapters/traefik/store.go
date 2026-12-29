@@ -131,7 +131,7 @@ func (r *Renderer) known(ref runtime.ResourceRef) (confirmedRoute, error) {
 	if err := json.Unmarshal(data, &route); err != nil {
 		return confirmedRoute{}, err
 	}
-	if _, reserved := r.reserved[route.Hostname]; reserved && !route.Removed {
+	if r.reserves(route.Hostname) && !route.Removed {
 		return confirmedRoute{}, fmt.Errorf("%w: confirmed hostname is now reserved", ErrRoute)
 	}
 	if !runtime.ValidResource(route.Handle.Resource) || route.Handle.Resource.ID != ref.ID ||

@@ -9,6 +9,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/platform/work"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/spf13/cobra"
@@ -44,23 +45,23 @@ func (s *session) actionProof(ctx context.Context, cmd *cobra.Command, api clien
 }
 
 func (s *session) issueProof(ctx context.Context, api client.ClientInterface, intent client.StepUpIntent, totp string, guard protector) (client.StepUpProofIssued, error) {
-	response, err := api.StartStepUp(ctx, &client.StartStepUpParams{AcceptLanguage: &s.language}, intent)
+	response, err := rest.TakeResponse(api.StartStepUp(ctx, &client.StartStepUpParams{AcceptLanguage: &s.language}, intent))
 	if err != nil {
 		return client.StepUpProofIssued{}, executionError(err)
 	}
-	challenge, err := credentialResponse[client.StepUpChallenge](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	challenge, err := credentialResponse[client.StepUpChallenge](replyFrom(response), guard)
 	if err != nil {
 		return client.StepUpProofIssued{}, err
 	}
 	if !nonzeroID(challenge.ChallengeId) {
 		return client.StepUpProofIssued{}, issue(errcode.PLATFORM001, "response", "")
 	}
-	response, err = api.FinishStepUp(ctx, &client.FinishStepUpParams{AcceptLanguage: &s.language},
-		client.StepUpProofInput{ChallengeId: challenge.ChallengeId, Totp: &totp})
+	response, err = rest.TakeResponse(api.FinishStepUp(ctx, &client.FinishStepUpParams{AcceptLanguage: &s.language},
+		client.StepUpProofInput{ChallengeId: challenge.ChallengeId, Totp: &totp}))
 	if err != nil {
 		return client.StepUpProofIssued{}, executionError(err)
 	}
-	return credentialResponse[client.StepUpProofIssued](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	return credentialResponse[client.StepUpProofIssued](replyFrom(response), guard)
 }
 
 func (s *session) createToken(ctx context.Context, output tokenOutput, op operation, api client.ClientInterface, input request, guard protector) error {

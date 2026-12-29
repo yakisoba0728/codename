@@ -113,7 +113,8 @@ func TestInterruptedWrapperSeedDoesNotBlockObservationOrRetirement(t *testing.T)
 	path := "/volumes/" + name
 	e := fakeExecutor(t, list, byID, engineVersion(), list, byID, get("/containers/json", "[]"),
 		get(path, encode(secretVolumeFixture(in))), exchange{method: "DELETE", path: path, status: 409},
-		seed, mutate("DELETE", "/containers/old-seed", ""), mutate("DELETE", path, ""), get("/networks", "[]"))
+		seed, mutate("DELETE", "/containers/old-seed", ""), mutate("DELETE", path, ""), get("/networks", "[]"),
+		get("/containers/json", "[]"))
 	seen, err := e.Observe(t.Context(), in.Target, in.Resource)
 	if err != nil || len(seen.Docker) != 0 || seen.Ready {
 		t.Fatalf("wrapper seed reported as a workload: %+v, %v", seen, err)

@@ -1,5 +1,5 @@
 // The CLI commands the screens show as next steps (docs/design/05-ux.md §3).
-// The web UI is read-only, so every change is a command the operator copies.
+// These previews are also the terminal alternative to web change plans.
 //
 // The shapes follow the CLI in internal/client/cli, which differs from some
 // older examples in the design:
@@ -106,7 +106,7 @@ export const cli = {
   operationWait: (operation: string) => `codename operation wait ${id(operation, "operation-id")}`,
 };
 
-function resourceId(value: string | undefined): value is string {
+export function resourceId(value: string | undefined): value is string {
   return isUuid(value) && value !== "00000000-0000-0000-0000-000000000000";
 }
 
@@ -385,6 +385,8 @@ export type NewApp = {
   registry: { id: string; generation?: number | undefined } | { name: string };
   group: { id: string } | { name: string; server: string; edge?: string };
   digest: string;
+  /** Include the digest in the declaration as well as submit and deploy. */
+  pinImage?: boolean;
   port: string;
   replicas: string;
   health: string;
@@ -400,7 +402,10 @@ type FirstAppResult =
   | { error: "scope" | "name" | "image" | "port" | "health" | "replicas" | "digest" | "hostname" | "group" | "registry" }
   | { steps: { kind: FirstStep; command: string }[]; status: string; approval: ImageApproval };
 
-const portNumber = (raw: string) => /^[1-9][0-9]{0,4}$/.test(raw) && Number(raw) <= 65535;
+export const portNumber = (raw: string) => /^[1-9][0-9]{0,4}$/.test(raw) && Number(raw) <= 65535;
+export const isResourceName = (raw: string) => typeof raw === "string" && NAME.test(raw);
+export const isHealthPath = (raw: string) => /^\/[a-zA-Z0-9._\/-]{0,1023}$/.test(raw) &&
+  !raw.includes("//") && !raw.split("/").some((part) => part === "." || part === "..");
 const dns = (raw: string) => raw.length <= 253 && raw.split(".").every((part) => NAME.test(part));
 
 /** A tag-free registry host and repository. The immutable digest is selected separately. */
@@ -419,10 +424,7 @@ export function firstAppCommands(scope: CliScope, form: NewApp): FirstAppResult 
   if (!NAME.test(form.name)) return { error: "name" };
   if (!isRepository(form.repository)) return { error: "image" };
   if (!portNumber(form.port)) return { error: "port" };
-  if (form.health && (!/^\/[a-zA-Z0-9._\/-]{0,1023}$/.test(form.health) ||
-    form.health.includes("//") || form.health.split("/").some((part) => part === "." || part === ".."))) {
-    return { error: "health" };
-  }
+  if (form.health && !isHealthPath(form.health)) return { error: "health" };
   if (!/^(?:[1-9][0-9]?|100)$/.test(form.replicas)) return { error: "replicas" };
   if (!DIGEST.test(form.digest) || /^sha256:0+$/.test(form.digest)) return { error: "digest" };
   const host = form.hostname;
@@ -455,7 +457,8 @@ export function firstAppCommands(scope: CliScope, form: NewApp): FirstAppResult 
   }
   const flags = environment(scope);
   const health = form.health ? ` --health-path ${form.health}` : "";
-  add("create", `app create ${name} --image ${repository} ${groupFlag} --port ${form.port} --replicas ${form.replicas}${health}`, flags);
+  const image = form.pinImage ? `${repository}@${digest}` : repository;
+  add("create", `app create ${name} --image ${image} ${groupFlag} --port ${form.port} --replicas ${form.replicas}${health}`, flags);
   add("submit", `artifact submit --app-name ${name} ${registryFlag} --digest ${digest}`, flags);
   add("deploy", `app deploy --app-name ${name} ${registryFlag} --digest ${digest}`, flags);
   if (host) add("route", `route set --name ${name} --host ${host} --app-name ${name} ${groupFlag}`, flags);
@@ -494,11 +497,16 @@ export function rollbackTarget(state: {
 }
 
 export type AppChange =
-  | { kind: "image"; digest: string }
-  | { kind: "git"; commit: string }
-  | { kind: "revision"; revision: string }
+  | { kind: "image"; digest: string; placements?: readonly string[] }
+  | { kind: "git"; commit: string; pool?: string; placements?: readonly string[] }
+  | { kind: "revision"; revision: string; placements?: readonly string[] }
+  | { kind: "artifact"; digest: string; registry: string; commit?: string }
   | { kind: "scale"; placement: string; replicas: string }
+  | { kind: "stop"; placement: string }
   | { kind: "restart"; placement: string }
+  | { kind: "restartAll" }
+  | { kind: "restartService"; service: string }
+  | { kind: "archive" }
   | { kind: "rollback"; placement: string; revision: string };
 
 /** Preview only. No command is offered for incomplete, stale or untrusted operands. */
@@ -508,25 +516,44 @@ export function appChangeCommand(
   generation: number,
   change: AppChange,
 ): string | undefined {
-  if (!isUuid(app) || !isUuid(scope.org) || !isUuid(scope.project) || !isUuid(scope.environment)) return;
+  if (!resourceId(app) || !resourceId(scope.org) || !resourceId(scope.project) || !resourceId(scope.environment)) return;
   if (!Number.isSafeInteger(generation) || generation < 1) return;
-  if ("placement" in change && !isUuid(change.placement)) return;
-  if ("revision" in change && !isUuid(change.revision)) return;
-  const suffix = `--base-generation ${generation} --dry-run ${environment(scope)}`;
+  if ("placement" in change && !resourceId(change.placement)) return;
+  if ("revision" in change && !resourceId(change.revision)) return;
+  if ((change.kind === "git" || (change.kind === "artifact" && change.commit !== undefined)) &&
+      (!change.commit || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(change.commit) || /^0+$/.test(change.commit))) return;
+  const targets = "placements" in change ? change.placements : undefined;
+  if (targets && (!targets.length || targets.length > 100 || !targets.every(resourceId) ||
+      new Set(targets.map((uid) => uid.toLowerCase())).size !== targets.length)) return;
+  const flags = targets?.map((ref) => `--placement-id ${ref} `).join("") ?? "";
+  const suffix = `${flags}--base-generation ${generation} --dry-run ${environment(scope)}`;
   switch (change.kind) {
     case "image":
       if (!DIGEST.test(change.digest) || /^sha256:0+$/.test(change.digest)) return;
       return `codename app deploy ${app} --digest ${change.digest} ${suffix}`;
     case "git":
-      if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(change.commit) || /^0+$/.test(change.commit)) return;
-      return `codename app deploy ${app} --source-sha ${change.commit} ${suffix}`;
+      if (change.pool !== undefined && !resourceId(change.pool)) return;
+      return `codename app deploy ${app} --source-sha ${change.commit}${change.pool ? ` --build-pool-id ${change.pool}` : ""} ${suffix}`;
+    case "artifact":
+      if (!resourceId(change.registry) || !DIGEST.test(change.digest) || /^sha256:0+$/.test(change.digest)) return;
+      return `codename artifact submit ${app} --registry-id ${change.registry} --digest ${change.digest}` +
+        `${change.commit ? ` --source-sha ${change.commit}` : ""} ${suffix}`;
     case "revision":
       return `codename app deploy ${app} --revision-id ${change.revision} ${suffix}`;
     case "scale":
       if (!/^(?:[1-9][0-9]?|100)$/.test(change.replicas)) return;
       return `codename app scale ${app} --placement-id ${change.placement} --replicas ${change.replicas} ${suffix}`;
+    case "stop":
+      return `codename app scale ${app} --placement-id ${change.placement} --replicas 0 ${suffix}`;
     case "restart":
       return `codename app restart ${app} --placement-id ${change.placement} ${suffix}`;
+    case "restartAll":
+      return `codename app restart ${app} --all ${suffix}`;
+    case "restartService":
+      if (!NAME.test(change.service)) return;
+      return `codename app restart ${app} --service ${change.service} ${suffix}`;
+    case "archive":
+      return `codename app delete ${app} ${suffix}`;
     case "rollback":
       return `codename release rollback ${app} --placement-id ${change.placement} --revision-id ${change.revision} ${suffix}`;
   }

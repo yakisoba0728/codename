@@ -26,8 +26,8 @@ if [ -n "$source" ]; then
         -architecture "$source/../02-architecture.md" -prd "$source/../01-prd.md"
 else
     sha256sum --check <<'PINS'
-981666c9e564c5f37fc63b89948a2db2e2c1dde534ab9eb4ee66953fba86ed00  test/contract/testdata/architecture-a9.1.md
-b347530bc9305a96dc83ea814690380f318963ccafffd29bbafb0c4d799c9cb9  test/contract/testdata/prd-feature-ids.txt
+9eed281da382bf9995597da221a56dbeb55edbf56f42468ecc5c34197b636de9  test/contract/testdata/architecture-a9.1.md
+da99f2ff0707101b2768cb37b2b28ffb29bdd8fa99d93902e11fa4377400c9c6  test/contract/testdata/prd-feature-ids.txt
 16c83d96ea72efd54d26f1fec88a251f2f8888a8a0cf0b42d70d8a946d3c64a8  test/contract/testdata/remaining-contracts.md
 e89c201f7078083d0278a77c012aff3ce0fff253658c252a111cefdf3e94086e  test/contract/testdata/architecture-error-codes.txt
 PINS

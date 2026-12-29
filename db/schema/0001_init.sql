@@ -4329,6 +4329,650 @@ ALTER TABLE notification_deliveries
     );
 CREATE INDEX notification_delivery_history ON notification_deliveries (org_id, channel_id, created_at DESC, id DESC);
 
+-- 0176 · 0176_administrator_passkeys
+-- An A -> B -> A origin move must not re-enable old sessions or passkeys.
+-- Existing installations, challenges and sessions start in the same epoch.
+ALTER TABLE installations ADD COLUMN management_generation generation_no NOT NULL DEFAULT 1;
+ALTER TABLE human_sessions ADD COLUMN management_generation generation_no NOT NULL DEFAULT 1;
+ALTER TABLE mfa_challenges ADD COLUMN management_generation generation_no NOT NULL DEFAULT 1;
+
+-- +goose StatementBegin
+CREATE FUNCTION advance_management_generation() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    NEW.management_generation := OLD.management_generation + 1;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION advance_management_generation() FROM PUBLIC;
+CREATE TRIGGER management_origin_changed BEFORE UPDATE OF management_origin ON installations
+    FOR EACH ROW WHEN (NEW.management_origin IS DISTINCT FROM OLD.management_origin)
+    EXECUTE FUNCTION advance_management_generation();
+
+-- NULL means the original TOTP flow. Only a pending ceremony retains WebAuthn
+-- session data. It is scoped by the existing step_up_challenges session RLS.
+ALTER TABLE step_up_challenges ADD COLUMN webauthn_session bytea
+    CHECK (webauthn_session IS NULL OR (verified_at IS NULL AND octet_length(webauthn_session) BETWEEN 1 AND 24576));
+
+CREATE TABLE administrator_passkeys (
+    id uuid PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES users (id),
+    label text NOT NULL CHECK (length(label) BETWEEN 1 AND 64),
+    credential_hash sha256_digest NOT NULL UNIQUE,
+    credential bytea NOT NULL CHECK (octet_length(credential) BETWEEN 1 AND 8192),
+    management_generation generation_no NOT NULL,
+    trust_generation generation_no NOT NULL,
+    credential_generation generation_no NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz,
+    revoked_at timestamptz
+);
+CREATE INDEX administrator_passkeys_by_user ON administrator_passkeys
+    (user_id, credential_generation, created_at, id) WHERE revoked_at IS NULL;
+ALTER TABLE administrator_passkeys ENABLE ROW LEVEL SECURITY;
+ALTER TABLE administrator_passkeys FORCE ROW LEVEL SECURITY;
+CREATE POLICY own_passkeys ON administrator_passkeys TO codename_api
+    USING (user_id = codename.tenant_subject()) WITH CHECK (user_id = codename.tenant_subject());
+GRANT SELECT, INSERT, UPDATE (credential, credential_generation, last_used_at, revoked_at)
+    ON administrator_passkeys TO codename_api;
+
+-- 0177 · 0177_project_memberships
+-- Existing administrators keep their role. No role upgrade or reactivation
+-- is granted to the API. Revoked membership keys remain checkpoint evidence.
+ALTER TABLE memberships DROP CONSTRAINT memberships_role_check;
+ALTER TABLE memberships ADD CONSTRAINT memberships_role_check CHECK (role IN ('admin','member'));
+
+CREATE TABLE member_invitations (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    user_id uuid NOT NULL REFERENCES users (id),
+    project_id uuid NOT NULL,
+    issuer_id uuid NOT NULL,
+    role text NOT NULL DEFAULT 'member' CHECK (role = 'member'),
+    access text NOT NULL DEFAULT 'read' CHECK (access = 'read'),
+    token_mac sha256_digest NOT NULL,
+    trust_generation generation_no NOT NULL,
+    policy_generation generation_no NOT NULL,
+    project_generation generation_no NOT NULL,
+    user_generation generation_no NOT NULL,
+    issuer_generation generation_no NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    accepted_at timestamptz,
+    revoked_at timestamptz,
+    PRIMARY KEY (org_id, id),
+    FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id),
+    FOREIGN KEY (org_id, issuer_id) REFERENCES memberships (org_id, user_id),
+    CHECK (user_id <> issuer_id),
+    CHECK (expires_at > created_at AND expires_at <= created_at + interval '10 minutes'),
+    CHECK (accepted_at IS NULL OR (accepted_at >= created_at AND accepted_at < expires_at AND revoked_at IS NULL)),
+    CHECK (revoked_at IS NULL OR revoked_at >= created_at)
+);
+CREATE UNIQUE INDEX member_invitation_pending ON member_invitations (org_id, user_id)
+    WHERE accepted_at IS NULL AND revoked_at IS NULL;
+ALTER TABLE member_invitations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_invitations FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON member_invitations TO codename_api
+    USING (org_id = codename.tenant_org()) WITH CHECK (org_id = codename.tenant_org());
+CREATE POLICY member_invitation_read ON member_invitations AS RESTRICTIVE FOR SELECT TO codename_api
+    USING (user_id=codename.tenant_subject() OR EXISTS (
+        SELECT FROM memberships m WHERE (m.org_id,m.user_id)=(member_invitations.org_id,codename.tenant_subject())
+            AND m.role='admin' AND m.revoked_at IS NULL));
+CREATE POLICY member_invitation_issue ON member_invitations AS RESTRICTIVE FOR INSERT TO codename_api
+    WITH CHECK (issuer_id = codename.tenant_subject() AND accepted_at IS NULL AND revoked_at IS NULL
+        AND EXISTS (SELECT FROM memberships m WHERE (m.org_id,m.user_id) = (member_invitations.org_id,member_invitations.issuer_id)
+                    AND m.role='admin' AND m.revoked_at IS NULL));
+CREATE POLICY member_invitation_consume ON member_invitations AS RESTRICTIVE FOR UPDATE TO codename_api
+    USING (accepted_at IS NULL AND revoked_at IS NULL)
+    WITH CHECK ((accepted_at IS NOT NULL AND user_id=codename.tenant_subject() AND expires_at > clock_timestamp())
+        OR (revoked_at IS NOT NULL AND EXISTS (
+            SELECT FROM memberships m WHERE (m.org_id,m.user_id)=(member_invitations.org_id,codename.tenant_subject())
+                AND m.role='admin' AND m.revoked_at IS NULL)));
+GRANT SELECT, INSERT, UPDATE (accepted_at, revoked_at) ON member_invitations TO codename_api;
+GRANT SELECT ON member_invitations TO codename_backup;
+CREATE POLICY member_accept ON memberships AS RESTRICTIVE FOR INSERT TO codename_api
+    WITH CHECK (role='admin' OR (user_id=codename.tenant_subject() AND EXISTS (
+        SELECT FROM member_invitations invitation
+        WHERE (invitation.org_id,invitation.user_id)=(memberships.org_id,memberships.user_id)
+            AND invitation.accepted_at IS NOT NULL AND invitation.revoked_at IS NULL)));
+
+-- Bind project access to an accepted, account-specific invitation. Neither
+-- an extra project nor a deploy/manage grant can be supplied in the request.
+GRANT INSERT (org_id,project_id,user_id,access), UPDATE (revoked_at) ON project_grants TO codename_api;
+CREATE POLICY project_member_accept ON project_grants AS RESTRICTIVE FOR INSERT TO codename_api
+    WITH CHECK (access='read' AND user_id=codename.tenant_subject() AND EXISTS (
+        SELECT FROM member_invitations invitation
+        WHERE (invitation.org_id,invitation.user_id,invitation.project_id) =
+              (project_grants.org_id,project_grants.user_id,project_grants.project_id)
+          AND invitation.accepted_at IS NOT NULL AND invitation.revoked_at IS NULL));
+CREATE POLICY project_member_revoke ON project_grants AS RESTRICTIVE FOR UPDATE TO codename_api
+    USING (revoked_at IS NULL AND EXISTS (
+        SELECT FROM memberships m WHERE (m.org_id,m.user_id)=(project_grants.org_id,codename.tenant_subject())
+          AND m.role='admin' AND m.revoked_at IS NULL))
+    WITH CHECK (revoked_at IS NOT NULL);
+
+-- Recovery has access to identifiers and revocation stamps only. Apply
+-- the role predicate inside RLS when validating an administrator's session,
+-- leaving all memberships visible for the separate checkpoint replay.
+CREATE POLICY recovery_administrator_session ON memberships AS RESTRICTIVE FOR SELECT TO codename_recovery
+    USING (current_setting('app.recovery_admin_only',true) IS DISTINCT FROM 'on' OR role='admin');
+
+-- 0178 · Allow a reviewed pause of PR admission and retire live candidates.
+ALTER TABLE preview_groups
+    DROP CONSTRAINT preview_groups_org_id_source_id_key,
+    ADD COLUMN enabled boolean NOT NULL DEFAULT true,
+    ADD CONSTRAINT preview_template_unique UNIQUE (org_id, application_id);
+CREATE UNIQUE INDEX preview_enabled_source ON preview_groups (org_id, source_id) WHERE enabled;
+ALTER TABLE preview_pulls DROP CONSTRAINT preview_pulls_reason_check,
+    ADD CONSTRAINT preview_pulls_reason_check CHECK (reason IN ('closed', 'fork', 'base-branch', 'expired', 'disabled'));
+ALTER TABLE preview_work DROP CONSTRAINT preview_work_reason_check,
+    ADD CONSTRAINT preview_work_reason_check CHECK (reason IN ('closed', 'fork', 'base-branch', 'expired', 'disabled'));
+CREATE INDEX preview_retired_by_group ON preview_pulls (org_id, group_id, number DESC) WHERE phase = 'retired';
+
+-- 0180 · Keep admission separate from permission to run pull-request code.
+ALTER TABLE preview_groups ADD COLUMN auto_deploy boolean NOT NULL DEFAULT false;
+ALTER TABLE preview_groups ADD CONSTRAINT preview_deploy_enabled CHECK (NOT auto_deploy OR enabled);
+ALTER TABLE preview_work
+    ADD COLUMN dispatch_after timestamptz NOT NULL DEFAULT now(),
+    ADD COLUMN failure_code text CHECK (failure_code IN ('configuration','capacity','blocked','unavailable'));
+CREATE INDEX preview_ready_dispatch ON preview_work (org_id, dispatch_after, id)
+    WHERE consumed_at IS NULL AND effect='deploy';
+
+-- Every candidate owns a fresh protected environment and immutable observation.
+-- A signer sees only a deployment binding, never the webhook or variable scope.
+CREATE TABLE preview_instances (
+    org_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    environment_id uuid NOT NULL,
+    application_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    number integer NOT NULL,
+    candidate_generation bigint NOT NULL CHECK (candidate_generation > 0),
+    source_id uuid NOT NULL,
+    observation_id uuid NOT NULL,
+    base_branch text NOT NULL CHECK (length(base_branch) BETWEEN 1 AND 255),
+    head_sha text NOT NULL CHECK (head_sha ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'),
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz,
+    retired_at timestamptz,
+    stop_operation_id uuid,
+    PRIMARY KEY (org_id, application_id),
+    UNIQUE (org_id, environment_id),
+    UNIQUE (org_id, group_id, number, candidate_generation),
+    UNIQUE (org_id, observation_id),
+    FOREIGN KEY (org_id, project_id, environment_id, application_id)
+        REFERENCES applications (org_id, project_id, environment_id, id),
+    FOREIGN KEY (org_id, group_id, number) REFERENCES preview_pulls (org_id, group_id, number),
+    FOREIGN KEY (org_id, observation_id) REFERENCES trigger_observations (org_id, id),
+    FOREIGN KEY (org_id, source_id) REFERENCES source_connections (org_id, id),
+    FOREIGN KEY (org_id, stop_operation_id) REFERENCES operations (org_id, id),
+    CHECK (retired_at IS NULL OR revoked_at IS NOT NULL)
+);
+CREATE INDEX preview_pending_cleanup ON preview_instances (org_id, revoked_at, application_id)
+    WHERE revoked_at IS NOT NULL AND retired_at IS NULL;
+ALTER TABLE preview_instances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE preview_instances FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON preview_instances TO codename_api
+    USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
+CREATE POLICY preview_approval ON preview_instances FOR SELECT TO codename_signer
+    USING (org_id = tenant_org());
+GRANT SELECT, INSERT, UPDATE (revoked_at, retired_at, stop_operation_id) ON preview_instances TO codename_api;
+GRANT SELECT ON preview_instances TO codename_signer, codename_backup;
+
+-- +goose StatementBegin
+CREATE FUNCTION revoke_previous_preview() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, codename AS $$
+BEGIN
+    IF OLD.phase = 'active' AND (NEW.phase <> 'active'
+        OR NEW.candidate_generation <> OLD.candidate_generation OR NEW.head_sha IS DISTINCT FROM OLD.head_sha) THEN
+        UPDATE codename.preview_instances SET revoked_at = clock_timestamp()
+        WHERE org_id = OLD.org_id AND group_id = OLD.group_id AND number = OLD.number
+          AND candidate_generation = OLD.candidate_generation AND revoked_at IS NULL;
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER preview_revoke_on_change AFTER UPDATE OF phase, candidate_generation, head_sha ON preview_pulls
+    FOR EACH ROW EXECUTE FUNCTION revoke_previous_preview();
+
+-- 0181 · 0181_oidc_login
+-- Settings changes invalidate both transports and outstanding MFA challenges
+-- without rotating PATs, TOTP or registered WebAuthn credentials.
+ALTER TABLE installations ADD COLUMN login_generation generation_no NOT NULL DEFAULT 1;
+ALTER TABLE human_sessions ADD COLUMN login_generation generation_no NOT NULL DEFAULT 1;
+ALTER TABLE mfa_challenges ADD COLUMN login_generation generation_no NOT NULL DEFAULT 1;
+GRANT UPDATE (login_generation) ON installations TO codename_api;
+
+-- +goose StatementBegin
+CREATE FUNCTION advance_login_generation() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    NEW.login_generation := OLD.login_generation + 1;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION advance_login_generation() FROM PUBLIC;
+CREATE TRIGGER login_settings_changed BEFORE UPDATE OF login_generation ON installations
+    FOR EACH ROW EXECUTE FUNCTION advance_login_generation();
+
+-- The worker, signer and recovery paths also recheck human authority directly.
+-- Keep stale sessions invisible to every reader, including pre-existing SQL.
+CREATE POLICY current_login ON human_sessions AS RESTRICTIVE FOR SELECT
+    TO codename_api, codename_worker, codename_signer, codename_recovery
+    USING (login_generation = (SELECT i.login_generation FROM installations i WHERE i.id = codename.local_installation()));
+
+CREATE TABLE oidc_settings (
+    installation_id uuid PRIMARY KEY REFERENCES installations (id),
+    issuer text NOT NULL CHECK (length(issuer) BETWEEN 9 AND 1024 AND issuer LIKE 'https://%'),
+    client_id text NOT NULL CHECK (length(client_id) BETWEEN 1 AND 255),
+    client_secret_ciphertext bytea CHECK (octet_length(client_secret_ciphertext) BETWEEN 29 AND 1052),
+    emergency_admin uuid NOT NULL REFERENCES users (id),
+    password_disabled boolean NOT NULL,
+    management_generation generation_no NOT NULL,
+    trust_generation generation_no NOT NULL,
+    login_generation generation_no NOT NULL
+);
+CREATE TABLE oidc_links (
+    installation_id uuid NOT NULL REFERENCES oidc_settings (installation_id) ON DELETE CASCADE,
+    id uuid PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES users (id),
+    subject_mac sha256_digest NOT NULL,
+    linked boolean NOT NULL DEFAULT false,
+    UNIQUE (installation_id, user_id),
+    UNIQUE (installation_id, subject_mac)
+);
+CREATE TABLE oidc_pending (
+    installation_id uuid NOT NULL REFERENCES oidc_settings (installation_id) ON DELETE CASCADE,
+    state_mac sha256_digest PRIMARY KEY,
+    browser_mac sha256_digest NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX oidc_pending_expiry ON oidc_pending (installation_id, expires_at);
+CREATE TABLE oidc_emergency_notices (
+    installation_id uuid NOT NULL REFERENCES installations (id),
+    id uuid PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES users (id),
+    occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX oidc_latest_notice ON oidc_emergency_notices (installation_id, occurred_at DESC);
+
+ALTER TABLE oidc_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oidc_settings FORCE ROW LEVEL SECURITY;
+ALTER TABLE oidc_links ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oidc_links FORCE ROW LEVEL SECURITY;
+ALTER TABLE oidc_pending ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oidc_pending FORCE ROW LEVEL SECURITY;
+ALTER TABLE oidc_emergency_notices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oidc_emergency_notices FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY local_scope ON oidc_settings TO codename_api
+    USING (installation_id = codename.local_installation()) WITH CHECK (installation_id = codename.local_installation());
+CREATE POLICY local_scope ON oidc_links TO codename_api
+    USING (installation_id = codename.local_installation()) WITH CHECK (installation_id = codename.local_installation());
+CREATE POLICY local_scope ON oidc_pending TO codename_api
+    USING (installation_id = codename.local_installation()) WITH CHECK (installation_id = codename.local_installation());
+CREATE POLICY local_scope ON oidc_emergency_notices TO codename_api
+    USING (installation_id = codename.local_installation()) WITH CHECK (installation_id = codename.local_installation());
+GRANT SELECT, INSERT, DELETE ON oidc_settings, oidc_pending TO codename_api;
+GRANT SELECT, INSERT, UPDATE (linked) ON oidc_links TO codename_api;
+GRANT SELECT, INSERT ON oidc_emergency_notices TO codename_api;
+
+-- 0182 · A revoked preview may only request retirement of its confirmed revision.
+-- The foreign key on confirmed_revision_ref includes the entire application scope.
+-- +goose StatementBegin
+DO $$
+DECLARE
+    prior name;
+BEGIN
+    -- 0001 left this cross-column constraint unnamed. Resolve it by its
+    -- columns on both the migration chain and the consolidated schema.
+    SELECT conname INTO STRICT prior FROM pg_catalog.pg_constraint
+    WHERE conrelid='codename.operations'::regclass AND contype='c'
+      AND pg_get_constraintdef(oid) LIKE '%confirmed_revision_ref%'
+      AND pg_get_constraintdef(oid) LIKE '%trigger_ref%'
+      AND pg_get_constraintdef(oid) LIKE '%schedule_ref%';
+    EXECUTE format('ALTER TABLE codename.operations DROP CONSTRAINT %I', prior);
+END
+$$;
+-- +goose StatementEnd
+ALTER TABLE operations
+    DROP CONSTRAINT operations_authority_check,
+    ADD CONSTRAINT operations_authority_check CHECK (authority IN ('managed','github-trigger','backup-scheduler','controller','preview-retire')),
+    ADD CONSTRAINT operations_approval_binding CHECK (CASE authority
+    WHEN 'managed' THEN num_nonnulls(trigger_ref, schedule_ref, confirmed_revision_ref) = 0
+    WHEN 'github-trigger' THEN trigger_ref = authority_ref AND trigger_ref IS NOT NULL
+        AND schedule_ref IS NULL AND confirmed_revision_ref IS NULL AND action = 'planAppDeploy'
+    WHEN 'backup-scheduler' THEN schedule_ref = authority_ref AND schedule_ref IS NOT NULL
+        AND trigger_ref IS NULL AND confirmed_revision_ref IS NULL AND action = 'planBackupCreate'
+    WHEN 'controller' THEN confirmed_revision_ref = authority_ref AND confirmed_revision_ref IS NOT NULL
+        AND scope_kind = 'environment' AND trigger_ref IS NULL AND schedule_ref IS NULL AND action = 'reconcile'
+    WHEN 'preview-retire' THEN confirmed_revision_ref = authority_ref AND confirmed_revision_ref IS NOT NULL
+        AND scope_kind = 'environment' AND trigger_ref IS NULL AND schedule_ref IS NULL
+        AND subject_kind = 'Application' AND action = 'planAppScale'
+    ELSE false END);
+ALTER TABLE operation_authorizations
+    DROP CONSTRAINT operation_authorizations_authority_check,
+    ADD CONSTRAINT operation_authorizations_authority_check CHECK (authority IN ('managed','github-trigger','backup-scheduler','controller','preview-retire'));
+
+ALTER TABLE preview_instances
+    ADD COLUMN retire_after timestamptz NOT NULL DEFAULT clock_timestamp(),
+    ADD COLUMN retire_failure text CHECK (retire_failure IN ('blocked','unavailable','capacity'));
+GRANT UPDATE (retire_after, retire_failure) ON preview_instances TO codename_api;
+CREATE INDEX preview_retirement_due ON preview_instances (org_id,retire_after,application_id)
+    WHERE revoked_at IS NOT NULL AND retired_at IS NULL;
+
+-- 0184 · Project access and expiring preview links.
+-- Preview names use the same global uniqueness boundary as ordinary routes.
+-- A reserved name stays attached to one group and PR across generations.
+ALTER TABLE host_reservations
+    DROP CONSTRAINT host_reservations_reservation_kind_check,
+    DROP CONSTRAINT host_reservations_check,
+    ADD CONSTRAINT host_reservations_reservation_kind_check
+        CHECK (reservation_kind IN ('management', 'reserved', 'route', 'preview')),
+    ADD CONSTRAINT host_reservations_check CHECK (
+        (reservation_kind = 'route' AND org_id IS NOT NULL AND route_id IS NOT NULL)
+        OR (reservation_kind IN ('management', 'reserved') AND org_id IS NULL AND route_id IS NULL)
+        OR (reservation_kind = 'preview' AND org_id IS NOT NULL AND route_id IS NULL
+            AND host ~ '^pr-[1-9][0-9]{0,9}-[a-z0-9]([a-z0-9-]*[a-z0-9])?-preview[.]')),
+    ADD CONSTRAINT preview_name_owner UNIQUE (org_id, host, reservation_kind);
+
+CREATE TABLE preview_access_hosts (
+    org_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    number integer NOT NULL,
+    host fqdn NOT NULL,
+    reservation_kind text GENERATED ALWAYS AS ('preview') STORED,
+    PRIMARY KEY (org_id, group_id, number),
+    UNIQUE (org_id, group_id, number, host),
+    UNIQUE (host),
+    FOREIGN KEY (org_id, group_id, number) REFERENCES preview_pulls (org_id, group_id, number),
+    FOREIGN KEY (org_id, host, reservation_kind) REFERENCES host_reservations (org_id, host, reservation_kind)
+);
+ALTER TABLE preview_access_hosts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE preview_access_hosts FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON preview_access_hosts TO codename_api
+    USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
+GRANT SELECT, INSERT ON preview_access_hosts TO codename_api;
+GRANT SELECT ON preview_access_hosts TO codename_backup;
+
+-- Only durable evidence is kept. The signed exchange secret and session
+-- cookies are never persisted by the control plane or its audit records.
+CREATE TABLE preview_access_issuances (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    number integer NOT NULL,
+    candidate_generation generation_no NOT NULL,
+    environment_id uuid NOT NULL,
+    head_sha text NOT NULL CHECK (head_sha ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'),
+    host fqdn NOT NULL,
+    agent_id uuid NOT NULL,
+    enrollment_generation generation_no NOT NULL,
+    subject_id uuid NOT NULL,
+    session_id uuid NOT NULL,
+    credential_generation generation_no NOT NULL,
+    trust_generation generation_no NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('member', 'share')),
+    issued_at timestamptz NOT NULL,
+    exchange_before timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz,
+    request_id uuid NOT NULL,
+    PRIMARY KEY (org_id, id),
+    FOREIGN KEY (org_id, group_id, number, candidate_generation)
+        REFERENCES preview_instances (org_id, group_id, number, candidate_generation),
+    FOREIGN KEY (org_id, environment_id) REFERENCES preview_instances (org_id, environment_id),
+    FOREIGN KEY (org_id, group_id, number, host) REFERENCES preview_access_hosts (org_id, group_id, number, host),
+    FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id),
+    FOREIGN KEY (org_id, agent_id) REFERENCES agents (org_id, id),
+    FOREIGN KEY (org_id, subject_id) REFERENCES memberships (org_id, user_id),
+    FOREIGN KEY (session_id, subject_id) REFERENCES human_sessions (id, user_id),
+    CHECK (issued_at < exchange_before AND exchange_before <= expires_at),
+    CHECK ((kind = 'member' AND exchange_before <= issued_at + interval '60 seconds'
+             AND expires_at <= issued_at + interval '12 hours')
+        OR (kind = 'share' AND exchange_before = expires_at AND expires_at <= issued_at + interval '168 hours'))
+);
+CREATE INDEX preview_access_active ON preview_access_issuances (org_id, group_id, trust_generation, expires_at)
+    WHERE revoked_at IS NULL;
+CREATE INDEX preview_access_subject ON preview_access_issuances (org_id, subject_id)
+    WHERE revoked_at IS NULL;
+ALTER TABLE preview_access_issuances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE preview_access_issuances FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON preview_access_issuances TO codename_api
+    USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
+CREATE POLICY preview_issue_subject ON preview_access_issuances AS RESTRICTIVE FOR INSERT TO codename_api
+    WITH CHECK (subject_id = tenant_subject() AND revoked_at IS NULL);
+CREATE POLICY preview_revoke_once ON preview_access_issuances AS RESTRICTIVE FOR UPDATE TO codename_api
+    USING (revoked_at IS NULL) WITH CHECK (revoked_at IS NOT NULL);
+CREATE POLICY preview_approval ON preview_access_issuances FOR SELECT TO codename_signer
+    USING (org_id = tenant_org());
+GRANT SELECT, INSERT, UPDATE (revoked_at) ON preview_access_issuances TO codename_api;
+GRANT SELECT ON preview_access_issuances TO codename_backup;
+GRANT SELECT (org_id, id, project_id, group_id, number, candidate_generation, environment_id, head_sha,
+              host, agent_id, enrollment_generation, subject_id, session_id, credential_generation,
+              trust_generation, kind, issued_at, exchange_before, expires_at, revoked_at)
+    ON preview_access_issuances TO codename_signer;
+
+CREATE POLICY preview_access_review ON preview_groups FOR SELECT TO codename_signer
+    USING (org_id = tenant_org());
+CREATE POLICY preview_access_review ON preview_pulls FOR SELECT TO codename_signer
+    USING (org_id = tenant_org());
+GRANT SELECT (org_id, id, project_id, application_id, source_id, placement_group_id, enabled, auto_deploy)
+    ON preview_groups TO codename_signer;
+GRANT SELECT (org_id, group_id, number, phase, head_sha, candidate_generation, expires_at)
+    ON preview_pulls TO codename_signer;
+
+-- +goose StatementBegin
+CREATE FUNCTION record_preview_revocation() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, codename AS $$
+BEGIN
+    -- Use the ordinary organization revocation clock, including for bulk
+    -- withdrawals caused by changing a member or replacing an environment.
+    PERFORM id FROM codename.organizations WHERE id = NEW.org_id FOR UPDATE;
+    INSERT INTO codename.revocations
+        (org_id, sequence, subject_type, subject_id, trust_generation, proof_digest, occurred_at)
+    SELECT NEW.org_id, coalesce(max(sequence), 0) + 1, 'token', NEW.id, NEW.trust_generation,
+           sha256(convert_to('preview-access/' || NEW.id::text, 'UTF8')), NEW.revoked_at
+    FROM codename.revocations WHERE org_id = NEW.org_id;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER preview_revocation AFTER UPDATE OF revoked_at ON preview_access_issuances
+    FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
+    EXECUTE FUNCTION record_preview_revocation();
+
+-- +goose StatementBegin
+CREATE FUNCTION withdraw_preview_access() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, codename AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'preview_instances' THEN
+        UPDATE codename.preview_access_issuances SET revoked_at = clock_timestamp()
+        WHERE org_id = OLD.org_id AND environment_id = OLD.environment_id AND revoked_at IS NULL;
+    ELSIF TG_TABLE_NAME = 'preview_groups' THEN
+        UPDATE codename.preview_access_issuances SET revoked_at = clock_timestamp()
+        WHERE org_id = OLD.org_id AND group_id = OLD.id AND revoked_at IS NULL;
+    ELSIF TG_TABLE_NAME = 'project_grants' THEN
+        UPDATE codename.preview_access_issuances SET revoked_at = clock_timestamp()
+        WHERE org_id = OLD.org_id AND subject_id = OLD.user_id AND project_id = OLD.project_id AND revoked_at IS NULL;
+    ELSIF TG_TABLE_NAME = 'memberships' THEN
+        UPDATE codename.preview_access_issuances SET revoked_at = clock_timestamp()
+        WHERE org_id = OLD.org_id AND subject_id = OLD.user_id AND revoked_at IS NULL;
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER withdraw_preview_environment AFTER UPDATE OF revoked_at ON preview_instances
+    FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
+    EXECUTE FUNCTION withdraw_preview_access();
+CREATE TRIGGER withdraw_preview_group AFTER UPDATE OF enabled, auto_deploy ON preview_groups
+    FOR EACH ROW WHEN (OLD.enabled AND OLD.auto_deploy AND NOT (NEW.enabled AND NEW.auto_deploy))
+    EXECUTE FUNCTION withdraw_preview_access();
+-- Recovery already fences the entire trust generation. Do not give that
+-- separate role read or write access to interactive preview grants.
+CREATE TRIGGER withdraw_preview_project AFTER UPDATE OF revoked_at ON project_grants
+    FOR EACH ROW WHEN (current_user = 'codename_api' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
+    EXECUTE FUNCTION withdraw_preview_access();
+CREATE TRIGGER withdraw_preview_member AFTER UPDATE OF revoked_at, role ON memberships
+    FOR EACH ROW WHEN (current_user = 'codename_api' AND OLD.revoked_at IS NULL
+        AND (NEW.revoked_at IS NOT NULL OR OLD.role <> NEW.role))
+    EXECUTE FUNCTION withdraw_preview_access();
+
+-- 0185 · Explicit runtime key selection for isolated PR environments.
+ALTER TABLE preview_groups ADD COLUMN runtime_keys text[] NOT NULL DEFAULT '{}'
+    CHECK (cardinality(runtime_keys) <= 64 AND array_position(runtime_keys,NULL) IS NULL);
+CREATE INDEX preview_live_capacity ON preview_instances (org_id,group_id,number)
+    WHERE retired_at IS NULL;
+ALTER TABLE preview_instances
+    ADD COLUMN variables_environment_id uuid,
+    ADD COLUMN runtime_versions jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(runtime_versions)='object'),
+    ADD CONSTRAINT preview_runtime_scope CHECK (runtime_versions='{}' OR
+        (variables_environment_id IS NOT NULL AND variables_environment_id<>environment_id)),
+    ADD FOREIGN KEY (org_id,project_id,variables_environment_id)
+        REFERENCES environments (org_id,project_id,id);
+-- An approved instance pins version identifiers, never ciphertext. Neither
+-- operator edits to the group nor later rotations rewrite this grant.
+CREATE POLICY preview_runtime_scope ON preview_instances FOR SELECT TO codename_worker
+    USING (org_id=tenant_org());
+GRANT SELECT (org_id,project_id,environment_id,application_id,variables_environment_id,runtime_versions,
+              expires_at,revoked_at,retired_at) ON preview_instances TO codename_worker;
+
+-- Shared by source intake, Docker placement, the worker and the signer.
+-- A preview environment replaces the ordinary project/environment fallback
+-- with a single grant for its application, key and version.
+-- +goose StatementBegin
+CREATE FUNCTION runtime_secret_in_scope(
+    target_org uuid, target_project uuid, target_env uuid, target_app uuid,
+    ref_project uuid, ref_env uuid, ref_key text, ref_version uuid, ref_purpose text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER
+SET search_path = pg_catalog, codename
+AS $$
+    SELECT CASE WHEN pr.application_id IS NULL THEN
+        (ref_project IS NULL OR ref_project=target_project) AND (ref_env IS NULL OR ref_env=target_env)
+    ELSE
+        (pr.project_id,pr.application_id)=(target_project,target_app)
+        AND pr.revoked_at IS NULL AND pr.retired_at IS NULL AND pr.expires_at>statement_timestamp()
+        AND ref_purpose='runtime' AND ref_project=target_project AND ref_env=pr.variables_environment_id
+        AND pr.runtime_versions->>ref_key=ref_version::text
+    END
+    FROM (SELECT 1) anchor
+    LEFT JOIN codename.preview_instances pr ON (pr.org_id,pr.environment_id)=(target_org,target_env)
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION runtime_secret_in_scope(uuid,uuid,uuid,uuid,uuid,uuid,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION runtime_secret_in_scope(uuid,uuid,uuid,uuid,uuid,uuid,text,uuid,text)
+    TO codename_api,codename_worker,codename_signer;
+
+-- 0186 · Bounded server resource observations by UTC minute.
+-- Neither a missing sample nor a rejected timestamp may lower the high-water
+-- mark for this session. Session identifiers are fresh on every handshake.
+ALTER TABLE agent_progress_checkpoints
+    ADD COLUMN server_metric_floor_session uuid,
+    ADD COLUMN server_metric_floor_at timestamptz,
+    ADD COLUMN server_network_for uuid,
+    ADD CONSTRAINT server_metric_floor_pair CHECK
+        ((server_metric_floor_session IS NULL) = (server_metric_floor_at IS NULL));
+
+-- One slot per UTC minute of the hour, shared by every role of the server.
+-- Role changes and reconnects cannot grow the ring. Each slot contains a
+-- single complete or partial snapshot, never a mixture of independent gauges.
+CREATE TABLE server_metric_minutes (
+    org_id uuid NOT NULL,
+    server_id uuid NOT NULL,
+    slot smallint NOT NULL CHECK (slot BETWEEN 0 AND 59),
+    minute_at timestamptz NOT NULL,
+    received_at timestamptz NOT NULL,
+    target_id uuid NOT NULL,
+    agent_id uuid NOT NULL,
+    enrollment_generation generation_no NOT NULL,
+    trust_generation generation_no NOT NULL,
+    session_id uuid NOT NULL,
+    observed_at timestamptz,
+    cpu_millicores bigint CHECK (cpu_millicores >= 0),
+    memory_bytes bigint CHECK (memory_bytes >= 0),
+    disk_bytes bigint CHECK (disk_bytes >= 0),
+    network_rx_bytes bigint CHECK (network_rx_bytes >= 0),
+    network_tx_bytes bigint CHECK (network_tx_bytes >= 0),
+    had_gap boolean NOT NULL,
+    clock_anomaly boolean NOT NULL,
+    session_changed boolean NOT NULL,
+    PRIMARY KEY (org_id, server_id, slot),
+    FOREIGN KEY (org_id, target_id, server_id) REFERENCES targets (org_id, id, server_id),
+    FOREIGN KEY (org_id, agent_id, target_id) REFERENCES agents (org_id, id, target_id),
+    CHECK (minute_at = date_trunc('minute', received_at, 'UTC')
+        AND slot = extract(minute FROM received_at AT TIME ZONE 'UTC')),
+    CHECK ((observed_at IS NULL) = (num_nonnulls(cpu_millicores, memory_bytes, disk_bytes) = 0)),
+    CHECK ((network_rx_bytes IS NULL) = (network_tx_bytes IS NULL)
+        AND (observed_at IS NOT NULL OR network_rx_bytes IS NULL))
+) WITH (fillfactor = 80);
+ALTER TABLE server_metric_minutes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE server_metric_minutes FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON server_metric_minutes TO codename_signer
+    USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
+CREATE POLICY inventory_read ON server_metric_minutes FOR SELECT TO codename_api
+    USING (org_id = tenant_org());
+GRANT SELECT, INSERT, UPDATE ON server_metric_minutes TO codename_signer;
+GRANT SELECT ON server_metric_minutes TO codename_api, codename_backup;
+
+-- 0187 · Opt-in notification for each transition to Held.
+-- A hold can recur within one operation. All channels for one transition
+-- share its incident but select their own most specific subscription.
+-- +goose StatementBegin
+CREATE FUNCTION enqueue_held_notifications() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, codename AS $fn$
+DECLARE
+    family text;
+    generic CONSTANT text := 'example.codename.operation.held';
+    specific text;
+    incident uuid;
+    occurred_at timestamptz;
+BEGIN
+    IF NEW.action IN ('planNotificationSet', 'planNotificationTest')
+        OR (TG_OP = 'UPDATE' AND OLD.phase = 'Held') THEN
+        RETURN NEW;
+    END IF;
+    family := CASE
+        WHEN NEW.action IN ('planAppDeploy','planReleaseRollback') THEN 'deployment'
+        WHEN NEW.action IN ('planBackupCreate','planBackupVerify') THEN 'backup'
+        WHEN NEW.action IN ('planRouteSet','planRouteDelete') THEN 'route'
+    END;
+    specific := 'example.codename.' || family || '.held';
+    incident := gen_random_uuid();
+    occurred_at := clock_timestamp();
+    INSERT INTO outbox (org_id, id, operation_id, event_kind, dedup_key, payload, trust_generation, created_at)
+    SELECT NEW.org_id, gen_random_uuid(), NEW.id, 'operation.notification',
+        NEW.id::text || '/held/' || incident::text || '/' || c.id::text,
+        jsonb_build_object('channel', c.id, 'generation', c.generation, 'incident', incident,
+            'type', CASE WHEN specific = ANY(c.event_types) THEN specific ELSE generic END),
+        NEW.trust_generation, occurred_at
+    FROM notification_channels c
+    WHERE c.org_id = NEW.org_id AND c.enabled
+      AND (specific = ANY(c.event_types) OR generic = ANY(c.event_types))
+    ON CONFLICT DO NOTHING;
+    IF FOUND THEN
+        INSERT INTO dispatch_organizations (org_id, installation_id, next_check_at)
+        SELECT id, installation_id, clock_timestamp() FROM organizations WHERE id = NEW.org_id
+        ON CONFLICT DO NOTHING;
+    END IF;
+    RETURN NEW;
+END;
+$fn$;
+-- +goose StatementEnd
+REVOKE EXECUTE ON FUNCTION enqueue_held_notifications() FROM PUBLIC;
+CREATE TRIGGER enqueue_held_notifications AFTER INSERT OR UPDATE OF phase ON operations
+    FOR EACH ROW WHEN (current_user <> 'codename_recovery' AND NEW.phase = 'Held' AND NEW.finished_at IS NULL)
+    EXECUTE FUNCTION enqueue_held_notifications();
+
+-- 0188 · Only the preview triggers need these functions. The read-only
+-- backup role must not inherit EXECUTE on any application routine.
+REVOKE EXECUTE ON FUNCTION codename.revoke_previous_preview(),
+    codename.record_preview_revocation(), codename.withdraw_preview_access() FROM PUBLIC;
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;

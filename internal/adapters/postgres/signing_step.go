@@ -45,9 +45,12 @@ type ManagedStepEvidence struct {
 	HasShift                                                                                         bool
 	Volumes                                                                                          DockerVolumes
 	Readiness                                                                                        work.HTTPReadiness
+	Stack                                                                                            work.DockerStack
 	// CurrentAuthority reports that the principal and operation phase still
 	// allow a new effect. Without it only a discard may be signed.
 	CurrentAuthority bool
+	// Stop is set only by an explicit, route-free zero-count scale approval.
+	Stop bool
 	// Reclaim marks the retirement of a retained instance an earlier run left,
 	// signed as the logical Prepare it precedes.
 	Reclaim bool
@@ -56,7 +59,8 @@ type ManagedStepEvidence struct {
 // RemovedSlot reports whether the step retires a slot above the replica count
 // of a live scale-down. Only that Drain may address such a slot.
 func (e ManagedStepEvidence) RemovedSlot() bool {
-	return e.Action == "planAppScale" && e.Stage == StageDrain && e.Replicas > 0 && e.Slot > e.Replicas
+	return e.Action == "planAppScale" && e.Stage == StageDrain && e.Slot > e.Replicas &&
+		e.Slot <= maxInitialDockerReplicas && (e.Replicas > 0 || e.Stop && e.Routes == 0 && !e.HasShift && !e.Reclaim && !e.PullDelivery)
 }
 
 type SigningStepTx struct {
@@ -131,6 +135,14 @@ const approvedSigningPrincipal = `
 const triggerSigningPrincipal = `(o.authority = 'github-trigger' AND p.actor_kind = 'trigger' AND a.authorized_by = o.actor_id
         AND observed.id IS NOT NULL AND (` + approvedGitArtifact + `))`
 
+const previewRetirementPrincipal = `((` + previewDrain + `) AND a.authorized_by=o.actor_id
+    AND o.actor_id=org.installation_id AND org.installation_id=i.id AND retiring.observation_id IS NOT NULL
+    AND build.id=revision.verified_build_ref AND build.approved_ref='refs/pull/' || retiring.number::text || '/head'
+    AND EXISTS (SELECT FROM operations launched
+      WHERE (launched.org_id,launched.project_id,launched.environment_id,launched.subject_id,launched.id,launched.trigger_ref)
+          =(retiring.org_id,retiring.project_id,retiring.environment_id,retiring.application_id,build.operation_id,retiring.observation_id)
+        AND launched.authority='github-trigger' AND launched.action='planAppDeploy' AND launched.actor_id=o.actor_id))`
+
 // currentStepAuthority is the authority a step needs at the time it is signed
 // beyond the current policy: the current principal, and for a Drain step an
 // operation that has shifted. Only the retirement of the run's own failed
@@ -142,10 +154,10 @@ const triggerSigningPrincipal = `(o.authority = 'github-trigger' AND p.actor_kin
 const currentStepAuthority = `((stage.phase <> 3 OR o.phase IN ('Shift', 'Drain'))
   AND o.policy_generation = greatest(org.policy_generation, env.policy_generation)
   AND intent.policy_generation = o.policy_generation
-  AND (` + managedSigningPrincipal + ` OR ` + triggerSigningPrincipal + `))`
+  AND (` + managedSigningPrincipal + ` OR ` + triggerSigningPrincipal + ` OR ` + previewRetirementPrincipal + `))`
 
 var managedStepEvidence = `
-SELECT o.project_id, o.environment_id, p.id, o.actor_id, coalesce(h.id, token.id), observed.id, build.id, placement.group_id, application.id, placement.id,
+SELECT o.project_id, o.environment_id, p.id, o.actor_id, coalesce(h.id, token.id), coalesce(observed.id,retiring.observation_id), build.id, placement.group_id, application.id, placement.id,
        service.id, revision.id, p.plan_digest::bytea, artifact.digest::bytea, intent.resource_id,
        image.repository, backend.number, intent.policy_generation::bigint,
        intent.resource_generation::bigint, application.generation::bigint, p.actor_kind::text, coalesce(stage.slot, 1)::integer,
@@ -163,7 +175,8 @@ SELECT o.project_id, o.environment_id, p.id, o.actor_id, coalesce(h.id, token.id
            WHERE (prior.org_id, prior.operation_id, prior.step_no) = (step.org_id, step.operation_id, step.step_no)
              AND prior.attempt < step.attempt
        ) AS unsigned_predecessors,pull.version_id,pull_version.secret_id,stage.pull_delivery,placement.desired_replicas,
-       coalesce(` + currentStepAuthority + `, false), stage.reclaim, ` + revisionReadiness + `
+       coalesce(` + currentStepAuthority + `, false), stage.reclaim, ` + revisionReadiness + `,
+       application.name::text,service.name::text,image.service_spec
 FROM operations AS o
 JOIN operation_steps AS step ON (step.org_id, step.operation_id, step.step_no) = (o.org_id, o.id, $3)
 JOIN operation_authorizations AS a ON (a.org_id, a.operation_id, a.authority) = (o.org_id, o.id, o.authority)
@@ -199,11 +212,24 @@ JOIN registry_accounts AS registry ON (registry.org_id, registry.id) = (artifact
 ` + registryPullApprovalJoin + `
 LEFT JOIN verified_builder_evidence AS build
   ON (build.org_id,build.operation_id,build.source_id,build.verified_commit,build.image_digest)
-   = (o.org_id,o.id,application.source_id,revision.source_sha,artifact.digest)
+   = (o.org_id,CASE WHEN o.authority='preview-retire' THEN revision.origin_operation_id ELSE o.id END,
+      application.source_id,revision.source_sha,artifact.digest)
+LEFT JOIN preview_instances AS retiring
+  ON o.authority='preview-retire' AND retiring.revoked_at IS NOT NULL AND retiring.retired_at IS NULL
+  AND (retiring.org_id,retiring.project_id,retiring.environment_id,retiring.application_id,retiring.stop_operation_id,
+       retiring.source_id,retiring.head_sha) =
+      (o.org_id,o.project_id,o.environment_id,o.subject_id,o.id,build.source_id,build.verified_commit)
 LEFT JOIN source_connections AS source
   ON (source.org_id,source.id) = (build.org_id,build.source_id)
-  AND build.approved_ref = CASE WHEN left(source.approved_branch,11) = 'refs/heads/' THEN source.approved_branch
-                              ELSE 'refs/heads/' || source.approved_branch END
+  AND ((build.approved_ref = CASE WHEN left(source.approved_branch,11) = 'refs/heads/' THEN source.approved_branch
+                              ELSE 'refs/heads/' || source.approved_branch END AND p.runbuild_source->'Git'->>'PreviewBase' IS NULL)
+    OR (o.authority='github-trigger' AND EXISTS (
+        SELECT FROM preview_instances pr WHERE (pr.org_id,pr.application_id,pr.observation_id,pr.source_id,pr.head_sha)
+          = (o.org_id,application.id,o.trigger_ref,source.id,build.verified_commit)
+          AND pr.expires_at>clock_timestamp() AND pr.revoked_at IS NULL AND pr.retired_at IS NULL
+          AND pr.base_branch=p.runbuild_source->'Git'->>'PreviewBase'
+          AND pr.base_branch=regexp_replace(source.approved_branch,'^refs/heads/','')
+          AND build.approved_ref='refs/pull/' || pr.number::text || '/head')))
   AND source.generation::text = p.runbuild_source->'Git'->>'Generation'
   AND source.repository_id::text = p.runbuild_source->'Git'->>'Repository'
   AND source.github_installation_id::text = p.runbuild_source->'Git'->>'Installation'
@@ -246,7 +272,7 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_genera
   AND p.trust_generation = o.trust_generation AND p.base_policy_generation = o.policy_generation
   AND a.policy_generation = o.policy_generation
   AND (stage.phase = 3 OR stage.reclaim OR o.policy_generation = greatest(org.policy_generation, env.policy_generation))
-  AND (` + approvedSigningPrincipal + ` OR ` + triggerSigningPrincipal + `)
+  AND (` + approvedSigningPrincipal + ` OR ` + triggerSigningPrincipal + ` OR ` + previewRetirementPrincipal + `)
   AND (stage.phase = 3 OR stage.reclaim OR ` + currentStepAuthority + `)
   AND (stage.phase = 2 OR placement.server_pin IS NULL OR placement.server_pin = target.server_id)
   AND (CASE WHEN stage.slot IS NULL THEN placement.desired_replicas = 1
@@ -266,7 +292,8 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_genera
     OR ` + heldChangedShiftRuntimeApproval + `
     OR (o.action = 'planAppRestart' AND o.release_id IS NULL AND placement.issued_restart_ordinal > 0
       AND restart.issued_ordinal = placement.issued_restart_ordinal
-      AND NOT restart.interrupts AND service.availability = 'replicated')
+      AND ((NOT restart.interrupts AND service.availability = 'replicated')
+           OR (restart.interrupts AND ` + dockerWriterRestart + `)))
     OR (o.action = 'planAppDeploy' AND (p.typed_input ? 'revisionRef' OR (
       p.typed_input->'oci'->>'digest' = 'sha256:' || encode(artifact.digest::bytea, 'hex')
       AND coalesce(p.typed_input->'oci'->>'registryRef', application.registry_id::text) = registry.id::text
@@ -319,7 +346,8 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 	var signedKey pgtype.Text
 	var pullVersion, pullSecret pgtype.UUID
 	var expires time.Time
-	var checks []byte
+	var checks, serviceSpec []byte
+	var applicationName, serviceName string
 	if err := tx.bindSigningIssuer(ctx); err != nil {
 		return e, err
 	}
@@ -344,7 +372,7 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 		&stage, &minReady, &drain, &routes,
 		&e.HasShift, &shift.ID, &shift.Group, &shift.Target, &shift.Agent, &shift.Generation, &shift.Enrollment, &shift.Host, &shift.Profile,
 		&shift.Step, &logicalStep, &e.UnsignedPredecessors, &pullVersion, &pullSecret, &e.PullDelivery, &replicas,
-		&e.CurrentAuthority, &e.Reclaim, &checks)
+		&e.CurrentAuthority, &e.Reclaim, &checks, &applicationName, &serviceName, &serviceSpec)
 	if err != nil {
 		return e, err
 	}
@@ -354,6 +382,11 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 	if e.Readiness, err = revisionHTTPReadiness(checks); err != nil {
 		return e, pgx.ErrNoRows
 	}
+	stack, valid := work.DockerStackSpec(applicationName, serviceName, serviceSpec)
+	if !valid {
+		return e, pgx.ErrNoRows
+	}
+	e.Stack = stack
 	e.Project, e.Environment, e.Plan, e.Principal, e.Credential = project.Bytes, env.Bytes, plan.Bytes, principal.Bytes, credential.Bytes
 	e.Observation, e.VerifiedBuild = observation.Bytes, verifiedBuild.Bytes
 	e.Group, e.Resource, e.Placement, e.Service, e.Revision = group.Bytes, resource.Bytes, placement.Bytes, service.Bytes, revision.Bytes
@@ -373,7 +406,8 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 	e.LogicalStep = work.StepNumber(unsignedStepNumber(logicalStep))
 	e.Stage, e.Routes = RolloutStage(unsignedStepNumber(stage)), unsignedStepNumber(routes)
 	e.Replicas = unsignedStepNumber(replicas)
-	if e.Slot == 0 || e.Replicas == 0 || (e.Slot > e.Replicas && !e.RemovedSlot()) {
+	e.Stop = replicas == 0 && e.Action == "planAppScale"
+	if e.Slot == 0 || replicas < 0 || (e.Slot > e.Replicas && !e.RemovedSlot()) {
 		return e, pgx.ErrNoRows
 	}
 	if e.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {

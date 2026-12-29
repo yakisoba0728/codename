@@ -2,6 +2,11 @@
 
 Use this small HTTP app to try two versions of the same service. It listens on port 8080, runs as UID 65532 and stores no data. The home page displays the version. `GET /ready` returns `ok` and `GET /version.txt` returns `v1` or `v2`.
 
+For one private Docker node, use the build steps below with the [guided quickstart](quickstart.md#deploy-and-verify-v1).
+`codename first-run hello --digest "$IMAGE_DIGEST"` prepares missing resources and asks you to review submission and deployment separately.
+Record v1's `activeRevision` from `codename first-run status -o json`, deploy v2, then use `codename first-run hello --rollback-to "$V1_REVISION"`
+only after confirming the reported `rollbackRevision` matches your record.
+
 ## Build and check both versions
 
 Use Bash and Docker Buildx on a Linux amd64 build host. Start at the repository root. The [Dockerfile](../examples/hello/Dockerfile) uses the BusyBox image pinned in [versions.lock](../../tools/versions.lock). The first build may download that image. Supply the registry host and repository without a tag, for example `registry.example.test/team/hello`. Use tags reserved for this exercise.

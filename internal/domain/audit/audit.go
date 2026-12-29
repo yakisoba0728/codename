@@ -57,9 +57,12 @@ func (a Service) AppendDenied(ctx context.Context, denied ports.DeniedAudit) err
 }
 
 var identityActions = map[model.Action]struct{}{
+	"registerLocalAccount": {}, "localAccountCreated": {},
 	"issueBootstrapToken": {}, "bootstrapBegin": {}, "bootstrapComplete": {}, "startLogin": {}, "finishLogin": {},
 	"recoverAccount": {}, "refreshSession": {}, "reauthenticate": {}, "logout": {}, "revokeSubjectCredentials": {},
 	"startStepUp": {}, "finishStepUp": {}, "createToken": {}, "revokeToken": {},
+	"startPasskeyRegistration": {}, "finishPasskeyRegistration": {}, "revokePasskey": {},
+	"configureOIDC": {}, "startOIDCLogin": {}, "exchangeOIDCCode": {}, "finishOIDCLogin": {}, "emergencyLogin": {},
 }
 
 type IdentityEvent struct {

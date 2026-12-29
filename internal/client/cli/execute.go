@@ -97,7 +97,7 @@ func (s *session) addQueryFlags(cmd *cobra.Command, op operation) {
 // and file bodies, request keys, the reviewed plan digest and MFA proofs.
 func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 	flags := cmd.Flags()
-	if op.body || op.ID == "planSecretSet" || sessionCommand(op.ID) {
+	if !membershipMutation(op.ID) && !previewMutation(op.ID) && (op.body || op.ID == "planSecretSet" || sessionCommand(op.ID)) {
 		flags.Bool("from-stdin", false, s.t("ui.read-request-input-from-stdin"))
 	}
 	if slices.Contains(op.headers, "Idempotency-Key") || op.ID == "planSecretSet" || op.ID == "applyChangePlan" {
@@ -106,7 +106,7 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 	if slices.Contains(op.headers, "If-Match") {
 		s.addPlanDigestFlags(cmd)
 	}
-	if op.body && (automaticMFA(op.ID) || op.Flow == "plan-apply" || slices.Contains(op.headers, "Codename-Step-Up")) {
+	if op.body && !membershipMutation(op.ID) && !previewMutation(op.ID) && (automaticMFA(op.ID) || op.Flow == "plan-apply" || slices.Contains(op.headers, "Codename-Step-Up")) {
 		flags.String("request-file", "", s.t("ui.read-request-input-from-file"))
 	}
 	if automaticMFA(op.ID) {
@@ -120,6 +120,14 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 
 // addOperationSpecificFlags registers flags that only one operation accepts.
 func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
+	if previewMutation(id) {
+		s.addPreviewFlags(cmd, id)
+		return
+	}
+	if membershipMutation(id) {
+		s.addMembershipFlags(cmd, id)
+		return
+	}
 	flags := cmd.Flags()
 	switch id {
 	case "planNotificationTest":
@@ -208,7 +216,13 @@ func (s *session) execute(ctx context.Context, cmd *cobra.Command, args []string
 		return err
 	}
 	defer link.Credential.Destroy()
+	if (previewMutation(op.ID) || op.ID == "getPreviewAccess") && !strings.HasPrefix(link.Origin, "https://") {
+		return invalidOption("server")
+	}
 	guard := guardFor(link)
+	if op.ID == "acceptMemberInvitation" {
+		guard = protectInvitation(guard, input.body)
+	}
 	if op.ID == "planNotificationSet" {
 		guard = protectNotificationEndpoint(guard, input.body)
 	}
@@ -241,12 +255,8 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 			return err
 		}
 	}
-	if input.prepare != nil {
-		body, err := input.prepare()
-		if err != nil {
-			return err
-		}
-		if err = input.encodePlan(body); err != nil {
+	if input.prepare != nil || input.resolve != nil {
+		if err := input.preparePlan(ctx, api, guard); err != nil {
 			return err
 		}
 		defer clear(input.body)
@@ -280,10 +290,28 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 		return err
 	}
 	err := s.invokeWithProof(ctx, cmd, op, api, link, input, guard)
-	if op.ID == "logout" {
+	if endsSession(op.ID, err) {
 		return errors.Join(err, s.clearSavedSession(ctx, saved))
 	}
 	return err
+}
+
+func endsSession(action string, err error) bool {
+	return action == "logout" || action == "acceptMemberInvitation" && err == nil
+}
+
+func (input *request) preparePlan(ctx context.Context, api client.ClientInterface, guard protector) error {
+	var body any
+	var err error
+	if input.resolve != nil {
+		body, err = input.resolve(ctx, api, input.ids, guard)
+	} else {
+		body, err = input.prepare()
+	}
+	if err != nil {
+		return err
+	}
+	return input.encodePlan(body)
 }
 
 func (s *session) operationConnection(ctx context.Context, cmd *cobra.Command, op operation, saved SavedContext, scopes map[string]string, accept string) (Connection, error) {
@@ -430,6 +458,9 @@ func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes 
 		return s.applyRequest(cmd, args)
 	}
 	if op.ID == "planSecretSet" {
+		if cmd.Annotations[databasePassword] != "" {
+			return databasePasswordRequest(cmd, args, scopes)
+		}
 		return s.secretRequest(cmd, args, scopes)
 	}
 	if op.ID == "planServerAdd" && cmd.Flags().Changed("join-operation") {
@@ -512,13 +543,23 @@ func setRequestHeaders(cmd *cobra.Command, op operation, input *request, params 
 }
 
 func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
+	if previewMutation(op.ID) {
+		body, err := previewBody(cmd, op.ID)
+		input.body = body
+		return err
+	}
+	if membershipMutation(op.ID) {
+		body, err := membershipBody(cmd, op.ID)
+		input.body = body
+		return err
+	}
 	if op.ID == "planNotificationTest" && cmd.Flags().Changed("base-generation") {
 		body, err := notificationTestBody(cmd)
 		input.body = body
 		return err
 	}
 	raw := cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin")
-	if op.form != nil && (op.form.active() || !raw && slices.Contains(op.paths, "app-id")) {
+	if usesPlanForm(op, raw) {
 		if raw {
 			return usageIssue(cmd)
 		}
@@ -538,11 +579,15 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 	if op.ID == "releaseAgentQuarantine" && cmd.Flags().Changed("incident-id") {
 		return quarantineRequest(cmd, input)
 	}
-	if emptyHumanBody(op.ID) && !raw {
+	if (emptyHumanBody(op.ID) || op.ID == "verifyBackupDestination") && !raw {
 		input.body = []byte("{}")
 		return nil
 	}
 	return readJSONOperationBody(cmd, op, input)
+}
+
+func usesPlanForm(op operation, raw bool) bool {
+	return op.form != nil && (op.form.active() || !raw && (slices.Contains(op.paths, "app-id") || op.ID == "planBackupVerify"))
 }
 
 func readJSONOperationBody(cmd *cobra.Command, op operation, input *request) error {
@@ -748,6 +793,15 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 
 func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, input request, data []byte, guard protector) error {
 	var err error
+	if op.ID == "getPreviewAccess" || op.ID == "revokePreview" {
+		return s.showPreviewResult(op.ID, input, data, guard)
+	}
+	if op.ID == "listMember" || op.ID == "listMemberInvitation" || membershipMutation(op.ID) {
+		return s.showMembershipResult(op.ID, input, data, guard)
+	}
+	if op.ID == "getApp" && cmd.Annotations[databaseStatus] != "" {
+		return s.showDatabase(data, input.ids, guard)
+	}
 	if op.ID == "getChangePlan" {
 		return s.showPlan(data, guard, link, &input.ids[0])
 	}
@@ -773,6 +827,9 @@ func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, 
 	}
 	if err := s.show(data, guard); err != nil {
 		return err
+	}
+	if op.ID == "verifyBackupDestination" {
+		return backupProbeExit(data)
 	}
 	return diffExit(cmd, op, data)
 }

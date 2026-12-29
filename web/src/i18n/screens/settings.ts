@@ -18,7 +18,7 @@ const ko = {
   "notifications.testHere": "이 채널에 시험 전송할 계획을 만듭니다. 적용하면 시험 알림이 한 번 전송됩니다.",
   // Secrets
   "secrets.description": "조직·프로젝트·환경에 등록된 시크릿 참조의 이름, 범위, 버전, 사용처, 상태입니다.",
-  "secrets.valueNote": "시크릿 값은 쓰기 전용이라 이 화면은 물론 API 응답에도 나오지 않습니다. 메타데이터만 보여 줍니다.",
+  "secrets.valueNote": "저장된 시크릿 값은 다시 조회할 수 없습니다. 목록에는 이름·버전·연결 정보만 표시합니다.",
   "secrets.listTitle": "시크릿 참조",
   "secrets.listHint": "상태가 좋지 않거나 검토가 필요한 시크릿이 먼저 나옵니다.",
   "secrets.colName": "이름",
@@ -50,7 +50,7 @@ const ko = {
   "secrets.bodyBind": "bind.json 본문",
   "secrets.bodyRevoke": "revoke.json 본문",
   "secrets.changeTitle": "CLI로 변경",
-  "secrets.changeHint": "웹은 조회 전용입니다. 변경은 CLI의 계획 → 검토 → 적용으로 합니다.",
+  "secrets.changeHint": "명령줄에서 계획을 만들고 검토한 뒤 적용하는 방법입니다.",
 
   // Notifications
   "notifications.description": "조직의 알림 채널과 그 채널이 다루는 이벤트, 마지막 전달 결과입니다.",
@@ -84,7 +84,7 @@ const ko = {
   "notifications.bodySet": "notification.json 본문",
   "notifications.bodyTest": "test.json 본문",
   "notifications.changeTitle": "CLI로 변경",
-  "notifications.changeHint": "웹은 조회 전용입니다. 채널 설정과 시험 전송은 CLI의 계획 → 검토 → 적용으로 합니다.",
+  "notifications.changeHint": "CLI로도 채널 설정이나 시험 전송을 계획하고 적용할 수 있습니다.",
 } as const;
 
 const en: Record<keyof typeof ko, string> = {
@@ -102,7 +102,7 @@ const en: Record<keyof typeof ko, string> = {
   "notifications.testHere": "Preview a test for this channel. Applying the plan sends a single test notification.",
   // Secrets
   "secrets.description": "Secret references registered for the organization, its projects and environments: name, scope, version, users and state.",
-  "secrets.valueNote": "Secret values are write-only: they appear neither on this screen nor in any API response. Only metadata is shown.",
+  "secrets.valueNote": "Stored secret values cannot be read back. The list shows only metadata and bindings.",
   "secrets.listTitle": "Secret references",
   "secrets.listHint": "Secrets in a bad state or marked for review come first.",
   "secrets.colName": "Name",
@@ -134,7 +134,7 @@ const en: Record<keyof typeof ko, string> = {
   "secrets.bodyBind": "bind.json body",
   "secrets.bodyRevoke": "revoke.json body",
   "secrets.changeTitle": "Change with the CLI",
-  "secrets.changeHint": "The web UI is read-only. Changes go through the CLI: plan, review, apply.",
+  "secrets.changeHint": "Use these commands to plan, review and apply changes from the CLI.",
 
   // Notifications
   "notifications.description": "The organization's notification channels, the events each one covers and its last delivery.",
@@ -168,7 +168,7 @@ const en: Record<keyof typeof ko, string> = {
   "notifications.bodySet": "notification.json body",
   "notifications.bodyTest": "test.json body",
   "notifications.changeTitle": "Change with the CLI",
-  "notifications.changeHint": "The web UI is read-only. Channel settings and test deliveries go through the CLI: plan, review, apply.",
+  "notifications.changeHint": "The CLI can also plan and apply channel settings and test notifications.",
 };
 
 export const messages = { ko, en };

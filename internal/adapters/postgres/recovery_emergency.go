@@ -120,14 +120,13 @@ func hasEmergencyMFA(ctx context.Context, tx pgx.Tx, state recovery.State, sessi
 	if err := q.BindIdentitySubject(ctx, user); err != nil {
 		return false, err
 	}
-	var fresh bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM human_sessions h JOIN users u ON u.id=h.user_id
+	fresh, err := recoveryAdminExists(ctx, tx, `SELECT EXISTS (SELECT FROM human_sessions h JOIN users u ON u.id=h.user_id
 		JOIN memberships m ON m.user_id=h.user_id AND m.org_id=$1
 		JOIN recovery_states r ON r.installation_id=u.installation_id
 		WHERE u.installation_id=$2 AND h.user_id=$3 AND h.id=$4 AND h.trust_generation=r.trust_generation
 		AND m.revoked_at IS NULL AND u.disabled_at IS NULL AND h.revoked_at IS NULL AND h.expires_at>clock_timestamp()
 		AND h.recent_mfa_at>=r.updated_at AND h.recent_mfa_at>clock_timestamp()-interval '5 minutes')`,
-		owner, install, user, postgresID(session.ID)).Scan(&fresh)
+		owner, install, user, postgresID(session.ID))
 	return fresh, databaseError("could not verify emergency administrator MFA", err)
 }
 

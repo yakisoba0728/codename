@@ -95,36 +95,19 @@ func (s *session) resolveNames(ctx context.Context, api client.ClientInterface, 
 }
 
 func (ref namedReference) list(ctx context.Context, api client.ClientInterface, ids []client.UID, token *string, lang string) (reply, error) {
-	switch ref.kind {
-	case "org", "project", "environment":
-		return ref.listScope(ctx, api, ids, token, lang)
-	case "app":
-		if len(ids) < 3 {
-			return reply{}, issue(errcode.CLI001, "arguments", "")
-		}
-		response, err := api.ListApp(ctx, ids[0], ids[1], ids[2], &client.ListAppParams{
-			PageSize: new(100), PageToken: token, AcceptLanguage: &lang,
-		})
-		if err != nil {
-			return reply{}, err
-		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
-	case "group":
-		response, err := api.ListPlacementGroup(ctx, ids[0], &client.ListPlacementGroupParams{
-			PageSize: new(100), PageToken: token, AcceptLanguage: &lang,
-		})
-		if err != nil {
-			return reply{}, err
-		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
-	case "registry":
-		response, err := api.ListRegistry(ctx, ids[0], &client.ListRegistryParams{
-			PageSize: new(100), PageToken: token, AcceptLanguage: &lang,
-		})
-		if err != nil {
-			return reply{}, err
-		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+	switch {
+	case ref.kind == "org" && len(ids) == 0:
+		return callRead(ctx, api, "listOrg", ids, client.ListOrgParams{PageSize: new(100), PageToken: token, AcceptLanguage: &lang})
+	case ref.kind == "project" && len(ids) == 1:
+		return callRead(ctx, api, "listProject", ids, client.ListProjectParams{PageSize: new(100), PageToken: token, AcceptLanguage: &lang})
+	case ref.kind == "environment" && len(ids) == 2:
+		return callRead(ctx, api, "listEnv", ids, client.ListEnvParams{PageSize: new(100), PageToken: token, AcceptLanguage: &lang})
+	case ref.kind == "app" && len(ids) >= 3:
+		return callRead(ctx, api, "listApp", ids[:3], client.ListAppParams{PageSize: new(100), PageToken: token, AcceptLanguage: &lang})
+	case ref.kind == "group" && len(ids) >= 1:
+		return callRead(ctx, api, "listPlacementGroup", ids[:1], client.ListPlacementGroupParams{PageSize: new(100), PageToken: token, AcceptLanguage: &lang})
+	case ref.kind == "registry" && len(ids) >= 1:
+		return callRead(ctx, api, "listRegistry", ids[:1], client.ListRegistryParams{PageSize: new(100), PageToken: token, AcceptLanguage: &lang})
 	default:
 		return reply{}, issue(errcode.CLI001, "arguments", "")
 	}

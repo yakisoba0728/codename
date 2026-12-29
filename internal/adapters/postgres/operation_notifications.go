@@ -24,6 +24,9 @@ type NotificationResult struct {
 	Outcome     runtime.Outcome
 	Retry       bool
 	FailureCode string
+	// Provider guidance may only extend the existing backoff. The original
+	// attempt budget, durable claim and channel generation still apply.
+	RetryAfterSeconds int32
 }
 
 type NotificationTarget struct {
@@ -44,9 +47,12 @@ type OperationNotification struct {
 
 func operationNotificationEvent(scope model.ScopeRef, row sqlgen.LockOperationNotificationRow) (observability.Notification, bool) {
 	phase := model.OperationPhase(row.Phase)
-	// Queueing is immutable even if the operation has since finished.
-	if strings.HasSuffix(row.EventType, ".queued") {
+	// Project the committed transition even after a resume or completion.
+	switch {
+	case strings.HasSuffix(row.EventType, ".queued"):
 		phase = model.OperationQueued
+	case strings.HasSuffix(row.EventType, ".held"):
+		phase = model.OperationHeld
 	}
 	eventScope := scope
 	eventScope.ProjectID, eventScope.EnvironmentID = row.ProjectID.Bytes, row.EnvironmentID.Bytes
@@ -191,6 +197,7 @@ func notificationSettlement(delivery OperationNotification, result NotificationR
 		if delivery.Attempt == 2 {
 			params.DelaySeconds = 60
 		}
+		params.DelaySeconds = max(params.DelaySeconds, result.RetryAfterSeconds)
 	}
 	return params
 }

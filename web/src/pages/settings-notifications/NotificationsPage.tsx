@@ -1,12 +1,10 @@
-// Org settings: notification channels (docs/design/05-ux.md §9, P-8 failure
-// notifications). Read-only: the channels, the events each covers, whether it
-// is enabled and its last delivery. The summary has no destination URL or
-// credential, so none is shown. Setting up a channel and sending a test are
-// CLI commands, shown as next steps.
+import { ChannelActions, ChannelPlan } from "./ChannelActions";
+import { DiscordGuide } from "./ReceiverFields";
 import { Bell, BellOff, BellRing, ChevronDown, ChevronUp, HeartPulse, TerminalSquare } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/CopyButton";
+import { TextLink } from "@/components/TextLink";
 import { Ident } from "@/components/Ident";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -41,6 +39,7 @@ import {
   sortChannels,
   splitEvents,
   summarize,
+  uncertainTest,
 } from "./notifications";
 import { historyMessages } from "./historyMessages";
 import type { NotificationSummary } from "@/api/types";
@@ -57,7 +56,7 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
         title={t("screen.notifications")}
         icon={BellRing}
         description={t("notifications.description")}
-        actions={<RefreshButton onClick={channels.reload} />}
+        actions={<><ChannelPlan orgId={org} /><RefreshButton onClick={channels.reload} /></>}
       />
       <AsyncContent
         state={channels}
@@ -77,6 +76,7 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
           </>
         )}
       </AsyncContent>
+      <DiscordGuide orgId={org} />
     </>
   );
 }
@@ -178,6 +178,7 @@ function ChannelsTable({ org, channels, selected, toggle, update }: ChannelsTabl
                   {selected === channel.uid ? t("notifications.historyClose") : t("notifications.history")}
                   <span className="sr-only"> <UntrustedText text={channel.name} source="notification" /></span>
                 </Button>
+                <ChannelActions orgId={org} channel={channel} />
               </TableCell>
             </TableRow>
             {selected === channel.uid && isUuid(selected) ? (
@@ -233,6 +234,7 @@ function History({ org, current, update }: { org: string; current: NotificationS
                 {attempts.map((row) => {
                   const state = attemptState(row, attempts, isEnabled(channel));
                   const code = failureCode(row);
+                  const unknown = uncertainTest(row);
                   return (
                   <li key={`${row.eventId}/${row.attempt}`} className="grid min-w-0 gap-2 p-3 text-sm lg:grid-cols-[1fr_1fr_1fr]">
                     <div className="flex min-w-0 flex-col items-start gap-1">
@@ -241,10 +243,17 @@ function History({ org, current, update }: { org: string; current: NotificationS
                         {t("notifications.eventId")} <Ident value={row.eventId} />
                         {isUuid(row.eventId) ? <CopyButton text={row.eventId} label={`${t("notifications.eventId")} ${t("app.copy")}`} /> : null}
                       </span>
+                      {row.operationRef && isUuid(row.operationRef) && (
+                        <TextLink to={{ name: "operation", params: { operation: row.operationRef } }}>
+                          {locale === "ko" ? "작업 상세 보기" : "View operation"}
+                        </TextLink>
+                      )}
                     </div>
                     <div className="flex flex-col items-start gap-1">
                       <span className="flex flex-wrap items-center gap-2">
-                        <ToneBadge tone={state === "superseded" ? "neutral" : DELIVERY_TONES[row.status]}>{statuses[row.status]}</ToneBadge>
+                        <ToneBadge tone={state === "superseded" ? "neutral" : unknown ? "warn" : DELIVERY_TONES[row.status]}>
+                          {unknown ? copy.unknown : statuses[row.status]}
+                        </ToneBadge>
                         {t("notifications.attempt")} {formatNumber(row.attempt)}
                       </span>
                       <span className="text-xs text-muted-foreground">
@@ -263,7 +272,10 @@ function History({ org, current, update }: { org: string; current: NotificationS
                         </span>
                       ) : null}
                       {state === "failed" ? <span className="text-xs text-muted-foreground">{copy.noRetry}</span> : null}
-                      {state === "failed" || state === "retry" ? (
+                      {state === "pending" && unknown ? (
+                        <span className="text-xs text-warning">{copy.uncertain}</span>
+                      ) : null}
+                      {state === "failed" || state === "retry" || (state === "pending" && code) ? (
                         <span className="text-xs">{copy[failureAdvice(code)]}</span>
                       ) : null}
                     </div>
@@ -312,13 +324,15 @@ function Events({ events }: { events: readonly string[] }) {
 }
 
 function Delivery({ channel }: { channel: NotificationSummary }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const status = channel.lastDeliveryStatus;
   if (status === undefined) return <span className="text-muted-foreground">{t("notifications.noDelivery")}</span>;
+  const latest = channel.recentDeliveries?.[0];
+  const unknown = status === "pending" && latest && uncertainTest(latest);
   const label = { delivered: t("notifications.deliveryDelivered"), pending: t("notifications.deliveryPending"), failed: t("notifications.deliveryFailed") }[status];
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <ToneBadge tone={DELIVERY_TONES[status]}>{label}</ToneBadge>
+      <ToneBadge tone={unknown ? "warn" : DELIVERY_TONES[status]}>{unknown ? historyMessages[locale].unknown : label}</ToneBadge>
       <span className="text-muted-foreground">
         <Time value={channel.lastDeliveryAt} mode="relative" />
       </span>
@@ -335,7 +349,7 @@ function JsonBody({ children }: { children: string }) {
   );
 }
 
-/** Setting a channel and sending a test are CLI commands (the web UI is read-only). */
+/** Equivalent CLI workflows for operators who prefer the terminal. */
 function ChangeSteps({ org, channels, showTest }: { org: string; channels: readonly NotificationSummary[]; showTest: boolean }) {
   const { t, locale } = useI18n();
   const failing = sortChannels(channels).find((c) => isEnabled(c) && c.lastDeliveryStatus === "failed" && !deliveryInProgress(c));

@@ -305,6 +305,8 @@ func (l *live) execute(ctx context.Context, w *workcodec.SignedEnvelope) error {
 	action, err := workcodec.InputAction(w.Input)
 	if !l.writable || err != nil || !l.Actions[action].Allows(l.hello.AgentVersion, l.cp.Capabilities) ||
 		!workcodec.AllowsKubernetesReplicas(w, l.cp.Capabilities) ||
+		!workcodec.AllowsDockerPostgreSQL(w, l.cp.Capabilities) ||
+		!workcodec.AllowsDockerStack(w, l.cp.Capabilities) ||
 		!workcodec.AllowsRestartInput(w, l.cp.Capabilities) || !workcodec.AllowsRouteTransitionInput(w, l.cp.Capabilities) {
 		return nil
 	}
@@ -360,8 +362,12 @@ func (l *live) handshake(ctx context.Context) error {
 	l.head = head
 	h := workcodec.Clone(l.Identity)
 	l.Compatibility.Apply(h)
-	if serverMetricsAvailable && h.TargetKind == agentwire.ServerTarget && !slices.Contains(h.Capabilities, agentwire.ServerMetricsCapability) {
-		h.Capabilities = append(h.Capabilities, agentwire.ServerMetricsCapability)
+	if serverMetricsAvailable && h.TargetKind == agentwire.ServerTarget {
+		for _, cap := range []string{agentwire.ServerMetricsCapability, agentwire.ServerNetworkMetricsCapability} {
+			if !slices.Contains(h.Capabilities, cap) {
+				h.Capabilities = append(h.Capabilities, cap)
+			}
+		}
 	}
 	if _, ok := l.Executor.(runtime.KubernetesInventoryReader); ok && agentwire.KubernetesInventoryPeer(h) &&
 		!slices.Contains(h.Capabilities, agentwire.KubernetesInventoryCapability) {

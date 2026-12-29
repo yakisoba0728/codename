@@ -42,6 +42,35 @@ func TestRemovedSlotDrainIsNeverADiscard(t *testing.T) {
 	}
 }
 
+func TestStopDrainRequiresAnExplicitRouteFreeApproval(t *testing.T) {
+	step := removalStep(newDiscardFixture(t))
+	step.Stop, step.Slot, step.Replicas = true, 1, 0
+	if !step.RemovedSlot() || discardTarget(step) || stepSignable(step) {
+		t.Fatal("a stop must require current authority, even for slot one")
+	}
+	step.CurrentAuthority = true
+	if !stepSignable(step) {
+		t.Fatal("the reviewed stop is not signable")
+	}
+	for name, mutate := range map[string]func(*postgres.ManagedStepEvidence){
+		"missing count":       func(e *postgres.ManagedStepEvidence) { e.Stop = false },
+		"missing slot":        func(e *postgres.ManagedStepEvidence) { e.Slot = 0 },
+		"invalid slot":        func(e *postgres.ManagedStepEvidence) { e.Slot = 33 },
+		"route":               func(e *postgres.ManagedStepEvidence) { e.Routes = 1 },
+		"shift":               func(e *postgres.ManagedStepEvidence) { e.HasShift = true },
+		"reclaim":             func(e *postgres.ManagedStepEvidence) { e.Reclaim = true },
+		"credential delivery": func(e *postgres.ManagedStepEvidence) { e.PullDelivery = true },
+		"restart":             func(e *postgres.ManagedStepEvidence) { e.Action = "planAppRestart" },
+		"prepare":             func(e *postgres.ManagedStepEvidence) { e.Stage = postgres.StagePrepare },
+	} {
+		other := step
+		mutate(&other)
+		if other.RemovedSlot() {
+			t.Errorf("%s authorized a stop", name)
+		}
+	}
+}
+
 func TestRemovalNeedsTheRouteToDropTheSlot(t *testing.T) {
 	f := newDiscardFixture(t)
 	step := removalStep(f)

@@ -51,16 +51,20 @@ func fleetObject(id pgtype.UUID, name string, generation int64, created, updated
 }
 
 func (store *Store) FleetServers(ctx context.Context, query ports.FleetQuery) ([]ports.FleetServer, error) {
+	includeHistory := query.IncludeMetricsHistory && query.ID != (work.ID{}) && query.Limit == 1
 	return fleetRows(ctx, store, query, func(tx *tenantTx) ([]sqlgen.ReadFleetServersRow, error) {
 		return tx.queries.ReadFleetServers(ctx, sqlgen.ReadFleetServersParams{
-			OrgID: tx.org(), ID: postgresID(query.ID), AfterID: postgresID(query.After), PageLimit: query.Limit,
+			IncludeHistory: includeHistory,
+			OrgID:          tx.org(), ID: postgresID(query.ID), AfterID: postgresID(query.After), PageLimit: query.Limit,
 			GroupID: postgresID(query.Group), Runtime: fleetRuntime(query.Runtime),
 			Role: sqlgen.NullAgentRole{AgentRole: sqlgen.AgentRole(query.Role), Valid: query.Role != ""},
 		})
 	}, func(row sqlgen.ReadFleetServersRow) ports.FleetServer {
 		return ports.FleetServer{FleetObject: fleetObject(row.ID, row.Name, row.Generation, row.CreatedAt, row.UpdatedAt),
 			Roles: row.Roles, Network: row.NetworkProvider, PrivateAddress: row.PrivateAddress, Labels: row.Labels,
-			Connection: ports.FleetConnection(row.ConnectionState), Metrics: fleetServerMetrics(row),
+			ProviderAccount: row.ProviderAccountID.Bytes,
+			Connection:      ports.FleetConnection(row.ConnectionState), Metrics: fleetServerMetrics(row),
+			MetricsHistory:    fleetServerHistory(row.MetricsHistory),
 			IsolationDegraded: row.IsolationDegraded, OpenTailnetAccepted: row.OpenTailnetAccepted,
 			LastSeen: fleetTime(row.LastSeenAt), Decommissioned: fleetTime(row.DecommissionedAt),
 			SessionCapabilities: fleetSessionCapabilities(row)}

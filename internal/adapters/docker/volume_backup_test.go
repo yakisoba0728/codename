@@ -32,6 +32,14 @@ func volumeJSON(input runtime.ResolvedPlacement, claim work.ID) map[string]any {
 	return map[string]any{"Name": volumeName(claim), "Driver": "local", "Scope": "local", "Labels": volumeLabels(input, claim)}
 }
 
+func newVolumeJSON(input runtime.ResolvedPlacement, claim work.ID) map[string]any {
+	volume := volumeJSON(input, claim)
+	labels := volumeLabels(input, claim)
+	labels[freshVolumeLabel] = "fixture"
+	volume["Labels"] = labels
+	return volume
+}
+
 func volumeListing(t *testing.T, volumes ...map[string]any) exchange {
 	return exchange{method: http.MethodGet, path: "/volumes", status: http.StatusOK,
 		body: jsonBody(t, map[string]any{"Volumes": volumes})}
@@ -87,6 +95,40 @@ func volumeRequest() VolumeRequest {
 	return VolumeRequest{Placement: testPlacement(), Claim: sourceClaim, Image: "sha256:feed"}
 }
 
+func writerState(running bool) exchange {
+	state := `{"Status":"exited","Running":false}`
+	if running {
+		state = `{"Status":"running","Running":true}`
+	}
+	return get("/containers/w1/json", `{"Id":"w1","Config":{},"State":`+state+`}`)
+}
+
+func TestVolumeSnapshotRecoversUncertainStopAndChecksRunningState(t *testing.T) {
+	for _, tc := range []struct {
+		startStatus int
+		running     bool
+	}{
+		{http.StatusInternalServerError, true},
+		{http.StatusNoContent, false},
+	} {
+		executor := fakeExecutor(t,
+			volumeListing(t, volumeJSON(testPlacement(), sourceClaim)), writerList(t, testPlacement()),
+			call(http.MethodPost, "/containers/w1/stop", http.StatusInternalServerError),
+			call(http.MethodPost, "/containers/w1/start", tc.startStatus), writerState(tc.running))
+		snapshot, err := executor.VolumeSnapshot(volumeRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var data bytes.Buffer
+		if _, err := snapshot.DumpVolume(t.Context(), &data); err == nil || data.Len() != 0 {
+			t.Fatal("copied an uncertain writer")
+		}
+		if errors.Is(snapshot.Held(), ErrWritersHeld) == tc.running {
+			t.Fatal("reported the start response instead of the observed writer state")
+		}
+	}
+}
+
 func TestVolumeSnapshotStopsWritersCopiesAndRestarts(t *testing.T) {
 	input := testPlacement()
 	archive := volumeTar(t, sampleVolume()...)
@@ -98,6 +140,7 @@ func TestVolumeSnapshotStopsWritersCopiesAndRestarts(t *testing.T) {
 		archiveOut(t, "helper", archive),
 		call(http.MethodDelete, "/containers/helper", http.StatusNoContent),
 		call(http.MethodPost, "/containers/w1/start", http.StatusNoContent),
+		writerState(true),
 	)
 	snapshot, err := executor.VolumeSnapshot(volumeRequest())
 	if err != nil {
@@ -125,6 +168,7 @@ func TestVolumeSnapshotHoldsWhenRestartFails(t *testing.T) {
 		archiveOut(t, "helper", archive),
 		call(http.MethodDelete, "/containers/helper", http.StatusNoContent),
 		call(http.MethodPost, "/containers/w1/start", http.StatusInternalServerError),
+		writerState(false),
 	)
 	snapshot, err := executor.VolumeSnapshot(volumeRequest())
 	if err != nil {
@@ -173,6 +217,7 @@ func TestVolumeSnapshotRefusesForeignWritersAndRestartsAfterCopyFailure(t *testi
 		archiveOut(t, "helper", []byte("corrupt")),
 		call(http.MethodDelete, "/containers/helper", http.StatusNoContent),
 		call(http.MethodPost, "/containers/w1/start", http.StatusNoContent),
+		writerState(true),
 	)
 	snapshot, err = executor.VolumeSnapshot(volumeRequest())
 	if err != nil {
@@ -193,7 +238,7 @@ func TestVolumeRestoreWritesNewVolumeAndVerifiesReadBack(t *testing.T) {
 	executor := fakeExecutor(t,
 		volumeListing(t),
 		volumeListing(t),
-		exchange{method: http.MethodPost, path: "/volumes/create", status: http.StatusCreated, body: jsonBody(t, volumeJSON(input, targetClaim))},
+		exchange{method: http.MethodPost, path: "/volumes/create", status: http.StatusCreated, body: jsonBody(t, newVolumeJSON(input, targetClaim))},
 		helperCreate(t, targetClaim, false),
 		exchange{method: http.MethodPut, path: "/containers/helper/archive", status: http.StatusOK, check: func(req *http.Request) {
 			got, err := io.ReadAll(req.Body)
@@ -211,6 +256,7 @@ func TestVolumeRestoreWritesNewVolumeAndVerifiesReadBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	restore.nonce = "fixture"
 	if err := restore.PreflightVolume(t.Context(), bytes.NewReader(archive), evidence); err != nil {
 		t.Fatal(err)
 	}
@@ -231,12 +277,12 @@ func TestVolumeRestoreRejectsMismatchAndReclaimsFailedVolume(t *testing.T) {
 	executor := fakeExecutor(t,
 		volumeListing(t, volumeJSON(input, targetClaim)),
 		volumeListing(t),
-		exchange{method: http.MethodPost, path: "/volumes/create", status: http.StatusCreated, body: jsonBody(t, volumeJSON(input, targetClaim))},
+		exchange{method: http.MethodPost, path: "/volumes/create", status: http.StatusCreated, body: jsonBody(t, newVolumeJSON(input, targetClaim))},
 		helperCreate(t, targetClaim, false),
 		call(http.MethodPut, "/containers/helper/archive", http.StatusOK),
 		archiveOut(t, "helper", volumeTar(t, altered...)),
 		call(http.MethodDelete, "/containers/helper", http.StatusNoContent),
-		volumeListing(t, volumeJSON(input, targetClaim)),
+		volumeListing(t, newVolumeJSON(input, targetClaim)),
 		call(http.MethodDelete, "/volumes/"+volumeName(targetClaim), http.StatusNoContent),
 	)
 	restore, err := executor.VolumeRestore(volumeRequest(), targetClaim)
@@ -251,10 +297,37 @@ func TestVolumeRestoreRejectsMismatchAndReclaimsFailedVolume(t *testing.T) {
 	if err := restore.PreflightVolume(t.Context(), bytes.NewReader(archive), wrongClaim); !errors.Is(err, errcode.RUN002) {
 		t.Fatalf("wrong claim err = %v", err)
 	}
+	restore.nonce = "fixture"
 	if err := restore.PreflightVolume(t.Context(), bytes.NewReader(archive), evidence); !errors.Is(err, errcode.RES002) {
 		t.Fatalf("existing target err = %v", err)
 	}
 	if err := restore.RestoreVolume(t.Context(), bytes.NewReader(archive), evidence); !errors.Is(err, errcode.RUN002) {
 		t.Fatalf("ownership drift err = %v", err)
+	}
+}
+
+func TestRestoreRejectsConcurrentCreateAndUnfinishedClaims(t *testing.T) {
+	input := testPlacement()
+	existing := volumeJSON(input, targetClaim)
+	foreign := newVolumeJSON(input, targetClaim)
+	executor := fakeExecutor(t,
+		volumeListing(t),
+		exchange{method: http.MethodPost, path: "/volumes/create", status: http.StatusCreated, body: jsonBody(t, existing)},
+		volumeListing(t, foreign),
+		volumeListing(t, foreign),
+	)
+	restore, err := executor.VolumeRestore(volumeRequest(), targetClaim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence := work.VolumeEvidence{Claim: sourceClaim, Entries: 1, Content: work.Digest{1}}
+	if err := restore.RestoreVolume(t.Context(), bytes.NewReader(nil), evidence); !errors.Is(err, errcode.RES002) {
+		t.Fatalf("concurrent creation was not rejected: %v", err)
+	}
+	if err := restore.RemoveRestoredVolume(t.Context()); !errors.Is(err, errcode.RES002) {
+		t.Fatalf("foreign volume removal was not rejected: %v", err)
+	}
+	if err := executor.requireVolume(t.Context(), input, targetClaim); !errors.Is(err, errcode.RES002) {
+		t.Fatalf("pending volume was usable: %v", err)
 	}
 }

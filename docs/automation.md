@@ -220,13 +220,13 @@ codename plan apply "$PLAN" --plan-digest "$DIGEST"
 codename source list -o json
 ```
 
-비밀 참조는 `codename secret set`으로 만듭니다(`--purpose source-key`, `--purpose webhook`). 목록의 각 소스에는 `webhookPath`가 있을 수 있습니다. 이 값은 `/api/v1/hooks/github/<소스 UID>` 형식이며, GitHub App의 웹훅 URL은 운영자가 정한 public 웹훅 입구의 origin 뒤에 이 값을 그대로 붙인 것입니다. 웹훅 시크릿은 GitHub App에 지정한 값과 같아야 하며 응답에는 나오지 않습니다. `webhookPath`가 없는 설치는 웹훅 대신 폴링으로 반영하므로 GitHub 쪽 웹훅 설정이 필요 없습니다.
+비밀 참조는 `codename secret set`으로 만듭니다(`--purpose source-key`, `--purpose webhook`). 목록의 각 소스에는 `webhookPath`가 있을 수 있습니다. 이 값은 `/api/v1/hooks/github/<소스 UID>` 형식이며, GitHub App의 웹훅 URL은 운영자가 정한 public 웹훅 입구의 origin 뒤에 이 값을 그대로 붙인 것입니다. 웹훅 시크릿은 GitHub App에 지정한 값과 같아야 하며 응답에는 나오지 않습니다. `webhookPath`가 없는 설치는 승인 브랜치의 변경을 폴링으로 확인합니다. [PR 미리보기](pr-previews.md)에는 `pull_request` 웹훅과 별도의 접수 설정이 필요합니다.
 
 앱은 선언에서 연결한 소스를 가리켜야 합니다. `source.git.sourceRef`에 소스 UID를, `ref`에 승인한 브랜치를 적습니다([예제 모음](examples/README.md)의 `git-dockerfile.json`). 브랜치 push 배포에는 빌드 풀이 필요하며 `evaluation` 구성에서는 이미지 배포만 됩니다([첫 OCI 앱 배포](first-deployment.md#이미지-등록과-배포) 끝부분).
 
 ### push가 들어오면
 
-- 수신 엔드포인트(`receiveGitHubWebhook`, `POST /api/v1/hooks/github/{hookId}`)는 `X-GitHub-Event`(`push` 또는 `ping`), `X-GitHub-Delivery`, `X-Hub-Signature-256` 헤더와 1 MiB 이하의 JSON 본문을 요구하고, 영속 접수 뒤 `202`로 `deliveryId`와 `deduplicated`를 돌려줍니다. 서명이 틀리면 접수 단계에서 거부될 수 있고, 처리 단계에서 다시 검증합니다.
+- 수신 엔드포인트(`receiveGitHubWebhook`, `POST /api/v1/hooks/github/{hookId}`)는 `X-GitHub-Event`(`push`, `pull_request` 또는 `ping`), `X-GitHub-Delivery`, `X-Hub-Signature-256` 헤더와 1 MiB 이하의 JSON 본문을 요구하고, 영속 접수 뒤 `202`로 `deliveryId`와 `deduplicated`를 돌려줍니다. 서명이 틀리면 접수 단계에서 거부될 수 있고, 처리 단계에서 다시 검증합니다.
 - 검증은 웹훅 시크릿 HMAC-SHA256 서명, 저장소 ID와 설치 ID 일치, `ref`가 승인한 브랜치와 같은지, 브랜치 삭제가 아닌지를 봅니다. 하나라도 맞지 않으면 실행하지 않습니다.
 - 같은 전달 ID나 같은 본문의 재전송은 한 번만 접수합니다.
 - 검증을 통과하면 공급자에서 다시 확인한 최신 커밋(head)으로 그 소스에 연결된 앱마다 `deploy` 작업을 만듭니다. 위험은 `change`이며 사람의 승인이나 MFA를 기다리지 않습니다. 앱에 다른 작업이 진행 중이면 그 작업이 끝날 때까지 미루고, 그동안 더 새 커밋이 오면 최신 커밋으로 교체합니다.

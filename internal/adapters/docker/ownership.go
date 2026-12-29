@@ -10,23 +10,26 @@ import (
 )
 
 const (
-	ownerLabel     = "codename.example/installation"
-	orgLabel       = "codename.example/organization"
-	targetLabel    = "codename.example/target"
-	appLabel       = "codename.example/application"
-	envLabel       = "codename.example/environment"
-	resourceLabel  = "codename.example/resource"
-	revisionLabel  = "codename.example/revision"
-	claimLabel     = "codename.example/claim"
-	genLabel       = "codename.example/generation"
-	fenceLabel     = "codename.example/fence"
-	digestLabel    = "codename.example/digest"
-	readinessLabel = "codename.example/readiness"
-	portLabel      = "codename.example/port"
-	specLabel      = "codename.example/spec"
-	instanceLabel  = "codename.example/instance"
-	placementLabel = "codename.example/placement"
-	slotLabel      = "codename.example/slot"
+	ownerLabel          = "codename.example/installation"
+	orgLabel            = "codename.example/organization"
+	targetLabel         = "codename.example/target"
+	appLabel            = "codename.example/application"
+	envLabel            = "codename.example/environment"
+	resourceLabel       = "codename.example/resource"
+	revisionLabel       = "codename.example/revision"
+	claimLabel          = "codename.example/claim"
+	databaseVolumeLabel = "codename.example/postgresql"
+	genLabel            = "codename.example/generation"
+	fenceLabel          = "codename.example/fence"
+	digestLabel         = "codename.example/digest"
+	readinessLabel      = "codename.example/readiness"
+	portLabel           = "codename.example/port"
+	specLabel           = "codename.example/spec"
+	instanceLabel       = "codename.example/instance"
+	placementLabel      = "codename.example/placement"
+	slotLabel           = "codename.example/slot"
+	stackLabel          = "codename.example/compose-project"
+	aliasLabel          = "codename.example/compose-service"
 )
 
 func scope(input runtime.ResolvedPlacement) map[string]string {
@@ -48,11 +51,18 @@ func resourceLabels(input runtime.ResolvedPlacement) map[string]string {
 func volumeLabels(input runtime.ResolvedPlacement, claim work.ID) map[string]string {
 	labels := resourceLabels(input)
 	labels[claimLabel] = claim.String()
+	if runtime.ManagedPostgreSQL(input) {
+		labels[databaseVolumeLabel] = "18"
+	}
 	return labels
 }
 
 func containerLabels(input runtime.ResolvedPlacement) map[string]string {
 	labels := resourceLabels(input)
+	addDatabaseLabels(input, labels)
+	if stack := input.Docker.Stack; stack.Networked() {
+		labels[stackLabel], labels[aliasLabel] = stack.Project, stack.Service
+	}
 	labels[revisionLabel] = input.RevisionID.String()
 	labels[instanceLabel] = strconv.FormatUint(input.RestartOrdinal, 10)
 	labels[genLabel] = strconv.FormatUint(uint64(input.Resource.Generation), 10)
@@ -83,8 +93,9 @@ func readinessValue(health runtime.BackendHealth) string {
 }
 
 func specDigest(input runtime.ResolvedPlacement) string {
-	return runtime.DockerSpecDigestWithTmpfs(input.Docker.Repository, input.ImageDigest, input.Docker.Port,
-		input.RestartOrdinal, input.Docker.FixedPort, input.Docker.Volumes, input.Docker.Tmpfs).String()
+	base := runtime.DockerSpecDigestWithTmpfs(input.Docker.Repository, input.ImageDigest, input.Docker.Port,
+		input.RestartOrdinal, input.Docker.FixedPort, input.Docker.Volumes, input.Docker.Tmpfs)
+	return runtime.DockerStackDigest(base, input.Docker.Stack).String()
 }
 
 func labelsMatch(actual, expected map[string]string) bool {
@@ -105,7 +116,29 @@ func labelFilters(labels map[string]string) client.Filters {
 }
 
 func networkName(input runtime.ResolvedPlacement) string {
+	if db := databaseApplication(input); db != "" {
+		return "cn-pg-" + input.Docker.EnvironmentID.String() + "-" + db
+	}
+	if project := input.Docker.Stack.Project; project != "" {
+		return "cn-stack-" + input.Docker.EnvironmentID.String() + "-" + project
+	}
 	return "cn-net-" + input.Docker.EnvironmentID.String() + "-" + input.ApplicationID.String()
+}
+
+// Sharing is scoped to a reviewed project on this installation, organization,
+// environment and target. Containers and volumes retain application ownership.
+func networkScope(input runtime.ResolvedPlacement) map[string]string {
+	labels := scope(input)
+	if db := databaseApplication(input); db != "" {
+		labels[appLabel] = db
+		labels[dbApplicationLabel] = db
+		return labels
+	}
+	if project := input.Docker.Stack.Project; project != "" {
+		delete(labels, appLabel)
+		labels[stackLabel] = project
+	}
+	return labels
 }
 
 func volumeName(claim work.ID) string { return "cn-vol-" + claim.String() }

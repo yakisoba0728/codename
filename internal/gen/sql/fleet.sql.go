@@ -1063,7 +1063,7 @@ func (q *Queries) ReadFleetPlacementSlots(ctx context.Context, arg ReadFleetPlac
 }
 
 const readFleetServers = `-- name: ReadFleetServers :many
-SELECT s.id, s.name::text AS name, s.roles::text[] AS roles, s.network_provider, s.private_address, s.labels,
+SELECT s.id, s.name::text AS name, s.roles::text[] AS roles, s.network_provider, s.private_address, s.labels, s.provider_account_id,
        s.generation::bigint AS generation, s.created_at, s.updated_at, s.open_tailnet_accepted, s.isolation_degraded, s.decommissioned_at,
        coalesce(peer.last_seen, s.last_seen_at)::timestamptz AS last_seen_at,
        CASE WHEN peer.id IS NULL THEN 'pending'
@@ -1071,11 +1071,37 @@ SELECT s.id, s.name::text AS name, s.roles::text[] AS roles, s.network_provider,
             WHEN peer.lost THEN 'lost'
             ELSE 'unknown' END::text AS connection_state,
        peer.metrics_at, peer.server_cpu_millicores, peer.server_memory_bytes, peer.server_disk_bytes,
-       coalesce(peer.restart_capable, false)::boolean AS restart_capable
+       coalesce(peer.restart_capable, false)::boolean AS restart_capable,
+       -- The correlated subplan runs only on an explicitly requested detail
+       -- read. Use the very same peer and statement snapshot as live status.
+       CASE WHEN $1::boolean AND $2::uuid IS NOT NULL
+                 AND s.decommissioned_at IS NULL AND peer.history_allowed THEN (
+           SELECT jsonb_build_object(
+               'windowEnd', date_trunc('minute', statement_timestamp(), 'UTC') + interval '1 minute',
+               'lastObservedAt', (array_agg(h.observed_at ORDER BY h.minute_at DESC)
+                   FILTER (WHERE h.observed_at IS NOT NULL))[1],
+               'points', coalesce(jsonb_agg(jsonb_build_object(
+                   'minute', h.minute_at, 'observedAt', h.observed_at,
+                   'cpu', h.cpu_millicores, 'memory', h.memory_bytes, 'disk', h.disk_bytes,
+                   'rx', h.network_rx_bytes, 'tx', h.network_tx_bytes,
+                   'hadGap', h.had_gap, 'clockAnomaly', h.clock_anomaly,
+                   'sessionChanged', h.session_changed, 'previousSession', h.session_id <> peer.active_session_id
+               ) ORDER BY h.minute_at) FILTER (
+                   WHERE h.minute_at >= date_trunc('minute', statement_timestamp(), 'UTC') - interval '59 minutes'
+               ), '[]'::jsonb)
+           )
+           FROM server_metric_minutes h
+           WHERE (h.org_id,h.server_id,h.target_id,h.agent_id) = (s.org_id,s.id,target.id,peer.id)
+             AND (h.enrollment_generation,h.trust_generation) = (peer.enrollment_generation,peer.trust_generation)
+             AND h.received_at <= statement_timestamp()
+       ) END::jsonb AS metrics_history
 FROM servers s
 LEFT JOIN targets target ON target.org_id = s.org_id AND target.server_id = s.id
 LEFT JOIN LATERAL (
-    SELECT a.id, coalesce(cp.session_heartbeat_at, cp.journal_proven_at, a.last_seen_at)::timestamptz AS last_seen,
+    SELECT a.id, a.enrollment_generation, a.trust_generation, cp.active_session_id,
+           (cp.active_session_id IS NOT NULL AND cert.revoked_at IS NULL AND cert.activated_at <= statement_timestamp()
+             AND cert.expires_at > statement_timestamp() AND quarantine.incident_id IS NULL) IS TRUE AS history_allowed,
+           coalesce(cp.session_heartbeat_at, cp.journal_proven_at, a.last_seen_at)::timestamptz AS last_seen,
            (cp.session_heartbeat_at BETWEEN a.approved_at AND statement_timestamp()
               AND cp.session_heartbeat_at > statement_timestamp() - interval '30 seconds'
               AND cp.session_live_until > statement_timestamp() AND cp.observation_lease_until > statement_timestamp()
@@ -1109,26 +1135,27 @@ LEFT JOIN LATERAL (
     WHERE a.org_id = target.org_id AND a.target_id = target.id AND a.approved_at IS NOT NULL AND a.revoked_at IS NULL
     ORDER BY connected DESC, last_seen DESC NULLS LAST, a.id LIMIT 1
 ) peer ON true
-WHERE s.org_id = $1
+WHERE s.org_id = $3
   AND ($2::uuid IS NULL OR s.id = $2)
-  AND ($3::uuid IS NULL OR s.id > $3)
-  AND ($4::agent_role IS NULL OR $4 = ANY(s.roles))
-  AND ($5::runtime_kind IS NULL OR $5 = 'docker')
-  AND ($6::uuid IS NULL OR EXISTS (
+  AND ($4::uuid IS NULL OR s.id > $4)
+  AND ($5::agent_role IS NULL OR $5 = ANY(s.roles))
+  AND ($6::runtime_kind IS NULL OR $6 = 'docker')
+  AND ($7::uuid IS NULL OR EXISTS (
       SELECT 1 FROM targets t JOIN placement_group_targets g ON g.org_id = t.org_id AND g.target_id = t.id
-      WHERE t.org_id = s.org_id AND t.server_id = s.id AND g.group_id = $6
+      WHERE t.org_id = s.org_id AND t.server_id = s.id AND g.group_id = $7
   ))
-ORDER BY s.id LIMIT $7
+ORDER BY s.id LIMIT $8
 `
 
 type ReadFleetServersParams struct {
-	OrgID     pgtype.UUID
-	ID        pgtype.UUID
-	AfterID   pgtype.UUID
-	Role      NullAgentRole
-	Runtime   NullRuntimeKind
-	GroupID   pgtype.UUID
-	PageLimit int32
+	IncludeHistory bool
+	ID             pgtype.UUID
+	OrgID          pgtype.UUID
+	AfterID        pgtype.UUID
+	Role           NullAgentRole
+	Runtime        NullRuntimeKind
+	GroupID        pgtype.UUID
+	PageLimit      int32
 }
 
 type ReadFleetServersRow struct {
@@ -1138,6 +1165,7 @@ type ReadFleetServersRow struct {
 	NetworkProvider     string
 	PrivateAddress      *netip.Addr
 	Labels              []byte
+	ProviderAccountID   pgtype.UUID
 	Generation          int64
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
@@ -1151,14 +1179,16 @@ type ReadFleetServersRow struct {
 	ServerMemoryBytes   pgtype.Int8
 	ServerDiskBytes     pgtype.Int8
 	RestartCapable      bool
+	MetricsHistory      []byte
 }
 
 // A target may have several approved roles. Prefer a live session, then the most
 // recent validated heartbeat. Never combine readings from different agents.
 func (q *Queries) ReadFleetServers(ctx context.Context, arg ReadFleetServersParams) ([]ReadFleetServersRow, error) {
 	rows, err := q.db.Query(ctx, readFleetServers,
-		arg.OrgID,
+		arg.IncludeHistory,
 		arg.ID,
+		arg.OrgID,
 		arg.AfterID,
 		arg.Role,
 		arg.Runtime,
@@ -1179,6 +1209,7 @@ func (q *Queries) ReadFleetServers(ctx context.Context, arg ReadFleetServersPara
 			&i.NetworkProvider,
 			&i.PrivateAddress,
 			&i.Labels,
+			&i.ProviderAccountID,
 			&i.Generation,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -1192,6 +1223,7 @@ func (q *Queries) ReadFleetServers(ctx context.Context, arg ReadFleetServersPara
 			&i.ServerMemoryBytes,
 			&i.ServerDiskBytes,
 			&i.RestartCapable,
+			&i.MetricsHistory,
 		); err != nil {
 			return nil, err
 		}

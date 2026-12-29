@@ -26,6 +26,8 @@ import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { providerName } from "./parts";
+import { ProviderPanel } from "./ProviderActions";
+import { ConnectTunnel } from "./TunnelActions";
 import { domainText } from "./domainText";
 import { ListSelect, ListTools, useTablePage } from "./ListTools";
 import {
@@ -48,8 +50,9 @@ export function TunnelsPage({ params }: PageProps<"tunnels">) {
         screen="SC-12"
         icon={Cable}
         description={t("tunnels.description")}
-        actions={<RefreshButton onClick={view.reload} />}
+        actions={<><ConnectTunnel orgId={org} /><RefreshButton onClick={view.reload} /></>}
       />
+      <ProviderPanel orgId={org} />
       <AsyncContent
         state={view}
         isEmpty={(data) => data.complete && data.items.length === 0}

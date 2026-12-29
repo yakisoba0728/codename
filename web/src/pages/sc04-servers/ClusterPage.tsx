@@ -11,8 +11,10 @@ import { DataTable } from "@/components/DataTable";
 import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { PageHeader } from "@/components/PageHeader";
+import { RetireTarget } from "./FleetActions";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { RefreshButton } from "@/components/RefreshButton";
+import { VerificationAction } from "@/components/VerificationAction";
 import { Section, SectionBody, SectionNote } from "@/components/Section";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
@@ -40,7 +42,15 @@ export function ClusterPage({ params }: PageProps<"cluster">) {
         icon={Boxes}
         description={t("cluster.description")}
         back={{ to: { name: "servers", params: { org } }, label: t("screen.servers") }}
-        actions={<RefreshButton onClick={detail.reload} />}
+        actions={<>
+          {loaded && loaded.metadata.uid === clusterId && loaded.metadata.org === org && loaded.status.phase !== "Decommissioned" ?
+            <VerificationAction target={clusterId + ":" + loaded.metadata.generation} label={locale === "ko" ? "연결 검증" : "Check connection"}
+              check={(api, signal) => api.post("/api/v1/organizations/{orgId}/clusters/{clusterId}/verify", {
+                path: { orgId: org, clusterId }, body: {}, signal,
+              })} /> : null}
+          {loaded && loaded.metadata.uid === clusterId && loaded.metadata.org === org ? <RetireTarget target={loaded} /> : null}
+          <RefreshButton onClick={detail.reload} />
+        </>}
       />
       <AsyncContent state={detail}>
         {(cluster) => {

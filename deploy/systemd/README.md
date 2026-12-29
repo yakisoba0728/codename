@@ -4,6 +4,10 @@
 
 이 서비스는 구성 검증과 종료 신호 처리를 확인하는 용도다. DB 자격, 키 마운트, 리스너와 에이전트의 mTLS는 역할 배선 회차에서 연결한다.
 
+## 선택형 앱 데이터 백업
+
+`codename-workload-backup@.service`와 `codename-workload-backup@.timer`는 등록된 워크로드 노드에서 승인한 작업 하나를 실행한다. 기본 설치 시 활성화하지 않는다. 계정과 경로를 확인하고 [일일 백업 예약·재시도·새 대상 복원](../../docs/workload-backup-schedule.md) 또는 [English](../../docs/en/workload-backup-schedule.md)를 따른다. 제어면 DB 정책과 별도다.
+
 ## 전용 빌더 에이전트
 
 등록과 서비스 기동 전에 저장소 루트에서 다음 명령으로 고정 시스템 사용자와 그룹 `codename-builder`를 만든다. 이 계정은 로그인할 수 없으며, 시스템 D-Bus에서 firewalld 재적재 신호를 구독할 때 사용할 UID를 제공한다. 전용 Docker 소켓은 `docker` 그룹이 접근할 수 있게 설정한다. 유닛은 서비스 프로세스에 `docker` 보조 그룹을 부여한다.

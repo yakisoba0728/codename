@@ -59,18 +59,34 @@ func (s *Service) BeginBootstrap(ctx context.Context, actor model.InstallAction,
 	if err != nil {
 		return Setup{}, s.reject(ctx, action, subject, err)
 	}
+	user, uri, err := s.newMFAUser(ctx, account, password)
+	if err != nil {
+		return Setup{}, s.reject(ctx, action, subject, err)
+	}
+	challenge := LoginChallenge{ID: model.ChallengeID(user.ID), MAC: s.mac("setup", mac[:], subject[:]), SetupUser: user}
+	err = s.mutate(ctx, action, subject, func(ctx context.Context, rows Rows) (model.SubjectID, error) {
+		return subject, s.saveSetup(ctx, rows, &challenge, mac)
+	})
+	if err != nil {
+		uri.Destroy()
+		return Setup{}, err
+	}
+	return Setup{ID: challenge.ID, ExpiresAt: challenge.ExpiresAt, TOTPURI: uri}, nil
+}
+
+func (s *Service) newMFAUser(ctx context.Context, account string, password secretvalue.Value) (User, secretvalue.Value, error) {
 	var phc string
-	err = withPassword(ctx, s.passwordWork, func() error {
+	err := withPassword(ctx, s.passwordWork, func() error {
 		var hashErr error
 		phc, hashErr = passwordHash(password)
 		return hashErr
 	})
 	if err != nil {
-		return Setup{}, s.reject(ctx, action, subject, err)
+		return User{}, secretvalue.Value{}, err
 	}
 	id, err := s.newID()
 	if err != nil {
-		return Setup{}, err
+		return User{}, secretvalue.Value{}, err
 	}
 	user := User{ID: model.SubjectID(id), Account: account, PasswordPHC: phc, CredentialGeneration: 1}
 	var key [totpKeySize]byte
@@ -79,14 +95,7 @@ func (s *Service) BeginBootstrap(ctx context.Context, actor model.InstallAction,
 	nonce := make([]byte, s.sealer.NonceSize())
 	rand.Read(nonce)
 	user.TOTPCiphertext = s.sealer.Seal(nonce, nonce, key[:], s.userAAD(user))
-	challenge := LoginChallenge{ID: model.ChallengeID(id), MAC: s.mac("setup", mac[:], subject[:]), SetupUser: user}
-	err = s.mutate(ctx, action, subject, func(ctx context.Context, rows Rows) (model.SubjectID, error) {
-		return subject, s.saveSetup(ctx, rows, &challenge, mac)
-	})
-	if err != nil {
-		return Setup{}, err
-	}
-	return Setup{ID: challenge.ID, ExpiresAt: challenge.ExpiresAt, TOTPURI: setupURI(account, key[:])}, nil
+	return user, setupURI(account, key[:]), nil
 }
 
 func requireNoOwner(ctx context.Context, rows Rows) error {
@@ -186,15 +195,20 @@ func (s *Service) createOwner(ctx context.Context, rows Rows, id model.Challenge
 	if err != nil {
 		return BootstrapResult{}, err
 	}
-	result := BootstrapResult{Subject: user.ID, RecoveryCodes: make([]secretvalue.Value, 10)}
-	macs := make([]work.Digest, len(result.RecoveryCodes))
-	for i := range macs {
-		result.RecoveryCodes[i], macs[i] = s.credential(recoveryPrefix, user.ID[:])
-	}
+	result, macs := s.accountRecovery(user.ID)
 	if err := rows.CreateOwner(ctx, user, macs); err != nil {
 		return result, err
 	}
 	return result, rows.DeleteLoginChallenge(ctx, id)
+}
+
+func (s *Service) accountRecovery(subject model.SubjectID) (BootstrapResult, []work.Digest) {
+	result := BootstrapResult{Subject: subject, RecoveryCodes: make([]secretvalue.Value, 10)}
+	macs := make([]work.Digest, len(result.RecoveryCodes))
+	for i := range macs {
+		result.RecoveryCodes[i], macs[i] = s.credential(recoveryPrefix, subject[:])
+	}
+	return result, macs
 }
 
 type trustReader interface {

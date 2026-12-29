@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { createClient } from "../api/client";
 import { isAbortError } from "../api/errors";
 import { Loading } from "../components/Loading";
@@ -16,7 +16,8 @@ import { isUnauthorized, loadSignedIn, signOut, type SignedIn } from "./auth";
 import { Frame } from "./Frame";
 import { routeOrganization } from "./navigation";
 import type { PageProps } from "./page";
-import { SCREENS } from "./screens";
+import { SCREENS, SharedProjects } from "./screens";
+import { SharedFrame } from "./SharedFrame";
 import { Shell } from "./Shell";
 
 export interface AppProps {
@@ -62,18 +63,19 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
     localeRef.current = locale;
   }, [locale]);
 
+  const sessionInvalidated = useCallback(() => {
+    session.clear();
+    setAuth({ status: "signed-out" });
+  }, [session]);
   const client = useMemo(
     () =>
       createClient({
         session,
         ...(fetch ? { fetch } : {}),
         language: () => localeRef.current,
-        onUnauthorized: () => {
-          session.clear();
-          setAuth({ status: "signed-out" });
-        },
+        onUnauthorized: sessionInvalidated,
       }),
-    [session, fetch],
+    [session, fetch, sessionInvalidated],
   );
 
   // SC-11 is a static guide and must not touch the API (ruling R-3), so the
@@ -101,7 +103,21 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
 
   const signedIn = auth.status === "signed-in";
   const screen = route.name === "notFound" ? null : SCREENS[route.name];
-  const title = t(screen?.title ?? "screen.notFound");
+  const routeOrg = routeOrganization(route);
+  const visible = auth.status === "signed-in" ? auth.context.orgs.items : undefined;
+  const { organizations, sharedOrgs } = useMemo(() => {
+    // Older installations only listed administrators' organizations. A
+    // project grant is never an admin scope, including on a direct link.
+    const all = visible ?? [];
+    return {
+      organizations: all.filter(({ status }) => status?.membershipRole !== "member" && !status?.readProjectRef),
+      sharedOrgs: all.filter(({ status }) => status?.membershipRole === "member" && status.readProjectRef),
+    };
+  }, [visible]);
+  const sharedOnly = signedIn && !staticPage && (organizations.length === 0 ||
+    (routeOrg !== undefined && visible?.some((org) => org.metadata.uid === routeOrg) &&
+      !organizations.some((org) => org.metadata.uid === routeOrg)));
+  const title = t(sharedOnly ? "screen.sharedProjects" : screen?.title ?? "screen.notFound");
   useEffect(() => {
     // Keep the signed-out tab from retaining the last authenticated page's title.
     const page = signedIn || staticPage ? title : auth.status === "signed-out" ? t("screen.login") : undefined;
@@ -133,10 +149,8 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
     return () => controller.abort();
   }, [signedIn, hash, client]);
 
-  const routeOrg = routeOrganization(route);
-  const organizations = auth.status === "signed-in" ? auth.context.orgs.items : undefined;
   const wanted = routeOrg ?? lastOrg;
-  const currentOrg = wanted ? organizations?.find((org) => org.metadata.uid === wanted) : organizations?.[0];
+  const currentOrg = wanted ? organizations.find((org) => org.metadata.uid === wanted) : organizations[0];
   useEffect(() => {
     // A pasted link may point outside the visible list. Never silently switch
     // the sidebar and search to an unrelated organization for that page.
@@ -173,14 +187,16 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
       client,
       session: status,
       access,
-      orgs: orgs.items,
+      orgs: organizations,
+      sharedOrgs,
       orgsComplete: orgs.complete,
       currentOrg,
       signOut: handleSignOut,
+      sessionInvalidated,
       signingOut: auth.signingOut,
       signOutError: auth.signOutError,
     };
-  }, [auth, client, currentOrg, handleSignOut]);
+  }, [auth, client, currentOrg, organizations, sharedOrgs, handleSignOut, sessionInvalidated]);
 
   if (context === null) {
     let body;
@@ -197,6 +213,21 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
     return <Frame onToggleLocale={onToggleLocale}>{body}</Frame>;
   }
 
+  if (sharedOnly) {
+    return (
+      <AppContext.Provider value={context}>
+        <SharedFrame onToggleLocale={onToggleLocale}>
+          <Suspense key={hash} fallback={<Loading />}>
+            <SharedProjects orgId={routeOrg} />
+          </Suspense>
+        </SharedFrame>
+      </AppContext.Provider>
+    );
+  }
+  if (staticPage && !organizations.length) {
+    return <Frame onToggleLocale={onToggleLocale}><SetupGuidePage params={{}} query={route.query} /></Frame>;
+  }
+
   // The route table guarantees each page gets the params of its own pattern.
   const Page = screen?.page as ComponentType<PageProps<RouteName>> | undefined;
   return (
@@ -209,7 +240,9 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
         onToggleLocale={onToggleLocale}
       >
         {/* Keyed by location: a new route starts with fresh page state. */}
-        {Page ? <Page key={hash} params={route.params as PageProps<RouteName>["params"]} query={route.query} /> : <NotFoundPage />}
+        <Suspense key={hash} fallback={<Loading />}>
+          {Page ? <Page params={route.params as PageProps<RouteName>["params"]} query={route.query} /> : <NotFoundPage />}
+        </Suspense>
       </Shell>
     </AppContext.Provider>
   );

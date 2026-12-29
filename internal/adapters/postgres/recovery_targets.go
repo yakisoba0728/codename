@@ -159,14 +159,28 @@ func administratorRecovered(ctx context.Context, tx pgx.Tx, state recovery.State
 	if err := q.BindIdentityOrganization(ctx, org); err != nil {
 		return false, databaseError("could not bind recovery administrator scope", err)
 	}
-	var completed bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM human_sessions h
+	completed, err := recoveryAdminExists(ctx, tx, `SELECT EXISTS (SELECT FROM human_sessions h
 		JOIN memberships m ON m.org_id=$1 AND m.user_id=h.user_id
 		JOIN users u ON u.id=h.user_id AND u.installation_id=$2
 		WHERE m.revoked_at IS NULL AND u.disabled_at IS NULL AND h.revoked_at IS NULL
 		AND h.trust_generation=$3 AND h.expires_at>clock_timestamp() AND h.recent_mfa_at IS NOT NULL)`,
-		org, postgresID(state.Installation), state.Generation).Scan(&completed)
+		org, postgresID(state.Installation), state.Generation)
 	return completed, databaseError("could not check restored administrator session", err)
+}
+
+// The recovery login cannot select membership roles. Ask RLS to retain
+// only administrator rows for the session witness, then restore the
+// ordinary view of revocation keys for checkpoint replay.
+func recoveryAdminExists(ctx context.Context, tx pgx.Tx, query string, args ...any) (bool, error) {
+	if _, err := tx.Exec(ctx, "SET LOCAL app.recovery_admin_only='on'"); err != nil {
+		return false, err
+	}
+	var present bool
+	if err := tx.QueryRow(ctx, query, args...).Scan(&present); err != nil {
+		return false, err
+	}
+	_, err := tx.Exec(ctx, "SET LOCAL app.recovery_admin_only='off'")
+	return present, err
 }
 
 func (s *RecoveryStore) Status(ctx context.Context, installation work.ID) (recovery.Status, error) {

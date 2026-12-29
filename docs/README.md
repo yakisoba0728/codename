@@ -4,7 +4,7 @@ Codename은 내 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트
 
 English: [docs/en](en/README.md)
 
-> **v0.1 공개 알파를 준비하고 있습니다.** 컨트롤 플레인, 노드 에이전트와 CLI·MCP를 개발 환경에서 평가할 수 있습니다. 웹 콘솔은 조회와 명령 작성을 돕습니다. 운영 환경에서의 사용은 권장하지 않습니다. [지원 범위와 로드맵](#지원-범위와-로드맵)과 [개발 빌드 검증 기록](alpha-lab-notes.md)을 확인하세요.
+> **v0.1 공개 알파를 준비하고 있습니다.** 컨트롤 플레인, 노드 에이전트와 CLI·MCP를 개발 환경에서 평가할 수 있습니다. 웹 콘솔에서 앱과 서버를 관리하고 변경 계획을 검토·승인·적용할 수 있습니다. 운영 환경에서의 사용은 권장하지 않습니다. [지원 범위와 로드맵](#지원-범위와-로드맵)과 [개발 빌드 검증 기록](alpha-lab-notes.md)을 확인하세요.
 
 첫 배포는 [빠른 시작](quickstart.md)을 따르세요. 배포할 이미지가 없다면 [Hello 예제](examples/hello/README.md)로 두 버전 교체와 이전 버전 복귀를 확인할 수 있습니다.
 
@@ -18,19 +18,21 @@ English: [docs/en](en/README.md)
 
 ## 무엇을 할 수 있습니까
 
-| 하고 싶은 일 | 알파에서 쓰는 방법 |
+| 하고 싶은 일 | 현재 개발판에서 쓰는 방법 |
 | --- | --- |
 | 컨트롤 플레인 설치와 첫 관리자 등록(MFA) | `codename-server install control-plane`, `codename-server init --first-admin` |
 | 서버(Docker 호스트) 추가 | 등록 토큰 발급 → `codename-agent install` → 지문 확인 후 승인 |
 | OCI 이미지 배포, 롤링 업데이트, 이전 릴리스로 복귀 | `codename spec apply`, `codename app deploy`, `codename release rollback` |
 | 내 도메인에 HTTPS 연결 | `codename route set`(수동 DNS 또는 Cloudflare 관리 DNS) |
 | 앱 로그 조회와 추적 | `codename app logs --follow` |
-| 서버 연결 상태와 CPU·메모리·디스크 확인 | `codename server list`, 웹 콘솔의 인프라 화면 |
+| 서버 연결 상태와 자원 추이 확인 | `codename server list`, [서버별 최근 한 시간](fleet-observability.md) |
 | 컨트롤 플레인 백업과 복구 리허설 | `codename backup create`, `codename-server restore` |
-| 웹에서 상태 조회 | 관리 출처의 웹 콘솔(조회 전용, [웹 콘솔](web-console.md)) |
-| AI 클라이언트로 조회·배포 | `codename mcp serve`(로컬 stdio MCP, [MCP 사용법](mcp.md)) |
+| 웹에서 앱·인프라 관리와 변경 검토 | 관리 출처의 [웹 콘솔](web-console.md), [관리자 패스키](passkeys.md), [OIDC 로그인](oidc.md) |
+| AI 클라이언트로 조회·배포 계획 검토 | [로컬 stdio와 선택형 원격 MCP](mcp.md) |
+| 데이터베이스와 여러 서비스 배포 | [PostgreSQL과 Compose](data-workloads.md), [노드별 예약 백업](workload-backup-schedule.md) |
+| GitHub PR별 배포와 자동 정리 | 별도 Docker 그룹에서 [PR 미리보기](pr-previews.md) |
 
-모든 변경은 **계획(`ChangePlan`) → 검토 → 적용**의 같은 경로를 지납니다. 웹 콘솔을 포함해 어떤 표면에서도 이 규칙은 같습니다([개념](concepts.md#계획에서-적용까지)).
+배포는 **계획(`ChangePlan`) → 검토 → 적용** 순서로 진행합니다. 웹 콘솔에서 승인해도 별도 적용이 필요합니다([개념](concepts.md#계획에서-적용까지)). 패스키 등록과 회수는 새 인증 앱 코드로 확인하면 즉시 반영됩니다.
 
 ## 지원 범위와 로드맵
 
@@ -44,21 +46,18 @@ English: [docs/en](en/README.md)
 
 등급 정의는 `preview`(시험용) → `beta` → `ga` 순입니다. 위 표 밖의 조합은 지원 대상이 아닙니다. 컨트롤 플레인 호스트는 Ubuntu 24.04 LTS amd64이며 PostgreSQL 18이 필요합니다([설치 조건](control-plane-install.md#먼저-준비할-항목)).
 
-아직 제공하지 않는 기능입니다. 일정은 [MVP 계획 §2](design/09-mvp-plan.md#2-단계별-기능-id)의 목표이며 약속된 날짜가 아닙니다.
+아래 버전은 [MVP 계획 §2](design/09-mvp-plan.md#2-단계별-기능-id)의 공개 목표입니다. 일부 기능은 개발판에서 먼저 사용할 수 있습니다. 공식 배포물의 지원 범위는 해당 버전의 릴리스 안내를 기준으로 확인합니다.
 
-| 기능 | 예정 버전 |
+| 공개 목표 | 개발판에서 확인할 수 있는 범위 |
 | --- | --- |
-| 웹에서의 변경 작업 | v0.2~v0.3(현재는 조회와 CLI 명령 안내) |
-| 관리형 PostgreSQL 카드, 예약 DB·볼륨 백업과 새 DB 복원 | v0.2 |
-| Compose 부분집합 | v0.3 |
-| 공식 템플릿 3~5개, GitHub PR 프리뷰 | v0.4 |
-| 공개 베타·채팅 알림 1종 | v0.5 |
-| Swarm `preview`, 조직·팀·고정 역할 | v0.6 |
-| Dokploy·Coolify 가져오기, OIDC, 원격 MCP | v0.7 |
-| 런타임 간 이전, eject, cron | v0.8 |
-| 1.0 GA(런타임 등급 판정, arm64) | 1.0 |
+| v0.2~v0.3 | 웹에서 변경 계획 생성·검토·승인·적용, PostgreSQL 앱과 새 대상 복원, DB·볼륨 백업, Compose 부분집합 |
+| v0.4 | [개발용 앱 템플릿](app-templates.md), GitHub PR 미리보기와 자동 정리, 선택형 [비공개 접속·공유](preview-access.md). 공식 템플릿의 배포와 지원 판정은 별도입니다. |
+| v0.5 | Discord와 HTTPS 웹훅 알림, 전송 기록 |
+| v0.6 | 프로젝트 단위 읽기 초대와 회수. Docker Swarm과 전체 팀 역할은 후속 범위입니다. |
+| v0.7 | 선택형 OIDC 로그인, 원격 MCP. 타 플랫폼 가져오기는 후속 범위입니다. |
+| v0.8~1.0 | 런타임 간 이전과 작업 예약, 지원 등급 판정 및 arm64 출시가 예정되어 있습니다. |
 
-현재 알파에서 사용자 계정은 단일 관리자입니다. 팀 단위 고정 역할은 v0.6부터입니다.
+첫 관리자는 설치 호스트에서 등록합니다. 다른 사용자는 [프로젝트 읽기 회원](project-members.md)으로 초대해 한 프로젝트를 공유할 수 있습니다.
 
 ## 읽는 순서
 
@@ -83,9 +82,17 @@ English: [docs/en](en/README.md)
 | [개념](concepts.md) | 리소스 모델, 계획·적용, 서명·승인, AI·MCP 안전장치 |
 | [컨트롤 플레인 설치](control-plane-install.md) | 단일 호스트 설치, 중단 후 재실행, 제거 |
 | [첫 관리자 등록](first-admin.md) | 설정 토큰, 비밀번호, TOTP, 복구 코드 |
+| [관리자 패스키](passkeys.md) | 웹에서 등록·회수, 승인과 적용 시 본인 확인, 기기 분실과 복구 |
+| [OIDC 로그인](oidc.md) | 제공자 등록, 기존 계정 연결, 일반 암호 로그인 제한과 비상 관리자 접속 |
 | [노드 설치](node-install.md) | 등록 토큰, 에이전트 설치, 지문 승인, 재접속 |
 | [Docker HTTPS 에지 설치](edge-install.md) | Traefik 준비, 워크로드와 에지 각각의 등록 설정, 배치 그룹과 앱 응답 확인 |
 | [첫 앱 배포](first-deployment.md) | 선언, 이미지 등록, 배포, 확인, 롤백 |
+| [PostgreSQL과 Compose 배포](data-workloads.md) | 데이터 서비스 연결, Compose 변환과 배포, 새 대상 복원 |
+| [개발용 앱 템플릿](app-templates.md) | PostgreSQL, Uptime Kuma, Umami 계획 생성과 적용 |
+| [노드 예약 백업](workload-backup-schedule.md) | 서명한 일일 작업, 미전송 백업 확인과 전송 재개 |
+| [GitHub PR 미리보기](pr-previews.md) | 후보 접수, 전용 변수, 커밋 교체와 자동 정리 |
+| [미리보기 접속과 공유](preview-access.md) | 전용 에지 설정, 프로젝트 회원 접속, 링크 발급과 회수 |
+| [프로젝트 읽기 회원](project-members.md) | 무권한 계정 등록, 일회용 초대, 수락, 조회와 회수 |
 | [사설 접속과 터널 선택](private-networking.md) | 공인 IP 없이 쓰는 접속 프로필, 노출 범위, 보안 trade-off |
 | [Cloudflare Tunnel](cloudflare-tunnel.md) | 최소 권한 토큰, 터널·라우트·DNS, 토큰 회전, 문제 해결 |
 | [Tailscale](tailscale.md) | tailnet 가입, ACL, 관리 접속, 문제 해결 |

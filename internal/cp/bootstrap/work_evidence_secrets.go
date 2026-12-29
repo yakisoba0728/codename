@@ -26,7 +26,7 @@ func approvedDockerRevision(e postgres.ManagedStepEvidence) (agentwire.SignerInp
 		Application: e.Application, Service: e.Service, Revision: e.Revision, Placement: e.Placement,
 		Slot: e.Slot, Repository: e.Repository, ImageDigest: e.ImageDigest, PullVersion: e.PullVersion,
 		Port: checkedEvidencePort(e.Port), RestartOrdinal: e.RestartOrdinal, Secrets: refs,
-		Volumes: volumes, Availability: availability, Readiness: e.Readiness,
+		Volumes: volumes, Availability: availability, Readiness: e.Readiness, Stack: e.Stack,
 	})
 }
 

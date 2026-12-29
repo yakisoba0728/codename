@@ -64,6 +64,10 @@ func (s *webStore) InIdentityTx(ctx context.Context, _ work.ID, fn func(context.
 
 func (s *webStore) TrustGeneration(context.Context) (work.Generation, error) { return 1, nil }
 
+func (s *webStore) OIDCPolicy(context.Context, bool) (identity.OIDCPolicy, error) {
+	return identity.OIDCPolicy{Generation: 1}, nil
+}
+
 func (s *webStore) User(_ context.Context, subject model.SubjectID) (identity.User, error) {
 	if subject != s.user.ID {
 		return identity.User{}, nil

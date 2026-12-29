@@ -1,14 +1,56 @@
 package postgres
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+func TestDiscordNotificationReview(t *testing.T) {
+	const endpoint = "https://discord.com/api/v10/channels/1234567890123456789/messages"
+	const event = "example.codename.deployment.failed"
+	version := ports.ID{42}
+	req := notificationConfiguration{Endpoint: endpoint, EventTypes: []string{event}, CredentialRef: &version, Enabled: new(false)}
+	got, err := req.review()
+	if err != nil || !strings.Contains(got, `"discordChannelId":"1234567890123456789"`) ||
+		!strings.Contains(got, event) || !strings.Contains(got, `"enabled":false`) ||
+		strings.Contains(got, version.String()) || strings.Contains(got, "https://") {
+		t.Fatal("review did not isolate the Discord routing facts")
+	}
+	req.Enabled = nil
+	if preview, err := req.review(); err != nil || !strings.Contains(preview, `"enabled":true`) {
+		t.Fatal("new channel review must make automatic delivery clear")
+	}
+	req.BaseGeneration = 3
+	if preview, err := req.review(); err != nil || strings.Contains(preview, "enabled") {
+		t.Fatal("an edit without an enabled flag should preserve the current state")
+	}
+	for _, invalid := range []notificationConfiguration{
+		{Endpoint: endpoint, EventTypes: []string{event}},
+		{Endpoint: endpoint, EventTypes: []string{event}, CredentialRef: new(ports.ID)},
+		{Endpoint: endpoint, EventTypes: []string{"example.codename.notification.test"}, CredentialRef: &version},
+		{Endpoint: endpoint, EventTypes: []string{"example.codename.operation.recovered"}, CredentialRef: &version},
+		{Endpoint: endpoint, EventTypes: []string{event, event}, CredentialRef: &version},
+		{Endpoint: endpoint + "?token=private", EventTypes: []string{event}, CredentialRef: &version},
+		{Endpoint: "https://discord.com/api/webhooks/1/private", EventTypes: []string{event}, CredentialRef: &version},
+		{Endpoint: "https://127.0.0.1/hooks", EventTypes: []string{event}, CredentialRef: &version},
+	} {
+		if preview, err := invalid.review(); !errors.Is(err, errcode.REQ006) || preview != "" {
+			t.Fatal("unexpected Discord plan accepted or disclosed")
+		}
+	}
+	legacy := notificationConfiguration{Endpoint: "https://receiver.example.test/events", EventTypes: []string{"example.codename.custom.event"}}
+	if preview, err := legacy.review(); err != nil || preview != "" {
+		t.Fatal("ordinary webhook changed")
+	}
+}
 
 func TestNotificationSettlementPreservesBackoffAndFailureCode(t *testing.T) {
 	for _, tc := range []struct {
@@ -18,6 +60,9 @@ func TestNotificationSettlementPreservesBackoffAndFailureCode(t *testing.T) {
 		delay                int32
 	}{
 		{1, NotificationResult{Outcome: runtime.OutcomeRejected, Retry: true, FailureCode: "http-503"}, "failed", "http-503", 10},
+		{1, NotificationResult{Outcome: runtime.OutcomeRejected, Retry: true, FailureCode: "http-429", RetryAfterSeconds: 123}, "failed", "http-429", 123},
+		{2, NotificationResult{Outcome: runtime.OutcomeRejected, Retry: true, FailureCode: "http-429", RetryAfterSeconds: 2}, "failed", "http-429", 60},
+		{3, NotificationResult{Outcome: runtime.OutcomeRejected, Retry: true, FailureCode: "http-429", RetryAfterSeconds: 123}, "failed", "http-429", 0},
 		{2, NotificationResult{Outcome: runtime.OutcomeUnknown, Retry: true, FailureCode: "timeout"}, "failed", "timeout", 60},
 		{3, NotificationResult{Outcome: runtime.OutcomeUnknown, Retry: true, FailureCode: "network"}, "failed", "network", 0},
 		{1, NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "http-401"}, "failed", "http-401", 0},

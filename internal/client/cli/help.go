@@ -26,6 +26,8 @@ func (s *session) commandHelp(cmd *cobra.Command, group []operation) {
 			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --enrollment-id <id> --target-id <server> --return-request-file return-request.json --trust-generation <current>")
 		}
 		switch op.ID {
+		case "verifyBackupDestination":
+			examples = append(examples, "  "+cmd.CommandPath()+" <destination-id>")
 		case "createToken":
 			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --kind enrollment --target-id <server> --credential-file token --node-config-file node.json --installation-id <installation> --trust-generation <current> --signing-public-key-file work.pub")
 		case "planServerAdd":
@@ -57,6 +59,23 @@ func exampleCommand(path string, op operation) string {
 	}
 	for _, flag := range op.paths {
 		path += " --" + flag + " " + exampleID
+	}
+	switch op.ID {
+	case "openPreview", "sharePreview", "revokePreview":
+		path += " --number 17 --generation 1 --head-sha " + strings.Repeat("a", 40)
+		if op.ID == "revokePreview" {
+			return path + " --link-id " + exampleID
+		}
+		if op.ID == "sharePreview" {
+			path += " --ttl-seconds 3600"
+		}
+		return path + " --link-file preview.url"
+	case "createMemberInvitation":
+		return path + " --user-id " + exampleID + " --project-id " + exampleID + " --base-generation 1 --invite-file invitation.code"
+	case "acceptMemberInvitation":
+		return path + " --project-id " + exampleID + " --invite-file invitation.code"
+	case "revokeMember", "revokeMemberInvitation":
+		return path + " --base-generation 1"
 	}
 	if slices.Contains(op.headers, "If-Match") {
 		return path + " --plan-digest sha256:" + strings.Repeat("a", 64)

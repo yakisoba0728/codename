@@ -22,7 +22,7 @@ type specScheduling struct {
 	MaxPerServer *int
 }
 
-func (tx *tenantTx) reviewSpecificationPlacement(ctx context.Context, placement specPlacement) error {
+func (tx *tenantTx) reviewSpecificationPlacement(ctx context.Context, placement specPlacement, application string, service json.RawMessage) error {
 	scope := tx.session.scope.Ref()
 	kind, err := tx.queries.ReadSpecPlacementGroupRuntime(ctx, sqlgen.ReadSpecPlacementGroupRuntimeParams{
 		OrgID: tx.org(), ProjectID: postgresID(scope.ProjectID), EnvironmentID: postgresID(scope.EnvironmentID),
@@ -52,6 +52,11 @@ func (tx *tenantTx) reviewSpecificationPlacement(ctx context.Context, placement 
 	}
 	if kind == "kubernetes" {
 		return tx.checkKubernetesPlan(ctx, placement.GroupRef, placement.Scheduling)
+	}
+	if kind == "docker" {
+		if _, ok := work.DockerStackSpec(application, placement.Service, service); !ok {
+			return errcode.WithDetail(errcode.REQ006, "Docker 공개 환경 변수와 CPU·메모리 limits를 확인하세요. 비밀 값은 SecretRef로 지정하세요.")
+		}
 	}
 	if placement.Scheduling.ServerRef != (work.ID{}) {
 		return validateSpecReference(ctx, tx, "Server", placement.Scheduling.ServerRef)

@@ -2,9 +2,74 @@
 
 [후보 설치기](../deploy/install/install.py)는 서명한 v0.1 후보를 확인하고 서버·CLI·goose와 전용 PostgreSQL을 준비한다. 네 역할 설치와 기동, 이관, 관리 API의 로컬 상태 조회에는 기존 `codename-server install control-plane plan|preflight|apply`를 사용한다. 서버에 [역할별 배포 파일](../deploy/roles/README.md)이 내장되어 있다.
 
+## 빈 호스트에서 설치기로 시작하기
+
+[빠른 시작](quickstart.md#첫-실행-마법사로-hello-배포하기)은 설치와 첫 관리자 등록 뒤 노드 연결, Hello 배포와 복귀까지 이어집니다.
+다음은 공식 RC 압축 파일을 직접 검증하는 예입니다. 전용 Ubuntu 24.04 amd64 호스트에 systemd, Python 3.12,
+iproute2를 준비하고 새 Docker를 선택하면 iptables도 준비하세요. 설치기와 후보, 도구는 링크 없이 root 소유로 두고
+상위 디렉터리를 포함해 그룹·기타 쓰기 권한을 제거합니다. 신뢰할 수 있는 별도 경로에서 받은 설치기, 커밋과 RC 버전을 사용하세요.
+
+```bash
+read -r -p '독립적으로 확인한 예상 커밋 SHA 40자리 입력 ' SHA
+read -r -p '독립적으로 확인한 RC 버전 입력 ' RC
+candidate() {
+  sudo /usr/bin/python3 -I /root/install.py \
+    --archive /root/candidate-linux-amd64.tar.gz --source "$SHA" \
+    --version "$RC" --fetch-cosign "$@"
+}
+candidate --verify-only
+candidate --bundled --fetch-docker --isolation evaluation --gateway-ip 10.0.0.5 --first-admin owner
+```
+
+`--verify-only`는 서명과 버전을 확인하고 호스트나 DB 구성 없이 종료합니다.
+`--archive`는 `/var/lib` 아래 비공개 임시 경로를 사용하며 경로 이탈, 링크와 중복 파일을 거부합니다.
+`--bundle`로 이미 푼 디렉터리를 지정할 수도 있습니다. `--fetch-cosign`은 GitHub에서
+고정 SHA-256의 cosign v3.1.6을 내려받아 이번 실행에만 사용합니다.
+미리 준비했다면 `--cosign /절대/경로`로 교체하세요. 공식 RC의 서명 검증에는 별도 네트워크 연결이 필요할 수 있습니다.
+
+| 데이터베이스와 호스트 | 선택할 옵션 |
+| --- | --- |
+| 기존 로컬 Docker에 전용 PostgreSQL 생성 | `--bundled` |
+| Docker가 없는 새 제어면 | `--bundled --fetch-docker` |
+| 새 제어면에 고정 Docker 파일을 별도로 준비함 | `--bundled --docker-archive /root/docker-29.10.1.tgz` |
+| Docker Hub에 연결할 수 없는 제어면 | `--bundled --postgres-archive /root/postgres.tar`와 기존 Docker 또는 `--docker-archive` |
+| 외부 전용 PostgreSQL 18 | `--database-admin-dsn-file /root/codename-db-admin.dsn` |
+
+새 Docker를 선택하면 [버전 잠금](../tools/versions.lock)과 설치기 양쪽에서 Linux x86_64용 29.10.1 압축 파일의
+SHA-256을 대조합니다. `--fetch-docker`는 `download.docker.com`에서 해당 압축 파일을 받습니다.
+설치기는 기존 Docker 실행 파일·데이터·서비스를 인수하지 않습니다. 전용 도구는 `/usr/local/libexec/codename/docker`,
+유닛은 `codename-docker.service`, 데이터는 `/var/lib/codename-install/engine-data`에 둡니다.
+제어면의 관리 소켓은 root 그룹 전용입니다. Docker가 호스트의 네트워크와 방화벽 규칙을 관리하므로
+적용 전에 충돌 여부를 확인하세요. 전용 CLI로 상태를 확인할 때는 `sudo /usr/local/libexec/codename/docker/docker version`을 사용합니다.
+
+**오프라인에서 PostgreSQL 준비하기**. 네트워크에 연결된 준비 호스트의 Docker에서 고정된 인덱스와 Linux amd64 레이어를 저장합니다. 인덱스가 유지되는 containerd 이미지 저장소를 사용합니다.
+
+```bash
+PG_IMAGE=docker.io/library/postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+docker image pull --platform linux/amd64 "$PG_IMAGE"
+docker image save --output postgres.tar "$PG_IMAGE"
+```
+
+압축하지 않은 tar 파일을 후보와 분리해 설치 호스트의 root 전용 경로에 둡니다. 설치 계획과 적용에 `--postgres-archive /root/postgres.tar`를 추가합니다. 설치기는 512 MiB 이하의 입력에서 고정된 인덱스와 해당 플랫폼이 참조하는 파일만 검증해 가져옵니다. 입력의 태그와 다른 이미지는 무시합니다. 아카이브 지정 시 Docker Hub에서 대체 이미지를 받지 않습니다. 재개할 때 이미지가 이미 캐시에 있으면 이 옵션을 생략할 수 있습니다. Docker와 Cosign도 직접 준비하면 두 도구를 다운로드하지 않습니다. 공식 후보의 서명 검증에 필요한 연결은 별도로 확인합니다.
+
+실제 사설 주소와 옵션을 검토한 뒤 마지막 명령에 `--apply`를 추가하고 `install`을 입력하세요.
+`--first-admin owner`는 서버 기동 확인 후 설치 호스트 터미널에서 기존 `codename setup`으로 이어갑니다.
+`--yes`와 함께 쓸 수 없습니다. 다른 문자로 된 계정 이름이나 비대화형 등록은 [별도 등록 명령](first-admin.md)을 사용합니다.
+
+설치 기록이 남은 경우 아래처럼 재개합니다. 원래 패키지·커밋·신뢰 입력과 Docker 옵션은 다시 지정해야 합니다.
+기록한 UUID, 주소, 격리 프로필, DB 종류와 경로·포트만 복원하며 확인이나 비밀 값을 기억하지 않습니다.
+
+```bash
+candidate --resume --fetch-docker --first-admin owner --apply
+```
+
+기존 Docker 또는 외부 DB를 썼다면 `--fetch-docker`를 빼세요. 중단 전에 기록이 저장되지 않았다면
+처음 명령을 재검토하세요. 이미 준비된 서비스를 바꾸거나 중지한 DB·Docker를 자동으로 다시 기동하지 않습니다.
+제어면 서비스 등록을 제거해도 전용 Docker 엔진과 DB 데이터는 보존됩니다.
+
 ## 서명한 후보에서 시작하기
 
-Ubuntu 24.04 LTS amd64 전용 호스트에 systemd, Python 3.12, iproute2와 아래의 시스템 도구를 준비한다. 번들 DB에는 이 호스트의 Docker Engine과 `/usr/bin/docker`, 표준 소켓 `/run/docker.sock`이 필요하다. 외부 DB를 고르면 Docker를 호출하지 않는다.
+Ubuntu 24.04 LTS amd64 전용 호스트에 systemd, Python 3.12, iproute2와 아래의 시스템 도구를 준비한다. 기존 Docker로 번들 DB를 사용하는 아래 예제는 이 호스트의 Docker Engine과 `/usr/bin/docker`, 표준 소켓 `/run/docker.sock`을 사용한다. 외부 DB를 고르면 Docker를 호출하지 않는다.
 
 1. [후보 패키지](../scripts/release/README.md)를 별도 디렉터리(예시에서는 `/root/candidate`)에 푼다. 설치기 `/root/install.py`는 별도로 신뢰한 소스에서 준비한다. 검증 전에는 패키지 안의 스크립트나 실행 파일을 실행하지 않는다.
 2. Linux amd64 cosign v3.1.6을 `/usr/local/bin/cosign`에 준비한다. 다른 위치는 `--cosign /절대/경로`로 지정한다. 설치기는 소스의 `tools/runner-tool-releases.lock`에 고정된 SHA-256(`318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6`)을 확인한다. 설치기와 도구, 입력 파일, 후보와 상위 디렉터리는 모두 root 소유로 두고 그룹·기타 쓰기 권한과 링크를 허용하지 않는다. 후보 실행 파일의 실행 권한은 보존한다.
@@ -28,7 +93,7 @@ sudo /usr/bin/python3 -I /root/install.py --bundle /root/candidate \
 
 - 로컬 시험은 `CHANNEL=local`, `VERSION=local-<SHA>`와 시험 키를 사용한다. 공식 RC는 `--local-key ...`를 `--version v0.1.0-rc.1`처럼 예상 RC 버전으로 바꾼다. 이 모드는 `CHANNEL=rc`와 [출시 워크플로의 신원·발급자](../scripts/release/README.md)를 요구한다. 로컬 키로 대체하지 않는다. 이 절차는 후보 설치용이며 공개 채널 승격·TUF 판정을 대신하지 않는다.
 - 설치기는 `SHA256SUMS.sigstore.json` 및 `linux-amd64/<실행 파일>.sigstore.json`으로 매니페스트와 서버·CLI·에이전트·goose를 검증하고, 전체 파일 목록·체크섬·BOM·도구 잠금·버전 출력을 대조한다. 에이전트 설치는 [노드 설치](node-install.md)에서 진행한다.
-- `--bundled`는 [D-008의 PostgreSQL 18.7 이미지](../tools/versions.lock)를 digest로 고정한다. 이미지가 없으면 DNS와 Docker Hub HTTPS를 점검하고 확인 후 내려받는다. 전용 브리지와 컨테이너 이름은 `codename-pg-<설치 UUID>`다. DB는 호스트의 `127.0.0.1:15432`로 연결하며 다른 포트는 `--postgres-port`로 처음부터 지정한다. `--restart unless-stopped`를 사용한다. 1 GiB 평가는 미리 빌드한 이미지 배포 전용이다.
+- `--bundled`는 [D-008의 PostgreSQL 18.7 이미지](../tools/versions.lock)를 digest로 고정한다. 이미지와 별도 아카이브가 모두 없으면 DNS와 Docker Hub HTTPS를 점검하고 확인 후 내려받는다. 전용 브리지와 컨테이너 이름은 `codename-pg-<설치 UUID>`다. DB는 호스트의 `127.0.0.1:15432`로 연결하며 다른 포트는 `--postgres-port`로 처음부터 지정한다. `--restart unless-stopped`를 사용한다. 1 GiB 평가는 미리 빌드한 이미지 배포 전용이다.
 - 설치기가 첫 적용 시 UUID를 생성한다. 따로 관리하려면 처음부터 `--installation UUID`를 준다. **중단 후에는 원래 패키지와 같은 명령으로 재실행한다.** `/var/lib/codename-install`의 root 전용 기록이 패키지·옵션과 Docker 자원 ID를 고정한다. 다른 설치나 변경된 파일을 덮어쓰지 않는다. 기존 DB·Docker 자원이나 실패한 단계의 데이터를 자동 삭제하지 않는다.
 - 번들 DB의 데이터는 `/var/lib/codename-install/data`에 있다. 관리자 URL `admin.dsn`과 읽기 전용으로 마운트하는 `postgres.password`는 같은 상위 디렉터리의 root 소유 `0400` 파일이다. **컨테이너를 다시 시작할 때도 비밀번호 파일이 필요하다.** 기록과 데이터를 임의로 수정하거나 제거하지 않는다. 중지된 DB는 원인을 확인한 뒤 기록된 컨테이너를 직접 기동한다. 새 컨테이너로 대체하지 않는다.
 
@@ -110,7 +175,7 @@ sudo "$server" init --resume --installation "$installation_id" \
 
 - 기본 `standard`는 워크로드와 호스트를 분리하며 2 GiB 환경을 기준으로 한다. `evaluation`은 신뢰하는 단일 팀용이다. 1 GiB에서는 이미지 배포만 사용한다. 커널 예약분을 고려해 `MemTotal` 기준 하한을 각각 1,800 MiB와 900 MiB로 두었다. `/etc`, `/run`, 임시 경로 각각에서 최소 64 MiB와 512개 inode를 확인한다. 이 하한은 설치 작업용 여유 공간이며 DB·로그·빌드 저장 공간은 별도로 산정한다.
 - 후보 설치기의 실행 파일과 진행 기록을 놓는 파일시스템은 Linux `O_TMPFILE`을 지원해야 한다. 실행 파일 크기 외에 번들 데이터 경로에 512 MiB, 이미지가 없으면 Docker 저장소에 1 GiB의 여유 공간을 추가로 검사한다.
-- 개별 서버 명령은 PostgreSQL 자체 설치나 Docker 작업을 수행하지 않는다. 후보 설치기는 번들 DB를 선택한 경우에만 Docker를 사용한다. 방화벽·DNS·사설망 설정, 클라우드 자원 생성, 수동 설치의 자동 인수, 업그레이드, 복원, 공개 관리 접속 및 Tailscale 가입은 지원하지 않는다.
+- 개별 서버 명령은 PostgreSQL 자체 설치나 Docker 작업을 수행하지 않는다. 후보 설치기는 번들 DB와 별도 워크로드 호스트의 `--node-only` 모드에서 Docker를 사용한다. 외부 방화벽·DNS·사설망 설정, 클라우드 자원 생성, 수동 설치의 자동 인수, 업그레이드, 복원, 공개 관리 접속 및 Tailscale 가입은 지원하지 않는다.
 - 공급 접수·에지 중계·공급자 접수 IPC와 worker 릴리스 롤아웃 설정을 포함한다. [조직별 OCI 신뢰 키](oci-trust-install.md)·공급자 자격·노드 등록·백업 대상은 별도로 구성한다. 최초 서버 인증서와 작업 서명 키의 유효 기간은 365일, 노드 CA는 5년이다. 관리 CA 개인키는 발급 직후 폐기한다. 자동 갱신 및 수동 변경의 병합은 설치 명령 범위 밖이다.
 
 ## 외부 제품 동작의 근거

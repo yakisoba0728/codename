@@ -8,6 +8,11 @@
 | `GET /ready` | HTTP 200과 `ok` |
 | `GET /version.txt` | HTTP 200과 `v1` 또는 `v2` |
 
+한 노드로 시작한다면 아래 빌드 절차와 [첫 실행 마법사](../../quickstart.md#서명한-이미지-배포와-복귀)를 함께 사용하세요.
+`codename first-run hello --digest "$IMAGE_DIGEST"`가 없는 배치 그룹과 앱을 만들고, 승인된 다이제스트 등록과 배포를 따로 확인합니다.
+`codename first-run status -o json`에서 v1의 `activeRevision`을 기록한 뒤 v2를 배포하고, `rollbackRevision`이 기록과 일치할 때만
+`codename first-run hello --rollback-to "$V1_REVISION"`으로 복귀합니다.
+
 ## 1. CI에서 이미지 만들기
 
 [Dockerfile](Dockerfile)은 [버전 잠금 파일](../../../tools/versions.lock)의 BusyBox 이미지와 루트가 아닌 UID 65532를 쓴다. Bash와 Docker Buildx가 있는 빌드 호스트의 저장소 루트에서 실행한다. `evaluation` 제어면은 이미지 배포만 담당한다. 이 예는 Linux amd64 단일 플랫폼용이다.

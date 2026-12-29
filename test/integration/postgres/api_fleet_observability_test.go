@@ -37,6 +37,12 @@ func TestPostgresFleetServerObservability(t *testing.T) {
 		return one.Status
 	}
 	org, id := f.org.String(), f.builder.String()
+	history := func() *server.ServerMetricsHistory {
+		t.Helper()
+		var one server.Server
+		f.call(t, false, "GET", path+"/"+id+"?includeMetricsHistory=true", f.bearer, nil, 200, &one)
+		return one.Status.MetricsHistory
+	}
 	target, agent := newFixtureID(t), newFixtureID(t)
 	f.exec(t, `INSERT INTO codename.targets(org_id,id,runtime,server_id) VALUES($1,$2,'docker',$3)`, org, target.String(), id)
 	f.exec(t, `INSERT INTO codename.agents(org_id,id,target_id,approved_roles,public_key_fingerprint,
@@ -110,8 +116,14 @@ func TestPostgresFleetServerObservability(t *testing.T) {
 	check(server.CommonPhaseReady, want)
 	require(t, beat(1, ports.FleetServerMetrics{}))
 	check(server.CommonPhaseReady, nil)
+	if h := history(); h == nil || h.LastObservedAt != nil || len(h.Points) != 0 {
+		t.Fatal("selected peer inherited readings from a different agent")
+	}
 	f.exec(t, `UPDATE codename.agent_certificates SET revoked_at=now() WHERE org_id=$1 AND agent_id=$2`, org, scope.Agent.String())
 	check(server.CommonPhaseReady, want)
+	if h := history(); h == nil || h.LastObservedAt == nil || !h.LastObservedAt.Equal(at) {
+		t.Fatal("the live agent lost its history")
+	}
 	f.exec(t, `UPDATE codename.agents SET revoked_at=now() WHERE org_id=$1 AND id=$2`, org, scope.Agent.String())
 	cp, scope.Agent = primary, agent
 
@@ -167,8 +179,14 @@ func TestPostgresFleetServerObservability(t *testing.T) {
 	require(t, beat(1, sample))
 	f.exec(t, `UPDATE codename.agents SET enrollment_generation=2 WHERE org_id=$1 AND id=$2`, org, agent.String())
 	check(server.CommonPhaseUnknown, nil)
+	if history() != nil {
+		t.Fatal("superseded enrollment was exposed")
+	}
 	f.exec(t, `UPDATE codename.agents SET revoked_at=now() WHERE org_id=$1 AND id=$2`, org, agent.String())
 	check(server.CommonPhasePending, nil)
 	f.exec(t, `UPDATE codename.servers SET decommissioned_at=now() WHERE org_id=$1 AND id=$2`, org, id)
 	check(server.CommonPhaseDecommissioned, nil)
+	if history() != nil {
+		t.Fatal("decommissioned server retained accessible readings")
+	}
 }

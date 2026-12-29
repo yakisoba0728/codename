@@ -96,16 +96,42 @@ func (db *tenantTx) approvedRollout(ctx context.Context, ref model.ScopeRef, app
 	}
 	release := accepted[0]
 	var revision deploy.Vector
-	if _, err := db.revisionVector(ctx, params.OrgID, postgresID(app), release.RevisionID, &revision); err != nil {
+	scale := row.Action == string(deploy.ScaleAction)
+	retiring := scale && row.ActorKind == "system"
+	if _, err := db.readRevisionVector(ctx, params.OrgID, postgresID(app), release.RevisionID, &revision, retiring); err != nil {
 		return releases.Plan{}, err
 	}
-	deployments, err := db.approvedRolloutPlacements(ctx, params.OrgID, postgresID(app), row.ReleaseID,
-		releases.Revision{ID: release.RevisionID.Bytes, Digest: revision.Image}, row.Action == string(deploy.ScaleAction))
+	selected := releases.Revision{ID: release.RevisionID.Bytes, Digest: revision.Image}
+	lifecycle, err := db.approvedScaleLifecycle(ctx, row, app, selected)
+	if err != nil {
+		return releases.Plan{}, err
+	}
+	if retiring && (lifecycle == nil || !lifecycle.Stop) {
+		return releases.Plan{}, errcode.PLAN003
+	}
+	deployments, err := db.approvedRolloutPlacements(ctx, params.OrgID, postgresID(app), row.ReleaseID, selected, scale, lifecycle)
 	if err != nil {
 		return releases.Plan{}, err
 	}
 	return releases.Plan{OperationID: work.ID(op), Generation: work.Generation(unsignedCounter(release.Generation)), Fence: work.ResourceFence(unsignedCounter(release.Generation)),
+		Stop: lifecycle != nil && lifecycle.Stop, Resume: lifecycle != nil && !lifecycle.Stop,
 		Rollback: row.Action == string(RollbackAction) || row.Action == string(deploy.ResolveHeldAction), Deployments: deployments}, nil
+}
+
+func (db *tenantTx) approvedScaleLifecycle(ctx context.Context, row sqlgen.LoadScopedHeldDeploymentRow, app work.ID, selected releases.Revision) (*dockerLifecycle, error) {
+	if row.Action != string(deploy.ScaleAction) {
+		return nil, nil
+	}
+	intent, err := decodeScaleLifecycle(row, selected)
+	if err != nil {
+		return nil, err
+	}
+	if intent.Lifecycle != nil {
+		if err := db.checkDockerLifecycle(ctx, app, intent); err != nil {
+			return nil, err
+		}
+	}
+	return intent.Lifecycle, nil
 }
 
 func (s *Store) CheckProductRolloutStart(ctx context.Context, scope model.TenantScope, app work.ID, notice ports.DispatchNotice) error {
@@ -248,12 +274,12 @@ func rolloutHoldReason(row sqlgen.LoadScopedHeldDeploymentRow) model.OperationRe
 }
 
 func (db *tenantTx) approvedRolloutPlacements(ctx context.Context, org, app, release pgtype.UUID,
-	revision releases.Revision, scale bool) ([]releases.Deployment, error) {
+	revision releases.Revision, scale bool, lifecycle *dockerLifecycle) ([]releases.Deployment, error) {
 	selected, err := db.queries.ReadReleasePlacements(ctx, sqlgen.ReadReleasePlacementsParams{OrgID: org, ReleaseID: release})
 	if err != nil {
 		return nil, databaseError("could not find accepted release placements", err)
 	}
-	if len(selected) == 0 {
+	if len(selected) == 0 || scale && len(selected) != 1 {
 		return nil, errcode.PLAN003
 	}
 	ids := make([]pgtype.UUID, len(selected))
@@ -269,12 +295,14 @@ func (db *tenantTx) approvedRolloutPlacements(ctx context.Context, org, app, rel
 	}
 	deployments := make([]releases.Deployment, len(placements))
 	for i, p := range placements {
-		targets, err := db.approvedRolloutTargets(ctx, org, p, scale)
+		targets, err := db.approvedRolloutTargets(ctx, org, release, p, scale, lifecycle)
 		if err != nil {
 			return nil, err
 		}
 		deployments[i] = releases.Deployment{PlacementID: p.ID.Bytes, Revision: revision, Targets: targets}
-		if scale && p.GRuntime == "docker" {
+		if lifecycle != nil {
+			deployments[i].RestartOrdinal = lifecycle.resumeOrdinal()
+		} else if scale && p.GRuntime == "docker" {
 			// New slots have no TargetState yet. Read their ordinal from the
 			// same immutable approval as the worker and signer.
 			var ordinal int64
@@ -291,7 +319,12 @@ FROM approved_docker_placement_members WHERE (org_id,operation_id,placement_id)=
 	return deployments, nil
 }
 
-func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID, p sqlgen.ReadDeployPlacementsRow, scale bool) ([]releases.Target, error) {
+func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org, release pgtype.UUID, p sqlgen.ReadDeployPlacementsRow,
+	scale bool, lifecycle *dockerLifecycle) ([]releases.Target, error) {
+	if lifecycle != nil && (!scale || p.GRuntime != "docker" || p.DesiredReplicas != lifecycle.Desired || p.ServerPin.Valid ||
+		p.Availability != "replicated" || p.PGeneration != int64(lifecycle.Generation+1)) {
+		return nil, errcode.PLAN003
+	}
 	kind := work.RuntimeDocker
 	switch p.GRuntime {
 	case "docker":
@@ -319,16 +352,39 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID,
 		return []releases.Target{{ResourceID: p.ID.Bytes, Exclusive: p.Availability != "replicated",
 			Ref: work.TargetRef{Kind: kind, TargetID: agents[0].ID.Bytes, AgentID: agents[0].AgentID.Bytes}}}, nil
 	}
+	return db.approvedDockerTargets(ctx, org, release, p, scale, lifecycle, active)
+}
+
+func (db *tenantTx) approvedDockerTargets(ctx context.Context, org, release pgtype.UUID, p sqlgen.ReadDeployPlacementsRow,
+	scale bool, lifecycle *dockerLifecycle, active map[work.ID]work.ID) ([]releases.Target, error) {
 	slots, err := db.queries.ReadAssignmentReservations(ctx, sqlgen.ReadAssignmentReservationsParams{OrgID: org, PlacementID: p.ID})
 	if err != nil {
 		return nil, databaseError("could not find release reservations", err)
 	}
-	if p.DesiredReplicas <= 0 || !removedSlotsAllowed(len(slots), int(p.DesiredReplicas), scale, p.Availability) {
+	if p.DesiredReplicas == 0 && (lifecycle == nil || !lifecycle.Stop) ||
+		!removedSlotsAllowed(len(slots), int(p.DesiredReplicas), scale, p.Availability) {
 		return nil, errcode.PLAN003
 	}
 	if !validScaleSlots(slots, p.DesiredReplicas) {
 		return nil, errcode.PLAN003
 	}
+	result, err := rolloutDockerSlots(slots, active, p)
+	if err != nil {
+		return nil, err
+	}
+	if lifecycle != nil {
+		members, err := db.approvedLifecycleMembers(ctx, release, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := lifecycle.checkApprovedSlots(slots, result, members); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+func rolloutDockerSlots(slots []sqlgen.ReadAssignmentReservationsRow, active map[work.ID]work.ID, p sqlgen.ReadDeployPlacementsRow) ([]releases.Target, error) {
 	var previous int32
 	result := make([]releases.Target, len(slots))
 	for i, slot := range slots {
@@ -339,7 +395,7 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID,
 		result[i] = releases.Target{ResourceID: slot.ID.Bytes, HostID: slot.ServerID.Bytes,
 			RemovalGap: work.StepNumber(unsignedStepNumber(slot.Slot - previous - 1)),
 			Exclusive:  p.Availability != "replicated", Removed: i >= int(p.DesiredReplicas),
-			Ref: work.TargetRef{Kind: kind, TargetID: slot.TargetID.Bytes, AgentID: agent}}
+			Ref: work.TargetRef{Kind: work.RuntimeDocker, TargetID: slot.TargetID.Bytes, AgentID: agent}}
 		previous = slot.Slot
 	}
 	return result, nil
@@ -350,12 +406,15 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org pgtype.UUID,
 // rollout retires them after the kept slots shift (docker-scale-down ruling).
 // Slots arrive in slot order, so the removed ones are the highest.
 func removedSlotsAllowed(active, desired int, scale bool, availability string) bool {
-	return active == desired || (scale && availability == "replicated" && active > desired)
+	return active > 0 && desired >= 0 && (active == desired || scale && availability == "replicated" && active > desired)
 }
 
 // The kept slots must be 1..desired. A retry can have gaps above them
 // where an earlier operation already retired a slot.
 func validScaleSlots(slots []sqlgen.ReadAssignmentReservationsRow, desired int32) bool {
+	if len(slots) == 0 || desired < 0 {
+		return false
+	}
 	var previous int32
 	for i, slot := range slots {
 		if slot.Slot <= previous || slot.Slot > maxInitialDockerReplicas || (i < int(desired) && int(slot.Slot) != i+1) {

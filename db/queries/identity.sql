@@ -81,12 +81,13 @@ AND expires_at > sqlc.arg(at);
 
 -- name: InsertIdentityChallenge :exec
 INSERT INTO mfa_challenges
-(id, installation_id, user_id, purpose, challenge_mac, pending_ciphertext, expires_at, credential_generation, trust_generation, bootstrap_token_mac)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
+(id, installation_id, user_id, purpose, challenge_mac, pending_ciphertext, expires_at, credential_generation, trust_generation, bootstrap_token_mac, management_generation, login_generation)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, i.management_generation, i.login_generation FROM installations i WHERE i.id = $2 FOR SHARE;
 
 -- name: LockSetupChallenge :one
 SELECT id, user_id, challenge_mac::bytea, pending_ciphertext, expires_at, coalesce(credential_generation, 0)::bigint AS credential_generation, coalesce(trust_generation, 0)::bigint AS trust_generation FROM mfa_challenges c
 WHERE c.installation_id = $1 AND c.id = $2 AND c.purpose = 'setup' AND c.consumed_at IS NULL
+  AND c.management_generation = (SELECT i.management_generation FROM installations i WHERE i.id = $1 FOR SHARE)
   AND EXISTS (SELECT FROM bootstrap_tokens b WHERE b.installation_id = c.installation_id
               AND b.token_mac = c.bootstrap_token_mac AND b.revoked_at IS NULL AND b.consumed_at IS NOT NULL)
 FOR UPDATE;
@@ -97,7 +98,9 @@ WHERE installation_id = $1 AND challenge_mac = $2 AND purpose = 'login' AND cons
 
 -- name: LockLoginChallenge :one
 SELECT id, user_id, challenge_mac::bytea, pending_ciphertext, expires_at, coalesce(credential_generation, 0)::bigint AS credential_generation, coalesce(trust_generation, 0)::bigint AS trust_generation FROM mfa_challenges
-WHERE installation_id = $1 AND id = $2 AND purpose = 'login' AND consumed_at IS NULL FOR UPDATE;
+WHERE mfa_challenges.installation_id = $1 AND mfa_challenges.id = $2 AND purpose = 'login' AND consumed_at IS NULL
+  AND (mfa_challenges.management_generation,mfa_challenges.login_generation) =
+      (SELECT i.management_generation,i.login_generation FROM installations i WHERE i.id = $1 FOR SHARE) FOR UPDATE;
 
 -- name: ConsumeIdentityChallenge :execrows
 UPDATE mfa_challenges SET consumed_at = now(),
@@ -115,12 +118,15 @@ WHERE user_id = $1 AND code_mac = $2 AND consumed_at IS NULL;
 SELECT id, user_id, session_mac::bytea, credential_generation::bigint, trust_generation::bigint, authenticated_at, recent_mfa_at, last_seen_at, expires_at, revoked_at FROM human_sessions s WHERE s.session_mac = $1;
 
 -- name: LockHumanSession :one
-SELECT id, user_id, session_mac::bytea, credential_generation::bigint, trust_generation::bigint, authenticated_at, recent_mfa_at, last_seen_at, expires_at, revoked_at FROM human_sessions WHERE id = $1 FOR UPDATE;
+SELECT id, user_id, session_mac::bytea, credential_generation::bigint, trust_generation::bigint, authenticated_at, recent_mfa_at, last_seen_at, expires_at, revoked_at FROM human_sessions
+WHERE human_sessions.id = $1 AND (human_sessions.management_generation,human_sessions.login_generation) =
+      (SELECT i.management_generation,i.login_generation FROM installations i WHERE i.id = sqlc.arg(installation_id) FOR SHARE) FOR UPDATE;
 
 -- name: InsertHumanSession :exec
 INSERT INTO human_sessions
-(id, user_id, session_mac, credential_generation, trust_generation, authenticated_at, recent_mfa_at, last_seen_at, expires_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9);
+(id, user_id, session_mac, credential_generation, trust_generation, authenticated_at, recent_mfa_at, last_seen_at, expires_at, management_generation, login_generation)
+SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,i.management_generation,i.login_generation
+FROM installations i WHERE i.id = sqlc.arg(installation_id) FOR SHARE;
 
 -- name: UpdateHumanSession :execrows
 UPDATE human_sessions SET last_seen_at = $2,
@@ -128,17 +134,17 @@ UPDATE human_sessions SET last_seen_at = $2,
 WHERE id = $1;
 
 -- name: InsertStepUpChallenge :exec
-INSERT INTO step_up_challenges (id,session_id,operation_id,request_digest,challenge_expires_at)
-VALUES ($1,$2,'bound-intent',$3,$4);
+INSERT INTO step_up_challenges (id,session_id,operation_id,request_digest,challenge_expires_at,webauthn_session)
+VALUES ($1,$2,'bound-intent',$3,$4,$5);
 
 -- name: FindStepUpChallenge :one
-SELECT id, session_id, request_digest::bytea, challenge_expires_at, proof_mac::bytea, proof_expires_at FROM step_up_challenges WHERE id = $1 FOR UPDATE;
+SELECT id, session_id, request_digest::bytea, challenge_expires_at, proof_mac::bytea, proof_expires_at, webauthn_session FROM step_up_challenges WHERE id = $1 FOR UPDATE;
 
 -- name: FindStepUpProof :one
-SELECT id, session_id, request_digest::bytea, challenge_expires_at, proof_mac::bytea, proof_expires_at FROM step_up_challenges WHERE proof_mac = $1;
+SELECT id, session_id, request_digest::bytea, challenge_expires_at, proof_mac::bytea, proof_expires_at, webauthn_session FROM step_up_challenges WHERE proof_mac = $1;
 
 -- name: UpdateStepUpProof :execrows
-UPDATE step_up_challenges SET proof_mac = $2, proof_expires_at = $3, verified_at = now()
+UPDATE step_up_challenges SET proof_mac = $2, proof_expires_at = $3, verified_at = now(), webauthn_session = NULL
 WHERE id = $1 AND verified_at IS NULL;
 
 -- name: ConsumeStepUpProof :execrows
@@ -178,5 +184,5 @@ FROM installations i WHERE i.id = sqlc.arg(installation_id);
 
 -- name: RecoveryLoginAdministrator :one
 SELECT EXISTS (SELECT FROM memberships m JOIN users u ON u.id=m.user_id
-    WHERE m.org_id=sqlc.arg(org_id)::uuid AND m.user_id=sqlc.arg(user_id)::uuid AND m.revoked_at IS NULL
+    WHERE m.org_id=sqlc.arg(org_id)::uuid AND m.user_id=sqlc.arg(user_id)::uuid AND m.revoked_at IS NULL AND m.role='admin'
       AND u.installation_id=sqlc.arg(installation_id)::uuid AND u.disabled_at IS NULL);

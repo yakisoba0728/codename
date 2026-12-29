@@ -1,5 +1,6 @@
 // Rendering helpers. Pages render inside the same providers the app uses;
 // `settle` lets pending fetches and effects finish inside act().
+import { vi } from "vitest";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { App } from "../src/app/App";
@@ -57,6 +58,7 @@ export async function renderPage(
     orgsComplete: true,
     currentOrg: orgs[0],
     signOut: () => undefined,
+    sessionInvalidated: () => undefined,
     ...options.context,
   };
   const rendered = await mount(
@@ -73,6 +75,9 @@ export async function renderApp(options: { routes: Record<string, Reply>; hash?:
   const fake = fakeFetch(options.routes);
   const session = options.session ?? createDevBearerSession();
   const rendered = await mount(<App session={session} fetch={fake.fetch} locale="ko" />);
+  // Wait for a requested route group without preloading unrelated screens.
+  await act(async () => { await vi.dynamicImportSettled(); });
+  await settle(1);
   return { ...rendered, calls: fake.calls, session };
 }
 

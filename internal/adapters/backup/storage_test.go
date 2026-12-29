@@ -128,8 +128,12 @@ func TestArchiveDistinguishesOversizedObjectFromStorageFailure(t *testing.T) {
 				Region: "us-east-1", AccessKeyID: "fixture-id", SecretKey: secret,
 			})
 			must(t, err)
-			archive := Archive{objects: store}
-			_, err = archive.readObject(t.Context(), "object")
+			archive, err := NewArchive(store, privateDir(t), ObjectSize)
+			must(t, err)
+			_, recovery, err := GenerateRecoveryKey()
+			must(t, err)
+			t.Cleanup(recovery.Destroy)
+			_, err = archive.LoadManifest(t.Context(), ports.Digest{1}, ports.ID{1}, nil, recovery)
 			if !errors.Is(err, test.want) || errors.Is(err, ErrIntegrity) == errors.Is(err, ErrObjectRead) {
 				t.Fatalf("readObject returned %v, want %v", err, test.want)
 			}

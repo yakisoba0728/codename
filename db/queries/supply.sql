@@ -40,7 +40,8 @@ WHERE org_id = $1 AND id = $2 AND archived_at IS NULL;
 
 -- name: ReadSupplySecrets :many
 SELECT page.id, page.project_id, page.environment_id, page.secret_key, page.generation::bigint, page.needs_review,
-       summary.created_at, summary.updated_at, summary.current_version,
+       summary.created_at, summary.updated_at, summary.current_version, page.platform_generated,
+       active.id AS version_id, coalesce(active.purpose, '')::text AS version_purpose,
        ARRAY(
            SELECT DISTINCT svc.application_id
            FROM services svc JOIN applications app ON (app.org_id, app.id) = (svc.org_id, svc.application_id)
@@ -66,6 +67,9 @@ CROSS JOIN LATERAL (
            coalesce(max(v.version_no) FILTER (WHERE v.revoked_at IS NULL), 0)::bigint AS current_version
     FROM secret_versions v WHERE (v.org_id, v.secret_id) = (page.org_id, page.id)
 ) summary
+LEFT JOIN secret_versions active
+  ON (active.org_id, active.secret_id, active.version_no) = (page.org_id, page.id, summary.current_version)
+ AND active.revoked_at IS NULL AND NOT page.needs_review AND NOT page.platform_generated
 ORDER BY page.id;
 
 -- name: LockSupplyPool :one

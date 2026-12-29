@@ -1,6 +1,5 @@
 // SC-02 environment (docs/design/05-ux.md §9): the apps and services of one
-// environment with their phase and current release. An empty environment
-// points at connecting a server and deploying with the CLI (final/05 §5.2–§5.3).
+// environment with their phase and current release, plus new app plans.
 import { Boxes, Globe, Info, Layers, PackageOpen, RotateCw, Server } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useAppContext } from "@/app/AppContext";
@@ -13,6 +12,10 @@ import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
+import { EnvironmentDeclarations } from "./EnvironmentDeclarations";
+import { TemplateSetup } from "./TemplateSetup";
+import { DataServices } from "./DataServices";
+import { EnvironmentActions } from "./EnvironmentActions";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
 import { ProblemCard } from "@/components/ProblemCard";
@@ -37,7 +40,7 @@ import { ListFilters, MoreRows, ROW_BATCH } from "./ListFilters";
 import { isProduction } from "./projects";
 import { NewApplication } from "./NewApplication";
 
-export function EnvironmentPage({ params }: PageProps<"environment">) {
+export function EnvironmentPage({ params, query }: PageProps<"environment">) {
   const { client } = useAppContext();
   const { t } = useI18n();
   const { org, project, env } = params;
@@ -76,12 +79,21 @@ export function EnvironmentPage({ params }: PageProps<"environment">) {
         {(data) => (
           <>
             <EnvironmentInfo org={org} view={data} />
+            <EnvironmentActions path={{ orgId: org, projectId: project, environmentId: env }} environment={data.environment} />
+            {data.environment.status.phase !== "Decommissioned" && data.environment.metadata.org === org &&
+              data.environment.metadata.project === project && data.environment.metadata.uid === env ? (
+                <>
+                  <DataServices apps={data.apps} key={"data-" + env} path={{ orgId: org, projectId: project, environmentId: env }} />
+                  <TemplateSetup key={"templates-" + env} path={{ orgId: org, projectId: project, environmentId: env }} />
+                  <EnvironmentDeclarations key={"spec-" + env} path={{ orgId: org, projectId: project, environmentId: env }} />
+                </>
+              ) : null}
             {data.apps.items.length ? <AppsSection path={params} view={data} retry={view.reload} /> : null}
             <ConditionsSection
               conditions={data.environment.status.conditions}
               title={t("environment.conditions")}
             />
-            <NewApplication key={env} path={params} view={data} />
+            <NewApplication key={env} path={params} view={data} initiallyOpen={query.newApp === "1"} reloadEnvironment={view.reload} />
             {data.apps.items.length ? null : <AppsSection path={params} view={data} retry={view.reload} />}
           </>
         )}

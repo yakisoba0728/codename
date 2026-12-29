@@ -4,7 +4,11 @@
 
 The alpha `codename` is a CLI for people and automation that calls the management API directly. For the local server that AI clients use, see [Using MCP](mcp.md#running).
 
-If you are new, read the [quickstart](../quickstart.md) and [concepts](../concepts.md) (Korean) first. On a new environment, go through [control plane installation](control-plane-install.md), [first administrator registration](first-admin.md) and [node installation](node-install.md). [Deploying your first OCI app](first-deployment.md) lets you follow along from declaration to rollback. During operation, refer to [recovery rehearsal and cutover](recovery.md), and, in Korean, [server status and resource observation](../fleet-observability.md), [app logs](../workload-logs.md), [operation notifications](../operation-notifications.md), [local diagnostics](../local-diagnostics.md), [per-error-code remedies](../problems.md) and [Operation list and dispatcher measurements](../research/backend-scaling.md). The installation and upgrade order and constraints are summarized in [backend integration operations readiness](../research/backend-integration.md), and the status at the time of research and follow-up proposals in [backend capability comparison and expansion order](../research/backend-capability-research.md) (both Korean).
+To connect an app to a database or deploy multiple services, see [Deploy PostgreSQL and Compose, recover application data](data-workloads.md). The guide also covers backups on the workload node and recovery from S3 to a new target.
+[Development app templates](app-templates.md) explains how to preview pinned PostgreSQL, Uptime Kuma and Umami examples, check the node and references, and plan a new app.
+For daily capture and transfer retries, see [Schedule application backups on a Docker node](workload-backup-schedule.md) for `codename-agent backup schedule`, `run` and `status`.
+
+If you are new, read the [quickstart](../quickstart.md) and [concepts](../concepts.md) (Korean) first. On a new environment, go through [control plane installation](control-plane-install.md), [first administrator registration](first-admin.md) and [node installation](node-install.md). [Deploying your first OCI app](first-deployment.md) lets you follow along from declaration to rollback. During operation, refer to [recovery rehearsal and cutover](recovery.md), [server status and resource history](fleet-observability.md), and, in Korean, [app logs](../workload-logs.md), [operation notifications](../operation-notifications.md), [local diagnostics](../local-diagnostics.md), [per-error-code remedies](../problems.md) and [Operation list and dispatcher measurements](../research/backend-scaling.md). The installation and upgrade order and constraints are summarized in [backend integration operations readiness](../research/backend-integration.md), and the status at the time of research and follow-up proposals in [backend capability comparison and expansion order](../research/backend-capability-research.md) (both Korean).
 
 ## Connection settings
 
@@ -128,11 +132,11 @@ A policy change rules out `retry`. A `rollback` requires a release. Both `skip` 
 
 ### Changing the replica count of a running app
 
-`codename app scale` plans a change from the target placement's `placementRef`, the current app's `baseGeneration` and the desired total replica count `replicas`. It applies to a `replicated` service with no server pinning or volume attachment. For a running placement, specify a positive number different from the current one.
+`codename app scale` plans a change from the target placement's `placementRef`, the current app's `baseGeneration` and the desired total replica count `replicas`. It applies to a `replicated` service with no server pinning or volume attachment. Use a different positive count to scale a running placement. For zero replicas and recovery, see [Stop and resume a Docker app](../design/rulings/docker-stop-resume.md#stop-and-resume-a-docker-app).
 
 | Runtime | Supported range | Conditions to apply |
 |---|---|---|
-| Docker | Scale up to at most 32 | Keeps the existing host and needs a separate available host for each new replica. Scaling down is not supported. |
+| Docker | Scale up or down within 1 to 32 | Each new replica needs a separate ready host. A shrink retires excess slots after removing them from the routes. To retry a partial shrink, use the latest generation and the same desired count. Eligible single-placement apps without routes can also stop at zero. |
 | Kubernetes | Scale up or down within 1 to 100 | Requires one connected connector that supports replica count changes. The request is rejected if the current Revision references a secret. |
 
 Unsupported changes are rejected before the desired state is stored. After a request is accepted, run `codename operation wait` with the returned Operation ID to check the deployment result.
@@ -200,6 +204,9 @@ Request 00000000-0000-4000-8000-000000000005
 
 
 ## Human sessions and per-action MFA
+
+An administrator selects one project with `member invite`. The recipient uses `member accept`.
+See [Invite and remove a project reader](project-members.md) for account registration, private handoff, lists and revocation.
 
 - `auth login --from-stdin` reads JSON containing `account`, `password` and `totp`. The login session is kept in the keyring of the selected context.
 - For `approval approve` and `approval deny`, pass the reviewed value using `--plan-digest "$DIGEST"` or a quoted `--if-match`. The CLI requests MFA bound to the approval ID and the plan digest.

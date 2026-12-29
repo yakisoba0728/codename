@@ -1,10 +1,6 @@
-// Org settings: secret references (docs/design/05-ux.md §9, the SC-03 secrets
-// tab of v0.3 and the settings screens). Read-only metadata: name, scope,
-// version, users, times and state. The API returns no secret value and this
-// screen has nowhere to show one. Setting, binding and revoking are CLI
-// commands, shown as next steps.
 import { KeyRound, ShieldCheck, TerminalSquare } from "lucide-react";
 import { useState } from "react";
+import { validId } from "@/api/changes";
 import type { SecretRef, SubjectRef } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -30,6 +26,7 @@ import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { bindBody, cli, isUuid, revokeBody, secretCli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
+import { SecretActions, SetSecret } from "./SecretActions";
 import { secretMessages } from "./messages";
 import {
   loadSecrets,
@@ -54,7 +51,7 @@ export function SecretsPage({ params }: PageProps<"secrets">) {
         title={t("screen.secrets")}
         icon={KeyRound}
         description={t("secrets.description")}
-        actions={<RefreshButton onClick={data.reload} />}
+        actions={<><SetSecret orgId={org} /><RefreshButton onClick={data.reload} /></>}
       />
       <AsyncContent state={data}>
         {(d) => (
@@ -180,7 +177,16 @@ function ReferenceCommands({ secret, org }: { secret: SecretRef; org: string }) 
             {isUuid(uid) ? <CopyButton text={uid} /> : null}
           </span>
           <span>{copy.generation} <Code>{generation}</Code></span>
+          {secret.status.platformGenerated ? <p>{locale === "ko" ? "플랫폼 관리 키" : "Platform-managed key"}</p> : null}
+          {!held && !secret.status.platformGenerated && validId(secret.status.versionRef) ? (
+            <span className="flex max-w-full flex-wrap items-center gap-1">
+              {locale === "ko" ? "버전 ID" : "Version ID"} · {secret.status.purpose}
+              <Code className="select-all [overflow-wrap:anywhere]">{secret.status.versionRef}</Code>
+              <CopyButton text={secret.status.versionRef} />
+            </span>
+          ) : null}
           <p className="text-muted-foreground">{held ? t("secrets.reviewCheck") : copy.check}</p>
+          <SecretActions secret={secret} orgId={org} />
           <Command>{secretCli.show(uid, org)}</Command>
           {held ? <p className="text-warning">{copy.blocked}</p> : null}
           {review ? (
@@ -294,7 +300,7 @@ function JsonBody({ children }: { children: string }) {
   );
 }
 
-/** The write-only flows as CLI commands (the web UI is read-only). */
+/** CLI instructions for write-only inputs. */
 function ChangeSteps({ org, hasReferences }: { org: string; hasReferences: boolean }) {
   const { t, locale } = useI18n();
   const copy = secretMessages[locale];

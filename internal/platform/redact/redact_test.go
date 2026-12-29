@@ -29,6 +29,7 @@ func TestText_RedactsBeforeTruncating(t *testing.T) {
 		{`"password": "with space"`, 64, `"` + Mask},
 		{"token=abcd&foo=bar", 64, Mask + "&foo=bar"},
 		{"k=tskey-thing", 64, "k=" + Mask},
+		{"code cdn_invite_Demo-0123_ab", 64, "code " + Mask},
 		{"-----BEGIN PRIVATE KEY-----\nkeymaterial\n-----END PRIVATE KEY-----", 64, Mask},
 		{"-----BEGIN PRIVATE KEY-----\nkeymaterial", 64, Mask},
 		{"pass\x00word=secret", 64, Mask},

@@ -117,7 +117,7 @@ LEFT JOIN LATERAL (
     SELECT selected.target_index,
            CASE WHEN extra_shift.placement_id IS NOT NULL THEN (selected.first_step + 2)::integer
                 -- A removed slot's Drain addresses the last kept slot's Shift as its route evidence.
-                WHEN removal.step THEN (selected.first_step + 4 * selected.replicas - 1)::integer
+                WHEN removal.step AND selected.replicas > 0 THEN (selected.first_step + 4 * selected.replicas - 1)::integer
                 ELSE kind.logical_step END AS logical_step,
            CASE WHEN extra_shift.placement_id IS NOT NULL THEN 2 WHEN removal.step THEN 3
                 ELSE ((kind.logical_step - selected.first_step) % 4)::integer END AS phase,
@@ -198,7 +198,9 @@ func (store *Store) DockerRouteShiftsForStep(ctx context.Context, key ports.Step
 
 func (tx *SigningStepTx) DockerRouteShifts(ctx context.Context, e ManagedStepEvidence) ([]DockerRouteShift, error) {
 	key := tx.key
-	key.Step = e.LogicalStep - work.StepNumber(e.Stage) + work.StepNumber(StageShift)
+	if !e.Stop {
+		key.Step = e.LogicalStep - work.StepNumber(e.Stage) + work.StepNumber(StageShift)
+	}
 	return loadApprovedRouteShifts(ctx, tx.tx, key, e.Placement)
 }
 
@@ -314,7 +316,11 @@ func DockerPreparedSteps(step work.StepNumber, pullVersion work.ID) []int32 {
 func approvedDockerSlot(assignment string) string {
 	return `(CASE WHEN stage.slot IS NOT NULL THEN ` + assignment + `.slot = stage.slot
         AND (stage.slot BETWEEN 1 AND placement.desired_replicas OR (o.action='planAppScale' AND stage.phase=3
-            AND stage.slot > placement.desired_replicas))
+            AND stage.slot > placement.desired_replicas AND stage.slot <= 32
+            AND NOT stage.pull_step AND NOT stage.reclaim AND instance.target_id IS NOT NULL
+            AND (placement.desired_replicas > 0 OR NOT EXISTS (
+                SELECT FROM approved_docker_route_shifts any_shift
+                WHERE (any_shift.org_id,any_shift.operation_id)=(o.org_id,o.id)))))
         AND (placement.desired_replicas = 1 OR (placement.server_pin IS NULL AND NOT EXISTS (
             SELECT FROM approved_docker_route_shifts extra
             WHERE (extra.org_id,extra.operation_id,extra.placement_id)=(o.org_id,o.id,placement.id)

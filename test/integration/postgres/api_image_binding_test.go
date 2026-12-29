@@ -42,6 +42,20 @@ type imageBinding struct {
 // with REST calls only. The one row written directly is the node's enrolled agent, which a node creates over
 // the gateway and no REST call can.
 func TestPostgresImageBindingREST(t *testing.T) {
+	b, _ := newImageBinding(t)
+	t.Run("DeploysFromRESTAlone", b.checkDeployment)
+	t.Run("RefusesUnmatchedImages", b.checkUnmatchedImages)
+	t.Run("HidesOtherOrganizations", b.checkOtherOrganization)
+	t.Run("KeepsBindingAndPinsDigest", b.checkPinnedDigest)
+	t.Run("RebindsAndRollsBack", b.checkRebinding)
+	t.Run("RefusesAccountChangeBeforeApply", b.checkAccountChangeBeforeApply)
+	t.Run("GuardsBoundAccount", b.checkBoundAccount)
+	t.Run("BindsUnboundApplication", b.checkUnboundApplication)
+	t.Run("BindsGitApplications", b.checkGitApplication)
+}
+
+func newImageBinding(t *testing.T) (*imageBinding, map[string]string) {
+	t.Helper()
 	ctx, admin, dsns := migratedPostgres(t)
 	public, private, err := ed25519.GenerateKey(nil)
 	require(t, err)
@@ -55,15 +69,7 @@ func TestPostgresImageBindingREST(t *testing.T) {
 			func(work.ID, work.ID, work.Generation) (ed25519.PublicKey, bool) { return public, true })}
 	})
 	b.declareEnvironment(t)
-	t.Run("DeploysFromRESTAlone", b.checkDeployment)
-	t.Run("RefusesUnmatchedImages", b.checkUnmatchedImages)
-	t.Run("HidesOtherOrganizations", b.checkOtherOrganization)
-	t.Run("KeepsBindingAndPinsDigest", b.checkPinnedDigest)
-	t.Run("RebindsAndRollsBack", b.checkRebinding)
-	t.Run("RefusesAccountChangeBeforeApply", b.checkAccountChangeBeforeApply)
-	t.Run("GuardsBoundAccount", b.checkBoundAccount)
-	t.Run("BindsUnboundApplication", b.checkUnboundApplication)
-	t.Run("BindsGitApplications", b.checkGitApplication)
+	return b, dsns
 }
 
 func (b *imageBinding) planned(t *testing.T, path string, body any) server.ChangePlan {

@@ -5,8 +5,44 @@ import { UntrustedText } from "@/components/UntrustedText";
 import { Code, NotObserved } from "@/components/Values";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useAppLabels } from "./labels";
+import { usePlanLabels } from "./planLabels";
 import { selectClass } from "./ResultList";
-import { imageChange, imageDigests, type Versions } from "./versions";
+import { imageChange, imageDigests, validCommit, validDigest, type Versions } from "./versions";
+
+/** An unbuilt commit has no known image. Compare only the input itself
+ * against observed revision metadata, once per affected active revision. */
+export function SourceComparison({ versions, active, destination, source }: {
+  versions: Versions; active: readonly string[]; destination: string; source: "image" | "git";
+}) {
+  const labels = useAppLabels();
+  const copy = usePlanLabels();
+  const git = source === "git";
+  return (
+    <div className="grid min-w-0 gap-3 rounded-lg border bg-muted/20 p-3 text-xs [overflow-wrap:anywhere] md:grid-cols-2">
+      <div className="flex min-w-0 flex-col gap-2">
+        <span className="font-medium text-muted-foreground">{git ? copy.currentCommit : copy.current}</span>
+        {active.length ? active.map((uid) => {
+          const sha = versions.revisions.get(uid)?.spec.sourceSha;
+          const values = git ? (sha && validCommit(sha) ? [sha] : undefined) : imageDigests(versions, uid);
+          const same = values?.length === 1 && values[0] === destination;
+          const label = !values ? (git ? copy.commitUnknown : labels.imageUnknown) :
+            git ? (same ? copy.sameCommit : copy.newCommit) : (same ? labels.imageSame : labels.imageChanged);
+          return (
+            <div key={uid} className="flex min-w-0 flex-col items-start gap-1">
+              <Code muted>{uid}</Code>
+              {values ? values.map((value) => <Code key={value}>{value}</Code>) : <NotObserved />}
+              <ToneBadge tone={values && !same ? "progress" : "neutral"}>{label}</ToneBadge>
+            </div>
+          );
+        }) : <NotObserved />}
+      </div>
+      <div className="flex min-w-0 flex-col gap-2">
+        <span className="font-medium text-muted-foreground">{git ? copy.nextCommit : copy.next}</span>
+        <Code className="select-all">{destination}</Code>
+      </div>
+    </div>
+  );
+}
 
 function RevisionDetails({ uid, versions, title }: { uid: string; versions: Versions; title: string }) {
   const { t } = useI18n();
@@ -74,7 +110,7 @@ export function RevisionComparison({
         <ToneBadge tone={image === "changed" ? "progress" : "neutral"}>
           {image === "changed" ? labels.imageChanged : image === "same" ? labels.imageSame : labels.imageUnknown}
         </ToneBadge>
-        {fromSpec && toSpec ? (
+        {fromSpec && toSpec && validDigest(fromSpec) && validDigest(toSpec) ? (
           <ToneBadge tone={fromSpec === toSpec ? "neutral" : "warn"}>
             {fromSpec === toSpec ? labels.specSame : labels.specChanged}
           </ToneBadge>

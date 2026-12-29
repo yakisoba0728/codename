@@ -306,6 +306,12 @@ func (e *workEvidence) Authority(context.Context) (signer.WorkAuthority, error) 
 		system = signer.SystemEvidence{Writer: trust.API, ID: row.Observation, VerifiedBuild: row.VerifiedBuild,
 			Scope: e.scope, PolicyGeneration: policy, InputDigest: e.approvedInput.Digest}
 	}
+	if row.ActorKind == "system" {
+		if !row.Stop || !row.RemovedSlot() || !row.CurrentAuthority || row.Observation == (work.ID{}) {
+			return signer.WorkAuthority{}, trust.ErrDenied
+		}
+		origin = signer.PreviewRetirement
+	}
 	subject, err := model.NewSubject(model.SubjectID(row.Principal), kind)
 	if err != nil {
 		return signer.WorkAuthority{}, trust.ErrDenied

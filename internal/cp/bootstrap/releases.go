@@ -141,10 +141,37 @@ func StartReleaseAPI(ctx context.Context, config APIConfig, deps APIDependencies
 		return nil, err
 	}
 	deps.PlanAppRestart = deps.Releases.PlanAppRestart
+	return startReleaseWithPreviews(ctx, config, deps, releases)
+}
+
+func startReleaseWithPreviews(ctx context.Context, config APIConfig, deps APIDependencies, releases ReleaseDependencies) (*API, error) {
+	run, cancel := context.WithCancel(ctx)
+	var api *API
+	var err error
 	if config.WebhookAddress == "" && releases.GitHubIntake == (cpipc.Endpoint{}) {
-		return StartAPI(ctx, config, deps)
+		api, err = StartAPI(run, config, deps)
+	} else {
+		api, err = startReleaseWithGitHubIntake(run, config, deps, releases)
 	}
-	return startReleaseWithGitHubIntake(ctx, config, deps, releases)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	// Expiry must continue after a webhook listener is disabled.
+	wait := api.Wait
+	api.Task = lifecycle.Start(func() error {
+		return waitProductPair(cancel, wait, func() error {
+			return runPreviewExpiry(run, func(cycle context.Context) error {
+				err := releases.Store.ExpirePreviewCandidates(cycle, releases.Installation)
+				err = errors.Join(err, releases.Store.ReconcilePreviewRetirements(cycle, releases.Installation))
+				if releases.GitHubPrincipal == (ports.SubjectID{}) || releases.GitHubIntake == (cpipc.Endpoint{}) {
+					return err
+				}
+				return errors.Join(err, releases.Store.DispatchPreviewCandidates(cycle, releases.Installation, releases.GitHubPrincipal))
+			})
+		})
+	})
+	return api, nil
 }
 
 func startReleaseWithGitHubIntake(ctx context.Context, config APIConfig, deps APIDependencies, releases ReleaseDependencies) (*API, error) {

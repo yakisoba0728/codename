@@ -4467,8 +4467,12 @@ type ServerMetrics struct {
 	CpuMillicores *int64                 `protobuf:"varint,2,opt,name=cpu_millicores,json=cpuMillicores,proto3,oneof" json:"cpu_millicores,omitempty"`
 	MemoryBytes   *int64                 `protobuf:"varint,3,opt,name=memory_bytes,json=memoryBytes,proto3,oneof" json:"memory_bytes,omitempty"`
 	DiskBytes     *int64                 `protobuf:"varint,4,opt,name=disk_bytes,json=diskBytes,proto3,oneof" json:"disk_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// server-network-metrics-v1도 협상한 서버만 두 누적 합계를 함께 보낸다.
+	// 인터페이스 이름, 주소나 원격 상대 정보는 포함하지 않는다.
+	NetworkRxBytes *int64 `protobuf:"varint,5,opt,name=network_rx_bytes,json=networkRxBytes,proto3,oneof" json:"network_rx_bytes,omitempty"`
+	NetworkTxBytes *int64 `protobuf:"varint,6,opt,name=network_tx_bytes,json=networkTxBytes,proto3,oneof" json:"network_tx_bytes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ServerMetrics) Reset() {
@@ -4525,6 +4529,20 @@ func (x *ServerMetrics) GetMemoryBytes() int64 {
 func (x *ServerMetrics) GetDiskBytes() int64 {
 	if x != nil && x.DiskBytes != nil {
 		return *x.DiskBytes
+	}
+	return 0
+}
+
+func (x *ServerMetrics) GetNetworkRxBytes() int64 {
+	if x != nil && x.NetworkRxBytes != nil {
+		return *x.NetworkRxBytes
+	}
+	return 0
+}
+
+func (x *ServerMetrics) GetNetworkTxBytes() int64 {
+	if x != nil && x.NetworkTxBytes != nil {
+		return *x.NetworkTxBytes
 	}
 	return 0
 }
@@ -4939,17 +4957,21 @@ const file_codename_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"end_offset\x18\x03 \x01(\x04R\tendOffset\x127\n" +
 	"\x06reason\x18\x04 \x01(\x0e2\x1f.codename.agent.v1.LogGapReasonR\x06reason\x12A\n" +
-	"\freport_proof\x18\x05 \x01(\v2\x1e.codename.agent.v1.ReportProofR\vreportProof\"\xf7\x01\n" +
+	"\freport_proof\x18\x05 \x01(\v2\x1e.codename.agent.v1.ReportProofR\vreportProof\"\xff\x02\n" +
 	"\rServerMetrics\x12;\n" +
 	"\vobserved_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"observedAt\x12*\n" +
 	"\x0ecpu_millicores\x18\x02 \x01(\x03H\x00R\rcpuMillicores\x88\x01\x01\x12&\n" +
 	"\fmemory_bytes\x18\x03 \x01(\x03H\x01R\vmemoryBytes\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"disk_bytes\x18\x04 \x01(\x03H\x02R\tdiskBytes\x88\x01\x01B\x11\n" +
+	"disk_bytes\x18\x04 \x01(\x03H\x02R\tdiskBytes\x88\x01\x01\x12-\n" +
+	"\x10network_rx_bytes\x18\x05 \x01(\x03H\x03R\x0enetworkRxBytes\x88\x01\x01\x12-\n" +
+	"\x10network_tx_bytes\x18\x06 \x01(\x03H\x04R\x0enetworkTxBytes\x88\x01\x01B\x11\n" +
 	"\x0f_cpu_millicoresB\x0f\n" +
 	"\r_memory_bytesB\r\n" +
-	"\v_disk_bytes*\x92\x01\n" +
+	"\v_disk_bytesB\x13\n" +
+	"\x11_network_rx_bytesB\x13\n" +
+	"\x11_network_tx_bytes*\x92\x01\n" +
 	"\x0fObservationMode\x12 \n" +
 	"\x1cOBSERVATION_MODE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17OBSERVATION_MODE_NORMAL\x10\x01\x12!\n" +

@@ -5,10 +5,26 @@
 import type { ApiClient } from "../../api/client";
 import { collectPages, type Collected } from "../../api/paging";
 import type { NotificationSummary } from "../../api/types";
+import { validDestination } from "../../lib/destination";
 import type { Tone } from "../../lib/phase";
 
 export type DeliveryStatus = NonNullable<NotificationSummary["lastDeliveryStatus"]>;
 export type Attempt = NonNullable<NotificationSummary["recentDeliveries"]>[number];
+
+/** Keep Discord snowflakes as strings up to and including the uint64 maximum. */
+export function discordEndpoint(channel: string): string | undefined {
+  if (!/^[1-9][0-9]{0,19}$/.test(channel) || (channel.length === 20 && channel > "18446744073709551615")) return;
+  return `https://discord.com/api/v10/channels/${channel}/messages`;
+}
+
+/** Never accept an incoming webhook token in a Discord URL or switch
+ * authentication schemes from inside the generic receiver field. */
+export function webhookEndpoint(endpoint: string) {
+  if (!validDestination(endpoint)) return;
+  const host = new URL(endpoint).hostname.replace(/\.$/, "").toLowerCase();
+  if (/(^|\.)(discord|discordapp)\.com$/.test(host)) return;
+  return endpoint;
+}
 
 /** listNotification for one organization, all pages up to collectPages' cap. */
 export async function loadNotifications(client: ApiClient, orgId: string, signal: AbortSignal): Promise<Collected<NotificationSummary>> {
@@ -57,16 +73,23 @@ export function attemptState(row: Attempt, rows: readonly Attempt[], enabled: bo
 
 export function deliveryInProgress(channel: NotificationSummary): boolean {
   const rows = channelHistory(channel, channel.uid) ?? [];
-  return channel.lastDeliveryStatus === "pending" || rows.some((row) => {
+  if (channel.lastDeliveryStatus === "pending" && (!rows[0] || !uncertainTest(rows[0]))) return true;
+  return rows.some((row) => {
     const state = attemptState(row, rows, isEnabled(channel));
-    return state === "retry" || state === "pending";
+    return state === "retry" || (state === "pending" && !uncertainTest(row));
   });
+}
+
+// A fenced one-shot test may have reached its receiver. A recorded failure
+// with a pending status is an unknown outcome and has no automatic retry.
+export function uncertainTest(row: Attempt) {
+  return row.status === "pending" && row.eventType === "example.codename.notification.test" && Boolean(failureCode(row));
 }
 
 /** Only the documented failure categories are fit for the operator view. */
 export function failureCode(row: Attempt): string | undefined {
   const code = row.failureCode;
-  return row.status === "failed" && code &&
+  return (row.status === "failed" || row.status === "pending") && code &&
     /^(http-[1345][0-9]{2}|credential|destination|invalid-request|network|timeout|lease-expired|result-unknown)$/.test(code)
     ? code : undefined;
 }
@@ -75,8 +98,11 @@ export function failureAdvice(code: string | undefined) {
   switch (code) {
     case "credential":
     case "http-401":
-    case "http-403":
       return "credential";
+    case "http-403":
+      return "permissions";
+    case "http-404":
+      return "notFound";
     case "http-429":
       return "rateLimit";
     case "network":

@@ -232,7 +232,7 @@ func (s *PlanStore) Notifications(ctx context.Context, query ports.EdgeQuery) ([
 func setNotificationHistory(channel *ports.EdgeNotification, history []sqlgen.ReadNotificationDeliveryHistoryRow) {
 	for _, row := range history {
 		channel.RecentDeliveries = append(channel.RecentDeliveries, ports.NotificationDeliveryAttempt{
-			EventID: row.EventID.Bytes, EventType: row.EventType, Attempt: int(row.Attempt),
+			EventID: row.EventID.Bytes, OperationID: row.OperationID.Bytes, EventType: row.EventType, Attempt: int(row.Attempt),
 			AttemptedAt: row.CreatedAt.Time, Status: row.Outcome, FailureCode: row.FailureCode,
 			NextRetryAt: edgeTime(row.NextRetryAt),
 		})

@@ -45,6 +45,8 @@ type ReadinessProbe func(context.Context, runtime.DockerReplica) (runtime.Public
 type RegistryArchive func(context.Context, io.Writer, string, secretvalue.Value) error
 
 type Options struct {
+	// StateDirectory binds an offline owner command to the same transition lock as the enrolled agent.
+	StateDirectory  string
 	Journal         AppliedReader
 	Readiness       ReadinessProbe
 	Uplink          *UplinkOptions
@@ -106,7 +108,11 @@ func New(engine *client.Client, installation work.ID, target work.TargetRef, opt
 		target.TargetID == (work.ID{}) || target.AgentID == (work.ID{}) {
 		return nil, policy()
 	}
-	dir, err := stateDirectory(strings.TrimPrefix(engine.DaemonHost(), "unix://"))
+	var state string
+	if len(options) > 0 {
+		state = options[0].StateDirectory
+	}
+	dir, err := stateDirectory(strings.TrimPrefix(engine.DaemonHost(), "unix://"), state)
 	if err != nil {
 		return nil, err
 	}
@@ -247,10 +253,34 @@ func (e *Executor) apply(ctx context.Context, root *os.Root, key work.WorkKey, i
 	case runtime.DockerEnsure:
 		return e.ensureRevision(ctx, input, applied, credential, values)
 	case runtime.DockerRetire:
-		return e.retire(ctx, input)
+		if err := e.retire(ctx, input); err != nil {
+			return err
+		}
+		instance := revisionInstance{input.RevisionID, input.RestartOrdinal}
+		_, _, reclaim := work.ParseDockerReclaimStep(key.Step)
+		if instance.removesApplied(key, applied) || (!reclaim && applied.RevisionID == (work.ID{})) {
+			return e.verifyRetiredSlot(ctx, input.Resource.ID)
+		}
+		return nil
 	default:
 		return errcode.RUN001
 	}
+}
+
+// A retired serving slot must be empty even if its journal no longer names
+// a current instance. Never stop an unreviewed sibling or report success
+// while it can still be running.
+func (e *Executor) verifyRetiredSlot(ctx context.Context, resource work.ID) error {
+	remaining, err := e.ownedReplicas(ctx, resource)
+	if err != nil {
+		return unknown(ctx)
+	}
+	for _, item := range remaining {
+		if !isResourceHelper(item, resource) && !inactiveWorkload(item.State) {
+			return unknown(ctx)
+		}
+	}
+	return nil
 }
 
 func receipt(resource work.ResourceRef, err error) (runtime.Receipt, error) {

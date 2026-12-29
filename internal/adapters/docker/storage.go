@@ -39,18 +39,24 @@ func (e *Executor) inspectNetwork(ctx context.Context, input runtime.ResolvedPla
 }
 
 func validNetwork(item network.Inspect, input runtime.ResolvedPlacement) bool {
-	return item.ID != "" && item.Name == networkName(input) && labelsMatch(item.Labels, scope(input)) &&
+	return item.ID != "" && item.Name == networkName(input) && labelsMatch(item.Labels, networkScope(input)) &&
 		item.Driver == "bridge" && item.Scope == "local" && item.Internal && !item.EnableIPv6 &&
 		item.Options[gatewayMode] == "isolated"
 }
 
 func (e *Executor) ensureNetwork(ctx context.Context, input runtime.ResolvedPlacement, networkID string) (string, error) {
 	if networkID != "" {
+		if err := e.checkDatabasePeers(ctx, input, networkID); err != nil {
+			return "", err
+		}
 		return networkID, nil
+	}
+	if input.Docker.Stack.Database != "" {
+		return "", conflict()
 	}
 	created, err := e.engine.NetworkCreate(ctx, networkName(input), client.NetworkCreateOptions{
 		Driver: "bridge", Scope: "local", Internal: true, EnableIPv6: new(false),
-		Options: map[string]string{gatewayMode: "isolated"}, Labels: scope(input),
+		Options: map[string]string{gatewayMode: "isolated"}, Labels: networkScope(input),
 	})
 	if err != nil {
 		return "", unknown(ctx)
@@ -66,6 +72,9 @@ func (e *Executor) ensureNetwork(ctx context.Context, input runtime.ResolvedPlac
 }
 
 func (e *Executor) removeNetwork(ctx context.Context, input runtime.ResolvedPlacement) error {
+	if db := databaseApplication(input); db != "" && db != input.ApplicationID.String() {
+		return nil
+	}
 	item, err := e.inspectNetwork(ctx, input)
 	if err != nil || item.ID == "" {
 		return err
@@ -92,7 +101,7 @@ func (e *Executor) inspectVolume(ctx context.Context, input runtime.ResolvedPlac
 		if item.Name != name {
 			continue
 		}
-		if !validVolume(item, input, name, spec) {
+		if !validVolume(item, input, name, spec) || !e.readyVolume(item) {
 			return false, conflict()
 		}
 		return true, nil
@@ -101,6 +110,9 @@ func (e *Executor) inspectVolume(ctx context.Context, input runtime.ResolvedPlac
 }
 
 func validVolume(item volume.Volume, input runtime.ResolvedPlacement, name string, spec runtime.DockerVolume) bool {
+	if input.Docker.Operation == runtime.DockerEnsure && !runtime.ManagedPostgreSQL(input) && item.Labels[databaseVolumeLabel] != "" {
+		return false
+	}
 	return item.Name == name && item.Driver == "local" && item.Scope == "local" && len(item.Options) == 0 &&
 		labelsMatch(item.Labels, volumeLabels(input, spec.ClaimID))
 }
@@ -113,7 +125,7 @@ func (e *Executor) ensureVolume(ctx context.Context, input runtime.ResolvedPlace
 	if err != nil {
 		return unknown(ctx)
 	}
-	if !validVolume(result.Volume, input, name, spec) {
+	if !validVolume(result.Volume, input, name, spec) || !e.readyVolume(result.Volume) {
 		return conflict()
 	}
 	return nil

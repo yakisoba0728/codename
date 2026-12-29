@@ -12,9 +12,11 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/id"
+	"github.com/codename-dev/codename/internal/platform/previewaccess"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/workcodec"
@@ -55,7 +57,7 @@ CREATE TABLE IF NOT EXISTS applied_resource (
  operation TEXT NOT NULL, step INTEGER NOT NULL, digest BLOB NOT NULL
 );`
 
-const supplementalSchema = `
+const supplementalSchema = previewSchema + `
 CREATE TABLE IF NOT EXISTS envelope_evidence (
  trust INTEGER NOT NULL, enrollment INTEGER NOT NULL, resource TEXT NOT NULL,
  generation INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY (trust, enrollment, resource)
@@ -829,4 +831,87 @@ func legacyBuildAcceptance(signed []byte, receipt *workcodec.Receipt) (bool, err
 	step, attempt, _, valid := work.BuildStepPosition(work.StepNumber(header.Step))
 	return header.Role == workcodec.BuilderRole && header.Action == workcodec.BuildDeliveryWork &&
 		valid && attempt > 0 && step == work.StepNumber(receipt.Step), nil
+}
+
+// Read a live agent's own committed receipts without initializing or migrating.
+func openAppliedHistory(ctx context.Context, path string, agent work.ID) (*AppliedHistory, error) {
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)"}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	var bound string
+	var version uint32
+	if db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil || version != SchemaVersion ||
+		db.QueryRowContext(ctx, "SELECT agent_id FROM journal WHERE id=1").Scan(&bound) != nil || bound != agent.String() {
+		return nil, errors.Join(workcodec.ErrJournalDiverged, db.Close())
+	}
+	return &AppliedHistory{reader: &Journal{db: db}}, nil
+}
+
+// Independent of the workload receipt counter. Upgrading an existing journal
+// adds these empty tables without resetting any of its enrollment evidence.
+const previewSchema = `
+CREATE TABLE IF NOT EXISTS preview_floor (
+    org TEXT PRIMARY KEY, trust INTEGER NOT NULL, seq INTEGER NOT NULL,
+    issued INTEGER NOT NULL, digest BLOB NOT NULL CHECK(length(digest)=32)
+);
+CREATE TABLE IF NOT EXISTS preview_exchange (
+    org TEXT NOT NULL, ticket TEXT NOT NULL, expires INTEGER NOT NULL,
+    PRIMARY KEY(org,ticket)
+);
+CREATE INDEX IF NOT EXISTS preview_exchange_expiry ON preview_exchange(expires);
+`
+
+func (j *Journal) AdvancePreview(ctx context.Context, org work.ID, next previewaccess.Floor) error {
+	if org == (work.ID{}) || next.Trust <= 0 || next.Sequence < 0 || next.Issued <= 0 {
+		return previewaccess.ErrDenied
+	}
+	return j.transaction(ctx, func(tx *sql.Tx) error {
+		var old previewaccess.Floor
+		var digest []byte
+		err := tx.QueryRowContext(ctx, `SELECT trust,seq,issued,digest FROM preview_floor WHERE org=?`, org.String()).
+			Scan(&old.Trust, &old.Sequence, &old.Issued, &digest)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil || len(digest) != len(old.Digest) || old.Trust <= 0 || old.Sequence < 0 || old.Issued <= 0:
+			return previewaccess.ErrDenied
+		default:
+			copy(old.Digest[:], digest)
+			if err := next.Check(old); err != nil {
+				return err
+			}
+			if old == next {
+				return nil
+			}
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO preview_floor(org,trust,seq,issued,digest) VALUES(?,?,?,?,?)
+            ON CONFLICT(org) DO UPDATE SET trust=excluded.trust,seq=excluded.seq,issued=excluded.issued,digest=excluded.digest`,
+			org.String(), next.Trust, next.Sequence, next.Issued, next.Digest[:])
+		return err
+	})
+}
+
+// The durable insert must commit before the browser receives a cookie. Keep
+// spent IDs beyond the short exchange window, even across agent restarts.
+func (j *Journal) ConsumePreview(ctx context.Context, org, id work.ID, before int64, now time.Time) error {
+	if org == (work.ID{}) || id == (work.ID{}) || now.UnixMicro() >= before {
+		return previewaccess.ErrDenied
+	}
+	return j.transaction(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM preview_exchange WHERE expires<=?", now.Add(-24*time.Hour).UnixMicro()); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO preview_exchange(org,ticket,expires) VALUES(?,?,?) ON CONFLICT(org,ticket) DO NOTHING`,
+			org.String(), id.String(), before)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil || count != 1 {
+			return previewaccess.ErrDenied
+		}
+		return nil
+	})
 }

@@ -3,8 +3,10 @@ package rest
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/codename-dev/codename/internal/cp/rest/release"
+	"github.com/codename-dev/codename/internal/domain/identity"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -26,6 +28,7 @@ type Config struct {
 func (c Config) publicExposure() bool { return c.AccessProfile == "public" }
 
 type AccessState struct {
+	LatestEmergency       time.Time
 	Ready                 bool
 	AdminMFAConfigured    bool
 	LoginRateLimitEnabled bool
@@ -41,6 +44,8 @@ type AccessState struct {
 }
 
 type Dependencies struct {
+	PreviewAccess             *PreviewAccess
+	RemoteMCP                 func() ([]byte, error)
 	RequestAudit              ports.RequestAuditor
 	Fleet                     *Fleet
 	ReceiveWebhook            ReceiveWebhook
@@ -55,6 +60,7 @@ type Dependencies struct {
 	HierarchyInstallation     work.ID
 	HierarchyCursorKey        work.Digest
 	Identity                  *IdentityHandlers
+	OIDC                      identity.OIDCProvider
 	ReadAccess                func(context.Context) (AccessState, error)
 	Authorize                 func(context.Context, Authorization) (ports.Principal, error)
 	StartLogin                func(context.Context, server.LoginInput) (server.MFAChallenge, error)
@@ -141,6 +147,9 @@ func (s *strictServer) tailnetReady(ctx context.Context) bool {
 func (s *strictServer) getAccess(ctx context.Context, _ server.GetAccessRequestObject) (server.GetAccessResponseObject, error) {
 	state, err := s.deps.ReadAccess(ctx)
 	status := s.accessStatus(state)
+	if !state.LatestEmergency.IsZero() {
+		status.LatestEmergencyAt = &state.LatestEmergency
+	}
 	status.TailnetJoinAvailable = new(err == nil && s.tailnetReady(ctx))
 	return server.GetAccess200JSONResponse{Body: status}, err
 }

@@ -143,6 +143,7 @@ func (s *PlanStore) Secrets(ctx context.Context, q ports.SupplyQuery) (out []por
 			out = append(out, ports.SecretRecord{
 				SupplyMetadata: supplyMetadata(row.ID, row.SecretKey, row.PageGeneration, row.CreatedAt, row.UpdatedAt),
 				Project:        row.ProjectID.Bytes, Environment: row.EnvironmentID.Bytes,
+				VersionID: row.VersionID.Bytes, Purpose: ports.SecretPurpose(row.VersionPurpose), PlatformGenerated: row.PlatformGenerated,
 				Version: int(row.CurrentVersion), NeedsReview: row.NeedsReview, Applications: postgresIDs(row.Applications),
 			})
 		}

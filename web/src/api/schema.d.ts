@@ -41,6 +41,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        /** 조직 관리자가 구성원과 고정 역할을 조회한다. */
+        get: operations["listMember"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/members/{userId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                userId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다. */
+        post: operations["revokeMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/member-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        /** 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다. */
+        get: operations["listMemberInvitation"];
+        put?: never;
+        /** 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다. */
+        post: operations["createMemberInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                invitationId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다. */
+        post: operations["acceptMemberInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                invitationId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 조직 관리자가 미사용 초대를 회수한다. */
+        post: operations["revokeMemberInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/projects": {
         parameters: {
             query?: never;
@@ -55,6 +159,102 @@ export interface paths {
         get: operations["listProject"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        /** 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다. */
+        get: operations["getPreviewAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다. */
+        post: operations["openPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다. */
+        post: operations["sharePreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다. */
+        post: operations["revokePreview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -227,7 +427,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Server의 현재 상태를 조회한다. */
+        /**
+         * Server의 현재 상태를 조회한다.
+         * @description includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
+         */
         get: operations["getServer"];
         put?: never;
         post?: never;
@@ -2738,6 +2941,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 같은 출처의 로그인 화면에서 OIDC와 일반 암호 로그인 사용 여부를 조회한다. */
+        get: operations["getOIDCStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다. */
+        post: operations["startOIDCLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다. */
+        post: operations["exchangeOIDCCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다. */
+        post: operations["finishOIDCLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 관리자가 OIDC 설정, 연결 상태와 최근 비상 로그인 알림을 조회한다. */
+        get: operations["getOIDCSettings"];
+        put?: never;
+        /** 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다. */
+        post: operations["configureOIDC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 계정에 등록한 현재 관리 출처의 패스키를 조회한다. */
+        get: operations["listPasskeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/registration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 승인된 관리 출처의 WebAuthn 등록을 시작한다. */
+        post: operations["startPasskeyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/registration/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다. */
+        post: operations["finishPasskeyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다. */
+        post: operations["revokePasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/step-up/challenge": {
         parameters: {
             query?: never;
@@ -2747,7 +3104,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다. */
+        /**
+         * 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+         * @description 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
+         */
         post: operations["startStepUp"];
         delete?: never;
         options?: never;
@@ -2764,7 +3124,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다. */
+        /** 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다. */
         post: operations["finishStepUp"];
         delete?: never;
         options?: never;
@@ -3065,14 +3425,23 @@ export interface components {
             /** @default true */
             protected: boolean;
             /** @default [] */
-            mutableKeys: string[];
+            mutableKeys?: string[];
             confirmationTokenRisks: ("sensitive" | "destructive")[];
         };
         OrganizationSpec: Record<string, never>;
         OrganizationStatus: {
+            /**
+             * @description 현재 사람 세션의 유효한 조직 역할. 자동화 자격에는 제공하지 않는다.
+             * @enum {string}
+             */
+            membershipRole?: "admin" | "member";
+            /** @description 현재 사람 세션이 읽을 수 있는 단일 프로젝트. 조회 전용 구성원에게만 제공한다. */
+            readProjectRef?: components["schemas"]["UID"];
             phase: components["schemas"]["CommonPhase"];
             observedGeneration: number;
             conditions: components["schemas"]["Condition"][];
+            /** @description 조직의 AI 쓰기 차단 여부와 정책 변경의 기준 세대. 리소스의 일반 세대와 구분한다. */
+            readonly aiWrites?: components["schemas"]["AIDisabled"];
         };
         Organization: {
             apiVersion: components["schemas"]["APIVersion"];
@@ -3081,6 +3450,62 @@ export interface components {
             metadata: components["schemas"]["InstallationMetadata"];
             spec: components["schemas"]["OrganizationSpec"];
             readonly status: components["schemas"]["OrganizationStatus"];
+        };
+        Membership: {
+            userRef: components["schemas"]["UID"];
+            /** @enum {string} */
+            role: "admin" | "member";
+            projectRef?: components["schemas"]["UID"];
+            /** @enum {string} */
+            access?: "read";
+            generation: components["schemas"]["Generation"];
+            revokedAt?: components["schemas"]["Timestamp"];
+        };
+        MembershipPage: {
+            items: components["schemas"]["Membership"][];
+            nextPageToken?: components["schemas"]["Cursor"];
+        };
+        MemberInvitation: {
+            id: components["schemas"]["UID"];
+            userRef: components["schemas"]["UID"];
+            projectRef: components["schemas"]["UID"];
+            /** @enum {string} */
+            role: "member";
+            /** @enum {string} */
+            access: "read";
+            generation: components["schemas"]["Generation"];
+            /** @enum {string} */
+            phase: "Pending" | "Accepted" | "Revoked" | "Expired";
+            createdAt: components["schemas"]["Timestamp"];
+            expiresAt: components["schemas"]["Timestamp"];
+        };
+        MemberInvitationPage: {
+            items: components["schemas"]["MemberInvitation"][];
+            nextPageToken?: components["schemas"]["Cursor"];
+        };
+        MemberInvitationInput: {
+            userRef: components["schemas"]["UID"];
+            projectRef: components["schemas"]["UID"];
+            /** @enum {string} */
+            role: "member";
+            /** @enum {string} */
+            access: "read";
+            /** @description 관리자가 검토한 프로젝트의 현재 세대. */
+            baseGeneration: components["schemas"]["Generation"];
+        };
+        IssuedMemberInvitation: {
+            invitation: components["schemas"]["MemberInvitation"];
+            /**
+             * Format: password
+             * @description 한 번만 반환하는 초대 코드. 10분 뒤 만료된다.
+             */
+            token: string;
+        };
+        MemberInvitationAcceptance: {
+            projectRef: components["schemas"]["UID"];
+            /** Format: password */
+            token: string;
+            baseGeneration: components["schemas"]["Generation"];
         };
         ProjectSpec: Record<string, never>;
         ProjectStatus: {
@@ -3127,8 +3552,32 @@ export interface components {
             cpuMillicores?: number;
             memoryBytes?: number;
             diskBytes?: number;
+            /** @description 서버 네트워크의 누적 수신 바이트 합계. 인터페이스 구성 변경·초기화로 감소할 수 있다. */
             networkRxBytes?: number;
+            /** @description 서버 네트워크의 누적 송신 바이트 합계. 초당 전송률이 아니다. */
             networkTxBytes?: number;
+        };
+        ServerMetricsHistory: {
+            /** @description 제어 서버 시각 기준 현재 분이 끝나는 시각(제외). 조회 구간은 직전 60분이다. */
+            windowEnd: components["schemas"]["Timestamp"];
+            /** @description 선택된 에이전트의 승인된 세대에서 보존 중인 마지막 정상 관측 시각. 조회 구간보다 오래됐을 수도 있다. */
+            lastObservedAt?: components["schemas"]["Timestamp"];
+            /** @description 수신 시각 기준 분당 최대 한 건, 시간 오름차순. 항목이 없는 분과 값이 없는 필드는 불명이다. */
+            points: components["schemas"]["ServerMetricsMinute"][];
+        };
+        ServerMetricsMinute: {
+            /** @description 제어 서버가 하트비트를 받은 UTC 분의 시작. */
+            minute: components["schemas"]["Timestamp"];
+            /** @description 이 구간의 마지막 유효 표본. 현재 연결 상태나 최신 사용량을 의미하지 않는다. */
+            sample?: components["schemas"]["ResourceMetrics"];
+            /** @description 표본 누락 또는 하트비트 공백을 관측했다. */
+            hadGap: boolean;
+            /** @description 시계 역행, 허용 범위 밖의 수집 시각 등으로 표본을 제외했다. */
+            clockAnomaly: boolean;
+            /** @description 이 구간에서 관측 세션이 바뀌었다. */
+            sessionChanged: boolean;
+            /** @description 현재 세션과 다른 세션의 이력이다. */
+            previousSession: boolean;
         };
         PortObservation: {
             port: number;
@@ -3141,19 +3590,23 @@ export interface components {
             roles: components["schemas"]["AgentRole"][];
             network: components["schemas"]["PrivateNetwork"];
             /** @default false */
-            openTailnetAccepted: boolean;
+            openTailnetAccepted?: boolean;
         };
         ServerStatus: {
             phase: components["schemas"]["CommonPhase"];
             observedGeneration: number;
             conditions: components["schemas"]["Condition"][];
             lastSeenAt?: components["schemas"]["Timestamp"];
+            /** @description Tailscale 네트워크 편집 때 보존할 공급자 계정 참조다. */
+            providerAccountRef?: components["schemas"]["UID"];
             architecture?: string;
             capabilities?: {
                 [key: string]: components["schemas"]["Capability"];
             };
             dataReachable?: boolean;
             metrics?: components["schemas"]["ResourceMetrics"];
+            /** @description 상세 조회에서 요청한 경우에만 제공하는 단기 관측 이력. */
+            metricsHistory?: components["schemas"]["ServerMetricsHistory"];
             ports?: components["schemas"]["PortObservation"][];
         };
         Server: {
@@ -3345,7 +3798,7 @@ export interface components {
             url: components["schemas"]["HTTPSURL"];
             ref: string;
             /** @default . */
-            context: string;
+            context?: string;
             /** @description 같은 조직의 소스 연결 UID. 스키마에서는 선택이고 Git 소스 앱의 계획은 필수로 요구한다. url은 찾는 열쇠가 아니라 사람이 읽는 주장값이다. */
             sourceRef?: components["schemas"]["UID"];
         };
@@ -3357,7 +3810,7 @@ export interface components {
             /** @enum {string} */
             strategy: "dockerfile";
             /** @default Dockerfile */
-            dockerfile: string;
+            dockerfile?: string;
             args?: {
                 [key: string]: string;
             };
@@ -3426,16 +3879,16 @@ export interface components {
              * @default server
              * @enum {string}
              */
-            spread: "server";
+            spread?: "server";
             /** @default 1 */
-            maxPerServer: number;
+            maxPerServer?: number;
         };
         Rollout: {
             /**
              * @default trafficGated
              * @enum {string}
              */
-            mode: "trafficGated";
+            mode?: "trafficGated";
             minReadySeconds?: number;
             drainTimeout?: number;
         };
@@ -3476,7 +3929,7 @@ export interface components {
         ReleaseCommandSpec: {
             command: string[];
             /** @default false */
-            idempotent: boolean;
+            idempotent?: boolean;
         };
         ApplicationSpec: {
             source?: components["schemas"]["AppSource"];
@@ -3488,7 +3941,135 @@ export interface components {
             placements: components["schemas"]["Placement"][];
             extensions?: components["schemas"]["RuntimeExtensions"];
         };
+        /** @description 현재 승인 브랜치에서 확인한 최신 커밋 중 이 앱의 자동 배포 작업이 생성되었거나 선행 작업을 기다리는 경우에만 표시한다. */
+        GitHubTriggerStatus: {
+            headSha: string;
+            /** @description 선행 작업이 끝날 때까지 새 배포 작업 생성이 보류된 상태. 다음 커밋이 이 커밋을 대체할 수 있다. */
+            deferred: boolean;
+            operationRef?: components["schemas"]["UID"];
+            phase?: components["schemas"]["OperationPhase"];
+        };
+        PreviewGroupSpec: {
+            applicationRef: components["schemas"]["UID"];
+            sourceRef: components["schemas"]["UID"];
+            placementGroupRef: components["schemas"]["UID"];
+            variablesEnvironmentRef: components["schemas"]["UID"];
+            /** @description 미리보기 전용 환경에서 파일로 전달할 런타임 시크릿 키. 기본값은 선택 없음이며 빌드에는 제공하지 않는다. */
+            runtimeKeys?: string[];
+            /**
+             * @description 별도 승인을 받은 경우에만 이후의 동일 저장소 PR을 격리된 환경에서 실행한다.
+             * @default false
+             */
+            autoDeploy?: boolean;
+            ttlSeconds: number;
+            maxActive: number;
+            enabled: boolean;
+        };
+        PreviewGroupDeclaration: {
+            apiVersion: components["schemas"]["APIVersion"];
+            /** @enum {string} */
+            kind: "PreviewGroup";
+            metadata: components["schemas"]["InputMetadata"];
+            spec: components["schemas"]["PreviewGroupSpec"];
+        };
+        /** @description PR 접수 설정과 후보 상태. 앱 상세에서 활성 후보와 PR 번호가 큰 순서로 종료 후보 5건까지 제공한다. */
+        PreviewGroupStatus: {
+            uid: components["schemas"]["UID"];
+            generation: number;
+            spec: components["schemas"]["PreviewGroupSpec"];
+            /** @description 활성 후보와 정리 대기 중인 종료 후보를 각각 최대 100건, 그 밖의 종료 기록을 최대 5건 표시한다. */
+            candidates: components["schemas"]["PreviewCandidate"][];
+        };
+        PreviewOpenInput: {
+            generation: components["schemas"]["Generation"];
+            headSha: components["schemas"]["GitSHA"];
+            number: number;
+        };
+        PreviewShareInput: {
+            generation: components["schemas"]["Generation"];
+            headSha: components["schemas"]["GitSHA"];
+            number: number;
+            /** @description 프리뷰 만료가 더 빠르면 그 시각에 함께 만료한다. */
+            ttlSeconds: number;
+        };
+        PreviewRevokeInput: {
+            generation: components["schemas"]["Generation"];
+            headSha: components["schemas"]["GitSHA"];
+            number: number;
+            linkRef: components["schemas"]["UID"];
+        };
+        PreviewAccessLink: {
+            id: components["schemas"]["UID"];
+            expiresAt: components["schemas"]["Timestamp"];
+        };
+        PreviewAccessTarget: {
+            generation: components["schemas"]["Generation"];
+            headSha: components["schemas"]["GitSHA"];
+            number: number;
+            environmentRef: components["schemas"]["UID"];
+            applicationRef: components["schemas"]["UID"];
+            host: components["schemas"]["Hostname"];
+            expiresAt: components["schemas"]["Timestamp"];
+            links: components["schemas"]["PreviewAccessLink"][];
+        };
+        PreviewAccessStatus: {
+            projectRef: components["schemas"]["UID"];
+            groupRef: components["schemas"]["UID"];
+            zone: components["schemas"]["Hostname"];
+            canShare: boolean;
+            /** @description 접속 요청 가능한 세대다. 실제 발급과 접속에는 현재 서빙 중인 서명 증거가 필요하다. */
+            targets: components["schemas"]["PreviewAccessTarget"][];
+        };
+        IssuedPreviewAccess: {
+            generation: components["schemas"]["Generation"];
+            headSha: components["schemas"]["GitSHA"];
+            number: number;
+            id: components["schemas"]["UID"];
+            projectRef: components["schemas"]["UID"];
+            groupRef: components["schemas"]["UID"];
+            environmentRef: components["schemas"]["UID"];
+            host: components["schemas"]["Hostname"];
+            exchangeBefore: components["schemas"]["Timestamp"];
+            expiresAt: components["schemas"]["Timestamp"];
+            /**
+             * Format: password
+             * @description 한 번만 반환한다. 전용 HTTPS 호스트의 예약 경로 URL 조각으로만 전달한다.
+             */
+            token: string;
+        };
+        RevokedPreviewAccess: {
+            id: components["schemas"]["UID"];
+            revokedAt: components["schemas"]["Timestamp"];
+        };
+        /** @description GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다. */
+        PreviewCandidate: {
+            number: number;
+            /** @enum {string} */
+            phase: "active" | "retired";
+            generation: number;
+            headSha?: string;
+            expiresAt?: components["schemas"]["Timestamp"];
+            /** @enum {string} */
+            reason?: "closed" | "fork" | "base-branch" | "expired" | "disabled";
+            applicationRef?: components["schemas"]["UID"];
+            environmentRef?: components["schemas"]["UID"];
+            operationRef?: components["schemas"]["UID"];
+            operationPhase?: components["schemas"]["OperationPhase"];
+            /** @enum {string} */
+            failure?: "configuration" | "capacity" | "blocked" | "unavailable";
+            /** @description 정리 중이거나 정리된 세대. 새 커밋을 기다리는 동안에는 현재 후보보다 이전 세대일 수 있다. */
+            retirementGeneration?: number;
+            retirementOperationRef?: components["schemas"]["UID"];
+            retirementOperationPhase?: components["schemas"]["OperationPhase"];
+            retirementBlockerRef?: components["schemas"]["UID"];
+            retirementBlockerPhase?: components["schemas"]["OperationPhase"];
+            /** @enum {string} */
+            retirementFailure?: "capacity" | "blocked" | "unavailable";
+            retiredAt?: components["schemas"]["Timestamp"];
+        };
         ApplicationStatus: {
+            gitTrigger?: components["schemas"]["GitHubTriggerStatus"];
+            previewGroup?: components["schemas"]["PreviewGroupStatus"];
             /** @enum {string} */
             phase: "Pending" | "Ready" | "Unknown" | "Degraded" | "Diverged" | "Progressing" | "Reconciled" | "Mixed";
             observedGeneration: number;
@@ -3815,6 +4396,15 @@ export interface components {
             observedGeneration: number;
             conditions: components["schemas"]["Condition"][];
             version?: number;
+            /** @description 플랫폼이 관리하는 키의 값과 연결은 일반 사용자 변경 대상에서 제외된다. */
+            platformGenerated?: boolean;
+            /** @description 사용 가능한 최신 사용자 버전의 참조다. 검토 보류·회수·플랫폼 생성 버전에는 제공하지 않는다. */
+            versionRef?: components["schemas"]["UID"];
+            /**
+             * @description versionRef에 고정된 용도다. 연동 시 용도와 범위를 모두 대조한다.
+             * @enum {string}
+             */
+            purpose?: "runtime" | "build" | "registry-pull" | "registry-push" | "source-key" | "webhook" | "notification" | "backup" | "provider-cloudflare" | "provider-tailscale";
             usedBy?: components["schemas"]["SubjectRef"][];
             needsReview?: boolean;
         };
@@ -3916,7 +4506,7 @@ export interface components {
              * @description false는 사람만 요청하고 적용 시 동작별 새 MFA를 검증한다. AI에는 허용하지 않는다.
              * @default true
              */
-            protected: boolean;
+            protected?: boolean;
         };
         AIPolicyPlan: {
             aiPolicy: components["schemas"]["AIPolicy"];
@@ -4011,7 +4601,7 @@ export interface components {
             checkedAt: components["schemas"]["Timestamp"];
             conditions: components["schemas"]["Condition"][];
         };
-        Declaration: components["schemas"]["ApplicationDeclaration"] | components["schemas"]["PlacementGroupDeclaration"] | components["schemas"]["RouteDeclaration"] | components["schemas"]["SecretRefDeclaration"] | components["schemas"]["VolumeClaimDeclaration"];
+        Declaration: components["schemas"]["ApplicationDeclaration"] | components["schemas"]["PlacementGroupDeclaration"] | components["schemas"]["RouteDeclaration"] | components["schemas"]["SecretRefDeclaration"] | components["schemas"]["VolumeClaimDeclaration"] | components["schemas"]["PreviewGroupDeclaration"];
         SpecInput: {
             documents: components["schemas"]["Declaration"][];
         };
@@ -4032,12 +4622,14 @@ export interface components {
             };
         };
         Bundle: {
-            documents: components["schemas"]["Declaration"][];
+            documents: (components["schemas"]["ApplicationDeclaration"] | components["schemas"]["PlacementGroupDeclaration"] | components["schemas"]["RouteDeclaration"] | components["schemas"]["SecretRefDeclaration"] | components["schemas"]["VolumeClaimDeclaration"])[];
+            /** @description 기존 documents의 종류를 보존하기 위해 미리보기 그룹은 별도로 내보낸다. 두 목록을 합쳐 최대 50개까지 가져올 수 있다. */
+            previewGroups?: components["schemas"]["PreviewGroupDeclaration"][];
             requiredSecretKeys: string[];
         };
         BundleReferenceMapping: {
             /** @enum {string} */
-            kind: "Application" | "PlacementGroup" | "VolumeClaim" | "SecretRef" | "Server" | "ProviderAccount" | "Tunnel";
+            kind: "Application" | "PlacementGroup" | "VolumeClaim" | "SecretRef" | "Environment" | "SourceConnection" | "Server" | "ProviderAccount" | "Tunnel";
             exportedRef: components["schemas"]["UID"];
             targetRef: components["schemas"]["UID"];
         };
@@ -4098,7 +4690,7 @@ export interface components {
         TunnelRotationPlan: {
             baseGeneration: components["schemas"]["Generation"];
             /** @default false */
-            compromised: boolean;
+            compromised?: boolean;
         };
         TunnelPlan: {
             name: components["schemas"]["Name"];
@@ -4129,6 +4721,11 @@ export interface components {
         };
         BackupDestinationSummary: {
             uid: components["schemas"]["UID"];
+            generation?: components["schemas"]["Generation"];
+            /** @description 제어면 백업 정책의 targetRef에 사용할 설치 ID다. */
+            installationRef?: components["schemas"]["UID"];
+            /** @description 백업 자격 버전을 소유하는 설치 소유 조직의 ID다. */
+            organizationRef?: components["schemas"]["UID"];
             name: components["schemas"]["Name"];
             bucket: string;
             prefix?: string;
@@ -4201,6 +4798,7 @@ export interface components {
         };
         GitHubSourceSummary: {
             uid: components["schemas"]["UID"];
+            generation?: components["schemas"]["Generation"];
             name: components["schemas"]["Name"];
             repositoryId: string;
             approvedBranch: components["schemas"]["UntrustedBlock"];
@@ -4231,6 +4829,8 @@ export interface components {
         };
         NotificationDeliveryAttempt: {
             eventId: components["schemas"]["UID"];
+            /** @description 해당 조직에서 확인된 원래 작업의 ID. 시험 전송은 시험 작업을 가리킨다. */
+            operationRef?: components["schemas"]["UID"];
             eventType: string;
             attempt: number;
             attemptedAt: components["schemas"]["Timestamp"];
@@ -4354,12 +4954,88 @@ export interface components {
             subjectRef: components["schemas"]["UID"];
             recoveryCodes: string[];
         };
+        OIDCStatus: {
+            available: boolean;
+            passwordDisabled: boolean;
+        };
+        OIDCRedirect: {
+            issuer: string;
+            authorizationUrl: string;
+            expiresAt: components["schemas"]["Timestamp"];
+        };
+        OIDCCallbackInput: {
+            /** Format: password */
+            code: string;
+            /** Format: password */
+            state: string;
+            issuer?: string;
+        };
+        OIDCChallenge: {
+            /** Format: password */
+            challengeToken: string;
+            expiresAt: components["schemas"]["Timestamp"];
+            passwordRequired: boolean;
+        };
+        OIDCVerifyInput: {
+            /** Format: password */
+            challengeToken: string;
+            totp: string;
+            /** Format: password */
+            password?: string;
+        };
+        OIDCMapping: {
+            account: string;
+            linkId: components["schemas"]["UID"];
+            linked: boolean;
+            active: boolean;
+        };
+        OIDCSettings: {
+            /** Format: int64 */
+            generation: number;
+            issuer: string;
+            clientId: string;
+            confidential: boolean;
+            passwordDisabled: boolean;
+            available: boolean;
+            configurable: boolean;
+            currentAccount: string;
+            emergencyAccount?: string;
+            latestEmergencyAt?: components["schemas"]["Timestamp"];
+            mappings: components["schemas"]["OIDCMapping"][];
+        };
+        /** @description 새 연결은 issuer의 정확한 sub, 유지할 연결은 기존 linkId 중 하나만 지정한다. */
+        OIDCBinding: {
+            account: string;
+            subject?: string;
+            linkId?: components["schemas"]["UID"];
+        };
+        /** @description 현재 generation과 전체 매핑을 포함한다. issuer와 clientId를 비우고 모든 매핑을 제거하면 해제한다. */
+        OIDCChange: {
+            /** Format: int64 */
+            generation: number;
+            issuer: string;
+            clientId: string;
+            confidential: boolean;
+            passwordDisabled: boolean;
+            clientSecretSHA256?: string;
+            mappings: components["schemas"]["OIDCBinding"][];
+        };
+        /** @description 관리자 자신의 subjectRef와 settings 객체의 RFC 8785 digest에 결속된 증명이 필요하다. 새 비밀을 보낼 때만 settings.clientSecretSHA256을 포함한다. */
+        OIDCSettingsInput: {
+            settings: components["schemas"]["OIDCChange"];
+            /** Format: password */
+            password: string;
+            /** Format: password */
+            clientSecret?: string;
+        };
         LoginInput: {
             account: string;
             /** Format: password */
             password: string;
         };
         MFAChallenge: {
+            /** @description OIDC의 로컬 비상 관리자 로그인은 TOTP가 필수이며 감사와 알림을 남긴다. */
+            emergencyLogin?: boolean;
             publicExposure: boolean;
             /** Format: password */
             challengeToken: string;
@@ -4382,29 +5058,89 @@ export interface components {
             password: string;
             totp: string;
         };
+        PasskeyList: {
+            items: components["schemas"]["PasskeyInfo"][];
+        };
+        PasskeyInfo: {
+            passkeyId: components["schemas"]["UID"];
+            label: components["schemas"]["PasskeyLabel"];
+            createdAt: components["schemas"]["Timestamp"];
+            lastUsedAt?: components["schemas"]["Timestamp"];
+        };
+        /** @description 앞뒤 공백과 제어 문자가 없는 고유한 기기 별칭. */
+        PasskeyLabel: string;
+        /** @description 패딩 없는 base64url WebAuthn credential ID. */
+        PasskeyCredentialId: string;
+        PasskeyClientData: string;
+        PasskeyRegistrationChallenge: {
+            registrationId: components["schemas"]["UID"];
+            expiresAt: components["schemas"]["Timestamp"];
+            rpId: string;
+            challenge: string;
+            userHandle: string;
+            userName: string;
+            timeoutMs: number;
+            /** @enum {string} */
+            userVerification: "required";
+            algorithms: (-8 | -7 | -257)[];
+            excludeCredentialIds: components["schemas"]["PasskeyCredentialId"][];
+        };
+        PasskeyRegistrationInput: {
+            registrationId: components["schemas"]["UID"];
+            label: components["schemas"]["PasskeyLabel"];
+            credentialId: components["schemas"]["PasskeyCredentialId"];
+            clientDataJSON: components["schemas"]["PasskeyClientData"];
+            attestationObject: string;
+        };
+        PasskeyRevokeInput: {
+            passkeyId: components["schemas"]["UID"];
+        };
+        PasskeyRequestOptions: {
+            rpId: string;
+            challenge: string;
+            timeoutMs: number;
+            /** @enum {string} */
+            userVerification: "required";
+            allowCredentialIds: components["schemas"]["PasskeyCredentialId"][];
+        };
+        /** @description 패딩 없는 base64url로 인코딩한 현재 동작의 WebAuthn 응답. */
+        PasskeyAssertion: {
+            credentialId: components["schemas"]["PasskeyCredentialId"];
+            clientDataJSON: components["schemas"]["PasskeyClientData"];
+            authenticatorData: string;
+            signature: string;
+            userHandle?: string;
+        };
         StepUpIntent: {
             /** @enum {string} */
-            operation: "approveApproval" | "approveApprovalBatch" | "denyApproval" | "createToken" | "enableAI" | "applyChangePlan" | "approveEnrollment" | "releaseAgentQuarantine" | "issueTailnetJoin" | "revokeToken";
+            operation: "approveApproval" | "approveApprovalBatch" | "denyApproval" | "finishPasskeyRegistration" | "revokePasskey" | "configureOIDC" | "createToken" | "enableAI" | "createMemberInvitation" | "revokeMemberInvitation" | "acceptMemberInvitation" | "revokeMember" | "sharePreview" | "revokePreview" | "applyChangePlan" | "approveEnrollment" | "releaseAgentQuarantine" | "issueTailnetJoin" | "revokeToken";
+            /**
+             * @description 생략하면 totp. 패스키와 OIDC 설정 변경은 totp로만 확인할 수 있다.
+             * @enum {string}
+             */
+            method?: "totp" | "passkey";
             targetRef?: components["schemas"]["UID"];
             orgRef?: components["schemas"]["UID"];
             projectRef?: components["schemas"]["UID"];
             environmentRef?: components["schemas"]["UID"];
             /** @description 승인 ID 순으로 정렬한 계획 digest 목록을 서버가 검증하고 전체에 MFA를 결속한다. */
             approvalBatch?: components["schemas"]["ApprovalBatchItem"][];
-            /** @description approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다. createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다. applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다. approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트, 격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다. enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다. issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다. approveApprovalBatch 분기는 이 필드를 쓰지 않는다. */
+            /** @description approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다. finishPasskeyRegistration과 revokePasskey는 RFC 8785 정규 본문의 SHA-256과 각각 registrationId, passkeyId를 targetRef로 쓴다. createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다. applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다. approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트, 격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다. enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다. 멤버십·초대는 RFC 8785 정규 요청 본문의 SHA-256을 사용한다. orgRef는 조직 UUID다. targetRef는 발급·멤버 회수 시 사용자 UUID, 수락·초대 회수 시 초대 UUID다. projectRef는 본문에만 넣는다. issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다. approveApprovalBatch 분기는 이 필드를 쓰지 않는다. */
             requestDigest?: components["schemas"]["Digest"];
         } & (unknown | {
             /** @enum {unknown} */
             operation?: "approveApprovalBatch";
         });
         StepUpChallenge: {
+            passkey?: components["schemas"]["PasskeyRequestOptions"];
             challengeId: components["schemas"]["UID"];
             expiresAt: components["schemas"]["Timestamp"];
         };
         StepUpProofInput: {
+            passkey?: components["schemas"]["PasskeyAssertion"];
             challengeId: components["schemas"]["UID"];
-            totp: string;
-        };
+            totp?: string;
+        } & (unknown | unknown);
         StepUpProofIssued: {
             /** Format: password */
             proof: string;
@@ -4451,6 +5187,7 @@ export interface components {
             emergency: boolean;
         };
         AccessStatus: {
+            latestEmergencyAt?: components["schemas"]["Timestamp"];
             /** @enum {string} */
             accessProfile: "local" | "tailscale" | "lan" | "public";
             publicExposure: boolean;
@@ -4506,7 +5243,7 @@ export interface components {
             environmentRef?: components["schemas"]["UID"];
             scopes: components["schemas"]["Scope"][];
             /** @default 2592000 */
-            ttlSeconds: number;
+            ttlSeconds?: number;
         };
         CITokenInput: {
             /** @enum {string} */
@@ -4516,7 +5253,7 @@ export interface components {
             applicationRef: components["schemas"]["UID"];
             scopes: ("artifacts:write" | "releases:write" | "operations:read")[];
             /** @default 604800 */
-            ttlSeconds: number;
+            ttlSeconds?: number;
         };
         AITokenInput: {
             /** @enum {string} */
@@ -4525,17 +5262,17 @@ export interface components {
             environmentRef?: components["schemas"]["UID"];
             scopes: components["schemas"]["Scope"][];
             /** @default read */
-            risk: components["schemas"]["Risk"];
+            risk?: components["schemas"]["Risk"];
             /**
              * @default [
              *       "read",
              *       "deploy"
              *     ]
              */
-            toolsets: components["schemas"]["Toolset"][];
+            toolsets?: components["schemas"]["Toolset"][];
             ipAllowlist?: string[];
             /** @default 2592000 */
-            ttlSeconds: number;
+            ttlSeconds?: number;
             acceptSecretInput?: boolean;
         };
         EnrollmentTokenInput: {
@@ -4544,7 +5281,7 @@ export interface components {
             targetRef: components["schemas"]["TargetRef"];
             roles: components["schemas"]["AgentRole"][];
             /** @default 600 */
-            ttlSeconds: number;
+            ttlSeconds?: number;
         };
         ConfirmationTokenInput: {
             /** @enum {string} */
@@ -4555,7 +5292,7 @@ export interface components {
             planDigest?: components["schemas"]["Digest"];
             maxChanges?: number;
             /** @default 900 */
-            ttlSeconds: number;
+            ttlSeconds?: number;
         } & ({
             /** @enum {string} */
             risk?: "sensitive";
@@ -4943,6 +5680,8 @@ export interface components {
     parameters: {
         /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
         OrgId: components["schemas"]["UID"];
+        /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+        PreviewGroupId: components["schemas"]["UID"];
         /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
         ProjectId: components["schemas"]["UID"];
         /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
@@ -5076,6 +5815,8 @@ export interface components {
         RetryAfter: number;
         /** @description 민감한 입력이나 응답을 저장하지 않는다. */
         NoStore: "no-store";
+        /** @description OIDC 요청을 시작한 브라우저에만 유효한 단기 __Host- 쿠키를 Path=/, Secure, HttpOnly, SameSite=Lax로 설정한다. */
+        OIDCBrowser: string;
         /** @description 쿠키 전달(HumanCookie)에서만 보낸다. `finishLogin`은 `__Host-codename-session=…; Path=/; Secure; HttpOnly; SameSite=Strict`로 설정하고, 쿠키 세션의 `logout`은 같은 속성과 `Max-Age=0`으로 지운다. */
         SessionCookie: string;
         /** @description 관리 API Bearer 인증 요구. */
@@ -5153,6 +5894,265 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listMember: {
+        parameters: {
+            query?: {
+                /** @description 목록 페이지 크기. */
+                pageSize?: components["parameters"]["PageSize"];
+                /** @description 같은 범위·정렬·필터에 결속된 다음 페이지 토큰. */
+                pageToken?: components["parameters"]["PageToken"];
+            };
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                userId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BaseGeneration"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMemberInvitation: {
+        parameters: {
+            query?: {
+                /** @description 목록 페이지 크기. */
+                pageSize?: components["parameters"]["PageSize"];
+                /** @description 같은 범위·정렬·필터에 결속된 다음 페이지 토큰. */
+                pageToken?: components["parameters"]["PageToken"];
+            };
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberInvitationPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createMemberInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberInvitationInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedMemberInvitation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptMemberInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                invitationId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberInvitationAcceptance"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeMemberInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                invitationId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BaseGeneration"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberInvitation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listProject: {
         parameters: {
             query?: {
@@ -5186,6 +6186,188 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPreviewAccess: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewAccessStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    openPreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewOpenInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedPreviewAccess"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    sharePreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewShareInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedPreviewAccess"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokePreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRevokeInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokedPreviewAccess"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
             default: components["responses"]["Problem"];
@@ -5465,7 +6647,10 @@ export interface operations {
     };
     getServer: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 현재 분을 포함한 60개의 1분 구간에서 검증된 서버 관측과 공백을 요청한다. */
+                includeMetricsHistory?: boolean;
+            };
             header?: {
                 /** @description 표시용 메시지 언어 선택. */
                 "Accept-Language"?: components["parameters"]["AcceptLanguage"];
@@ -9989,6 +11174,370 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOIDCStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startOIDCLogin: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["OIDCBrowser"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCRedirect"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    exchangeOIDCCode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCCallbackInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCChallenge"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    finishOIDCLogin: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCVerifyInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionIssued"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOIDCSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    configureOIDC: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description 변경을 완료했다. 새로 로그인해야 한다. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPasskeys: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startPasskeyRegistration: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRegistrationChallenge"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    finishPasskeyRegistration: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegistrationInput"];
+            };
+        };
+        responses: {
+            /** @description 변경을 완료했다. 새로 로그인해야 한다. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokePasskey: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRevokeInput"];
+            };
+        };
+        responses: {
+            /** @description 변경을 완료했다. 새로 로그인해야 한다. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["TooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             422: components["responses"]["Unprocessable"];

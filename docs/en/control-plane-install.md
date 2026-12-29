@@ -2,9 +2,57 @@
 
 The [candidate installer](../../deploy/install/install.py) verifies a signed v0.1 candidate and prepares the server, CLI, goose and a dedicated PostgreSQL database. It invokes the existing `codename-server install control-plane plan|preflight|apply` commands to install and start the four roles, run migrations and check the local management API. The server embeds the [role deployment files](../../deploy/roles/README.md).
 
+## Start on an empty host
+
+The [quickstart](quickstart.md) continues through registration, enrollment, a signed deployment and rollback. For an official RC archive, prepare a dedicated Ubuntu 24.04 amd64 host with systemd, Python 3.12, iproute2 and, for a new Docker installation, iptables. Use protected root-owned paths without links or group or other write access. Obtain the installer, expected commit and RC version independently of the candidate.
+
+```bash
+read -r -p 'Independently verified 40-character source commit ' SHA
+read -r -p 'Independently verified RC version ' RC
+candidate() {
+  sudo /usr/bin/python3 -I /root/install.py \
+    --archive /root/candidate-linux-amd64.tar.gz --source "$SHA" \
+    --version "$RC" --fetch-cosign "$@"
+}
+candidate --verify-only
+candidate --bundled --fetch-docker --isolation evaluation --gateway-ip 10.0.0.5 --first-admin owner
+```
+
+`--verify-only` checks signatures and versions, then exits before host or database configuration. `--archive` uses private staging under `/var/lib` and rejects traversal, links and duplicate files. Use `--bundle` for a pre-extracted directory. `--fetch-cosign` downloads SHA-256-pinned cosign v3.1.6 from GitHub for this invocation. Substitute `--cosign /absolute/path` for a pre-positioned executable. Official RC signature verification may still need network access.
+
+| Database and host | Options |
+| --- | --- |
+| Dedicated PostgreSQL on an existing local Docker Engine | `--bundled` |
+| Fresh control plane with no Docker | `--bundled --fetch-docker` |
+| Fresh host with a separately supplied pinned Docker archive | `--bundled --docker-archive /root/docker-29.10.1.tgz` |
+| No Docker Hub access | `--bundled --postgres-archive /root/postgres.tar` with existing Docker or `--docker-archive` |
+| Dedicated external PostgreSQL 18 | `--database-admin-dsn-file /root/codename-db-admin.dsn` |
+
+**Prepare PostgreSQL offline.** On a connected staging host, use Docker with a containerd image store that retains the pinned index.
+
+```bash
+PG_IMAGE=docker.io/library/postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+docker image pull --platform linux/amd64 "$PG_IMAGE"
+docker image save --output postgres.tar "$PG_IMAGE"
+```
+
+Transfer the uncompressed tar file separately to a protected root-owned path. Include `--postgres-archive /root/postgres.tar` in the plan and apply commands. The installer accepts up to 512 MiB, checks the pinned index and rebuilds the Linux amd64 image from its referenced blobs. It discards input tags and unrelated images and never falls back to Docker Hub when this option is present. You may omit the option on resume once the image is cached. Supply Docker and Cosign locally to avoid downloading those tools. Official signature verification can still require network access.
+
+The installer and the candidate's signed [version lock](../../tools/versions.lock) must agree on the SHA-256 of the Linux x86_64 Docker 29.10.1 archive. `--fetch-docker` downloads that file from `download.docker.com`. The installer refuses to take over existing Docker binaries, data or services. The managed binaries live in `/usr/local/libexec/codename/docker`. The `codename-docker.service` unit uses `/var/lib/codename-install/engine-data` and a socket restricted to the root group. Docker manages host networking and firewall rules. Review possible conflicts before applying. Inspect the daemon with `sudo /usr/local/libexec/codename/docker/docker version`.
+
+Review the plan with the actual private address, append `--apply` to the final command and type `install`. `--first-admin owner` continues into the installed local `codename setup` terminal after startup checks. This requires interactive confirmation and cannot be combined with `--yes`. Use [standalone registration](first-admin.md) for a non-ASCII account name or non-interactive registration.
+
+If an installation record exists, resume as follows. Supply the original package, source, trust input and Docker option again. The installer restores the recorded UUID, IP, isolation profile and database selection, including port or admin file path. It does not remember confirmation or supply login credentials.
+
+```bash
+candidate --resume --fetch-docker --first-admin owner --apply
+```
+
+Omit `--fetch-docker` for an existing engine or an external database. If interrupted before the selection was saved, review the original plan again. A stopped, previously prepared database or engine requires operator attention. Removing the control plane service registrations leaves the dedicated Docker Engine and database data intact.
+
 ## Start from a signed candidate
 
-Use a dedicated Ubuntu 24.04 LTS amd64 host with systemd, Python 3.12, iproute2 and the system tools listed below. Bundled PostgreSQL requires a local Docker Engine, `/usr/bin/docker` and the standard `/run/docker.sock` socket. The external database path makes no Docker calls.
+Use a dedicated Ubuntu 24.04 LTS amd64 host with systemd, Python 3.12, iproute2 and the system tools listed below. The bundled PostgreSQL example here uses an existing local Docker Engine, `/usr/bin/docker` and the standard `/run/docker.sock` socket. The external database path makes no Docker calls.
 
 1. Unpack the [candidate](../../scripts/release/README.md) into its own directory, here `/root/candidate`. Obtain `/root/install.py` from a separately trusted source. Do not run scripts or binaries from the package before verification.
 2. Place Linux amd64 cosign v3.1.6 in `/usr/local/bin/cosign`, or use `--cosign /absolute/path`. The installer checks the SHA-256 pinned in the source repository's `tools/runner-tool-releases.lock` (`318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6`). Root must own the installer, tools, inputs, candidate files and parent directories. Disallow links and group or other write access. Preserve executable permissions on the candidate binaries.
@@ -28,7 +76,7 @@ sudo /usr/bin/python3 -I /root/install.py --bundle /root/candidate \
 
 - Local tests require `CHANNEL=local`, `VERSION=local-<SHA>` and the test key. For an official RC, replace `--local-key ...` with the expected version, for example `--version v0.1.0-rc.1`. This mode requires `CHANNEL=rc` and the [release workflow identity and issuer](../../scripts/release/README.md). It never falls back to local keys. Public channel promotion and TUF acceptance are separate steps.
 - The installer checks `SHA256SUMS.sigstore.json` and `linux-amd64/<binary>.sigstore.json` for the manifest, server, CLI, agent and goose. It compares the complete file inventory, checksums, BOM, tool pins and executable versions. Follow [node installation](node-install.md) to install the agent separately.
-- `--bundled` pins the [D-008 PostgreSQL 18.7 image](../../tools/versions.lock) by digest. If it is missing, the installer checks DNS and Docker Hub HTTPS access, then pulls the image after confirmation. The private bridge and container are both named `codename-pg-<installation UUID>`. The host connects on `127.0.0.1:15432`. Use `--postgres-port` from the start to choose another port. The container uses `--restart unless-stopped`. On 1 GiB, evaluation supports prebuilt image deployments only.
+- `--bundled` pins the [D-008 PostgreSQL 18.7 image](../../tools/versions.lock) by digest. If both the cached image and the archive are absent, the installer checks DNS and Docker Hub HTTPS access, then pulls the image after confirmation. The private bridge and container are both named `codename-pg-<installation UUID>`. The host connects on `127.0.0.1:15432`. Use `--postgres-port` from the start to choose another port. The container uses `--restart unless-stopped`. On 1 GiB, evaluation supports prebuilt image deployments only.
 - The first apply generates the UUID unless you supply `--installation UUID`. **After an interruption, repeat the same command with the original package.** Root-only records in `/var/lib/codename-install` bind the package, options and Docker resource IDs. The installer refuses to overwrite a different installation or changed files. It never automatically deletes existing databases, Docker resources or partially prepared data.
 - Bundled database files live in `/var/lib/codename-install/data`. The administrator URL `admin.dsn` and the read-only mounted `postgres.password` are root-owned `0400` files in the parent directory. **The container needs the password file on restart.** Preserve the installation records and data. If the database is stopped, check why and start the recorded container manually. Do not replace it.
 
@@ -80,7 +128,7 @@ On success it prints only the management address and file paths, not the content
 - Give management clients `/etc/codename/management-ca.pem` as the CA to trust. The node-facing `/etc/codename/ca.pem` is separate. The job-signing key ID is `work-initial` and the public key is `/etc/codename/work.pub`.
 - `/etc/codename/recovery-master.age` is a root-owned `0400` copy of the recovery master key. Move it to a safe offline location and confirm it is stored. Once the initial database preparation is complete, also keep the administrator DSN separate from the runtime. The setup token and the master key copy are not regenerated when the installation is re-run.
 
-When the initial setup is finished, check the files of the four roles with [local diagnostics](../local-diagnostics.md) (Korean) and continue with [node installation](node-install.md). After a registration is approved, check the connection and the sample time in [server status](../fleet-observability.md) (Korean).
+When the initial setup is finished, check the files of the four roles with [local diagnostics](../local-diagnostics.md) (Korean) and continue with [node installation](node-install.md). After a registration is approved, check the connection and the sample time in [server status](fleet-observability.md).
 
 ## Re-running after an interruption
 
@@ -108,7 +156,7 @@ sudo "$server" init --resume --installation "$installation_id" \
 
 - The default `standard` isolation separates workloads from the host and is sized for a 2 GiB environment. `evaluation` is for a single trusted team. On 1 GiB, use image deployments only. Allowing for kernel reservations, the lower bounds on `MemTotal` are 1,800 MiB and 900 MiB respectively. At least 64 MiB and 512 inodes are checked on each of `/etc`, `/run` and the temporary paths. These bounds are headroom for installation work; storage for the database, logs and builds is sized separately.
 - Filesystems holding the installed executables and progress records must support Linux `O_TMPFILE`. The candidate installer checks space for the executables, an additional 512 MiB for bundled data and, when the image is missing, 1 GiB for Docker storage.
-- The individual server commands do not install PostgreSQL or use Docker. The candidate installer uses Docker only for the bundled database. Configuring firewalls, DNS or private networks, creating cloud resources, adopting manual installations, upgrades, restores, public management access and Tailscale enrollment are outside this procedure.
+- The individual server commands do not install PostgreSQL or use Docker. The candidate installer uses Docker for the bundled database and for `--node-only` on a separate workload host. Configuring external firewalls, DNS or private networks, creating cloud resources, adopting manual installations, upgrades, restores, public management access and Tailscale enrollment are outside this procedure.
 - It includes the supply intake, edge relay and provider intake IPC and the worker release rollout configuration. Per-organization OCI trust keys, provider credentials, node registration and backup targets are configured separately. The initial server certificate and the job-signing key are valid for 365 days; the node CA for 5 years. The management CA private key is discarded right after issuance. Automatic renewal and merging of manual changes are outside the scope of the installation command.
 
 ## Basis for external product behavior

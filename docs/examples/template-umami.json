@@ -1,0 +1,65 @@
+{
+  "baseGenerations": {
+    "Application/main": 0
+  },
+  "documents": [
+    {
+      "apiVersion": "codename.example/v1alpha1",
+      "kind": "Application",
+      "metadata": {
+        "name": "main"
+      },
+      "spec": {
+        "placements": [
+          {
+            "groupRef": "00000000-0000-4000-8000-000000000005",
+            "name": "primary",
+            "replicas": 1,
+            "scheduling": {
+              "serverRef": "00000000-0000-4000-8000-000000000006"
+            },
+            "service": "umami"
+          }
+        ],
+        "services": {
+          "umami": {
+            "availability": "replicated",
+            "env": {
+              "APP_SECRET": {
+                "secretRef": "00000000-0000-4000-8000-000000000011"
+              },
+              "DATABASE_URL": {
+                "secretRef": "00000000-0000-4000-8000-000000000010"
+              }
+            },
+            "image": "ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0",
+            "ports": [
+              {
+                "name": "http",
+                "port": 3000,
+                "protocol": "http"
+              }
+            ],
+            "probes": {
+              "readiness": {
+                "httpGet": {
+                  "path": "/api/heartbeat"
+                },
+                "interval": 10,
+                "timeout": 3
+              }
+            },
+            "secretDelivery": {
+              "APP_SECRET": "compat",
+              "DATABASE_URL": "compat"
+            },
+            "type": "web"
+          }
+        },
+        "source": {
+          "image": "ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0"
+        }
+      }
+    }
+  ]
+}

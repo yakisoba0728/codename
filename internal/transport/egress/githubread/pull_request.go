@@ -57,3 +57,21 @@ func (c *Reader) PullRequest(ctx context.Context, endpoint string, token secretv
 	}
 	return pull, nil
 }
+
+// VerifyPullHead requires the exact open PR head in the approved repository.
+// The issuer additionally checks the approved base branch. The node repeats
+// the repository and commit checks just before downloading the tree.
+func (c *Reader) VerifyPullHead(ctx context.Context, endpoint string, token secretvalue.Value, repository int64, number int, base, commit string) error {
+	if c == nil || c.send == nil || repository <= 0 || !ValidCommit(commit) || !ValidBuildToken(token) || (base != "" && !validate.GitBranch(base)) {
+		return ErrInput
+	}
+	current, err := c.PullRequest(ctx, endpoint, token, number)
+	if err != nil {
+		return err
+	}
+	if !current.Open || current.BaseRepositoryID != repository || current.HeadRepositoryID != repository ||
+		current.Head != commit || (base != "" && current.BaseBranch != base) {
+		return ErrCommit
+	}
+	return nil
+}

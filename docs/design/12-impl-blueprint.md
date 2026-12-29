@@ -1034,6 +1034,16 @@ HTTP 429/503은 서버의 `Retry-After`를 따른다.
 |---|---|---|---|---|---|---|
 | `listOrg` | `GET /organizations` | `org list` | org_list | read | `read` | F-APP-001 |
 | `getOrg` | `GET /organizations/{orgId}` | `org show` | org_show | read | `read` | F-APP-001 |
+| `getPreviewAccess` | `GET /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access` | `preview status` | 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | — | `read` | F-PRV-007 |
+| `openPreview` | `POST /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open` | `preview open` | 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | — | `sensitive` | F-PRV-007 |
+| `sharePreview` | `POST /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share` | `preview share` | 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | — | `sensitive` | F-PRV-007 |
+| `revokePreview` | `POST /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke` | `preview revoke` | 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | — | `sensitive` | F-PRV-007 |
+| `listMember` | `GET /organizations/{orgId}/members` | `member list` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `read` | F-IAM-002 |
+| `revokeMember` | `POST /organizations/{orgId}/members/{userId}/revoke` | `member revoke` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `sensitive` | F-IAM-002 |
+| `listMemberInvitation` | `GET /organizations/{orgId}/member-invitations` | `member invites` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `read` | F-IAM-002 |
+| `createMemberInvitation` | `POST /organizations/{orgId}/member-invitations` | `member invite` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `sensitive` | F-IAM-002 |
+| `acceptMemberInvitation` | `POST /organizations/{orgId}/member-invitations/{invitationId}/accept` | `member accept` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `sensitive` | F-IAM-002 |
+| `revokeMemberInvitation` | `POST /organizations/{orgId}/member-invitations/{invitationId}/revoke` | `member cancel` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `sensitive` | F-IAM-002 |
 | `listProject` | `GET /organizations/{orgId}/projects` | `project list` | project_list | read | `read` | F-APP-001 |
 | `getProject` | `GET /organizations/{orgId}/projects/{projectId}` | `project show` | project_show | read | `read` | F-APP-001 |
 | `listEnv` | `GET /organizations/{orgId}/projects/{projectId}/environments` | `env list` | env_list | read | `read` | F-APP-001·F-MCP-004 |
@@ -1157,8 +1167,18 @@ HTTP 429/503은 서버의 `Retry-After`를 따른다.
 | `finishLogin` | `POST /auth/login/verify` | `auth login` | 제외 · 사람 세션 인증 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
 | `reauthenticate` | `POST /auth/reauth` | `auth reauth` | 제외 · 사람 세션 인증 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
 | `logout` | `POST /auth/logout` | `auth logout` | 제외 · 사람 세션 인증 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
-| `startStepUp` | `POST /auth/step-up/challenge` | `auth reauth` | 제외 · 사람 세션에서 동작별 TOTP 증명을 수령한다 | — | `safe` | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 |
-| `finishStepUp` | `POST /auth/step-up/verify` | `auth reauth` | 제외 · 사람 세션에서 동작별 TOTP 증명을 수령한다 | — | `safe` | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 |
+| `getOIDCStatus` | `GET /auth/oidc` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `read` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `startOIDCLogin` | `POST /auth/oidc/start` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `exchangeOIDCCode` | `POST /auth/oidc/callback` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `finishOIDCLogin` | `POST /auth/oidc/verify` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `sensitive` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `getOIDCSettings` | `GET /auth/oidc/settings` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `read` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `configureOIDC` | `POST /auth/oidc/settings` | `—` | 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | — | `sensitive` | F-IAM-004·F-IAM-008·F-IAM-012 |
+| `listPasskeys` | `GET /auth/passkeys` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `read` | F-IAM-004 |
+| `startPasskeyRegistration` | `POST /auth/passkeys/registration` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `safe` | F-IAM-004 |
+| `finishPasskeyRegistration` | `POST /auth/passkeys/registration/verify` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `sensitive` | F-IAM-004 |
+| `revokePasskey` | `POST /auth/passkeys/revoke` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `sensitive` | F-IAM-004 |
+| `startStepUp` | `POST /auth/step-up/challenge` | `auth reauth` | 제외 · 사람 세션에서 동작별 MFA 증명을 수령한다 | — | `safe` | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 |
+| `finishStepUp` | `POST /auth/step-up/verify` | `auth reauth` | 제외 · 사람 세션에서 동작별 MFA 증명을 수령한다 | — | `safe` | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 |
 | `getSession` | `GET /auth/session` | `auth status` | 제외 · 사람 세션 조회 | — | `read` | F-IAM-008 |
 | `listTokens` | `GET /organizations/{orgId}/tokens` | `token list` | 제외 · 사람 전용 토큰 관리 | — | `read` | F-IAM-007 |
 | `createToken` | `POST /organizations/{orgId}/tokens` | `token create` | 제외 · 사람 MFA가 필요한 목적별 토큰 발급 | — | `sensitive` | F-IAM-007·F-MCP-004·F-SRV-001 |

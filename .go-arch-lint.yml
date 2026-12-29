@@ -76,6 +76,8 @@ components:
     in:
     - internal/client/mcp
     - internal/client/mcp/**
+  mcp-transport:
+    in: internal/transport/mcp
   rest-client:
     in: internal/client/rest
   agent-wire:
@@ -100,7 +102,9 @@ components:
     - internal/platform/id
     - internal/platform/lifecycle
     - internal/platform/log
+    - internal/platform/managedpg
     - internal/platform/opsmetrics
+    - internal/platform/previewaccess
     - internal/platform/redact
     - internal/platform/retry
     - internal/platform/secretvalue
@@ -166,12 +170,18 @@ components:
     in:
     - internal/adapters/tailscale
     - internal/adapters/tailscale/**
+  backup-stream:
+    in: internal/platform/backupstream
   backup:
     in:
     - internal/adapters/backup
     - internal/adapters/backup/**
   egress:
     in: internal/transport/egress
+  oidc-egress:
+    in: internal/transport/egress/oidclogin
+  preview-edge:
+    in: internal/transport/egress/preview
   management-dial:
     in: internal/transport/egress/management
   data-probe:
@@ -266,6 +276,8 @@ components:
     in:
     - internal/domain/compose
     - internal/domain/compose/**
+  compose-input:
+    in: internal/platform/compose
   domain-providers:
     in:
     - internal/domain/providers
@@ -353,6 +365,13 @@ vendors:
     - filippo.io/age
     - filippo.io/age/**
     - golang.org/x/crypto/**
+  webauthn:
+    in:
+    - github.com/go-webauthn/webauthn/**
+  oidc:
+    in:
+    - github.com/coreos/go-oidc/v3/oidc
+    - golang.org/x/oauth2
   yaml:
     in:
     - go.yaml.in/yaml/v3
@@ -374,6 +393,8 @@ vendors:
     in:
     - github.com/modelcontextprotocol/go-sdk
     - github.com/modelcontextprotocol/go-sdk/**
+  jwt:
+    in: github.com/golang-jwt/jwt/v5
   jsonschema:
     in:
     - github.com/google/jsonschema-go
@@ -440,6 +461,7 @@ deps:
     - registry-attestation
     - backup
     - egress
+    - oidc-egress
     - data-probe
     - domain-audit
     - domain-policy
@@ -465,6 +487,8 @@ deps:
     mayDependOn:
     - request-proof
     - cp-rest
+    - mcp-transport
+    - openapi-spec
     - cp-webui
     - model
     - ports
@@ -491,6 +515,8 @@ deps:
     - openapi
     - yaml
     - jsonschema
+    - mcp-sdk
+    - jwt
   cp-gateway:
     mayDependOn:
     - agent-wire
@@ -550,6 +576,8 @@ deps:
     - tuf
   agent-wiring:
     mayDependOn:
+    - preview-edge
+    - backup-stream
     - workload-uplink
     - release-update
     - egress
@@ -614,6 +642,7 @@ deps:
     - yaml
   cli:
     mayDependOn:
+    - compose-input
     - request-proof
     - rest-client
     - gen-client
@@ -627,6 +656,11 @@ deps:
     - rest-client
     - gen-client
     - mcp
+    - mcp-transport
+    - openapi-spec
+    canUse:
+    - mcp-sdk
+  mcp-transport:
     canUse:
     - mcp-sdk
     - jsonschema
@@ -636,8 +670,6 @@ deps:
     - gen-client
     canUse:
     - crypto
-    # Windows ACLs for the private SSH configuration fixture.
-    - windows-syscalls
   agent-wire:
     mayDependOn:
     - gen-agent-types
@@ -783,8 +815,12 @@ deps:
     - ports
     - model
     - tailscale
+  backup-stream:
+    canUse:
+    - crypto
   backup:
     mayDependOn:
+    - backup-stream
     - ports
     - model
     - exec
@@ -793,6 +829,16 @@ deps:
     canUse:
     - aws-s3
     - crypto
+  oidc-egress:
+    mayDependOn:
+    - egress
+    - domain-identity
+    - outbound-ports
+    canUse:
+    - oidc
+  preview-edge:
+    mayDependOn:
+    - runtime-ports
   egress:
     mayDependOn:
     - data-probe
@@ -894,6 +940,7 @@ deps:
     - github-read
     - registry
     - egress
+    - oidc-egress
     - gen-server
     - gen-client
     - gen-agent-types
@@ -959,11 +1006,13 @@ deps:
     - domain-identity
     - domain-policy
     - domain-audit
+    - request-proof
     - ports
     - model
     - runtime-ports
     canUse:
     - crypto
+    - webauthn
   domain-plans:
     mayDependOn:
     - request-proof
@@ -1044,7 +1093,8 @@ deps:
   domain-compose:
     mayDependOn:
     - domain-compose
-    - runtime-ports
+    - compose-input
+  compose-input:
     canUse:
     - yaml
   domain-providers:
@@ -1102,6 +1152,7 @@ deps:
     - crypto
   testkit:
     mayDependOn:
+    - outbound-ports
     - exec
     - egress
     - ports
@@ -1109,6 +1160,10 @@ deps:
     - runtime-ports
     - testkit
     canUse:
+    # Only the disposable SSH and invitation file permission fixtures.
+    - windows-syscalls
+    - webauthn
+    - jwt
     - testcontainers
     - docker-sdk
     - kube-sdk

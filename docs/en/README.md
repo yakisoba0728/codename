@@ -8,11 +8,25 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 
 | Page | Content |
 |---|---|
-| [Single-host control plane installation](control-plane-install.md) | Install the four roles on one host and prepare a pre-created, empty dedicated PostgreSQL 18 database |
+| [Quickstart](quickstart.md) | Verify a signed package and use the CLI wizard through Hello deployment and rollback |
+| [Single-host control plane installation](control-plane-install.md) | Install the four roles and choose bundled or external PostgreSQL 18 |
 | [First administrator registration and resume](first-admin.md) | Set up the first administrator and MFA with the setup token |
+| [Administrator passkeys](passkeys.md) | Register and revoke keys, verify individual actions and recover after device loss |
+| [OIDC sign-in](oidc.md) | Register a provider, map existing accounts, restrict password sign-in and retain emergency access |
 | [Node installation](node-install.md) | Install and register a node agent |
+| [Server status and resource history](fleet-observability.md) | Inspect recent CPU, memory, disk and network readings, gaps and session changes |
 | [First deployment](first-deployment.md) | Deploy the first application |
+| [Web console](web-console.md) | Manage infrastructure, review changes and recover deployments |
+| [PostgreSQL and Compose](data-workloads.md) | Configure a private database, deploy a service group and restore data |
+| [Development app templates](app-templates.md) | Review and apply plans for PostgreSQL, Uptime Kuma and Umami |
+| [Node backup schedules](workload-backup-schedule.md) | Review daily jobs, resume uploads and test restores |
+| [GitHub PR previews](pr-previews.md) | Configure intake, dedicated file secrets, deployment and cleanup |
+| [Preview access and sharing](preview-access.md) | Set up a dedicated edge, open a deployed PR and revoke links |
+| [Notifications](operation-notifications.md) | Send alerts to an approved webhook or Discord channel |
+| [Project readers](project-members.md) | Register an account, issue and accept a one-time invitation, review and revoke access |
 | [Hello example](hello.md) | Verify two releases over HTTPS and roll back to the original revision |
+| [OCI approval](oci-approval.md) | Sign the reviewed image digest and attach the approval in CI |
+| [OCI public key registration](oci-trust-install.md) | Verify the independent key binding and reload the worker and API |
 | [CLI](cli.md) | The `codename` command line |
 | [MCP](mcp.md) | The `codename` MCP server for AI clients |
 | [Recovery](recovery.md) | Recovery procedures |
@@ -21,9 +35,7 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 
 These pages have no English edition yet.
 
-- [Quickstart](../quickstart.md)
 - [Concepts](../concepts.md)
-- [Web console](../web-console.md)
 - [Upgrade](../upgrade.md)
 - [Support](../support.md)
 - [FAQ](../faq.md)
@@ -40,7 +52,7 @@ The backend, the frontend and the design documents live in one repository. The G
 | `deploy/` | systemd units, role accounts, Helm chart, installation scripts |
 | `test/` | Integration, contract and E2E tests |
 | `scripts/`, `tools/` | Lab and release scripts, pinned development tools |
-| `web/` | Web console (v0.2, React/Vite). Read-only; changes are made through the CLI and MCP. The build output is embedded in `codename-server` and served from the management origin. The release condition (ruling web-ui-v02 R-6) is verified by browser tests. For development, see [`web/README.md`](../../web/README.md); for usage, see [`docs/web-console.md`](../web-console.md) (Korean) |
+| `web/` | The React/Vite console is embedded in `codename-server` and served from the management origin. It supports reviewed changes and [administrator passkeys](passkeys.md). See the [development guide](../../web/README.md) and [web console guide](web-console.md). |
 | `docs/` | Installation, operations, CLI and MCP guides |
 | `docs/en/` | English edition of the core user guides |
 | `docs/design/` | Design sources: decision log, PRD, architecture, security, implementation blueprint, design rulings (`rulings/`). Korean only |

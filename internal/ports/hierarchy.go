@@ -22,10 +22,14 @@ type HierarchyQuery struct {
 }
 
 type HierarchyRecord struct {
-	ID                             work.ID
-	Name                           string
-	Generation, Version            int64
-	CreatedAt, UpdatedAt           time.Time
+	ID                   work.ID
+	Name                 string
+	Generation, Version  int64
+	CreatedAt, UpdatedAt time.Time
+	AIWriteDisabled      bool
+	// Populated only for a human viewing their own current organization.
+	MembershipRole                 string
+	ReadProject                    work.ID
 	Protected                      bool
 	MutableKeys, ConfirmationRisks []string
 	Spec                           json.RawMessage
@@ -37,8 +41,19 @@ type HierarchyRecord struct {
 	RetainedAt time.Time
 	// Placements maps an application's declared placement names to their
 	// server-assigned IDs.
-	Placements map[string]work.ID
-	Services   []ServiceObservation
+	Placements   map[string]work.ID
+	Services     []ServiceObservation
+	GitTrigger   *ApplicationGitTrigger
+	PreviewGroup json.RawMessage
+}
+
+// ApplicationGitTrigger is tied to the approved head for this application.
+// A deferred head has no operation until the previous change settles.
+type ApplicationGitTrigger struct {
+	Commit    string
+	Deferred  bool
+	Operation work.ID
+	Phase     model.OperationPhase
 }
 
 // ServiceObservation summarizes current, independently signed slot samples.

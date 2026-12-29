@@ -96,7 +96,8 @@ func readHierarchy(ctx context.Context, q *sqlgen.Queries, input ports.Hierarchy
 			return nil, unknownOperation(err)
 		}
 		return []ports.HierarchyRecord{{ID: row.ID.Bytes, Name: row.Name, Generation: row.Generation,
-			Version: row.Version, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}}, nil
+			Version: row.Version, AIWriteDisabled: row.AiWriteDisabled,
+			CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}}, nil
 	case "Project":
 		rows, err := q.ReadHierarchyProjects(ctx, sqlgen.ReadHierarchyProjectsParams{OrgID: org, ID: id, AfterID: after, PageLimit: input.Limit})
 		if err != nil {
@@ -139,6 +140,13 @@ func readHierarchyApplications(ctx context.Context, q *sqlgen.Queries, input por
 	for _, row := range rows {
 		record := ports.HierarchyRecord{ID: row.ID.Bytes, Name: row.Name, Generation: row.Generation,
 			Version: row.Version, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time, Spec: row.Spec, Phase: row.Phase, ObservedGeneration: row.ObservedGeneration}
+		record.PreviewGroup = row.PreviewGroup
+		if row.TriggerSha != "" {
+			record.GitTrigger = &ports.ApplicationGitTrigger{
+				Commit: row.TriggerSha, Deferred: row.TriggerDeferred,
+				Operation: row.TriggerOperationID.Bytes, Phase: model.OperationPhase(row.TriggerPhase),
+			}
+		}
 		if len(row.PlacementNames) != len(row.PlacementIds) {
 			return nil, databaseError("could not read application placements", errors.New("placement names and IDs differ in length"))
 		}

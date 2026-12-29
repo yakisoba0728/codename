@@ -12,6 +12,7 @@ import (
 	buildagent "github.com/codename-dev/codename/internal/builder/agent"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
+	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/transport/egress"
@@ -89,8 +90,15 @@ func approvedAgentBuild(action workcodec.BuildAction, key work.WorkKey,
 	source, sourceErr := work.ParseID(input.GetSourceConnectionId())
 	repository, repoErr := strconv.ParseInt(input.GetRepositoryId(), 10, 64)
 	branch, branchOK := strings.CutPrefix(input.GetSourceRef(), "refs/heads/")
+	number, prOK := validate.PullHeadNumber(input.GetSourceRef())
+	if prOK {
+		if len(input.Secrets) > 0 || len(input.BuildArgs) > 0 {
+			return buildagent.Build{}, work.VerifiedBuild{}, buildkit.ErrInput
+		}
+		branch = ""
+	}
 	pushVersion := input.GetDestination().GetCredentialVersionId()
-	if sourceErr != nil || source == (work.ID{}) || repoErr != nil || repository <= 0 || !branchOK ||
+	if sourceErr != nil || source == (work.ID{}) || repoErr != nil || repository <= 0 || (!branchOK && !prOK) ||
 		!input.GetVerifyGitMembership() || pushVersion == "" || input.GetDestination().GetRepository() == "" {
 		return buildagent.Build{}, work.VerifiedBuild{}, buildkit.ErrInput
 	}
@@ -103,7 +111,7 @@ func approvedAgentBuild(action workcodec.BuildAction, key work.WorkKey,
 		args[arg.GetKey()] = arg.GetValue()
 	}
 	return buildagent.Build{
-		RepositoryID: repository, Branch: branch, Commit: input.GetSourceCommit(), Context: input.GetContextRelativePath(),
+		RepositoryID: repository, Branch: branch, PullRequest: number, Commit: input.GetSourceCommit(), Context: input.GetContextRelativePath(),
 		Request: buildkit.Request{Trusted: true, Dockerfile: input.GetDockerfileRelativePath(), Target: input.GetStageTarget(),
 			Arguments: args, Secrets: secrets, CacheScope: buildkit.CacheScope{Installation: key.InstallationID, Organization: key.OrganizationID,
 				Project: scope.Project, Environment: scope.Environment, TrustGeneration: scope.Trust}},

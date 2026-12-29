@@ -1,0 +1,59 @@
+{
+  "baseGenerations": {
+    "Application/main": 0
+  },
+  "documents": [
+    {
+      "apiVersion": "codename.example/v1alpha1",
+      "kind": "Application",
+      "metadata": {
+        "name": "main"
+      },
+      "spec": {
+        "placements": [
+          {
+            "groupRef": "00000000-0000-4000-8000-000000000005",
+            "name": "primary",
+            "replicas": 1,
+            "scheduling": {
+              "serverRef": "00000000-0000-4000-8000-000000000006"
+            },
+            "service": "uptime-kuma"
+          }
+        ],
+        "services": {
+          "uptime-kuma": {
+            "availability": "stateful",
+            "image": "docker.io/louislam/uptime-kuma:2.5.13-rootless@sha256:26b0f4875aba3fb320be37e797bf1f510c79354bf14e722d15146cb7fdf4de50",
+            "ports": [
+              {
+                "name": "http",
+                "port": 3001,
+                "protocol": "http"
+              }
+            ],
+            "probes": {
+              "readiness": {
+                "httpGet": {
+                  "path": "/"
+                },
+                "interval": 10,
+                "timeout": 3
+              }
+            },
+            "type": "web",
+            "volumes": [
+              {
+                "claimRef": "00000000-0000-4000-8000-000000000007",
+                "mountPath": "/app/data"
+              }
+            ]
+          }
+        },
+        "source": {
+          "image": "docker.io/louislam/uptime-kuma:2.5.13-rootless@sha256:26b0f4875aba3fb320be37e797bf1f510c79354bf14e722d15146cb7fdf4de50"
+        }
+      }
+    }
+  ]
+}

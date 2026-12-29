@@ -3,7 +3,6 @@ package bootstrap
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/codename-dev/codename/internal/adapters/github"
@@ -84,11 +83,10 @@ func (i buildIssuer) build(ctx context.Context, job ports.SupplyJob) (work.ID, e
 func (i buildIssuer) withBuildSource(ctx context.Context, job ports.SupplyJob,
 	run func(context.Context, github.Source, secretvalue.Value) error) error {
 	git := job.Source.Git
-	branch, ok := strings.CutPrefix(string(git.Revision.Ref), "refs/heads/")
+	source, ok := github.BuildSource(git.Installation, git.Repository, string(git.Revision.Ref), git.PreviewBase)
 	if !ok {
 		return errcode.RUN002
 	}
-	source := github.Source{InstallationID: git.Installation, RepositoryID: git.Repository, Branch: branch}
 	jwt, err := i.appJWT(ctx, job)
 	if err != nil {
 		return err

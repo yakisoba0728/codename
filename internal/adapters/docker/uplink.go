@@ -208,7 +208,7 @@ func (e *Executor) findUplink(ctx context.Context, name string, labels map[strin
 // Keep the probe on the same immutable relay ID as the reported endpoint.
 // A non-nil empty inspection records a missing relay for this observation.
 func (e *Executor) observeUplink(ctx context.Context, item container.InspectResponse, replica *runtime.DockerReplica) (*container.InspectResponse, error) {
-	if e.uplink == nil || !replica.Running {
+	if e.uplink == nil || !replica.Running || item.Config != nil && item.Config.Labels[dbServerLabel] != "" {
 		replica.InstanceID = ""
 		return nil, nil
 	}
@@ -238,7 +238,7 @@ func (e *Executor) observedWorkloadEndpoint(ctx context.Context, item container.
 	input := runtime.ResolvedPlacement{ApplicationID: app, Target: e.target, Docker: &runtime.DockerPlacement{
 		InstallationID: e.installation, OrganizationID: org, EnvironmentID: env,
 	}}
-	if !labelsMatch(labels, scope(input)) {
+	if !labelsMatch(labels, scope(input)) || !recoverStackNetwork(input.Docker, labels) {
 		return netip.AddrPort{}, ""
 	}
 	network, err := e.inspectNetwork(ctx, input)

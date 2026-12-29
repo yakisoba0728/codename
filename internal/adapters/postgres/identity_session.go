@@ -57,7 +57,7 @@ func (r *identityRows) lockSession(ctx context.Context, session, user pgtype.UUI
 	if err := r.q.BindIdentitySession(ctx, session); err != nil {
 		return identity.Session{}, lookupError(err)
 	}
-	row, err := r.q.LockHumanSession(ctx, session)
+	row, err := r.q.LockHumanSession(ctx, sqlgen.LockHumanSessionParams{ID: session, InstallationID: postgresID(r.owner.installation)})
 	if err != nil || row.UserID != user {
 		return identity.Session{}, lookupError(err)
 	}
@@ -77,7 +77,8 @@ func (r *identityRows) InsertSession(ctx context.Context, session identity.Sessi
 		return err
 	}
 	return databaseError("could not insert session", r.q.InsertHumanSession(ctx, sqlgen.InsertHumanSessionParams{
-		ID: postgresID(session.ID), UserID: postgresID(work.ID(session.Subject)), SessionMac: session.MAC[:],
+		InstallationID: postgresID(r.owner.installation),
+		ID:             postgresID(session.ID), UserID: postgresID(work.ID(session.Subject)), SessionMac: session.MAC[:],
 		CredentialGeneration: signedStepGeneration(uint64(session.CredentialGeneration)), TrustGeneration: signedStepGeneration(uint64(session.TrustGeneration)),
 		AuthenticatedAt: timestamp(session.AuthenticatedAt), RecentMfaAt: timestamp(session.RecentMFAAt),
 		LastSeenAt: timestamp(session.LastSeenAt), ExpiresAt: timestamp(session.ExpiresAt),
@@ -97,7 +98,8 @@ func (r *identityRows) InsertStepUp(ctx context.Context, challenge identity.Step
 		}
 	}
 	return databaseError("could not insert step-up challenge", r.q.InsertStepUpChallenge(ctx, sqlgen.InsertStepUpChallengeParams{
-		ID: postgresID(work.ID(challenge.ID)), SessionID: postgresID(challenge.SessionID),
+		WebauthnSession: challenge.WebAuthnSession,
+		ID:              postgresID(work.ID(challenge.ID)), SessionID: postgresID(challenge.SessionID),
 		RequestDigest: challenge.Binding[:], ChallengeExpiresAt: timestamp(challenge.ExpiresAt),
 	}))
 }
@@ -114,7 +116,8 @@ func (r *identityRows) StepUpByMAC(ctx context.Context, mac work.Digest) (identi
 
 func stepUpFromRow(row sqlgen.FindStepUpChallengeRow) identity.StepUp {
 	return identity.StepUp{ID: model.ChallengeID(row.ID.Bytes), SessionID: row.SessionID.Bytes,
-		Binding: digestValue(row.RequestDigest), ExpiresAt: row.ChallengeExpiresAt.Time,
+		WebAuthnSession: row.WebauthnSession,
+		Binding:         digestValue(row.RequestDigest), ExpiresAt: row.ChallengeExpiresAt.Time,
 		ProofMAC: digestValue(row.ProofMac), ProofExpiresAt: row.ProofExpiresAt.Time}
 }
 

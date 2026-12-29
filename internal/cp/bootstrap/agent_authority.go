@@ -270,7 +270,7 @@ func (a agentAuthorityTx) checkpoint(ctx context.Context, req cpipc.AgentRequest
 	}
 	// Older gateways cannot forward the extended canonical heartbeat.
 	if !a.isConnector() && slices.Contains(req.Capabilities, agentwire.ServerMetricsCapability) {
-		compatibility = withServerMetrics(compatibility)
+		compatibility = metricsCompatibility(compatibility, agentwire.ServerNetworkNegotiated(req.Capabilities))
 	}
 	version, capabilities, compatible := compatibility.Negotiate(h)
 	if version != req.Protocol || !slices.Equal(capabilities, req.Capabilities) {
@@ -398,6 +398,11 @@ func (a agentAuthorityTx) confirmWritable(ctx context.Context, state postgres.Ag
 	}
 	if err := a.tx.SaveCheckpoint(ctx, a.row, state); err != nil {
 		return err
+	}
+	if !a.isConnector() && agentwire.ServerNetworkNegotiated(capabilities) {
+		if err := a.tx.ConfirmServerNetworkMetrics(ctx, state.Session); err != nil {
+			return err
+		}
 	}
 	if a.isConnector() {
 		if err := a.confirmConnector(ctx, state.Session, capabilities); err != nil {

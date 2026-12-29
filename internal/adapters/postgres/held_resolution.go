@@ -382,7 +382,8 @@ func (db *tenantTx) finishHeldParent(ctx context.Context, hold deploymentHold, c
 		return err
 	}
 	phase := sqlgen.OperationPhaseCancelled
-	if earlier || (hold.RestoredFrom != 0 && rollout.Run != nil && rollout.Run.Plan.OperationID == work.ID(hold.Parent) && rollout.Run.Shifted > 0) {
+	if earlier || (rollout.Run != nil && rollout.Run.Plan.OperationID == work.ID(hold.Parent) &&
+		(hold.RestoredFrom != 0 || rollout.Run.Plan.Stop) && rollout.Run.Applied()) {
 		phase = sqlgen.OperationPhasePartiallyApplied
 	}
 	if err := settleStep(ctx, db.queries, parent, phase, ""); err != nil {

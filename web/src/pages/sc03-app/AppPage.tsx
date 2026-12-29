@@ -1,6 +1,6 @@
 // SC-03 app detail (docs/design/05-ux.md §9): current revision and release,
 // replicas and health, the declarations the platform supports and the
-// placement review. Read-only: changes are CLI commands (05 §5.3, §5.4).
+// placement review. All changes go through the SC-08 plan review.
 import { Activity, FileText, Layers, LayoutList, ListChecks, Package, ScrollText, Workflow } from "lucide-react";
 import type { Names } from "@/api/names";
 import type { Application, Release } from "@/api/types";
@@ -26,7 +26,7 @@ import { Code, Dash, NotObserved, YesNo } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { appChangeCommand, cli, routeScope } from "@/lib/cli";
+import { appChangeCommand, cli, isHealthPath, isResourceName, portNumber, routeScope } from "@/lib/cli";
 import type { Tone } from "@/lib/phase";
 import {
   currentRelease,
@@ -40,11 +40,17 @@ import {
   type PlacementRow,
   type ServiceHealth,
 } from "./app";
+import { GitDeployment } from "./GitDeployment";
+import { PullRequestPreviews } from "./PullRequestPreviews";
+import { repositoryClaim, treePath, validBranch } from "./gitSource";
 import { useAppLabels } from "./labels";
 import { RevisionRef, VersionStamp } from "./parts";
 import { AppPlanPanel } from "./AppPlanPanel";
+import { applicationIssue, dockerLifecycle, hasRuntimeState, planPlacements } from "./plan";
+import { usePlanLabels } from "./planLabels";
 import { ResultList } from "./ResultList";
-import { matchesApplication, revisionFields, type Versions } from "./versions";
+import { editableKeys, supportedProbe, validCpu, validMemory } from "./serviceSettings";
+import { declaredImage, revisionFields, revisionIssue, type Versions } from "./versions";
 
 type AppParams = PageProps<"app">["params"];
 
@@ -81,28 +87,43 @@ export function AppPage({ params }: PageProps<"app">) {
           </>
         }
       />
-      <AsyncContent state={detail}>{(data) => <AppBody detail={data} params={params} />}</AsyncContent>
+      <AsyncContent state={detail}>{(data) => <AppBody detail={data} params={params} reload={detail.reload} />}</AsyncContent>
     </>
   );
 }
 
-function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
+function AppBody({ detail, params, reload }: { detail: AppDetail; params: AppParams; reload: () => void }) {
   const { t, formatNumber } = useI18n();
   const { app, releases, versions, assignments } = detail;
   const release = currentRelease(releases.items);
   const services = serviceHealth(app);
   const rows = placementReview(app, releases.items, assignments?.items ?? []);
-  const never = releases.items.length === 0 && app.status.phase === "Pending";
-  const candidates = matchesApplication(app, params) ? rows.filter((row) => row.rollbackRevision) : [];
+  const never = releases.items.length === 0 && (app.status.phase === "Pending" || app.status.observedGeneration === 0);
+  const placements = planPlacements(app, rows);
+  const copy = usePlanLabels();
+  const picked = placements?.length === 1 && !applicationIssue(app, params) ? placements[0] : undefined;
+  const lifecycle = picked && dockerLifecycle(detail, picked);
+  const status = lifecycle === "retryResume" ? copy.resumeOutstanding
+    : picked?.replicas === 0 && hasRuntimeState(detail)
+      ? lifecycle === "resume" ? copy.stoppedVerified : lifecycle === "retryStop"
+        ? copy.stopOutstanding(picked.state!.assignments.length) : copy.stopUnverified
+      : undefined;
+  const candidates = applicationIssue(app, params) ? [] : placements?.flatMap(({ replicas, state }) =>
+    replicas > 0 && state?.rollbackRevision ? [state] : []) ?? [];
   const single = candidates.length === 1 ? candidates[0] : undefined;
-  const rollback = single?.rollbackRevision ? appChangeCommand(routeScope(params), params.app, app.metadata.generation, {
-    kind: "rollback", placement: single.ref, revision: single.rollbackRevision,
-  }) : undefined;
+  const rollback = single?.rollbackRevision && !revisionIssue(versions, single.rollbackRevision, undefined)
+    ? appChangeCommand(routeScope(params), params.app, app.metadata.generation, {
+      kind: "rollback", placement: single.ref, revision: single.rollbackRevision,
+    }) : undefined;
 
   return (
     <>
       <Summary detail={detail} rows={rows} services={services} params={params} />
-      {never ? (
+      {status ? (
+        <NextStep>{status}{" "}
+          <TextLink to={{ name: "operations", query: { org: params.org, app: params.app } }}>{t("appDetail.openOperations")}</TextLink>
+        </NextStep>
+      ) : never ? (
         <NextStep command={cli.appDeployHelp()}>{t("appDetail.nextFirstDeploy")}</NextStep>
       ) : release && candidates.length > 0 ? (
         <NextStep command={rollback}>
@@ -127,7 +148,9 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
       ) : (
         <NextStep>{t("appDetail.nextChange")}</NextStep>
       )}
-      <AppPlanPanel key={`${app.metadata.uid}/${app.metadata.generation}/${release?.metadata.uid ?? ""}`} detail={detail} params={params} rows={rows} />
+      <AppPlanPanel key={`${app.metadata.uid}/${app.metadata.generation}/${release?.metadata.uid ?? ""}`}
+        detail={detail} params={params} placements={placements} reload={reload} />
+      <PullRequestPreviews app={app} scope={params} />
       <ConditionsSection
         conditions={app.status.conditions}
         title={t("appDetail.conditionsTitle")}
@@ -148,6 +171,16 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
   );
 }
 
+function displaySource(source: Application["spec"]["source"]) {
+  const git = source?.git;
+  const context = git?.context || ".";
+  if (git && !source.image && repositoryClaim(git.url) && validBranch(git.ref) && treePath(context, true)) {
+    return { git: { ref: git.ref, url: git.url, context } };
+  }
+  if (!git && source?.image && declaredImage(source.image)) return { image: source.image };
+  return undefined;
+}
+
 function Summary({
   detail,
   rows,
@@ -165,7 +198,7 @@ function Summary({
   const release = currentRelease(releases.items);
   const current = activeRevisions(rows);
   const totals = replicaTotals(services);
-  const source = app.spec.source;
+  const source = displaySource(app.spec.source);
 
   return (
     <Section icon={Activity} title={t("appDetail.summaryTitle")} description={t("appDetail.summaryHint")}>
@@ -213,8 +246,9 @@ function Summary({
             t("appDetail.source"),
             source?.git ? (
               <span className="flex flex-col gap-0.5">
-                <span>{t("appDetail.sourceGit", { ref: source.git.ref, context: source.git.context })}</span>
+                <span>{t("appDetail.sourceGit", { ref: source.git.ref, context: source.git.context ?? "." })}</span>
                 <UntrustedText text={source.git.url} source="source" mono className="text-[0.8125rem] font-normal text-muted-foreground" />
+                <GitDeployment app={app} />
               </span>
             ) : source?.image ? (
               <span className="flex flex-col gap-0.5">
@@ -222,7 +256,7 @@ function Summary({
                 <UntrustedText text={source.image} source="source" mono className="text-[0.8125rem] font-normal text-muted-foreground" />
               </span>
             ) : (
-              <span className="text-muted-foreground">{t("appDetail.sourceNone")}</span>
+              <span className="text-muted-foreground">{t(app.spec.source ? "appDetail.declHidden" : "appDetail.sourceNone")}</span>
             ),
           ],
           [
@@ -245,6 +279,7 @@ const HEALTH = {
   ok: { tone: "ok", key: "appDetail.healthOk" },
   partial: { tone: "warn", key: "appDetail.healthPartial" },
   none: { tone: "bad", key: "appDetail.healthNone" },
+  zero: { tone: "neutral", key: "appDetail.healthZero" },
   unobserved: { tone: "neutral", key: "appDetail.healthUnobserved" },
 } as const satisfies Record<ServiceHealth["state"], { tone: Tone; key: string }>;
 
@@ -413,8 +448,11 @@ function ServicesSection({
 
 function DeclarationsSection({ app }: { app: Application }) {
   const { t } = useI18n();
-  const build = app.spec.build;
-  const command = app.spec.release?.command;
+  const dockerfile = app.spec.build?.dockerfile ?? "Dockerfile";
+  const build = app.spec.build?.strategy === "dockerfile" && treePath(dockerfile) ? { dockerfile } : undefined;
+  const hidden = t("appDetail.declHidden");
+  const quantity = (value: string | undefined, valid: (value: string) => boolean) =>
+    value === undefined ? "—" : typeof value === "string" && valid(value) ? value : "…";
   return (
     <Section icon={FileText} title={t("appDetail.declTitle")} description={t("appDetail.declHint")}>
       <Facts
@@ -422,15 +460,15 @@ function DeclarationsSection({ app }: { app: Application }) {
           [
             t("appDetail.declBuild"),
             build ? (
-              <UntrustedText text={t("appDetail.declBuildDockerfile", { path: build.dockerfile })} source="build" />
+              <UntrustedText text={t("appDetail.declBuildDockerfile", { path: build.dockerfile ?? "Dockerfile" })} source="build" />
             ) : (
-              <span className="text-muted-foreground">{t("appDetail.declNoBuild")}</span>
+              <span className="text-muted-foreground">{app.spec.build ? hidden : t("appDetail.declNoBuild")}</span>
             ),
           ],
-          command
+          app.spec.release
             ? [
                 t("appDetail.declReleaseCommand"),
-                <UntrustedText key="command" text={command.join(" ")} source="release-command" mono className="text-[0.8125rem]" />,
+                <span key="command" className="text-muted-foreground">{hidden}</span>,
               ]
             : ["", undefined],
         ]}
@@ -438,6 +476,11 @@ function DeclarationsSection({ app }: { app: Application }) {
       <ul className="grid gap-4 lg:grid-cols-2">
         {Object.entries(app.spec.services).map(([name, service]) => {
           const env = envSummary(service.env);
+          const keys = editableKeys(service);
+          const { limits, requests } = service.resources ?? {};
+          const ports = service.ports;
+          const validPorts = ports?.every((p) => isResourceName(p.name) && Number.isInteger(p.port) &&
+            portNumber(String(p.port)) && (p.protocol === "http" || p.protocol === "tcp"));
           return (
             <li key={name} className="min-w-0 rounded-lg border bg-muted/20 p-4">
               <h3 className="mb-3 text-sm font-semibold">
@@ -449,15 +492,15 @@ function DeclarationsSection({ app }: { app: Application }) {
                   [t("appDetail.declServiceType"), <Code key="type">{`${service.type} · ${service.availability}`}</Code>],
                   [
                     t("appDetail.declPorts"),
-                    service.ports && service.ports.length > 0 ? (
-                      <Code key="ports">{service.ports.map((p) => `${p.name}:${p.port}/${p.protocol}`).join(", ")}</Code>
+                    ports?.length ? (
+                      <Code key="ports">{validPorts ? ports.map((p) => `${p.name}:${p.port}/${p.protocol}`).join(", ") : hidden}</Code>
                     ) : (
                       <span className="text-muted-foreground">{t("appDetail.declNoPorts")}</span>
                     ),
                   ],
                   [
                     t("appDetail.colHealth"),
-                    service.probes?.readiness ? (
+                    !supportedProbe(service) ? <span key="probe" className="text-muted-foreground">{hidden}</span> : service.probes?.readiness ? (
                       <Code key="probe">{t("appDetail.readinessProbe", { path: service.probes.readiness.httpGet?.path ?? "tcp" })}</Code>
                     ) : (
                       <span className="text-warning">{t("appDetail.weakHealth")}</span>
@@ -466,16 +509,16 @@ function DeclarationsSection({ app }: { app: Application }) {
                   [
                     t("appDetail.declResources"),
                     <Code key="resources">
-                      {`${service.resources?.requests?.cpu ?? "—"} · ${service.resources?.requests?.memory ?? "—"} / ${service.resources?.limits?.cpu ?? "—"} · ${service.resources?.limits?.memory ?? "—"}`}
+                      {quantity(requests?.cpu, validCpu)} · {quantity(requests?.memory, validMemory)} / {quantity(limits?.cpu, validCpu)} · {quantity(limits?.memory, validMemory)}
                     </Code>,
                   ],
                   [
                     t("appDetail.declEnv"),
                     <span key="env" className="flex flex-col gap-0.5" title={t("appDetail.declEnvKeys")}>
                       <span>{t("appDetail.declEnvCounts", { values: env.values.length, secrets: env.secrets.length })}</span>
-                      {env.values.length + env.secrets.length > 0 ? (
+                      {keys.length > 0 ? (
                         <span className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
-                          {[...env.values, ...env.secrets].map((k, i) => (
+                          {keys.map((k, i) => (
                             <span key={k}>
                               {i > 0 ? ", " : ""}
                               <UntrustedText text={k} source="env-key" mono />
@@ -488,7 +531,7 @@ function DeclarationsSection({ app }: { app: Application }) {
                   [
                     t("appDetail.declVolumes"),
                     service.volumes && service.volumes.length > 0 ? (
-                      <Code key="volumes">{service.volumes.map((v) => v.mountPath).join(", ")}</Code>
+                      <Code key="volumes">{service.volumes.map((v) => isHealthPath(v.mountPath) ? v.mountPath : "…").join(", ")}</Code>
                     ) : (
                       <span className="text-muted-foreground">{t("appDetail.declNone")}</span>
                     ),
@@ -674,7 +717,7 @@ function DeclaredPlacementsSection({
               <TableCell className="whitespace-normal">
                 <span className="flex flex-col gap-0.5 text-xs text-muted-foreground">
                   <span>{t("appDetail.spread", { max: p.scheduling?.maxPerServer ?? 1 })}</span>
-                  {p.rollout ? <span>{t("appDetail.rollout", { mode: p.rollout.mode })}</span> : null}
+                  {p.rollout ? <span>{t("appDetail.rollout", { mode: p.rollout.mode ?? "trafficGated" })}</span> : null}
                   {p.scheduling?.require ? (
                     <span>
                       {t("appDetail.requires", {

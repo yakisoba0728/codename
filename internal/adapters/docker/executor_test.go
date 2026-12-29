@@ -295,8 +295,51 @@ func TestRetireRemovesEmptyOwnedNetwork(t *testing.T) {
 	in := testPlacement()
 	in.Docker.Operation = runtime.DockerRetire
 	e := fakeExecutor(t, engineVersion(), get("/containers/json", "[]"), get("/containers/json", "[]"),
-		absentWrapper(in), networkList(in), inspectNetworkFixture(in, true), get("/containers/json", "[]"), mutate("DELETE", "/networks/network-id", ""))
+		absentWrapper(in), networkList(in), inspectNetworkFixture(in, true), get("/containers/json", "[]"), mutate("DELETE", "/networks/network-id", ""),
+		get("/containers/json", "[]"))
 	assertApply(t, e, in, runtime.OutcomeObserved, nil)
+}
+
+func TestRemovingServingSlotRequiresNoOtherRunningInstance(t *testing.T) {
+	for _, residual := range []string{"", "running", "paused", "restarting", "unreadable", "journal-missing"} {
+		t.Run("residual-"+residual, func(t *testing.T) {
+			in := testPlacement()
+			in.Docker.PlacementID, in.Docker.Slot = work.ID{10}, 1
+			list := containerList(in, "current")
+			running := inspectFixture(in, "current", "running", containerLabels(in))
+			calls := []exchange{engineVersion(), list, running, list, running,
+				mutate("POST", "/containers/current/stop", ""), inspectFixture(in, "current", "exited", containerLabels(in)),
+				mutate("DELETE", "/containers/current", ""), absentWrapper(in), get("/networks", "[]")}
+			switch residual {
+			case "":
+				calls = append(calls, get("/containers/json", "[]"))
+			case "unreadable":
+				calls = append(calls, exchange{method: "GET", path: "/containers/json", status: 500, body: `{"message":"unavailable"}`})
+			default:
+				other := in
+				other.RevisionID = work.ID{8}
+				state := residual
+				if residual == "journal-missing" {
+					state = "running"
+				}
+				calls = append(calls, containerList(other, "other"), inspectFixture(other, "other", state, containerLabels(other)))
+			}
+			e := fakeExecutor(t, calls...)
+			if residual != "journal-missing" {
+				commitStandaloneInstance(t, e, in, work.ID{1})
+			}
+			in.Resource.Generation++
+			in.Resource.Fence++
+			// RetireRevision identifies the assignment by resource ID.
+			in.Docker.PlacementID, in.Docker.Slot = work.ID{}, 0
+			in.Docker.Operation = runtime.DockerRetire
+			if residual == "" {
+				assertApply(t, e, in, runtime.OutcomeObserved, nil)
+			} else {
+				assertApply(t, e, in, runtime.OutcomeUnknown, errcode.WORK002)
+			}
+		})
+	}
 }
 
 func TestRejectedAndUnknownEffects(t *testing.T) {

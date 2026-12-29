@@ -32,7 +32,7 @@ func TestRecoveryTargetsExclusion(t *testing.T) {
 	must(t, err)
 	t.Cleanup(func() { _ = admin.Close(ctx) })
 	installBackupSchema(t, ctx, admin)
-	installRecoveryTargetsSchema(t, ctx, admin)
+	applyLaterMigrations(t, ctx, admin)
 	seedRecoveryTargets(t, ctx, admin)
 	recoveryDSN := targetRoleDSN(t, ctx, admin, dsn, postgres.Recovery)
 	t.Run("ProviderRecoveryCanOnlyDeactivate", func(t *testing.T) {

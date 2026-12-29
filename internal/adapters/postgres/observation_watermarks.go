@@ -26,18 +26,10 @@ func (tx *AgentTx) RecordObservationWatermarks(ctx context.Context, session work
 		return errcode.AGENT003
 	}
 	org, agent, active := postgresID(tx.scope.Org), postgresID(tx.scope.Agent), postgresID(session)
-	tag, err := tx.tx.Exec(ctx, `
-UPDATE agent_progress_checkpoints SET observation_heartbeat_sequence=$4, observation_lease_until=$5,
-    (server_metrics_received_at, server_metrics_observed_at, server_cpu_millicores, server_memory_bytes, server_disk_bytes) =
-        (SELECT statement_timestamp(), $6::timestamptz, $7::bigint, $8::bigint, $9::bigint
-         WHERE $6 IS NOT NULL AND session_live_until IS NOT NULL
-           AND (session_heartbeat_at IS NULL OR server_metrics_observed_at IS NULL OR server_metrics_observed_at <= $6)),
-    session_lease_acknowledged=session_heartbeat_at IS NOT NULL,
-    session_heartbeat_at=CASE WHEN session_live_until IS NOT NULL THEN statement_timestamp() END,
-    session_live_until=CASE WHEN session_live_until IS NOT NULL THEN statement_timestamp()+interval '30 seconds' END
-WHERE (org_id, agent_id, active_session_id)=($1,$2,$3) AND observation_heartbeat_sequence<$4`,
+	tag, err := tx.tx.Exec(ctx, recordHeartbeat,
 		org, agent, active, signedStepGeneration(heartbeat), timestamp(expires),
-		timestamp(metrics.ObservedAt), metrics.CPUMillicores, metrics.MemoryBytes, metrics.DiskBytes)
+		timestamp(metrics.ObservedAt), metrics.CPUMillicores, metrics.MemoryBytes, metrics.DiskBytes,
+		metrics.NetworkRXBytes, metrics.NetworkTXBytes, metrics.ClockAnomaly)
 	if err != nil {
 		return databaseError("could not advance the observation heartbeat", err)
 	}

@@ -108,6 +108,8 @@ func newStrictServer(config Config, deps Dependencies, operations map[routeKey]o
 
 func (d Dependencies) exposes(op operation) bool {
 	switch {
+	case previewOperation(op.id):
+		return d.PreviewAccess != nil && d.Identity != nil && d.RequestAudit != nil
 	case isHierarchyOperation(op.id, op.policy):
 		return d.Identity != nil && d.Hierarchy != nil
 	case op.id == "planAppRestart":
@@ -180,9 +182,6 @@ func catalog(doc *openapi3.T) (map[routeKey]operation, error) {
 			if err := checkExposure(entry, strict, contract, policy); err != nil {
 				return nil, fmt.Errorf("%s: %w", contract.OperationID, err)
 			}
-			if acceptsScheme(contract, humanCookieScheme) && (entry.surface != management || !acceptsScheme(contract, humanBearerScheme)) {
-				return nil, fmt.Errorf("%s: the web session cookie serves only management human-session operations", contract.OperationID)
-			}
 			if entry.surface == webhook && (method != http.MethodPost || path != webhookPath) {
 				return nil, errors.New("GitHub webhook contract does not match the raw-body route")
 			}
@@ -196,7 +195,23 @@ func catalog(doc *openapi3.T) (map[routeKey]operation, error) {
 	return operations, nil
 }
 
+func checkSessionSchemes(entry exposure, contract *openapi3.Operation) error {
+	cookie := acceptsScheme(contract, humanCookieScheme)
+	bearer := acceptsScheme(contract, humanBearerScheme)
+	if cookieOnlySettings(entry.id) {
+		if entry.surface != management || !cookie || bearer {
+			return errors.New("identity settings require the management cookie")
+		}
+	} else if cookie && (entry.surface != management || !bearer) {
+		return errors.New("the web session cookie serves only management human-session operations")
+	}
+	return nil
+}
+
 func checkExposure(entry exposure, strict reflect.Type, contract *openapi3.Operation, policy string) error {
+	if err := checkSessionSchemes(entry, contract); err != nil {
+		return err
+	}
 	if _, ok := strict.MethodByName(contract.OperationID); !ok || contract.Extensions["x-stability"] != "alpha" || policy == "" {
 		return errors.New("exposure requires a generated strict handler, policy and alpha contract")
 	}
@@ -257,6 +272,10 @@ func register(service *strictServer, listener surface, origin middleware.Origin,
 	})
 	all := chi.NewRouter()
 	server.HandlerWithOptions(strict, server.ChiServerOptions{BaseRouter: all, ErrorHandlerFunc: badRequest})
+	var remote map[string]remoteRoute
+	if listener == management && service.deps.RemoteMCP != nil {
+		remote = make(map[string]remoteRoute)
+	}
 	registered := 0
 	err := chi.Walk(all, func(method, path string, handler http.Handler, wrapped ...func(http.Handler) http.Handler) error {
 		op, ok := operations[routeKey{method, path}]
@@ -266,7 +285,13 @@ func register(service *strictServer, listener surface, origin middleware.Origin,
 		if len(wrapped) != 0 {
 			return fmt.Errorf("generated route %s has unexpected middleware", op.route.Operation.OperationID)
 		}
-		mux.Method(method, path, service.boundary(origin, op, handler))
+		guarded := service.boundary(origin, op, handler)
+		mux.Method(method, path, guarded)
+		if remote != nil {
+			if scope := service.remoteScope(op); scope != "" {
+				remote[op.id] = remoteRoute{op: op, scope: scope, serve: guarded}
+			}
+		}
 		registered++
 		return nil
 	})
@@ -281,15 +306,24 @@ func register(service *strictServer, listener surface, origin middleware.Origin,
 	if registered != 0 {
 		return nil, errors.New("exposed operation is missing a generated HTTP route")
 	}
-	if listener == management && service.deps.Identity != nil {
-		service.registerMCPMetadata(mux, origin, operations)
-	}
 	if listener == management {
-		if err := mountWebUI(mux, origin); err != nil {
+		if err := service.mountManagement(mux, origin, operations, remote); err != nil {
 			return nil, err
 		}
 	}
 	return mux, nil
+}
+
+func (s *strictServer) mountManagement(mux *chi.Mux, origin middleware.Origin, operations map[routeKey]operation, remote map[string]remoteRoute) error {
+	if s.deps.Identity != nil {
+		s.registerMCPMetadata(mux, origin, operations)
+	}
+	if remote != nil {
+		if err := s.registerRemoteMCP(mux, origin, remote); err != nil {
+			return err
+		}
+	}
+	return mountWebUI(mux, origin)
 }
 
 func (s *strictServer) boundary(origin middleware.Origin, op operation, next http.Handler) http.Handler {
@@ -301,6 +335,9 @@ func (s *strictServer) boundary(origin middleware.Origin, op operation, next htt
 			ctx = ports.WithRequestAuditObserver(ctx, audit.ObserveOrganization, audit.ObserveSubject, audit.ObserveInstallationAudit)
 			ctx = context.WithValue(ctx, peerAddressKey{}, peer)
 			ctx = context.WithValue(ctx, requestAuditKey{}, audit)
+			if call, ok := remoteInvocation(ctx); ok {
+				observeCredential(ctx, call.token.Principal, call.token.Scope.OrganizationID)
+			}
 			w = &auditResponseWriter{ResponseWriter: w, ctx: ctx, audit: audit}
 		}
 		r = r.WithContext(ctx)

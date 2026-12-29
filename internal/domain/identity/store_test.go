@@ -23,19 +23,23 @@ type memory struct {
 }
 
 type rows struct {
-	generation    work.Generation
-	user          identity.User
-	bootstrap     identity.BootstrapToken
-	logins        map[model.ChallengeID]identity.LoginChallenge
-	recovery      map[work.Digest]bool
-	sessions      map[work.ID]identity.Session
-	steps         map[model.ChallengeID]identity.StepUp
-	used          map[model.ChallengeID]bool
-	tokens        map[work.ID]identity.TokenRecord
-	confirmations map[work.ID]bool
-	audit         []audit.IdentityEvent
-	tokenAudit    []ports.AuditRecord
-	failAudit     bool
+	oidcRows
+	passkeys          []identity.PasskeyRecord
+	passkeyGeneration work.Generation
+	passkeyOrigin     string
+	generation        work.Generation
+	user              identity.User
+	bootstrap         identity.BootstrapToken
+	logins            map[model.ChallengeID]identity.LoginChallenge
+	recovery          map[work.Digest]bool
+	sessions          map[work.ID]identity.Session
+	steps             map[model.ChallengeID]identity.StepUp
+	used              map[model.ChallengeID]bool
+	tokens            map[work.ID]identity.TokenRecord
+	confirmations     map[work.ID]bool
+	audit             []audit.IdentityEvent
+	tokenAudit        []ports.AuditRecord
+	failAudit         bool
 }
 
 func newStore() *memory {
@@ -55,6 +59,9 @@ func (m *memory) commit(fn func(*rows) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	candidate := *m.rows
+	candidate.links = slices.Clone(candidate.links)
+	candidate.pending = maps.Clone(candidate.pending)
+	candidate.passkeys = slices.Clone(candidate.passkeys)
 	candidate.logins = maps.Clone(candidate.logins)
 	candidate.recovery = maps.Clone(candidate.recovery)
 	candidate.sessions = maps.Clone(candidate.sessions)

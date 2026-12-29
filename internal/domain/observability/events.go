@@ -13,6 +13,7 @@ type EventType string
 
 const (
 	OperationQueued    EventType = "example.codename.operation.queued"
+	OperationHeld      EventType = "example.codename.operation.held"
 	OperationSucceeded EventType = "example.codename.operation.succeeded"
 	OperationFailed    EventType = "example.codename.operation.failed"
 	OperationCancelled EventType = "example.codename.operation.cancelled"
@@ -44,6 +45,7 @@ func (e OperationEvent) Operation() work.ID    { return e.operation }
 
 var operationEvents = map[model.OperationPhase]EventType{
 	model.OperationQueued:           OperationQueued,
+	model.OperationHeld:             OperationHeld,
 	model.OperationSucceeded:        OperationSucceeded,
 	model.OperationFailed:           OperationFailed,
 	model.OperationPartiallyApplied: OperationFailed,

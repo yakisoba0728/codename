@@ -15,6 +15,7 @@ import (
 type Login struct {
 	Token     secretvalue.Value
 	ExpiresAt time.Time
+	Emergency bool
 }
 
 func (s *Service) BeginLogin(ctx context.Context, account string, password secretvalue.Value) (Login, error) {
@@ -33,14 +34,19 @@ func (s *Service) BeginLoginFrom(ctx context.Context, account string, password s
 	}
 	token, mac := s.credential(loginPrefix)
 	challenge := LoginChallenge{ID: model.ChallengeID(id), MAC: mac, UserID: user.ID, Generation: user.CredentialGeneration}
+	var emergency bool
 	err = s.mutate(ctx, action, user.ID, func(ctx context.Context, rows Rows) (model.SubjectID, error) {
+		var err error
+		if emergency, err = passwordPath(ctx, rows, user.ID); err != nil {
+			return user.ID, err
+		}
 		return user.ID, s.saveLogin(ctx, rows, &challenge)
 	})
 	if err != nil {
 		token.Destroy()
 		return Login{}, err
 	}
-	return Login{Token: token, ExpiresAt: challenge.ExpiresAt}, nil
+	return Login{Token: token, ExpiresAt: challenge.ExpiresAt, Emergency: emergency}, nil
 }
 
 func (s *Service) authenticatePassword(ctx context.Context, account string, password secretvalue.Value, source netip.Addr) (User, error) {
@@ -161,6 +167,26 @@ func (s *Service) finishLogin(ctx context.Context, challengeToken secretvalue.Va
 }
 
 func (s *Service) completeLogin(ctx context.Context, rows Rows, session *Session, mac work.Digest, factor Factor, evidence secretvalue.Value) error {
+	return s.completeBoundLogin(ctx, rows, session, mac, factor, evidence, func(user User) error {
+		emergency, err := passwordPath(ctx, rows, user.ID)
+		if err != nil || !emergency {
+			return err
+		}
+		if factor != TOTP {
+			return errcode.AUTH003
+		}
+		id, err := s.newID()
+		if err != nil {
+			return err
+		}
+		if err := rows.EmergencyNotice(ctx, id, user.ID); err != nil {
+			return err
+		}
+		return s.record(ctx, rows, user.ID, "emergencyLogin", "")
+	})
+}
+
+func (s *Service) completeBoundLogin(ctx context.Context, rows Rows, session *Session, mac work.Digest, factor Factor, evidence secretvalue.Value, authorize func(User) error) error {
 	challenge, err := rows.LoginChallenge(ctx, mac)
 	if err != nil {
 		return err
@@ -181,6 +207,9 @@ func (s *Service) completeLogin(ctx context.Context, rows Rows, session *Session
 	}
 	if !active(user, challenge.Generation) {
 		return errcode.AUTH001
+	}
+	if err := authorize(user); err != nil {
+		return err
 	}
 	if err := s.verifyLoginFactor(ctx, rows, &user, factor, evidence, now); err != nil {
 		return err

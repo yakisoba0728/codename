@@ -107,7 +107,7 @@ func (s *GatewaySessionSigner) apply(ctx context.Context, tx *postgres.GatewaySe
 	case "close":
 		return cpipc.GatewaySessionResult{}, tx.SessionLedger().CloseSession(ctx, req.Session)
 	case "offer":
-		return s.offer(ctx, tx, node, public, req.Frame, state)
+		return s.offer(ctx, tx, node, public, req, state)
 	case "confirm":
 		return s.confirm(ctx, tx, node, req, state)
 	case "lease", "ack":
@@ -166,15 +166,15 @@ func gatewayFrame(frame agentwire.Message, err error) (cpipc.GatewaySessionResul
 }
 
 func (s *GatewaySessionSigner) offer(ctx context.Context, tx *postgres.GatewaySessionTx, node postgres.GatewayNode,
-	public ed25519.PublicKey, raw []byte, state *gatewaySignerState,
+	public ed25519.PublicKey, req cpipc.GatewaySessionRequest, state *gatewaySignerState,
 ) (cpipc.GatewaySessionResult, error) {
-	hello, err := checkedGatewayHello(node, tx.State, raw)
+	hello, err := checkedGatewayHello(node, tx.State, req.Frame)
 	if err != nil {
 		return cpipc.GatewaySessionResult{}, err
 	}
 	compatibility := s.Compatibility
 	if hello.TargetKind == agentwire.ServerTarget {
-		compatibility = withServerMetrics(compatibility)
+		compatibility = metricsCompatibility(compatibility, req.NetworkMetrics && agentwire.ServerNetworkNegotiated(hello.Capabilities))
 	}
 	version, caps, compatible := compatibility.Negotiate(hello)
 	mode := gatewayHelloMode(hello, tx.State.Head, compatible)
@@ -288,6 +288,11 @@ func confirmGatewaySession(ctx context.Context, tx *postgres.GatewaySessionTx, n
 		slices.Contains(pending.offer.Capabilities, agentwire.EdgeRouteBindingCapability)); err != nil {
 		return false, err
 	}
+	if tx.State.Runtime == "docker" && agentwire.ServerNetworkNegotiated(pending.offer.Capabilities) {
+		if err := ledger.ConfirmServerNetworkMetrics(ctx, req.Session); err != nil {
+			return false, err
+		}
+	}
 	return true, ledger.OpenSession(ctx, req.Session, req.RemoteAddress)
 }
 
@@ -313,6 +318,7 @@ func (p gatewaySession) verifyReport(message agentwire.Message, proof *agentwire
 func (s *GatewaySessionSigner) lease(ctx context.Context, tx *postgres.GatewaySessionTx, p *gatewaySession, raw []byte) (cpipc.GatewaySessionResult, error) {
 	beat := new(agentwire.Heartbeat)
 	if agentwire.Decode(raw, beat) != nil || !p.verifyReport(beat, beat.ReportProof, p.keyID) ||
+		!agentwire.ServerMetricsAllowed(tx.State.Runtime == "docker", p.offer.Capabilities, beat.ServerMetrics) ||
 		!beat.Writable || beat.SessionId != p.offer.SessionId || beat.TrustGeneration != p.offer.TrustGeneration ||
 		beat.EnrollmentGeneration != p.offer.EnrollmentGeneration || beat.Sequence <= p.sequence || beat.SentAt.CheckValid() != nil ||
 		beat.ReportProof.ReportSequence != beat.Sequence || beat.ReportProof.JournalCounter != tx.State.Head.Counter ||

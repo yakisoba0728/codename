@@ -141,28 +141,3 @@ func (s *session) resolveScope(ctx context.Context, api client.ClientInterface, 
 	}
 	return next, nil
 }
-
-func (ref namedReference) listScope(ctx context.Context, api client.ClientInterface, ids []client.UID, token *string, lang string) (reply, error) {
-	switch {
-	case ref.kind == "org" && len(ids) == 0:
-		response, err := api.ListOrg(ctx, &client.ListOrgParams{PageSize: new(100), PageToken: token, AcceptLanguage: &lang})
-		if err != nil {
-			return reply{}, err
-		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
-	case ref.kind == "project" && len(ids) == 1:
-		response, err := api.ListProject(ctx, ids[0], &client.ListProjectParams{PageSize: new(100), PageToken: token, AcceptLanguage: &lang})
-		if err != nil {
-			return reply{}, err
-		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
-	case ref.kind == "environment" && len(ids) == 2:
-		response, err := api.ListEnv(ctx, ids[0], ids[1], &client.ListEnvParams{PageSize: new(100), PageToken: token, AcceptLanguage: &lang})
-		if err != nil {
-			return reply{}, err
-		}
-		return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
-	default:
-		return reply{}, issue(errcode.CLI001, "arguments", "")
-	}
-}

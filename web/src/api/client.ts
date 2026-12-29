@@ -98,7 +98,10 @@ export interface ClientOptions {
 }
 
 /** Operations that run before a session exists; their 401 is a wrong password, not an expired session. */
-const ANONYMOUS_PATHS: ReadonlySet<string> = new Set(["/api/v1/auth/login", "/api/v1/auth/login/verify"]);
+const ANONYMOUS_PATHS: ReadonlySet<string> = new Set([
+  "/api/v1/auth/login", "/api/v1/auth/login/verify", "/api/v1/auth/oidc",
+  "/api/v1/auth/oidc/start", "/api/v1/auth/oidc/callback", "/api/v1/auth/oidc/verify",
+]);
 
 interface AnyOptions {
   path?: Record<string, unknown> | undefined;

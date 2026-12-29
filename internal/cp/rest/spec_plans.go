@@ -25,9 +25,35 @@ func (s *strictServer) planImportBundle(ctx context.Context, req server.PlanImpo
 	if err != nil {
 		return nil, err
 	}
+	documents, err := bundleDocuments(req.Body.Bundle)
+	if err != nil {
+		return nil, err
+	}
 	body, err := s.specPlan(ctx, req.OrgId, req.ProjectId, req.EnvironmentId, "planImportBundle",
-		req.Params.IdempotencyKey, req.Body.Bundle.Documents, req.Body.BaseGenerations, req.Body.Bundle.RequiredSecretKeys, mapping)
+		req.Params.IdempotencyKey, documents, req.Body.BaseGenerations, req.Body.Bundle.RequiredSecretKeys, mapping)
 	return server.PlanImportBundle201JSONResponse{PlanCreatedJSONResponse: body}, err
+}
+
+// The export keeps the original five document kinds stable for legacy
+// consumers. Review all sections together so limits and approvals apply
+// to the complete import, including any preview settings.
+func bundleDocuments(bundle server.Bundle) ([]server.Declaration, error) {
+	if bundle.PreviewGroups == nil {
+		return bundle.Documents, nil
+	}
+	groups := *bundle.PreviewGroups
+	if len(bundle.Documents)+len(groups) > 50 {
+		return nil, errcode.REQ006
+	}
+	docs := slices.Clip(bundle.Documents)
+	for _, group := range groups {
+		var doc server.Declaration
+		if err := doc.FromPreviewGroupDeclaration(group); err != nil {
+			return nil, errcode.REQ006
+		}
+		docs = append(docs, doc)
+	}
+	return docs, nil
 }
 
 func (s *strictServer) specPlan(ctx context.Context, org, project, environment server.UID, action model.Action, key string,
@@ -181,6 +207,8 @@ func remapBundleDocument(doc declaration, m bundleMapping) (json.RawMessage, err
 			}
 		}
 		return json.Marshal(spec)
+	case "PreviewGroup":
+		return m.remapPreviewGroup(doc)
 	case "VolumeClaim":
 		var spec server.VolumeClaimSpec
 		if json.Unmarshal(doc.Spec, &spec) != nil {
@@ -252,4 +280,16 @@ func remapBuildSecrets(build *server.DockerfileBuild, m bundleMapping) {
 			m.replace("SecretRef", &(*build.Secrets)[i])
 		}
 	}
+}
+
+func (m bundleMapping) remapPreviewGroup(doc declaration) (json.RawMessage, error) {
+	var spec server.PreviewGroupSpec
+	if json.Unmarshal(doc.Spec, &spec) != nil {
+		return nil, errcode.REQ006
+	}
+	m.replace("Application", &spec.ApplicationRef)
+	m.replace("PlacementGroup", &spec.PlacementGroupRef)
+	m.replace("Environment", &spec.VariablesEnvironmentRef)
+	m.replace("SourceConnection", &spec.SourceRef)
+	return json.Marshal(spec)
 }

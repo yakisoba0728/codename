@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/validate"
@@ -122,11 +123,11 @@ func (review *retirementReview) body(ctx context.Context, api client.ClientInter
 	if review.kind == client.SubjectRefKindAgent {
 		return review.revocation(ctx, api, language, guard)
 	}
-	response, err := api.GetServer(ctx, review.org, review.id, &client.GetServerParams{AcceptLanguage: &language})
+	response, err := rest.TakeResponse(api.GetServer(ctx, review.org, review.id, &client.GetServerParams{AcceptLanguage: &language}))
 	if err != nil {
 		return nil, executionError(err)
 	}
-	host, err := reviewedResource[client.Server](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	host, err := reviewedResource[client.Server](replyFrom(response), guard)
 	if err != nil {
 		return nil, err
 	}
@@ -139,11 +140,11 @@ func (review *retirementReview) body(ctx context.Context, api client.ClientInter
 }
 
 func (review *retirementReview) revocation(ctx context.Context, api client.ClientInterface, language string, guard protector) ([]byte, error) {
-	response, err := api.GetAgent(ctx, review.org, review.id, &client.GetAgentParams{AcceptLanguage: &language})
+	response, err := rest.TakeResponse(api.GetAgent(ctx, review.org, review.id, &client.GetAgentParams{AcceptLanguage: &language}))
 	if err != nil {
 		return nil, executionError(err)
 	}
-	agent, err := reviewedResource[client.Agent](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	agent, err := reviewedResource[client.Agent](replyFrom(response), guard)
 	if err != nil {
 		return nil, err
 	}

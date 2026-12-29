@@ -4,6 +4,8 @@
 
 The alpha `codename mcp serve` is a local stdio MCP server that an AI client runs. It calls the management API with the same generated client as the CLI. For the commands people use and the connection settings, see [Using the CLI](cli.md#connection-settings).
 
+For a remote connection, see [Private remote MCP](#private-remote-mcp). The following command and tool examples use stdio.
+
 ## Running
 
 - Register the stdio server command `codename mcp serve` with the AI client. `--toolsets` takes a comma-separated list of toolsets.
@@ -340,3 +342,39 @@ If the management server sends a non-Problem response (for example an HTML 502),
 ```json
 {"jsonrpc": "2.0", "id": 7, "error": {"code": -32603, "message": "E-MCP-002"}}
 ```
+
+## Private remote MCP
+
+The API role can serve stateless Streamable HTTP at the existing HTTPS management origin. The endpoint is disabled by default. Remote calls can read selected resources and prepare changes. **Remote approval and direct apply are unavailable.** The stdio instructions above keep their own credentials and tool selection.
+
+### Enable the resource server
+
+1. Use an existing private management profile (`local`, `lan` or `tailscale`). Serve TLS on the API or use its supported loopback-only TLS terminator. Preserve the management Host. The API checks the exact Host and any Origin header. IP allowlists use the connection peer, which is loopback behind the terminator. Forwarded headers cannot select an identity or network. No public, webhook or bootstrap endpoint is added.
+2. An authorized person creates a dedicated, narrowly scoped AI grant through the existing MFA-protected [token workflow](cli.md). Match `userId` to that local issuer. Use the AI token's `metadata.uid` or the UID in `codename token list` as `grantId`. Keep the token value private. The resource server never needs the value. Each pair of external subject and client maps to one local user, organization and grant. Use a distinct grant per pair.
+3. Replace all placeholders in the [sample configuration file](../examples/mcp/remote.json). Supply exactly one HTTPS issuer and one PKIX RSA public key (2,048–8,192 bits). The private signing key stays with the issuer. On Linux set `CODENAME_REMOTE_MCP_FILE` on the API role to an absolute, normalized path to a regular file owned by that role, mode `0400`, at most 64 KiB, without symlinks. Start the API with that environment. Invalid configuration prevents startup. Leave the variable unset to disable both routes.
+
+### Connect a client
+
+- Fetch `GET /.well-known/oauth-protected-resource/mcp` on the same origin for the resource, authorization server and supported scopes. The resource is the exact management origin plus `/mcp`. Request an access token for this resource from the configured issuer. Codename does not provide the authorization server, register clients, accept passwords, discover signing keys or forward credentials to REST.
+- The accepted JWT profile uses only `alg=RS256`, `typ=at+jwt` and the pinned `kid` in the header. Require the configured `iss`, a single matching `aud`, `sub`, `client_id`, a unique `jti`, `iat`, `nbf`, `exp` and space-separated `scope`. The maximum lifetime is five minutes. Send a bearer token up to 8,192 bytes without a `cnf` claim. Use `mcp:read` for every call. Request `mcp:plan` only when planning is required.
+- Send one JSON-RPC request with an ID per `POST /mcp`, up to 128 KiB. Use `Authorization: Bearer <access-token>`, `Content-Type: application/json`, `Accept: application/json, text/event-stream`, `Mcp-Protocol-Version: 2026-07-28` and a matching `Mcp-Method`. For `tools/call` also supply `Mcp-Name`. Include the protocol and client metadata shown above. Supported methods are `server/discover`, `ping`, `tools/list` and `tools/call`. Responses use JSON. Omit cookies, query parameters and session IDs.
+
+| OAuth scopes | Allowed operation IDs in the file | Corresponding MCP tools |
+|---|---|---|
+| `mcp:read` | `listOrg`, `getOrg`, `listProject`, `getProject` | `org_list`, `org_show`, `project_list`, `project_show` |
+| `mcp:read` | `listEnv`, `getEnv`, `listApp`, `getApp` | `env_list`, `env_show`, `app_list`, `app_status` |
+| `mcp:read` | `listRevision`, `getRevision`, `listRelease`, `getRelease`, `getOperation` | `revision_list`, `revision_show`, `release_list`, `release_show`, `operation_show` |
+| `mcp:read mcp:plan` | `planAppDeploy`, `planAppRestart`, `planAppScale`, `planReleaseRollback` | `app_deploy`, `app_restart`, `app_scale`, `release_rollback` |
+| `mcp:read mcp:plan` | `getChangePlan` | `plan_show` |
+
+Each call intersects the file, OAuth scopes and current AI grant, including organization, project, environment, permissions, toolsets and maximum risk. Business actions use the same REST validation, rate limits, approval rules, AI write switch and audit identity as a local AI grant. The audit actor is the grant UID. Keep the binding history for attribution. Logs, secrets and arbitrary configuration are excluded.
+
+To enable planning, add the required plan operation and optionally `getChangePlan` for readback. Allow the corresponding AI permissions, toolsets and risk. `plan_show` requires an enabled original plan operation. Supply the reviewed generation, revision and placement fields required by the tool schema. Set `Idempotency-Key` to 16–128 letters, digits, hyphens or underscores. Reuse it only for an identical retry. Review the returned `ChangePlan` and digest through the normal authorized approval and apply workflow. A returned plan does not confirm deployment.
+
+### Revoke access
+
+Remove a binding, narrow its operations or add the JWT's `jti` to `revokedTokenIds` by atomically replacing the file with another protected file. The next authenticated request rechecks the file and the live AI credential, including membership, expiry and revocation. An unreadable or invalid replacement denies access. Restart after adding grants, expanding the startup policy or changing the issuer or key. Revoke the local AI grant for a permanent cutoff. External revocations are not polled. Deny the JWT locally to cut access before expiry.
+
+HTTP 401 includes the metadata challenge. A missing planning scope returns HTTP 403. Inspect `isError` and the structured Problem code on a completed tool call. Keep the request ID for investigation and omit credentials from logs.
+
+See the [MCP and RFC references](../research/sources-remote-mcp.md) for transport and authorization specifications.

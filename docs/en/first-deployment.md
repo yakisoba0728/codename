@@ -5,6 +5,21 @@ You can select the server, placement group, registry and app by name. A public d
 agent are only needed for the [HTTPS steps](#connect-a-domain-over-https).
 Prepare an OCI image that serves HTTP on port 8080 and a CI job that can publish a [signed approval](#declaring-the-app).
 
+## Use the wizard for Hello
+
+For a private Docker workload and a public registry repository, follow the [guided quickstart](quickstart.md).
+The wizard checks a saved human session and local management profile, and uses the same API, plan confirmation, separate approvals and MFA as the commands below. It rejects `--yes`. Only `first-run status` accepts non-interactive use.
+
+```bash
+codename first-run --context team --image "$IMAGE"
+codename first-run status -o json
+codename first-run hello --digest "$IMAGE_DIGEST"
+```
+
+Before the digest command, check the node is Ready and complete [CI approval](oci-approval.md) and [public key registration](oci-trust-install.md).
+Omit `--digest` to stop after preparing the `primary` group and the `hello` application with a readiness probe on `/ready`. Existing mismatched group membership, app declarations and registry bindings stop the flow. Repeat any custom `--server-name`, `--group-name` and `--registry-name` on subsequent commands as appropriate.
+Compare `rollbackRevision` in `codename first-run status` with the recorded healthy revision and restore it with `codename first-run hello --rollback-to "$V1_REVISION"`.
+
 ## Checking the target and the plan
 
 ### On a new installation
@@ -136,8 +151,8 @@ codename registry set --name images --image "$IMAGE" --dry-run
 Apply the plan and compare `origin` and `repository` in `codename registry list -o json`.
 If the repository is already registered, skip `registry set` and replace `images` below with its existing name.
 
-**The first revision requires a signed OCI approval.** Follow the [CI signing procedure](../oci-approval.md) (Korean).
-For a managed single-host installation, [register the trust file](../oci-trust-install.md) for the
+**The first revision requires a signed OCI approval.** Follow the [CI signing procedure](oci-approval.md).
+For a managed single-host installation, [register the trust file](oci-trust-install.md) for the
 organization, registry and generation. For manually configured services, set `CODENAME_OCI_TRUST_KEYS_FILE`
 on both the API and worker. Have CI sign the digest and platforms and publish the
 approval artifact in the same repository. The `artifact submit` command does not create that signature.

@@ -33,6 +33,10 @@ func liveSession(ctx context.Context, rows sessionReader, session ports.HumanSes
 }
 
 func (s *Service) Begin(ctx context.Context, session ports.HumanSession, intent ports.ActionIntent, batch []ports.Digest) (ports.StepUpChallenge, error) {
+	return s.beginStepUp(ctx, session, intent, batch, nil)
+}
+
+func (s *Service) beginStepUp(ctx context.Context, session ports.HumanSession, intent ports.ActionIntent, batch []ports.Digest, assertion *passkeyRequest) (ports.StepUpChallenge, error) {
 	const action = "startStepUp"
 	var challenge ports.StepUpChallenge
 	binding, err := s.stepUpBinding(intent, batch)
@@ -45,15 +49,22 @@ func (s *Service) Begin(ctx context.Context, session ports.HumanSession, intent 
 	}
 	err = s.mutate(ctx, action, session.Subject, func(ctx context.Context, rows Rows) (model.SubjectID, error) {
 		now := s.clock.Now()
-		if _, err := liveSession(ctx, rows, session, now); err != nil {
+		user, err := liveSession(ctx, rows, session, now)
+		if err != nil {
 			return session.Subject, err
 		}
 		if !s.allowSubject(&s.sessionAttempts, session.ID[:]) {
 			return session.Subject, errcode.AUTH004
 		}
-		challenge = ports.StepUpChallenge{ID: model.ChallengeID(id), ExpiresAt: minTime(now.Add(challengeTTL), session.ExpiresAt)}
-		return session.Subject, rows.InsertStepUp(ctx, StepUp{ID: challenge.ID, SessionID: session.ID, Binding: binding,
-			ExpiresAt: challenge.ExpiresAt, Revocation: intent.Action == "revokeToken"})
+		step := StepUp{ID: model.ChallengeID(id), SessionID: session.ID, Binding: binding,
+			ExpiresAt: minTime(now.Add(challengeTTL), session.ExpiresAt), Revocation: intent.Action == "revokeToken"}
+		if assertion != nil {
+			if err := s.prepareAssertion(ctx, rows, user, &step, assertion); err != nil {
+				return session.Subject, err
+			}
+		}
+		challenge = ports.StepUpChallenge{ID: step.ID, ExpiresAt: step.ExpiresAt}
+		return session.Subject, rows.InsertStepUp(ctx, step)
 	})
 	if err != nil {
 		return ports.StepUpChallenge{}, err
@@ -108,6 +119,16 @@ func minTime(left, right time.Time) time.Time {
 }
 
 func (s *Service) Verify(ctx context.Context, session ports.HumanSession, id model.ChallengeID, evidence ports.MFAEvidence) (ports.StepUpToken, error) {
+	return s.issueStepUp(ctx, session, id, stepUpFactor{totp: evidence})
+}
+
+type stepUpFactor struct {
+	totp      ports.MFAEvidence
+	origin    string
+	assertion *PasskeyAssertion
+}
+
+func (s *Service) issueStepUp(ctx context.Context, session ports.HumanSession, id model.ChallengeID, evidence stepUpFactor) (ports.StepUpToken, error) {
 	const action = "finishStepUp"
 	token, mac := s.credential(stepUpPrefix)
 	err := s.mutate(ctx, action, session.Subject, func(ctx context.Context, rows Rows) (model.SubjectID, error) {
@@ -120,7 +141,7 @@ func (s *Service) Verify(ctx context.Context, session ports.HumanSession, id mod
 	return token, nil
 }
 
-func (s *Service) verifyStepUp(ctx context.Context, rows Rows, session ports.HumanSession, id model.ChallengeID, evidence ports.MFAEvidence, mac work.Digest) error {
+func (s *Service) verifyStepUp(ctx context.Context, rows Rows, session ports.HumanSession, id model.ChallengeID, evidence stepUpFactor, mac work.Digest) error {
 	now := s.clock.Now()
 	user, err := liveSession(ctx, rows, session, now)
 	if err != nil {
@@ -137,16 +158,28 @@ func (s *Service) verifyStepUp(ctx context.Context, rows Rows, session ports.Hum
 		!challenge.ExpiresAt.After(now) || challenge.ProofMAC != (work.Digest{}) {
 		return errcode.AUTH003
 	}
-	user.LastTOTPStep, err = s.totpStep(user, evidence, now)
-	if err != nil {
+	if err := s.verifyStepUpFactor(ctx, rows, user, challenge, evidence, now); err != nil {
 		return err
 	}
-	if err := rows.UpdateUser(ctx, user); err != nil {
-		return err
-	}
+	challenge.WebAuthnSession = nil
 	challenge.ProofMAC = mac
 	challenge.ProofExpiresAt = minTime(now.Add(stepUpTTL), session.ExpiresAt)
 	return rows.VerifyStepUp(ctx, challenge)
+}
+
+func (s *Service) verifyStepUpFactor(ctx context.Context, rows Rows, user User, challenge StepUp, evidence stepUpFactor, now time.Time) error {
+	if evidence.assertion != nil {
+		return s.verifyAssertion(ctx, rows, user, challenge, evidence.origin, *evidence.assertion)
+	}
+	if challenge.WebAuthnSession != nil {
+		return errcode.AUTH003
+	}
+	step, err := s.totpStep(user, evidence.totp, now)
+	if err != nil {
+		return err
+	}
+	user.LastTOTPStep = step
+	return rows.UpdateUser(ctx, user)
 }
 
 func (s *Service) ConsumeInTx(ctx context.Context, tx ports.TenantTx, session ports.HumanSession, intent ports.ActionIntent, token ports.StepUpToken) (ports.StepUpReceipt, error) {
@@ -173,7 +206,7 @@ func (s *Service) ConsumeInTx(ctx context.Context, tx ports.TenantTx, session po
 	return consumeStepUp(ctx, rows, session, binding, mac, now, intent)
 }
 
-func consumeStepUp(ctx context.Context, rows TenantRows, session ports.HumanSession, binding, mac work.Digest, now time.Time, intent ports.ActionIntent) (ports.StepUpReceipt, error) {
+func consumeStepUp(ctx context.Context, rows stepUpConsumer, session ports.HumanSession, binding, mac work.Digest, now time.Time, intent ports.ActionIntent) (ports.StepUpReceipt, error) {
 	challenge, err := rows.StepUpByMAC(ctx, mac)
 	if err != nil {
 		return ports.StepUpReceipt{}, err

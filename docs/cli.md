@@ -4,6 +4,10 @@
 
 알파 `codename`은 관리 API를 그대로 호출하는 사람·자동화용 CLI다. AI 클라이언트가 쓰는 로컬 서버는 [MCP 사용법](mcp.md#실행)을 본다.
 
+앱에 DB를 연결하거나 여러 서비스를 배포할 때는 [PostgreSQL·Compose 배포와 앱 데이터 복구](data-workloads.md)를 따른다. 이 문서에는 워크로드 노드에서 DB와 볼륨을 백업하고 S3에서 새 대상으로 복원하는 절차도 있다.
+[개발용 앱 템플릿](app-templates.md)에서는 고정된 PostgreSQL·Uptime Kuma·Umami 예제를 미리 보고 노드와 참조를 확인한 뒤 새 앱을 계획한다.
+일일 캡처와 전송 재시도는 [노드 소유자의 백업 예약](workload-backup-schedule.md)에서 `codename-agent backup schedule`, `run`, `status`를 사용한다.
+
 처음이라면 [빠른 시작](quickstart.md)과 [개념](concepts.md)을 먼저 본다. 새 환경에서는 [컨트롤 플레인 설치](control-plane-install.md), [첫 관리자 등록](first-admin.md)과 [노드 설치](node-install.md)를 먼저 진행한다. [첫 OCI 앱 배포](first-deployment.md)에서 선언부터 롤백까지 따라 할 수 있다.
 운영 중에는 [복구 리허설과 전환](recovery.md), [서버 상태와 자원 관측](fleet-observability.md), [앱 로그](workload-logs.md), [운영 알림](operation-notifications.md), [로컬 진단](local-diagnostics.md), [오류 코드별 조치](problems.md), [작업 목록과 디스패처 실측](research/backend-scaling.md)을 참고한다.
 설치·업그레이드 순서와 제약은 [백엔드 통합판 운영 준비](research/backend-integration.md), 조사 시점의 현황과 후속 제안은 [백엔드 기능 비교와 확장 순서](research/backend-capability-research.md)에 정리했다.
@@ -158,11 +162,11 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 ### 실행 중인 앱의 복제 수 변경
 
-`codename app scale`은 대상 배치의 `placementRef`, 현재 앱의 `baseGeneration`, 원하는 총 복제 수 `replicas`로 변경을 계획한다. 서버 고정이나 볼륨 연결이 없는 `replicated` 서비스에 적용한다. 실행 중인 배치에는 현재와 다른 양수를 지정한다. Docker 축소 작업에서 제거가 실패해 `PartiallyApplied`로 끝났다면 최신 앱 세대와 같은 목표 복제 수로 다시 계획할 수 있다. 이미 제거한 슬롯은 건너뛴다.
+`codename app scale`은 대상 배치의 `placementRef`, 현재 앱의 `baseGeneration`, 원하는 총 복제 수 `replicas`로 변경을 계획한다. 서버 고정이나 볼륨 연결이 없는 `replicated` 서비스에 적용한다. 일반 증설·축소에는 현재와 다른 양수를 지정한다. 정지·재개는 [Docker 앱 정지와 재개](design/rulings/docker-stop-resume.md)를 따른다. Docker 축소 작업에서 제거가 실패해 `PartiallyApplied`로 끝났다면 최신 앱 세대와 같은 목표 복제 수로 다시 계획할 수 있다. 이미 제거한 슬롯은 건너뛴다.
 
 | 런타임 | 지원 범위 | 적용 조건 |
 |---|---|---|
-| Docker | 1~32개로 증설 또는 축소 | 증설은 기존 호스트를 유지하고 새 복제본마다 사용 가능한 별도 호스트가 필요하다. 축소는 번호가 큰 복제본부터 에지 라우트에서 먼저 빼고 연결을 드레인한 뒤 정지·제거하며, 남는 복제본은 옮기지 않는다. 복제본이 있는 호스트가 하나라도 준비되지 않았으면 거절한다. 0개로 줄이는 변경은 지원하지 않는다. 축소한 호스트에 같은 리비전으로 곧바로 다시 증설하면 에이전트가 `E-AGENT-003`으로 거절할 수 있다. 새 리비전을 배포하거나 앱을 재시작한 뒤 증설한다. |
+| Docker | 1~32개로 증설 또는 축소 | 증설은 기존 호스트를 유지하고 새 복제본마다 사용 가능한 별도 호스트가 필요하다. 축소는 번호가 큰 복제본부터 에지 라우트에서 먼저 빼고 연결을 드레인한 뒤 정지·제거하며, 남는 복제본은 옮기지 않는다. 복제본이 있는 호스트가 하나라도 준비되지 않았으면 거절한다. 라우트와 DB 연결이 없는 단일 서비스·단일 배치는 정지 조건을 충족하면 0개로 줄일 수 있다. 축소한 호스트에 같은 리비전으로 곧바로 다시 증설하면 에이전트가 `E-AGENT-003`으로 거절할 수 있다. 새 리비전을 배포하거나 앱을 재시작한 뒤 증설한다. |
 | Kubernetes | 1~100개로 증설 또는 축소 | 복제 수 변경을 지원하는 커넥터 하나가 연결돼 있어야 한다. 현재 리비전이 비밀을 참조하면 요청을 거절한다. |
 
 지원하지 않는 변경은 희망 상태를 저장하기 전에 거절한다. 요청이 접수된 뒤에는 반환된 작업 ID로 `codename operation wait`를 실행해 배포 결과를 확인한다.
@@ -250,6 +254,9 @@ E-RES-001 존재하지 않거나 숨겨진 자원
 
 
 ## 사람 세션과 동작별 MFA
+
+조직 관리자는 `member invite`로 조회할 프로젝트를 하나 지정하고 수신자는 `member accept`로 수락한다.
+계정 등록, 비공개 코드 전달, 목록 확인과 회수는 [프로젝트 읽기 회원 초대와 회수](project-members.md)를 따른다.
 
 - `auth login --from-stdin`은 `account`, `password`, `totp`를 담은 JSON을 읽는다. 로그인 세션은 선택한 컨텍스트의 키링에 보관한다.
 - `approval approve`와 `approval deny`에는 검토한 계획의 `--plan-digest "$DIGEST"` 또는 큰따옴표를 포함한 `--if-match`를 넘긴다. CLI는 승인 ID와 계획 digest에 결속한 MFA를 요청한다.

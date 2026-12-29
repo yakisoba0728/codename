@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TokenMetadata } from "@/api/types";
 import { json, pageNumber, problem } from "../../../test/fake-fetch";
-import { access, ENV_ID, ORG_ID, PROJECT_ID, token } from "../../../test/fixtures";
+import { access, org, ENV_ID, ORG_ID, PROJECT_ID, token } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { SecurityPage } from "./SecurityPage";
 
@@ -23,7 +23,9 @@ const tokens: TokenMetadata[] = [
 ];
 
 const render = (routes: Parameters<typeof renderPage>[1]["routes"]) =>
-  renderPage(<SecurityPage params={{ org: ORG_ID }} query={{}} />, { routes });
+  renderPage(<SecurityPage params={{ org: ORG_ID }} query={{}} />, {
+    routes: { ["GET /api/v1/organizations/" + ORG_ID]: json(org(ORG_ID, "acme")), ...routes },
+  });
 
 describe("SC-07 security and access", () => {
   it("shows the access state and the token table with the CLI commands", async () => {

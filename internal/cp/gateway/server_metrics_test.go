@@ -21,6 +21,18 @@ func TestServerMetricsRequireNegotiation(t *testing.T) {
 	if !validHeartbeat(l, h, 1) {
 		t.Fatal("negotiated server heartbeat refused")
 	}
+	h.ServerMetrics.NetworkRxBytes = new(int64(0))
+	if validHeartbeat(l, h, 1) {
+		t.Fatal("unnegotiated network totals accepted")
+	}
+	l.checkpoint.Capabilities = []string{agentwire.ServerNetworkMetricsCapability}
+	if validHeartbeat(l, h, 1) {
+		t.Fatal("network counters accepted without base metrics")
+	}
+	l.checkpoint.Capabilities = append(l.checkpoint.Capabilities, agentwire.ServerMetricsCapability)
+	if !validHeartbeat(l, h, 1) {
+		t.Fatal("negotiated network heartbeat refused")
+	}
 	l.hello.TargetKind = agentwire.ClusterTarget
 	if validHeartbeat(l, h, 1) {
 		t.Fatal("cluster connector reported server metrics")

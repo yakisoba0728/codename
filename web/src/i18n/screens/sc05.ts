@@ -32,7 +32,7 @@ const ko = {
   "operations.partial": "작업이 많아 최근 {count}개만 보입니다.",
 
   // --- detail (operation.*)
-  "operation.description": "접수 → 단계 → 대상 → 현재 트래픽 순서로 배포 진행을 따라갑니다. 웹은 조회 전용입니다.",
+  "operation.description": "접수부터 대상별 진행과 현재 트래픽까지 확인합니다. 보류된 작업은 사유와 복구 방법을 먼저 확인합니다.",
   "operation.receivedTitle": "접수",
   "operation.receivedHint": "접수는 작업이 내구 저장되었다는 뜻입니다. 이 화면을 닫아도 작업은 계속됩니다.",
   "operation.factName": "이름",
@@ -132,14 +132,14 @@ const ko = {
   "operation.conditionsTitle": "조건",
 
   "operation.rollbackTitle": "롤백 경로",
-  "operation.rollbackHint": "웹은 조회 전용입니다. 롤백은 CLI에서 검토한 뒤 적용합니다.",
+  "operation.rollbackHint": "앱의 릴리스에서 배치와 이전 리비전을 선택해 롤백 계획을 검토합니다.",
   "operation.rollbackWait": "작업이 끝나기를 기다립니다. 진행 중인 작업이 있는 동안 새 배포·롤백은 받지 않습니다.",
   "operation.rollbackReview":
     "직전 정상 리비전과 현재 리비전을 비교합니다. 이전 정상 리비전이 있는 배치는 아래 명령으로 복귀 계획을 검토할 수 있습니다.",
   "operation.rollbackPartial":
     "자동으로 되돌리지 않았습니다. 배치별 활성 리비전을 확인하고, 실패한 배치를 다시 시도하거나 전환한 배치를 되돌립니다.",
   "operation.rollbackHeld":
-    "검토 사유를 REASON에 기밀 없이 적고 아래에서 한 가지 계획을 선택합니다. 명령은 계획만 만듭니다. 적용에는 MFA가 필요합니다.",
+    "해결 방법을 선택하고 기밀을 제외한 검토 사유를 입력합니다. CLI에서는 REASON을 지정합니다. 적용에는 MFA가 필요합니다.",
   "operation.heldHost": "컨트롤 플레인 이력이 역행했습니다. 설치 호스트의 복구 절차로 잠금을 해제합니다.",
   "operation.heldUnavailable": "이 작업에는 보류 해제 명령을 제시할 수 없습니다. 최신 상태와 실패 근거를 확인해야 합니다.",
   "operation.heldUnknown": "노드의 실행 결과가 불명확합니다. 다시 연결한 뒤 최종 보고가 도착했는지 확인해야 합니다. 보고로 보류가 풀릴 수 있습니다.",
@@ -191,7 +191,7 @@ const en: Record<keyof typeof ko, string> = {
   "operations.emptyFiltered": "No operation matches. Try removing a filter.",
   "operations.partial": "There are many operations; only the newest {count} are shown.",
 
-  "operation.description": "Follow a deployment: received → steps → targets → current traffic. The web UI is read-only.",
+  "operation.description": "Track progress by step and target, then check current traffic. For held operations, review the reason and recovery options.",
   "operation.receivedTitle": "Received",
   "operation.receivedHint": "Received means the operation is durably stored. It keeps running if you close this page.",
   "operation.factName": "Name",
@@ -291,14 +291,14 @@ const en: Record<keyof typeof ko, string> = {
   "operation.conditionsTitle": "Conditions",
 
   "operation.rollbackTitle": "Rollback path",
-  "operation.rollbackHint": "The web UI is read-only. Review a rollback in the CLI, then apply it there.",
+  "operation.rollbackHint": "Open the app release, choose the placement and previous revision, then review the rollback plan.",
   "operation.rollbackWait": "Wait for the operation to finish. New deployments and rollbacks are refused while one runs.",
   "operation.rollbackReview":
     "Compare the current and last healthy revisions. For placements with an earlier healthy revision, preview the rollback using the command below.",
   "operation.rollbackPartial":
     "Nothing was rolled back automatically. Check each placement's active revision, then retry the failed placement or undo the ones already switched.",
   "operation.rollbackHeld":
-    "Set REASON to a review note without credentials and choose one preview. The command only creates a plan. Applying it requires MFA.",
+    "Choose one resolution and explain it without credentials. Set REASON in the CLI. Applying requires MFA.",
   "operation.heldHost": "Control plane history has regressed. Follow the recovery procedure on the installation host to lift this hold.",
   "operation.heldUnavailable": "No release command is available for this hold. Check the latest status and failure evidence.",
   "operation.heldUnknown": "The node’s result is unknown. Reconnect it and check for a final receipt, which may clear the hold.",

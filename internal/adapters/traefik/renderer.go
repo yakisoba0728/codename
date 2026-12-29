@@ -34,6 +34,7 @@ type ProbeResponse struct {
 type Probe func(context.Context, runtime.ApprovedHostname) (ProbeResponse, error)
 
 type Options struct {
+	PreviewZone          string
 	Target               runtime.TargetRef
 	Installation         runtime.ID
 	BackendProbe         BackendProbe
@@ -47,6 +48,7 @@ type Options struct {
 }
 
 type Renderer struct {
+	previewZone          string
 	target               runtime.TargetRef
 	installation         runtime.ID
 	root                 *os.Root
@@ -104,6 +106,9 @@ func New(ctx context.Context, directory string, probe Probe, options Options) (*
 	renderer.backendProbe, renderer.loadedBackends = options.BackendProbe, options.LoadedBackends
 	if renderer.backendProbe == nil {
 		renderer.backendProbe = backendProbe
+	}
+	if err := renderer.reservePreviewZone(options.PreviewZone); err != nil {
+		return nil, errors.Join(err, root.Close())
 	}
 	if err := renderer.recoverRoutes(ctx); err != nil {
 		return nil, errors.Join(err, root.Close())
@@ -273,6 +278,9 @@ func (r *Renderer) Apply(ctx context.Context, envelope runtime.VerifiedEnvelope,
 }
 
 func (r *Renderer) checkHost(config routeConfig) error {
+	if r.reserves(config.Hostname) {
+		return ErrRoute
+	}
 	if owner, ok := r.owners[config.Hostname]; ok && owner != config.Handle.Resource.ID {
 		return fmt.Errorf("%w: hostname already assigned", ErrRoute)
 	}

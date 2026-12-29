@@ -20,6 +20,7 @@ import (
 	"github.com/codename-dev/codename/internal/agent/spool"
 	"github.com/codename-dev/codename/internal/platform/config"
 	"github.com/codename-dev/codename/internal/platform/errcode"
+	"github.com/codename-dev/codename/internal/platform/managedpg"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/transport/agentwire"
@@ -215,11 +216,23 @@ func supportedDockerRevision(revision *workcodec.DockerRevision) bool {
 	// Accept the signer's exact settings shape. The binder checks the
 	// signature, HTTP path and port, probe timing, target pins and mounts.
 	allowed := &workcodec.WorkloadSettings{Readiness: settings.GetReadiness()}
+	if _, err := workcodec.ReadDockerStack(revision); err != nil {
+		return false
+	}
+	allowed.Environment = settings.GetEnvironment()
+	allowed.CpuLimitMillis = settings.GetCpuLimitMillis()
+	allowed.MemoryLimitBytes = settings.GetMemoryLimitBytes()
 	if len(revision.GetVolumes()) == 0 {
 		return settings == nil || workcodec.Equal(settings, allowed)
 	}
 	allowed.Availability = settings.GetAvailability()
-	return revision.GetSlot() == 1 && revision.GetPlacementId() != "" && len(revision.GetSecrets()) == 0 &&
+	if len(revision.GetSecrets()) != 0 {
+		// The binder then requires the catalog repository and digest,
+		// exactly one file secret and the matching single-writer mount.
+		allowed.TmpfsPaths = managedpg.ScratchPaths()
+		allowed.Readiness = nil
+	}
+	return revision.GetSlot() == 1 && revision.GetPlacementId() != "" &&
 		(allowed.Availability == "stateful" || allowed.Availability == "singleton") &&
 		workcodec.Equal(settings, allowed)
 }

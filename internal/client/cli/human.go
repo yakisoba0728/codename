@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
@@ -152,12 +153,12 @@ func (s *session) reauthenticateSession(ctx context.Context, api client.ClientIn
 	if err != nil {
 		return err
 	}
-	response, callErr := api.Reauthenticate(ctx, &client.ReauthenticateParams{AcceptLanguage: &s.language}, client.ReauthInput{Password: &password, Totp: &totp})
+	response, callErr := rest.TakeResponse(api.Reauthenticate(ctx, &client.ReauthenticateParams{AcceptLanguage: &s.language}, client.ReauthInput{Password: &password, Totp: &totp}))
 	if callErr != nil {
 		return executionError(callErr)
 	}
 	var rotated client.SessionRotated
-	if err := decodeIssued(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, append(guard, totp), &rotated); err != nil {
+	if err := decodeIssued(replyFrom(response), append(guard, totp), &rotated); err != nil {
 		return err
 	}
 	if rotated.PublicExposure {
@@ -169,13 +170,24 @@ func (s *session) reauthenticateSession(ctx context.Context, api client.ClientIn
 	}, guard)
 }
 
+func (s *session) checkEmergencyLogin(challenge client.MFAChallenge, recovery bool) error {
+	if challenge.EmergencyLogin == nil || !*challenge.EmergencyLogin {
+		return nil
+	}
+	if recovery {
+		return issue(errcode.CLI001, "auth.emergency", "")
+	}
+	_, _ = fmt.Fprintln(s.Stderr, s.t("auth.emergency"))
+	return nil
+}
+
 func (s *session) login(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, saved SavedContext, link Connection, account, password string, read func(string) (string, error), guard protector) error {
-	response, callErr := api.StartLogin(ctx, &client.StartLoginParams{AcceptLanguage: &s.language}, client.LoginInput{Account: account, Password: &password})
+	response, callErr := rest.TakeResponse(api.StartLogin(ctx, &client.StartLoginParams{AcceptLanguage: &s.language}, client.LoginInput{Account: account, Password: &password}))
 	if callErr != nil {
 		return executionError(callErr)
 	}
 	var challenge client.MFAChallenge
-	if err := decodeIssued(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, &challenge); err != nil {
+	if err := decodeIssued(replyFrom(response), guard, &challenge); err != nil {
 		return err
 	}
 	if challenge.ChallengeToken == "" {
@@ -185,6 +197,9 @@ func (s *session) login(ctx context.Context, cmd *cobra.Command, api client.Clie
 		s.warnPublic()
 	}
 	recovery, _ := cmd.Flags().GetBool("recovery-code")
+	if err := s.checkEmergencyLogin(challenge, recovery); err != nil {
+		return err
+	}
 	prompt := s.message("TOTP code", "TOTP 코드")
 	if recovery {
 		prompt = s.message("Recovery code", "복구 코드")
@@ -198,12 +213,12 @@ func (s *session) login(ctx context.Context, cmd *cobra.Command, api client.Clie
 		body.Totp, body.RecoveryCode = nil, &code
 	}
 	guard = append(guard, code, challenge.ChallengeToken)
-	response, callErr = api.FinishLogin(ctx, &client.FinishLoginParams{AcceptLanguage: &s.language}, body)
+	response, callErr = rest.TakeResponse(api.FinishLogin(ctx, &client.FinishLoginParams{AcceptLanguage: &s.language}, body))
 	if callErr != nil {
 		return executionError(callErr)
 	}
 	var issued client.SessionIssued
-	if err := decodeIssued(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, &issued); err != nil {
+	if err := decodeIssued(replyFrom(response), guard, &issued); err != nil {
 		return err
 	}
 	if !validLogin(issued) {
@@ -251,24 +266,24 @@ func (s *session) issueProofFromFile(ctx context.Context, api client.ClientInter
 		return err
 	}
 	defer clear(intent)
-	response, callErr := api.StartStepUpWithBody(ctx, &client.StartStepUpParams{AcceptLanguage: &s.language}, jsonType, bytes.NewReader(intent))
+	response, callErr := rest.TakeResponse(api.StartStepUpWithBody(ctx, &client.StartStepUpParams{AcceptLanguage: &s.language}, jsonType, bytes.NewReader(intent)))
 	if callErr != nil {
 		return executionError(callErr)
 	}
 	var challenge client.StepUpChallenge
-	if err := decodeIssued(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, &challenge); err != nil {
+	if err := decodeIssued(replyFrom(response), guard, &challenge); err != nil {
 		return err
 	}
 	totp, err := read(s.message("TOTP code", "TOTP 코드"))
 	if err != nil {
 		return err
 	}
-	response, callErr = api.FinishStepUp(ctx, &client.FinishStepUpParams{AcceptLanguage: &s.language}, client.StepUpProofInput{ChallengeId: challenge.ChallengeId, Totp: &totp})
+	response, callErr = rest.TakeResponse(api.FinishStepUp(ctx, &client.FinishStepUpParams{AcceptLanguage: &s.language}, client.StepUpProofInput{ChallengeId: challenge.ChallengeId, Totp: &totp}))
 	if callErr != nil {
 		return executionError(callErr)
 	}
 	var issued client.StepUpProofIssued
-	if err := decodeIssued(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, append(guard, totp), &issued); err != nil {
+	if err := decodeIssued(replyFrom(response), append(guard, totp), &issued); err != nil {
 		return err
 	}
 	if !stepUpPattern.MatchString(issued.Proof) {

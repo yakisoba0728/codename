@@ -27,7 +27,7 @@ type tokenResponse struct {
 // WithReadToken exposes installation material only after checking the approved
 // repository identity with the scoped token. The token is destroyed on return.
 func (c *Client) WithReadToken(ctx context.Context, source Source, appJWT secretvalue.Value, use func(secretvalue.Value, time.Time) error) error {
-	if use == nil {
+	if use == nil || source.PullRequest != 0 {
 		return ErrInput
 	}
 	return c.withReadToken(ctx, source, appJWT, func(_ Repository, value secretvalue.Value, expires time.Time) error {
@@ -39,8 +39,8 @@ func (c *Client) withReadToken(ctx context.Context, source Source, appJWT secret
 	return c.withScopedToken(ctx, source, appJWT, "contents", use)
 }
 
-// withScopedToken issues an installation token that can only read scope (and
-// the implied metadata) of the approved repository.
+// Only PR builds require both the source tree and the current PR head.
+// Webhook intake and ordinary branch builds retain their separate grants.
 func (c *Client) withScopedToken(ctx context.Context, source Source, appJWT secretvalue.Value, scope string,
 	use func(Repository, secretvalue.Value, time.Time) error) error {
 	if c == nil || c.send == nil || !source.valid() || use == nil {
@@ -50,9 +50,13 @@ func (c *Client) withScopedToken(ctx context.Context, source Source, appJWT secr
 		return err
 	}
 	address := fmt.Sprintf("%s/app/installations/%d/access_tokens", githubread.APIOrigin, source.InstallationID)
+	permissions := map[string]string{scope: "read"}
+	if source.PullRequest > 0 && scope == "contents" {
+		permissions["pull_requests"] = "read"
+	}
 	body, err := json.Marshal(tokenRequest{
 		RepositoryIDs: []int64{source.RepositoryID},
-		Permissions:   map[string]string{scope: "read"},
+		Permissions:   permissions,
 	})
 	if err != nil {
 		return err
@@ -67,7 +71,7 @@ func (c *Client) withScopedToken(ctx context.Context, source Source, appJWT secr
 	}
 	now := time.Now()
 	if !githubread.ValidToken(issued.Token) || !issued.ExpiresAt.After(now) ||
-		issued.ExpiresAt.After(now.Add(time.Hour+time.Minute)) || !readPermissions(issued.Permissions, scope) ||
+		issued.ExpiresAt.After(now.Add(time.Hour+time.Minute)) || !readPermissions(issued.Permissions, permissions) ||
 		(issued.Repositories != nil && (len(issued.Repositories) != 1 || issued.Repositories[0].ID != source.RepositoryID)) {
 		return ErrResponse
 	}
@@ -85,13 +89,18 @@ func (c *Client) withScopedToken(ctx context.Context, source Source, appJWT secr
 	return use(repo, token, issued.ExpiresAt)
 }
 
-func readPermissions(permissions map[string]string, scope string) bool {
-	for name, permission := range permissions {
-		if (name != scope && name != "metadata") || permission != "read" {
+func readPermissions(issued, required map[string]string) bool {
+	for name, permission := range issued {
+		if permission != "read" || (name != "metadata" && required[name] != "read") {
 			return false
 		}
 	}
-	return permissions[scope] == "read"
+	for name := range required {
+		if issued[name] != "read" {
+			return false
+		}
+	}
+	return true
 }
 
 // WithBuildReadToken checks the application's repository claim before exposing material for delivery.
@@ -125,6 +134,9 @@ func (c *Client) checkBuildRepository(ctx context.Context, source Source, claim,
 	repo Repository, token secretvalue.Value) error {
 	if "https://github.com/"+repo.FullName != claim || !githubread.ValidBuildToken(token) {
 		return errcode.New(errcode.RUN002, ErrRepositoryClaim)
+	}
+	if source.PullRequest != 0 {
+		return c.reader.VerifyPullHead(ctx, repo.Endpoint(), token, source.RepositoryID, source.PullRequest, source.Branch, commit)
 	}
 	return c.reader.VerifyCommit(ctx, source.Branch, repo.Endpoint(), token, commit)
 }

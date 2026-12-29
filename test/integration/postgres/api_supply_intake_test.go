@@ -73,7 +73,7 @@ FROM codename.applications WHERE org_id=$1 AND name='scoped-ci'`, ref.Organizati
 	require(t, err)
 	t.Run("SignedOCI", func(t *testing.T) { fixture.checkOCI(t, f.workerDSN) })
 	t.Run("GitPoolAndReceipt", func(t *testing.T) { fixture.checkGit(t, store, f.workerDSN) })
-	t.Run("DefersBusyGitHubAppAndRetriesLatestHead", func(t *testing.T) { fixture.checkDeferredGitHubHead(t, store) })
+	t.Run("DefersBusyGitHubAppAndRetriesLatestHead", func(t *testing.T) { fixture.checkDeferredGitHubHead(t, store, backend) })
 	t.Run("DeploymentConflictDuringSourceIntake", fixture.checkDeploymentConflictDuringSourceIntake)
 	t.Run("OnlyOneConcurrentSourceApproval", fixture.checkConcurrentSourceApprovals)
 	t.Run("ConflictingSupplyFinalizationFinishesOnlyItsOwnOperation", func(t *testing.T) {
@@ -482,24 +482,29 @@ func (f deploymentSupplyFixture) seedSupplyReceipt(t *testing.T, job ports.Suppl
 	target, agent, evidence := newFixtureID(t).String(), newFixtureID(t).String(), newFixtureID(t)
 	// The signer/agent wire round is covered separately. This fixture inserts its
 	// verified receipt projection under the live PostgreSQL foreign keys.
-	f.exec(t, "INSERT INTO codename.targets(org_id,id,runtime,server_id) VALUES ($1,$2,'docker',$3)", org, target, host.String())
+	// A server enrolled through REST already owns its workload target.
+	f.exec(t, "INSERT INTO codename.targets(org_id,id,runtime,server_id) VALUES ($1,$2,'docker',$3) ON CONFLICT (org_id,server_id) DO NOTHING",
+		org, target, host.String())
+	require(t, f.admin.QueryRow(f.ctx, "SELECT id::text FROM codename.targets WHERE org_id=$1 AND server_id=$2 AND runtime='docker'",
+		org, host.String()).Scan(&target))
 	f.exec(t, `INSERT INTO codename.agents(org_id,id,target_id,approved_roles,public_key_fingerprint,delivery_public_key,enrollment_generation,trust_generation,approved_at)
 VALUES ($1,$2,$3,'{builder}',sha256('supply-agent'),sha256('supply-key'),1,1,now())`, org, agent, target)
-	f.exec(t, `INSERT INTO codename.operation_steps(org_id,operation_id,step_no,target_id,agent_id,work_digest)
-VALUES ($1,$2,1,$3,$4,sha256('build'))`, org, op, target, agent)
+	// Rollout steps start at zero. Keep the settled builder in its reserved range.
+	f.exec(t, `INSERT INTO codename.operation_steps(org_id,operation_id,step_no,target_id,agent_id,work_digest,attempt,completed_at)
+VALUES ($1,$2,$5,$3,$4,sha256('build'),1,now())`, org, op, target, agent, work.BuildStepStart)
 	f.exec(t, `INSERT INTO codename.step_signing_intents(org_id,operation_id,step_no,sequence_no,attempt,target_id,agent_id,role,resource_id,
 resource_generation,resource_fence,work_digest,nonce,authorized_action,canonical_input,issued_at,expires_at,
 policy_generation,enrollment_generation,trust_generation,lease_fence)
-VALUES ($1,$2,1,1,1,$3,$4,'builder',$2,1,1,sha256('build'),sha256($2::uuid::text::bytea),
-'RunBuild','build',now(),now()+interval '10 seconds',1,1,1,1)`, org, op, target, agent)
+VALUES ($1,$2,$5,1,1,$3,$4,'builder',$2,1,1,sha256('build'),sha256($2::uuid::text::bytea),
+'RunBuild','build',now(),now()+interval '10 seconds',1,1,1,1)`, org, op, target, agent, work.BuildStepStart)
 	f.exec(t, `INSERT INTO codename.signed_envelopes(org_id,operation_id,step_no,sequence_no,key_id,signature)
-VALUES ($1,$2,1,1,'fixture',decode(repeat('00',64),'hex'))`, org, op)
+VALUES ($1,$2,$3,1,'fixture',decode(repeat('00',64),'hex'))`, org, op, work.BuildStepStart)
 	f.exec(t, `INSERT INTO codename.work_receipts(org_id,operation_id,step_no,work_digest,sequence_no,attempt,
 agent_id,target_id,phase,observed_generation,report_counter,report_content_digest,report_digest,report_signing_bytes,report_key_id,report_signature)
-VALUES ($1,$2,1,sha256('build'),1,1,$3,$4,'Accepted',1,1,sha256('accepted'),sha256('accepted'),'accepted','fixture',decode(repeat('00',64),'hex')),
-       ($1,$2,1,sha256('build'),1,1,$3,$4,'Completed',1,2,sha256('completed'),sha256('completed'),'completed','fixture',decode(repeat('00',64),'hex'))`, org, op, agent, target)
+VALUES ($1,$2,$5,sha256('build'),1,1,$3,$4,'Accepted',1,1,sha256('accepted'),sha256('accepted'),'accepted','fixture',decode(repeat('00',64),'hex')),
+       ($1,$2,$5,sha256('build'),1,1,$3,$4,'Completed',1,2,sha256('completed'),sha256('completed'),'completed','fixture',decode(repeat('00',64),'hex'))`, org, op, agent, target, work.BuildStepStart)
 	f.exec(t, `INSERT INTO codename.verified_builder_evidence(org_id,id,source_id,operation_id,step_no,sequence_no,approved_ref,verified_commit,image_digest)
-VALUES ($1,$2,$3,$4,1,1,$5,$6,sha256('fresh build'))`, org, evidence.String(), f.source.String(), op,
-		string(job.Source.Git.Revision.Ref), job.Source.Git.Revision.Commit)
+VALUES ($1,$2,$3,$4,$7,1,$5,$6,sha256('fresh build'))`, org, evidence.String(), f.source.String(), op,
+		string(job.Source.Git.Revision.Ref), job.Source.Git.Revision.Commit, work.BuildStepStart)
 	return evidence
 }

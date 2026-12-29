@@ -11,6 +11,43 @@
 - The node needs a verified `codename-agent` and a Linux Docker Engine. The install command only queries the version over the Unix socket. It checks for Linux and a negotiated API of 1.57 or later, using the same criteria as the runtime. Check the [Docker Engine API version table](../research/sources-node-install.md#자료-1) (Korean) and the server value in `docker version`. For example, Docker 29.10 supports 1.57. According to [Docker's Linux privilege notes](../research/sources-node-install.md#자료-2) (Korean), the `docker` group of a typical root-owned daemon has host-root-level privileges.
 - Use the same dedicated account for installation and execution. It must be able to access the socket and create the state directory. Prepare the parent path in advance. The state directory must be a real directory at an absolute path with mode `0700`. Each directory on the path must be owned by root or the run account, and shared write is allowed only in sticky parent directories. Use a persistent filesystem that supports local locks and hard links. Use normalized absolute paths for the configuration and the CA, too.
 
+## Connect a first workload with the wizard
+
+**On the workload host**, define the `candidate` function from [the quickstart](quickstart.md#verify-the-candidate-on-both-hosts) using the same signed package and independent trust inputs. On Ubuntu 24.04 amd64 with an existing Docker Engine, `/usr/bin/docker` and `/run/docker.sock`, the installer checks Linux amd64, Engine API 1.57 or later and the existing binary, then installs only the verified `/usr/local/bin/codename-agent`.
+
+```bash
+candidate --node-only
+candidate --node-only --apply
+```
+
+For a **dedicated node without Docker**, prepare iptables and a dedicated run account, then use the following command instead. Here `codename-node` is an existing non-root account with its own unshared primary group of the same name. The installer creates no accounts and changes no memberships. Docker socket access grants root-equivalent privileges on this host. Review the selected group at an interactive terminal. This mode rejects `--yes`.
+
+```bash
+candidate --node-only --fetch-docker --node-user codename-node --apply
+```
+
+Use `--docker-archive /root/docker-29.10.1.tgz` instead of `--fetch-docker` for a pre-positioned pinned archive. After interruption repeat the same command with the same package, trust inputs, account and Docker option. The engine state lives in `/var/lib/codename-node-install` and the unit is `codename-docker.service`. Prepare a separate private state directory for the agent. Use the following example only for a new path. If the path already exists, check for a previous installation first.
+
+```bash
+sudo install -d -m 0700 -o codename-node -g codename-node /var/lib/codename-node
+```
+
+**On the management host**, use the saved human scope from `codename first-run`. This example assumes a verified initial `work-initial` key and trust generation 1. Use the recorded installation UUID and actual node private IP. For a remote management PC transfer the verified public `work.pub` securely instead of using `sudo cat`. For relays, edge, rotated keys or different paths use the individual commands below.
+
+```bash
+umask 077
+work=$(mktemp -d) || exit 1
+sudo cat /etc/codename/work.pub > "$work/work.pub" || exit 1
+codename first-run join --join-dir "$work" --installation-id "$INSTALLATION_ID" \
+  --trust-generation 1 --private-address 10.0.0.12
+```
+
+The default server is `node-2`. Confirm the server plan separately from grant issuance. The wizard distinguishes the server and Docker target IDs. Before issuing the grant, compare the displayed work key fingerprint against `sudo sha256sum /etc/codename/work.pub` obtained directly from the trusted installation host.
+
+Keep `join.json` on this host and use `node.json`, the separate `token` and public node CA for [node preparation](#2-prepare-and-enroll-on-the-node). An empty `join.json` can mean a grant was issued before the response was lost. Preserve it and check the original enrollment.
+
+While the node waits for a result, use `codename first-run approve --join-dir "$work"` in the management terminal. Independently compare the enrollment ID, target ID and full CSR fingerprint from a trusted node terminal. Instead of typing the fingerprint, securely transfer the node's `codename-agent status --state-dir /var/lib/codename-node --json` output via an independent channel. Keep it in an owner-only `0600` file and supply `--node-status-file "$work/status.json"`. If you changed `--server-name`, use the same name for approval and subsequent reads. Proceed to [running and reconnecting](#4-running-and-reconnecting) after approval. Skip the individual issuance and approval commands below.
+
 ## 1. Issue on the management host
 
 Use an organization operator's human session after [first login](first-admin.md#connection-profile-and-first-login)
@@ -152,7 +189,7 @@ exec codename-agent --gateway "$CODENAME_GATEWAY"
 
 The Docker environment gets `CODENAME_GATEWAY`, `STATE_DIRECTORY`, `CODENAME_AGENT_SESSION_CONFIG` and `CODENAME_AGENT_RUNTIME_CONFIG_JSON`. After a restart it uses the same state directory and `journal.db`. When the operational connection drops, the existing workload session reconnects. If the process exits, start it again with the same environment. Set `AGENT_ID` on the management host to the `agentId` in the installed node’s `status --json` output. Check the state observed by the CP with `codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json`.
 
-In a separate management shell, check the connection and [latest resource sample](../fleet-observability.md) (Korean) on the second server.
+In a separate management shell, check the connection and [latest resource sample and recent history](fleet-observability.md) on the second server.
 
 ```sh
 codename server list --org-id "$CODENAME_ORG" -o json

@@ -15,8 +15,11 @@ import (
 )
 
 func automaticMFA(operation string) bool {
+	if membershipMutation(operation) {
+		return true
+	}
 	switch operation {
-	case "approveApproval", "denyApproval", "createToken", "revokeToken":
+	case "approveApproval", "denyApproval", "createToken", "revokeToken", "sharePreview", "revokePreview":
 		return true
 	default:
 		return false
@@ -24,7 +27,7 @@ func automaticMFA(operation string) bool {
 }
 
 func emptyHumanBody(operation string) bool {
-	return automaticMFA(operation) && operation != "createToken"
+	return automaticMFA(operation) && operation != "createToken" && !membershipMutation(operation) && !previewMutation(operation)
 }
 
 func (s *session) fillMutationProof(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, op operation, input *request, guard protector) error {
@@ -52,8 +55,18 @@ func (s *session) fillMutationProof(ctx context.Context, cmd *cobra.Command, api
 func (s *session) mutationIntent(ctx context.Context, api client.ClientInterface, op operation, input *request, guard protector) (client.StepUpIntent, error) {
 	intent := client.StepUpIntent{Operation: client.StepUpIntentOperation(op.ID), OrgRef: &input.ids[0]}
 	switch op.ID {
+	case "sharePreview", "revokePreview":
+		intent.ProjectRef, intent.TargetRef = &input.ids[1], &input.ids[2]
+		return bodyIntent(intent, input.body)
 	case "approveApproval", "denyApproval":
 		return s.approvalIntent(ctx, api, intent, input, guard)
+	case "createMemberInvitation":
+		var invite client.MemberInvitationInput
+		if json.Unmarshal(input.body, &invite) != nil || !nonzeroID(invite.UserRef) {
+			return intent, invalidOption("user-id")
+		}
+		intent.TargetRef = &invite.UserRef
+		return bodyIntent(intent, input.body)
 	case "createToken":
 		var refs struct {
 			ProjectRef, EnvironmentRef *client.UID
@@ -71,11 +84,11 @@ func (s *session) mutationIntent(ctx context.Context, api client.ClientInterface
 
 func (s *session) approvalIntent(ctx context.Context, api client.ClientInterface, intent client.StepUpIntent, input *request, guard protector) (client.StepUpIntent, error) {
 	id := input.ids[1]
-	response, err := api.GetApproval(ctx, *intent.OrgRef, id, &client.GetApprovalParams{AcceptLanguage: &s.language})
+	response, err := callRead(ctx, api, "getApproval", []client.UID{*intent.OrgRef, id}, client.GetApprovalParams{AcceptLanguage: &s.language})
 	if err != nil {
 		return intent, executionError(err)
 	}
-	approval, err := credentialResponse[client.Approval](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	approval, err := credentialResponse[client.Approval](response, guard)
 	if err != nil {
 		return intent, err
 	}
@@ -136,6 +149,12 @@ func (s *session) actionTOTP(ctx context.Context, cmd *cobra.Command) (string, e
 }
 
 func (s *session) invokeWithProof(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface, link Connection, input request, guard protector) error {
+	if op.ID == "openPreview" || op.ID == "sharePreview" {
+		return s.issuePreview(ctx, cmd, op, api, link, input, guard)
+	}
+	if op.ID == "createMemberInvitation" {
+		return s.issueMemberInvitation(ctx, cmd, op, api, input, guard)
+	}
 	// Refuse an occupied destination before requesting a fresh MFA proof.
 	var output tokenOutput
 	if op.ID == "createToken" && !cmd.Flags().Changed("credential-ref") {

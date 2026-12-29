@@ -9,9 +9,12 @@ Go 직접 모듈의 버전은 `go.mod`가 기준이다. Dependabot이 매주 올
 | `github.com/aws/aws-sdk-go-v2` | AWS | 명시 자격과 SigV4 서명. 전역 config·자격 탐색 패키지는 쓰지 않는다. | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/s3` | AWS | S3 호환 백업 저장소 요청. 제한 자격·endpoint·egress를 명시 전달한다. | Apache-2.0 |
 | `github.com/containerd/errdefs` | containerd | Docker Engine이 반환한 리소스 부재를 분류한다. | Apache-2.0 |
+| `github.com/coreos/go-oidc/v3` | go-oidc | 등록한 issuer의 메타데이터와 공개 키를 읽고 ID 토큰의 서명·발급자·대상·만료를 검증한다. | Apache-2.0 |
 | `github.com/getkin/kin-openapi` | kin-openapi | OpenAPI 계약·예제 검증. 제품 생성 코드와 별도로 스키마를 읽는다. | MIT |
 | `github.com/go-chi/chi/v5` | go-chi | strict API 생성기의 라우터. 수동 `net/http` 경로 등록을 피한다. | MIT |
+| `github.com/go-webauthn/webauthn` | go-webauthn | 관리자 패스키 등록과 동작별 사용자 확인, RP ID·출처·서명 검증에 사용한다. | BSD-3-Clause |
 | `github.com/godbus/dbus/v5` | godbus | 빌더 호스트의 firewalld 재적재 신호 구독. D-Bus 인증과 프레이밍을 재사용한다. | BSD-2-Clause |
+| `github.com/golang-jwt/jwt/v5` | golang-jwt 프로젝트 | 원격 MCP의 액세스 토큰을 파싱하고 등록한 키로 서명과 클레임을 검증한다. JWT 구문과 검증 절차를 직접 구현하지 않는다. | MIT |
 | `github.com/google/go-containerregistry` | Google | 로컬 출시 후보의 커넥터 OCI 이미지 구성과 루프백 레지스트리 게시. | Apache-2.0 |
 | `github.com/google/jsonschema-go` | Google | MCP 도구 입출력과 OpenAPI 레코드의 JSON Schema 2020-12 검증. 자체 스키마 검증기를 두지 않는다. | MIT |
 | `github.com/jackc/pgx/v5` | jackc | PostgreSQL의 트랜잭션·타입 및 실환경 왕복. `database/sql`보다 직접 드라이버 API를 쓴다. | MIT |
@@ -34,6 +37,7 @@ Go 직접 모듈의 버전은 `go.mod`가 기준이다. Dependabot이 매주 올
 | `golang.org/x/sys` | Go 프로젝트 | 빌더의 Linux nf_tables 신호 구독과 파일시스템 여유 공간 조회. | BSD-3-Clause |
 | `golang.org/x/term` | Go Authors | CLI의 TTY 확인과 비밀번호·MFA 입력의 화면 에코 차단 | BSD-3-Clause |
 | `golang.org/x/mod` | Go 프로젝트 | 서명된 릴리스 버전과 최소 안전 버전의 SemVer 비교. | BSD-3-Clause |
+| `golang.org/x/oauth2` | Go 프로젝트 | OIDC 인가 코드 교환과 S256 PKCE를 제공하며 설치의 HTTPS 송신 제한을 적용한 클라이언트를 사용한다. | BSD-3-Clause |
 | `google.golang.org/protobuf` | Go Protobuf | 에이전트 생성 타입·리플렉션·정규 인코딩. 수작업 프로토콜 타입을 피한다. | BSD-3-Clause |
 | `k8s.io/api` | Kubernetes | Kubernetes 리소스 타입. 수동 JSON 선언을 대체한다. | Apache-2.0 |
 | `k8s.io/apimachinery` | Kubernetes | 메타데이터·UID·오류·직렬화. 런타임의 API 공통 규칙을 재사용한다. | Apache-2.0 |

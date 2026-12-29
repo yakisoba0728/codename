@@ -48,7 +48,7 @@ func notificationView(row ports.EdgeNotification) (server.NotificationSummary, e
 		history := make([]server.NotificationDeliveryAttempt, 0, count)
 		for _, delivery := range row.RecentDeliveries[:count] {
 			item := server.NotificationDeliveryAttempt{
-				EventId: server.UID(delivery.EventID), EventType: delivery.EventType,
+				EventId: server.UID(delivery.EventID), OperationRef: optionalUID(delivery.OperationID), EventType: delivery.EventType,
 				Attempt: delivery.Attempt, AttemptedAt: delivery.AttemptedAt,
 				Status: server.NotificationDeliveryAttemptStatus(delivery.Status),
 			}

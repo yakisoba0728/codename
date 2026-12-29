@@ -52,7 +52,8 @@ WITH serving AS (
     GROUP BY placement_id HAVING min(ordinal)=max(ordinal)
 )
 INSERT INTO approved_docker_placement_members (org_id,operation_id,placement_id,group_generation,target_id,target_generation,agent_id,enrollment_generation,restart_ordinal)
-SELECT rp.org_id,rp.release_id,p.id,g.generation,t.id,t.generation,a.id,a.enrollment_generation,coalesce(serving.ordinal,uniform.ordinal,0)
+SELECT rp.org_id,rp.release_id,p.id,g.generation,t.id,t.generation,a.id,a.enrollment_generation,
+       coalesce(serving.ordinal,nullif($6::bigint,0),uniform.ordinal,0)
 FROM release_placements rp
 JOIN placements p ON (p.org_id,p.id)=(rp.org_id,rp.placement_id)
 JOIN placement_groups g ON (g.org_id,g.id)=(p.org_id,p.group_id)
@@ -63,13 +64,17 @@ JOIN operations o ON (o.org_id,o.id)=(rp.org_id,rp.release_id)
 LEFT JOIN serving ON (serving.placement_id,serving.target_id)=(p.id,t.id)
 LEFT JOIN uniform ON uniform.placement_id=p.id AND o.action='planAppScale'
 WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='docker'
+    AND ($6::bigint=0 OR (o.action='planAppScale' AND p.issued_restart_ordinal=$6 AND p.desired_replicas>0))
     AND a.approved_at IS NOT NULL AND a.revoked_at IS NULL AND a.trust_generation=o.trust_generation
-    AND a.approved_roles=ARRAY['workload']::agent_role[]`, db.org(), operation, placements, targets, ordinals)
+    AND a.approved_roles=ARRAY['workload']::agent_role[]`, db.org(), operation, placements, targets, ordinals,
+		signedStepGeneration(intent.Lifecycle.resumeOrdinal()))
 	return databaseError("could not record approved Docker placement members", err)
 }
 
-const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ?| ARRAY['volumes','resources']),false)
-       AND (` + dockerReservationEnvironmentPredicate + `)
+const dockerReservationSupported = dockerReservationShape + ` AND (` + dockerReservationEnvironmentPredicate + `)`
+
+const dockerReservationShape = `(` + dockerRevisionVolumes + `)
+       AND (` + dockerRevisionNetwork + `)
        AND NOT EXISTS (
            SELECT FROM jsonb_array_elements(revision.immutable_spec->'placements') declared
            WHERE declared->>'name'=placement.name::text AND declared->'scheduling' ? 'require'
@@ -153,10 +158,12 @@ SELECT placement.id,placement.server_pin,placement.desired_replicas,
            SELECT FROM approved_docker_route_shifts extra
            WHERE (extra.org_id,extra.operation_id,extra.placement_id)=(rp.org_id,$3,placement.id)
              AND extra.extra_step_no IS NOT NULL
-       )) AS supported, `+revisionReadiness+`
+       )) AS supported, `+revisionReadiness+`, application.name::text, service.name::text,
+       revision.immutable_spec->'services'->service.name::text
 FROM release_placements rp
 JOIN releases rls ON (rls.org_id,rls.id)=(rp.org_id,rp.release_id)
 JOIN revisions revision ON (revision.org_id,revision.id)=(rls.org_id,rls.revision_id)
+JOIN applications application ON (application.org_id,application.id)=(revision.org_id,revision.application_id)
 JOIN placements placement ON (placement.org_id,placement.id)=(rp.org_id,rp.placement_id)
 JOIN placement_groups g ON (g.org_id,g.id)=(placement.org_id,placement.group_id)
 JOIN services service ON (service.org_id,service.id)=(placement.org_id,placement.service_id)
@@ -170,8 +177,13 @@ ORDER BY placement.id`, db.org(), row.ReleaseID, operation)
 	result, err := pgx.CollectRows(rows, func(record pgx.CollectableRow) (initialDockerPlacement, error) {
 		item := initialDockerPlacement{scaleUp: row.Action == string(deploy.ScaleAction)}
 		var p, pin pgtype.UUID
-		var checks []byte
-		err := record.Scan(&p, &pin, &item.replicas, &item.supported, &checks)
+		var checks, serviceSpec []byte
+		var application, service string
+		err := record.Scan(&p, &pin, &item.replicas, &item.supported, &checks, &application, &service, &serviceSpec)
+		stack, valid := work.DockerStackSpec(application, service, serviceSpec)
+		if !valid || (stack.Networked() || stack.Database != "") && (!pin.Valid || item.replicas != 1) {
+			item.supported = false
+		}
 		if _, checkErr := revisionHTTPReadiness(checks); checkErr != nil {
 			item.supported = false
 		}
@@ -212,6 +224,10 @@ JOIN agent_progress_checkpoints c ON (c.org_id,c.agent_id,c.enrollment_generatio
        =(a.org_id,a.id,a.enrollment_generation,a.trust_generation)
 WHERE approved.org_id=$1 AND approved.operation_id=$2 AND approved.placement_id=$3
   AND c.docker_workload_capable AND c.docker_workload_lease_until > statement_timestamp() AND c.active_session_id IS NOT NULL
+  AND (c.docker_volume_capable OR NOT EXISTS (
+      SELECT FROM placements p JOIN service_volume_mounts v ON (v.org_id,v.service_id)=(p.org_id,p.service_id)
+      WHERE (p.org_id,p.id)=(approved.org_id,approved.placement_id)
+  ))
   AND host.decommissioned_at IS NULL AND NOT host.isolation_degraded AND host.roles @> ARRAY['workload']::agent_role[]
   AND a.approved_at IS NOT NULL AND a.revoked_at IS NULL AND a.approved_roles=ARRAY['workload']::agent_role[]`,
 		db.org(), postgresID(work.ID(op)), postgresID(placementID), postgresID(group))
@@ -230,6 +246,21 @@ WHERE approved.org_id=$1 AND approved.operation_id=$2 AND approved.placement_id=
 	return result, databaseError("could not read Docker reservation candidates", err)
 }
 
+// A Git deployment already has completed builder steps when it first asks
+// for a workload slot. A pending step or any non-builder work still prevents
+// the "never started" classification.
+const onlyCompletedBuildSteps = `NOT EXISTS (
+    SELECT FROM operation_steps s
+    WHERE (s.org_id,s.operation_id)=(launched.org_id,launched.id)
+      AND (s.completed_at IS NULL OR launched.action<>'planAppDeploy'
+        OR NOT EXISTS (
+          SELECT FROM step_signing_intents intent
+          WHERE (intent.org_id,intent.operation_id,intent.step_no,intent.attempt,intent.agent_id)=
+                (s.org_id,s.operation_id,s.step_no,s.attempt,s.agent_id)
+            AND intent.role='builder' AND intent.authorized_action IN ('RunBuild','DeliverSecret')
+        ))
+)`
+
 // RejectUnplacedDockerRollout makes a placement refusal visible without
 // changing an operation that has already sent runtime work.
 func (s *Store) RejectUnplacedDockerRollout(ctx context.Context, scope model.TenantScope, op model.OperationID) error {
@@ -237,10 +268,10 @@ func (s *Store) RejectUnplacedDockerRollout(ctx context.Context, scope model.Ten
 		db := tx.(*tenantTx)
 		_, err := db.raw.Exec(ctx, `
 WITH refused AS (
-    UPDATE operations o SET phase='Failed',failure_class=$3,finished_at=statement_timestamp()
-    WHERE o.org_id=$1 AND o.id=$2 AND o.release_id IS NOT NULL AND o.phase IN ('Queued','Resolve','Publish')
-      AND o.finished_at IS NULL AND o.cancel_requested_at IS NULL
-      AND NOT EXISTS (SELECT FROM operation_steps s WHERE (s.org_id,s.operation_id)=(o.org_id,o.id))
+    UPDATE operations launched SET phase='Failed',failure_class=$3,finished_at=statement_timestamp()
+    WHERE launched.org_id=$1 AND launched.id=$2 AND launched.release_id IS NOT NULL AND launched.phase IN ('Queued','Resolve','Publish')
+      AND launched.finished_at IS NULL AND launched.cancel_requested_at IS NULL
+      AND `+onlyCompletedBuildSteps+`
     RETURNING org_id, release_id
 )
 UPDATE releases r SET phase='Degraded' FROM refused

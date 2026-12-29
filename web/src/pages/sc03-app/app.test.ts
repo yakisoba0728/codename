@@ -91,6 +91,13 @@ describe("serviceHealth and replicaTotals", () => {
     expect(services.map((s) => s.state)).toEqual(["unobserved", "unobserved"]);
     expect(replicaTotals(services).observed).toBe(false);
   });
+
+  it("never labels a zero-replica target as healthy", () => {
+    const app = application();
+    app.spec.placements[0]!.replicas = 0;
+    app.status.services![0]!.readyReplicas = 0;
+    expect(serviceHealth(app)[0]?.state).toBe("zero");
+  });
 });
 
 describe("release helpers", () => {

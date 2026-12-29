@@ -72,8 +72,11 @@ func (f *apiFixture) checkBackupConfiguration(t *testing.T, admin *pgx.Conn, ctx
 	var configured server.BackupPolicy
 	f.call(t, false, "GET", policies+"/"+plan.Metadata.Uid.String(), human, nil, 200, &configured)
 	if configured.Spec.DestinationRef != loaded.Uid || configured.Spec.RetentionDays != 14 ||
-		configured.Status == nil || len(configured.Status.Conditions) != 1 ||
-		configured.Status.Conditions[0].Type != "RecoveryEvidence" {
+		configured.Status == nil || len(configured.Status.Conditions) != 2 ||
+		configured.Status.Conditions[0].Type != "ControlPlaneBackup" || configured.Status.Conditions[0].Status != server.ConditionStatusTrue ||
+		configured.Status.Conditions[0].Reason != "InstallationTarget" ||
+		configured.Status.Conditions[1].Type != "RecoveryEvidence" || configured.Status.Conditions[1].Status != server.ConditionStatusFalse ||
+		configured.Status.Conditions[1].Reason != "CheckpointUnconfigured" {
 		t.Fatalf("policy was not applied: %+v", configured)
 	}
 }

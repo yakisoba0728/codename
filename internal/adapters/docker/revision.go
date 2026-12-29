@@ -9,9 +9,9 @@ import (
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
+	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 )
@@ -48,7 +48,7 @@ func (e *Executor) ensureRevision(ctx context.Context, input runtime.ResolvedPla
 			return err
 		}
 	}
-	imageID, err := e.resolveImageWithCredential(ctx, imageReference(input), input.Docker.Pull.Version != (runtime.ID{}), credential)
+	imageID, err := e.resolveRevisionImage(ctx, input, credential)
 	if err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func (e *Executor) ensureRevision(ctx context.Context, input runtime.ResolvedPla
 		return err
 	}
 	for _, volume := range input.Docker.Volumes {
-		if err := e.ensureVolume(ctx, input, volume); err != nil {
+		if err := e.ensureRevisionVolume(ctx, input, volume, imageID); err != nil {
 			return err
 		}
 	}
@@ -118,6 +118,9 @@ func (e *Executor) inspectOwnedContainer(ctx context.Context, input runtime.Reso
 
 func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement, current container.InspectResponse,
 	netID, imageID string, writer revisionWriter, replacing bool, values []runtime.DockerSecretValue) error {
+	if err := e.checkWriterRecovery(ctx, input, writer, netID, imageID, values); err != nil {
+		return err
+	}
 	if current.ID == "" {
 		var err error
 		current, err = e.create(ctx, input, netID, imageID)
@@ -128,7 +131,7 @@ func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement,
 	if writer.id != "" && !writer.stopped {
 		if err := e.stopWithTimeout(ctx, writer.id, 0); err != nil {
 			// Stop may have taken effect even if its response was lost.
-			if cleanup := e.restoreRevision(ctx, input, current.ID, writer.id); cleanup != nil {
+			if cleanup := e.restoreRevision(ctx, input, current.ID, writer.id, values); cleanup != nil {
 				return cleanup
 			}
 			return unknown(ctx)
@@ -139,7 +142,7 @@ func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement,
 		return nil
 	}
 	if replacing || writer.id != "" {
-		if cleanup := e.restoreRevision(ctx, input, current.ID, writer.id); cleanup != nil {
+		if cleanup := e.restoreRevision(ctx, input, current.ID, writer.id, values); cleanup != nil {
 			return cleanup
 		}
 	}
@@ -147,6 +150,35 @@ func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement,
 		return errcode.RUN002
 	}
 	return err
+}
+
+func (e *Executor) checkWriterRecovery(ctx context.Context, input runtime.ResolvedPlacement, writer revisionWriter,
+	netID, imageID string, values []runtime.DockerSecretValue) error {
+	if writer.id != "" && len(input.Docker.Secrets) != 0 {
+		// A stopped secret wrapper needs its original stdin frames. Refuse
+		// to interrupt a writer we cannot safely restart on candidate failure.
+		prior, err := e.inspectContainer(ctx, writer.id)
+		if err != nil || !recoverableWriter(prior, input, writer.id, netID, imageID) ||
+			!matchesRuntimeSecretValues(input.Docker.Secrets, values) {
+			return conflict()
+		}
+	}
+	return nil
+}
+
+func recoverableWriter(prior container.InspectResponse, input runtime.ResolvedPlacement, id, netID, imageID string) bool {
+	if !runtime.ManagedPostgreSQL(input) || prior.ID != id || prior.Config == nil || prior.State == nil {
+		return false
+	}
+	labels := prior.Config.Labels
+	revision, err := work.ParseID(labels[revisionLabel])
+	ordinal, valid := instanceOrdinal(labels)
+	input.RevisionID, input.RestartOrdinal = revision, ordinal
+	return err == nil && revision != (runtime.ID{}) && valid && prior.Name == "/"+containerName(input) &&
+		labelsMatch(labels, resourceLabels(input)) && labels[placementLabel] == input.Docker.PlacementID.String() &&
+		labels[slotLabel] == "1" && labels[digestLabel] == input.ImageDigest.String() &&
+		(runningWorkload(prior.State) || inactiveWorkload(prior.State) && prior.State.Status == container.StateExited) &&
+		matchesContainer(prior, input, netID, imageID)
 }
 
 func (e *Executor) startRevision(ctx context.Context, input runtime.ResolvedPlacement, current container.InspectResponse,
@@ -163,7 +195,7 @@ func (e *Executor) startRevision(ctx context.Context, input runtime.ResolvedPlac
 	if !runningWorkload(observed.State) || !matchesContainer(observed, input, netID, imageID) {
 		return unknown(ctx)
 	}
-	if e.uplink != nil {
+	if e.uplink != nil && !runtime.ManagedPostgreSQL(input) {
 		if err := e.ensureUplink(ctx, input, observed, netID); err != nil {
 			return err
 		}
@@ -214,6 +246,9 @@ func (e *Executor) probeRevision(ctx context.Context, item container.InspectResp
 	if ctx.Err() != nil {
 		return false
 	}
+	if item.Config != nil && item.Config.Labels[dbServerLabel] != "" {
+		return databaseHealthy(item)
+	}
 	// Neither the legacy callback nor the image HEALTHCHECK knows the signed path.
 	if health.Path != "" {
 		if !replica.Running || !runtime.ValidDockerHTTPReadiness(health, replica.Port) {
@@ -253,11 +288,11 @@ func inactiveWorkload(state *container.State) bool {
 	return state != nil && !state.Running && !state.Paused && !state.Restarting && slices.Contains(inactiveStates, state.Status)
 }
 
-func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPlacement, candidate, prior string) error {
+func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPlacement, candidate, prior string, values []runtime.DockerSecretValue) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 	defer cancel()
 	var uplinkErr error
-	if e.uplink != nil {
+	if e.uplink != nil && !runtime.ManagedPostgreSQL(input) {
 		uplinkErr = e.retireUplink(ctx, input, 0)
 	}
 	// Removing the candidate also fences a delayed Start by its old container ID.
@@ -270,7 +305,7 @@ func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPl
 		}
 	}
 	if prior != "" {
-		if _, err := e.engine.ContainerStart(ctx, prior, client.ContainerStartOptions{}); err != nil {
+		if err := e.resumeWriter(ctx, prior, values); err != nil {
 			return unknown(ctx)
 		}
 		item, err := e.inspectContainer(ctx, prior)
@@ -284,14 +319,29 @@ func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPl
 	return nil
 }
 
-func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, netID, imageID string) (container.InspectResponse, error) {
-	mounts := make([]mount.Mount, 0, len(input.Docker.Volumes))
-	for _, v := range input.Docker.Volumes {
-		mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: volumeName(v.ClaimID), Target: v.MountPath})
+func (e *Executor) resumeWriter(ctx context.Context, prior string, values []runtime.DockerSecretValue) error {
+	if len(values) != 0 {
+		// Stop may have failed before taking effect. Never stream a second
+		// batch of frames into a live database process.
+		item, err := e.inspectContainer(ctx, prior)
+		if err != nil || item.ID != prior || item.State == nil {
+			return unknown(ctx)
+		}
+		if runningWorkload(item.State) {
+			return nil
+		}
+		if !inactiveWorkload(item.State) || item.State.Status != container.StateExited {
+			return unknown(ctx)
+		}
 	}
+	return e.startWorkload(ctx, prior, values)
+}
+
+func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, netID, imageID string) (container.InspectResponse, error) {
+	mounts := revisionMounts(input)
 	port, _ := network.PortFrom(input.Docker.Port, network.TCP)
 	labels := containerLabels(input)
-	if e.uplink != nil {
+	if e.uplink != nil && !runtime.ManagedPostgreSQL(input) {
 		labels[uplinkEnabledLabel] = "true"
 	}
 	var portBindings network.PortMap
@@ -312,6 +362,10 @@ func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, 
 		NetworkingConfig: &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
 			netID: {NetworkID: netID},
 		}},
+	}
+	configureDatabase(input, netID, &options)
+	if err := configureStack(input.Docker.Stack, netID, &options); err != nil {
+		return container.InspectResponse{}, err
 	}
 	if err := e.configureSecretWorkload(ctx, input, &options); err != nil {
 		return container.InspectResponse{}, err
@@ -362,12 +416,12 @@ func matchesContainer(item container.InspectResponse, input runtime.ResolvedPlac
 	labels := item.Config.Labels
 	if netID == "" || labels[specLabel] != specDigest(input) || item.Image != imageID ||
 		labels[portLabel] != strconv.Itoa(int(input.Docker.Port)) || labels[readinessLabel] != readinessValue(input.Docker.Readiness) ||
-		!matchesSecretBindings(item, input) || !matchesTmpfs(item, input) ||
+		!matchesSecretBindings(item, input) || !matchesTmpfs(item, input) || !matchesStack(item, input.Docker.Stack) ||
 		item.NetworkSettings == nil || len(item.NetworkSettings.Networks) != 1 {
 		return false
 	}
 	for _, endpoint := range item.NetworkSettings.Networks {
-		return endpoint != nil && endpoint.NetworkID == netID
+		return endpoint != nil && endpoint.NetworkID == netID && matchesDatabaseContainer(item, input, endpoint.Aliases) && (!input.Docker.Stack.Networked() || slices.Contains(endpoint.Aliases, input.Docker.Stack.Service))
 	}
 	return false
 }
@@ -415,7 +469,8 @@ func (e *Executor) volumeWriter(ctx context.Context, input runtime.ResolvedPlace
 		if err != nil {
 			return "", err
 		}
-		if attached.ID != item.ID || !labelsMatch(attached.Config.Labels, labels) {
+		if attached.ID != item.ID || !labelsMatch(attached.Config.Labels, labels) ||
+			!matchesSecretBindings(attached, input) {
 			return "", conflict()
 		}
 		if inactiveWorkload(attached.State) {
@@ -441,13 +496,16 @@ func (e *Executor) retire(ctx context.Context, input runtime.ResolvedPlacement) 
 		return err
 	}
 	grace := input.Docker.DrainTimeout
-	if e.uplink != nil || (item.Config != nil && item.Config.Labels[uplinkEnabledLabel] == "true") {
+	if (e.uplink != nil && (item.Config == nil || item.Config.Labels[dbServerLabel] == "")) || (item.Config != nil && item.Config.Labels[uplinkEnabledLabel] == "true") {
 		if err := e.retireUplink(ctx, input, grace); err != nil {
 			return err
 		}
 		grace = 0
 	}
 	if item.ID != "" {
+		if !recoverStackNetwork(input.Docker, item.Config.Labels) {
+			return conflict()
+		}
 		if err := e.stopAndRemove(ctx, item.ID, grace, false); err != nil {
 			return err
 		}

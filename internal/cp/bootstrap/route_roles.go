@@ -72,7 +72,8 @@ func routeRoleEndpoint(pathEnv, uidEnv string) (*cpipc.Endpoint, error) {
 
 func runRouteSignerRole(ctx context.Context, output io.Writer) int {
 	endpoints, err := readSignerEndpoints()
-	if err == nil && endpoints.edge == nil && endpoints.recovery == nil && endpoints.gateway == nil && endpoints.transition == nil && os.Getenv("CODENAME_DATABASE_DSN_FILE") == "" {
+	_, previewEnabled := os.LookupEnv(previewConfigEnv)
+	if err == nil && !previewEnabled && endpoints.edge == nil && endpoints.recovery == nil && endpoints.gateway == nil && endpoints.transition == nil && os.Getenv("CODENAME_DATABASE_DSN_FILE") == "" {
 		log.WaitForShutdown(ctx, output, "signer")
 		return 0
 	}
@@ -158,10 +159,20 @@ func runCheckpointRecorder(ctx context.Context, store *postgres.Store, installat
 func (s configuredSignerSockets) start(ctx context.Context, store *postgres.Store, installation work.ID) ([]*cpipc.Server, error) {
 	versions := &heldRetryHellos{}
 	var servers []*cpipc.Server
+	preview, err := readPreviewConfig(installation, true)
+	if err != nil {
+		return nil, err
+	}
+	if preview != nil {
+		servers, err = startPreviewSigner(ctx, *preview, store)
+		if err != nil {
+			return servers, err
+		}
+	}
 	if s.edge != nil {
 		server, err := startEdgeSignerRole(ctx, *s.edge, store, installation)
 		if err != nil {
-			return nil, err
+			return servers, err
 		}
 		servers = append(servers, server)
 	}

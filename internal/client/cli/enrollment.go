@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/spf13/cobra"
@@ -121,11 +122,11 @@ func (s *session) approveEnrollment(ctx context.Context, cmd *cobra.Command, api
 	}
 	org, id := input.ids[0], input.ids[1]
 	review := input.enrollment
-	response, err := api.GetEnrollment(ctx, org, id, &client.GetEnrollmentParams{AcceptLanguage: &s.language})
+	response, err := rest.TakeResponse(api.GetEnrollment(ctx, org, id, &client.GetEnrollmentParams{AcceptLanguage: &s.language}))
 	if err != nil {
 		return executionError(err)
 	}
-	pending, err := review.status(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, id, client.EnrollmentStatusPhasePending)
+	pending, err := review.status(replyFrom(response), guard, id, client.EnrollmentStatusPhasePending)
 	if err != nil {
 		return err
 	}
@@ -148,14 +149,14 @@ func (s *session) approveEnrollment(ctx context.Context, cmd *cobra.Command, api
 	if !pending.ExpiresAt.After(now()) {
 		return issue(errcode.AGENT001, "enrollment.mismatch", "")
 	}
-	response, err = api.ApproveEnrollment(ctx, org, id, &client.ApproveEnrollmentParams{
+	response, err = rest.TakeResponse(api.ApproveEnrollment(ctx, org, id, &client.ApproveEnrollmentParams{
 		AcceptLanguage: &s.language, IdempotencyKey: input.planKey, CodenameStepUp: proof,
-	}, client.EnrollmentApprovalInput{BaseGeneration: pending.Generation, Fingerprint: review.fingerprint})
+	}, client.EnrollmentApprovalInput{BaseGeneration: pending.Generation, Fingerprint: review.fingerprint}))
 	if err != nil {
 		return executionError(err)
 	}
 	guard = append(guard, proof)
-	approved, err := review.status(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, id, client.EnrollmentStatusPhaseApproved)
+	approved, err := review.status(replyFrom(response), guard, id, client.EnrollmentStatusPhaseApproved)
 	if err != nil {
 		return err
 	}

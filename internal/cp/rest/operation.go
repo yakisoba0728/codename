@@ -53,6 +53,12 @@ func (h *IdentityHandlers) readCredential(ctx context.Context, token secretvalue
 }
 
 func (h *IdentityHandlers) authenticateCredential(ctx context.Context, auth Authorization) (context.Context, identity.AuthenticatedToken, error) {
+	if call, ok := remoteInvocation(ctx); ok {
+		if !call.permits(auth.Operation) {
+			return ctx, identity.AuthenticatedToken{}, errcode.AUTH001
+		}
+		return h.acceptCredential(ctx, auth, call.token)
+	}
 	var kind identity.TokenKind
 	err := auth.Bearer.Reveal(func(raw []byte) error {
 		switch {
@@ -78,10 +84,14 @@ func (h *IdentityHandlers) authenticateCredential(ctx context.Context, auth Auth
 		observeAuthFailure(ctx, err, "invalid")
 		return ctx, credential, err
 	}
+	return h.acceptCredential(ctx, auth, credential)
+}
+
+func (h *IdentityHandlers) acceptCredential(ctx context.Context, auth Authorization, credential identity.AuthenticatedToken) (context.Context, identity.AuthenticatedToken, error) {
 	observeCredential(ctx, credential.Principal, credential.Scope.OrganizationID)
 	// Account against the credential's tenant before checking the requested
 	// organization. Accounting never depends on the target's existence.
-	if kind == identity.TokenAI && auth.Operation != "" {
+	if credential.Kind == identity.TokenAI && auth.Operation != "" {
 		if err := h.countAIRequest(ctx, auth.Operation, credential); err != nil {
 			return ctx, credential, err
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
@@ -70,12 +71,12 @@ func (s *session) loginJSON(ctx context.Context, api client.ClientInterface, dat
 		return client.SessionIssued{}, issue(errcode.CLI001, "body", "--from-stdin")
 	}
 	guard = append(guard, *input.Password)
-	response, err := api.StartLogin(ctx, &client.StartLoginParams{AcceptLanguage: &s.language}, input.LoginInput)
+	response, err := rest.TakeResponse(api.StartLogin(ctx, &client.StartLoginParams{AcceptLanguage: &s.language}, input.LoginInput))
 	if err != nil {
 		return client.SessionIssued{}, executionError(err)
 	}
 	challenge, err := credentialResponse[client.MFAChallenge](
-		reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard,
+		replyFrom(response), guard,
 	)
 	if err != nil {
 		return client.SessionIssued{}, err
@@ -83,18 +84,21 @@ func (s *session) loginJSON(ctx context.Context, api client.ClientInterface, dat
 	if challenge.ChallengeToken == "" {
 		return client.SessionIssued{}, issue(errcode.PLATFORM001, "response", "")
 	}
+	if err := s.checkEmergencyLogin(challenge, input.RecoveryCode != nil); err != nil {
+		return client.SessionIssued{}, err
+	}
 	guard = append(guard, challenge.ChallengeToken)
 	if input.TOTP != nil {
 		guard = append(guard, *input.TOTP)
 	} else {
 		guard = append(guard, *input.RecoveryCode)
 	}
-	response, err = api.FinishLogin(ctx, &client.FinishLoginParams{AcceptLanguage: &s.language},
-		client.MFAInput{ChallengeToken: &challenge.ChallengeToken, Totp: input.TOTP, RecoveryCode: input.RecoveryCode})
+	response, err = rest.TakeResponse(api.FinishLogin(ctx, &client.FinishLoginParams{AcceptLanguage: &s.language},
+		client.MFAInput{ChallengeToken: &challenge.ChallengeToken, Totp: input.TOTP, RecoveryCode: input.RecoveryCode}))
 	if err != nil {
 		return client.SessionIssued{}, executionError(err)
 	}
-	return credentialResponse[client.SessionIssued](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	return credentialResponse[client.SessionIssued](replyFrom(response), guard)
 }
 
 func (s *session) reauthenticate(ctx context.Context, api client.ClientInterface, data []byte, guard protector) (client.SessionRotated, error) {
@@ -102,12 +106,12 @@ func (s *session) reauthenticate(ctx context.Context, api client.ClientInterface
 	if json.Unmarshal(data, &input) != nil || input.Password == nil || input.Totp == nil {
 		return client.SessionRotated{}, issue(errcode.CLI001, "body", "--from-stdin")
 	}
-	response, err := api.Reauthenticate(ctx, &client.ReauthenticateParams{AcceptLanguage: &s.language}, input)
+	response, err := rest.TakeResponse(api.Reauthenticate(ctx, &client.ReauthenticateParams{AcceptLanguage: &s.language}, input))
 	if err != nil {
 		return client.SessionRotated{}, executionError(err)
 	}
 	return credentialResponse[client.SessionRotated](
-		reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, append(guard, *input.Password, *input.Totp),
+		replyFrom(response), append(guard, *input.Password, *input.Totp),
 	)
 }
 

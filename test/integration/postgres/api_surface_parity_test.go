@@ -57,7 +57,7 @@ var exposedExpectations = map[string][]string{
 		"getCluster", "getEnv", "getOperation", "getOrg", "getPlacementGroup", "getProject", "getRegistry", "getRevision",
 		"getServer", "getSession", "getTarget", "listAgent", "listApp", "listApproval", "listArtifact", "listAssignment",
 		"listAudit", "listBackup", "listBackupDestination", "listBackupPolicy", "listBuildPool", "listCluster",
-		"listEnrollment", "listEnv", "listEvents", "listNotification", "listOperations", "listOrg", "listPlacementGroup",
+		"listEnrollment", "listEnv", "listEvents", "listMember", "listMemberInvitation", "listNotification", "listOperations", "listOrg", "listPlacementGroup",
 		"listProject", "listProviderAccount", "listRegistry", "listRelease", "listRevision", "listRoute", "listSecrets",
 		"listServer", "listSource", "listTarget", "listTokens", "listTunnel", "listVolumeClaim",
 		"getRelease", "getRoute", "getProviderAccount", "verifyCluster", "verifyRoute", "verifyProviderAccount", "planSecretSet"},
@@ -70,7 +70,8 @@ var exposedExpectations = map[string][]string{
 		"planServerRemove", "planSourceConnect", "planSpecApply", "validateSpec", "planRouteSet", "planRouteDelete",
 		"planTunnelConnect", "planTunnelRotate", "planTunnelDelete", "planUserAccountDelete"},
 	"E-RES-001": {"getAssignment", "getBackup", "getBackupDestination", "getBackupPolicy", "getBuildPool",
-		"getEnrollment", "getNotification", "getSecret", "getSource", "getTunnel", "getVolumeClaim", "verifyBackupDestination"},
+		"getEnrollment", "getNotification", "getPreviewAccess", "getSecret", "getSource", "getTunnel", "getVolumeClaim",
+		"openPreview", "revokePreview", "sharePreview", "verifyBackupDestination"},
 }
 
 // The AI reader can see the seeded resources and never sees the human's plan.
@@ -481,6 +482,9 @@ func (s *surfaces) rest(t *testing.T, op surfaceOp, token, body, key string) (ou
 	if op.Method == http.MethodPost {
 		headers["Idempotency-Key"] = key
 	}
+	if op.ID == "sharePreview" || op.ID == "revokePreview" {
+		headers["Codename-Step-Up"] = missingPreviewProof
+	}
 	var payload any
 	if op.Body {
 		payload = json.RawMessage(body)
@@ -535,17 +539,63 @@ func (s *apiFixture) cliOptions(token string, stdin *strings.Reader, stdout, std
 	}
 }
 
+// Both surfaces must hide a nonexistent preview group even when the request
+// has a well-formed target. TestPreviewAccess exercises an active group.
+const missingPreviewProof = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+func missingPreviewRequest(t *testing.T, id string) (string, string, []string) {
+	t.Helper()
+	head := strings.Repeat("d", 40)
+	fields := map[string]any{"number": 71, "generation": 1, "headSha": head}
+	args := []string{"--number", "71", "--generation", "1", "--head-sha", head}
+	var stdin string
+	if id != "openPreview" {
+		stdin = missingPreviewProof
+		args = append(args, "--step-up-stdin")
+	}
+	if id == "revokePreview" {
+		link := newFixtureID(t).String()
+		fields["linkRef"] = link
+		args = append(args, "--link-id", link)
+	} else {
+		path := filepath.Join(t.TempDir(), "preview.url")
+		args = append(args, "--link-file", path)
+		t.Cleanup(func() {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Error("failed preview request left a link file")
+			}
+		})
+		if id == "sharePreview" {
+			fields["ttlSeconds"] = 3600
+		}
+	}
+	body, err := json.Marshal(fields)
+	require(t, err)
+	return string(body), stdin, args
+}
+
 // Generic requests use an empty object body. Every row must give its listed answer the same way on both
 // surfaces, with the same Problem fields and transport signal and the same audit count, and leave no plan or
 // operation behind (exposedExpectations). Successful writes are covered by PlanReplayAndEventIDs.
 func (s *surfaces) exposedOperations(t *testing.T) {
 	// Human commands combine HTTP calls or need a separate proof and request file.
 	special := strings.Fields("applyChangePlan streamOperation approveApproval approveApprovalBatch approveEnrollment createToken denyApproval enableAI issueTailnetJoin finishLogin finishStepUp logout reauthenticate revokeToken startLogin startStepUp")
+	// TestProjectReaderMembership drives both accounts, their private files
+	// and the acceptance and revocation session boundaries.
+	special = append(special, "createMemberInvitation", "acceptMemberInvitation", "revokeMemberInvitation", "revokeMember")
+	webOnly := []string{"listPasskeys", "startPasskeyRegistration", "finishPasskeyRegistration", "revokePasskey",
+		"getOIDCStatus", "startOIDCLogin", "exchangeOIDCCode", "finishOIDCLogin", "getOIDCSettings", "configureOIDC"}
 	expected := expectedCodes(exposedExpectations)
 	until := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
 	observed := map[string]string{}
 	for _, id := range s.exposed {
 		op, known := s.ops[id]
+		if slices.Contains(webOnly, id) {
+			if !known || op.Command != "" || op.MCP.Exposure != "excluded" {
+				t.Errorf("%s: expected WebAuthn settings only on the web surface", id)
+			}
+			continue
+		}
 		if !known || op.Command == "" {
 			t.Errorf("%s: OpenAPI 또는 CLI 매핑 없음", id)
 			continue
@@ -555,6 +605,9 @@ func (s *surfaces) exposedOperations(t *testing.T) {
 		}
 		key := "parity-" + strings.ToLower(rand.Text())
 		body, stdin, extra := "{}", "{}", []string(nil)
+		if id == "openPreview" || id == "sharePreview" || id == "revokePreview" {
+			body, stdin, extra = missingPreviewRequest(t, id)
+		}
 		if id == "listAudit" {
 			// Freeze the result before either surface records its own audit.
 			op.Path += "?until=" + until + "&pageSize=100&action=createToken"
@@ -579,7 +632,7 @@ func (s *surfaces) exposedOperations(t *testing.T) {
 	if want := tally(exposedExpectations); !maps.Equal(tally(results), want) {
 		t.Errorf("결과별 집계 %v, 예상 %v\n관측: %v", tally(results), want, results)
 	}
-	if want := len(s.exposed) - len(special); len(observed) != want {
+	if want := len(s.exposed) - len(special) - len(webOnly); len(observed) != want {
 		t.Fatalf("REST·CLI 대조 %d건, 예상 %d건", len(observed), want)
 	}
 }
@@ -960,13 +1013,15 @@ func (s *surfaces) publicProfile(t *testing.T) {
 	defer func() { s.nextStep = h.nextStep }()
 	public := *s
 	public.hierarchyFixture = &h
+	public.call(t, false, "GET", "/api/v1/auth/session", s.token, nil, 401, nil)
+	public.loginAfterOriginMove(t)
 	public.managementAccess(t, true)
 	spec := identity.TokenSpec{Kind: identity.TokenPAT, Scope: s.refAtOrg(), Permissions: []string{"organizations:read"}}
 	payload, err := json.Marshal(map[string]any{"kind": "pat", "scopes": spec.Permissions})
 	require(t, err)
 	intent := ports.ActionIntent{Action: "createToken", Resource: ports.ScopedResource{Scope: spec.Scope}, Digest: sha256.Sum256(payload)}
 	var issued server.TokenIssued
-	public.callHeaders(t, false, "POST", s.org+"/tokens", s.token, map[string]any{"kind": "pat", "scopes": spec.Permissions},
+	public.callHeaders(t, false, "POST", s.org+"/tokens", public.token, map[string]any{"kind": "pat", "scopes": spec.Permissions},
 		map[string]string{"Idempotency-Key": rand.Text(), "Codename-Step-Up": public.prove(t, intent)}, 201, &issued)
 	if !issued.PublicExposure {
 		t.Fatal("공개 프로필의 토큰 발급 응답에 공개 경고가 없음")

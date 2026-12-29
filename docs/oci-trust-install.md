@@ -2,6 +2,37 @@
 
 [단일 호스트 설치](control-plane-install.md)를 마친 뒤, 첫 이미지 제출 전에 제어면 호스트에서 실행합니다. worker가 레지스트리의 승인 서명을 확인하고 API가 같은 서명을 다시 검증합니다. 두 역할 모두 **조직 UUID·레지스트리 UUID·레지스트리 세대**에 해당하는 공개 키가 필요합니다.
 
+## 설치기로 등록하고 재시작하기
+
+첫 관리자 등록까지 마친 설치 호스트에서는 `install.py trust`가 기존 설치 기록에서 UUID를 읽습니다.
+아래 [CI 대조 항목](#1-ci에서-확인할-값)을 먼저 확인하세요. 제어면에 전달할 파일은 공개 `trust.json` 한 개입니다.
+CI 개인 키는 CI에만 둡니다. 파일과 별도로 인증한 경로에서 받은 `trustFileSha256`과 `publicKeySha256`을 각각 확인하세요.
+
+```bash
+trust_dir=$(sudo mktemp -d /root/codename-oci.XXXXXXXX) || exit 1
+sudo install -o root -g root -m 0600 -- ./trust.json "$trust_dir/trust.json" || exit 1
+read -r -p 'CI에서 별도 확인한 trustFileSha256 64자리 입력 ' trust_sha
+review_key() {
+  sudo /usr/bin/python3 -I /root/install.py trust \
+    --trust-file "$trust_dir/trust.json" --sha256 "$trust_sha" "$@"
+}
+review_key
+```
+
+설치·조직·레지스트리 UUID와 세대, 공개 키 지문을 대조하세요. 레지스트리 정보는 `codename first-run status -o json`
+또는 `codename registry show`에서 확인합니다. 등록 명령은 현재 레지스트리나 DB를 조회하지 않습니다.
+일치할 때만 이미지 제출을 중단하고 아래 명령을 실행한 뒤 `trust`를 입력하세요.
+
+```bash
+review_key --apply --restart
+```
+
+설치기는 잠금을 잡고 계획을 다시 확인합니다. 키를 기록하고 같은 키가 설치됐는지 재조회한 뒤 worker, API 순서로
+재시작하고 각 서비스 및 로컬 등록 상태를 점검합니다. `--restart`를 빼면 파일까지만 반영합니다.
+키 기록 또는 재조회에 실패했다면 서비스를 재시작하지 말고 저장 공간과 보호 파일을 확인해 같은 입력으로 재시도하세요.
+재시작 도중 중단됐다면 원인을 확인하고 제출을 멈춘 상태에서 동일 명령으로 재시도하세요.
+`--restart`를 명시하면 이미 설치된 키라도 두 서비스를 다시 시작합니다. 개별 명령 경로는 아래와 같습니다.
+
 ## 1. CI에서 확인할 값
 
 CI에서 `codename artifact sign --trust-file trust.json`으로 만든 `trust.json`만 관리 호스트로 전달합니다. 서명용 개인 키와 레지스트리 게시용 자격은 CI에 보관합니다. OCI 승인 주석 파일은 레지스트리에 승인 산출물을 게시할 때 사용합니다.

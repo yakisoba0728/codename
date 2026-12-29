@@ -1,5 +1,24 @@
 [
   {
+    "operationId": "acceptMemberInvitation",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "member accept"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
+    }
+  },
+  {
     "operationId": "applyChangePlan",
     "method": "POST",
     "path": "/api/v1/change-plans/{planId}/apply",
@@ -134,6 +153,46 @@
     }
   },
   {
+    "operationId": "configureOIDC",
+    "method": "POST",
+    "path": "/api/v1/auth/oidc/settings",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-004",
+      "F-IAM-008",
+      "F-IAM-012"
+    ],
+    "cli": {
+      "flow": "direct",
+      "excludedReason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    }
+  },
+  {
+    "operationId": "createMemberInvitation",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/member-invitations",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "member invite"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
+    }
+  },
+  {
     "operationId": "createToken",
     "method": "POST",
     "path": "/api/v1/organizations/{orgId}/tokens",
@@ -237,6 +296,27 @@
     }
   },
   {
+    "operationId": "exchangeOIDCCode",
+    "method": "POST",
+    "path": "/api/v1/auth/oidc/callback",
+    "stability": "alpha",
+    "policy": "login-proof",
+    "risk": "safe",
+    "features": [
+      "F-IAM-004",
+      "F-IAM-008",
+      "F-IAM-012"
+    ],
+    "cli": {
+      "flow": "direct",
+      "excludedReason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    }
+  },
+  {
     "operationId": "explainPlacement",
     "method": "POST",
     "path": "/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/placement/explain",
@@ -308,6 +388,46 @@
     }
   },
   {
+    "operationId": "finishOIDCLogin",
+    "method": "POST",
+    "path": "/api/v1/auth/oidc/verify",
+    "stability": "alpha",
+    "policy": "login-proof",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-004",
+      "F-IAM-008",
+      "F-IAM-012"
+    ],
+    "cli": {
+      "flow": "direct",
+      "excludedReason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    }
+  },
+  {
+    "operationId": "finishPasskeyRegistration",
+    "method": "POST",
+    "path": "/api/v1/auth/passkeys/registration/verify",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-004"
+    ],
+    "cli": {
+      "flow": "direct",
+      "excludedReason": "관리 웹의 동일 출처 패스키 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리자 본인의 패스키 설정"
+    }
+  },
+  {
     "operationId": "finishStepUp",
     "method": "POST",
     "path": "/api/v1/auth/step-up/verify",
@@ -326,7 +446,7 @@
     },
     "mcp": {
       "exposure": "excluded",
-      "reason": "사람 세션에서 동작별 TOTP 증명을 수령한다"
+      "reason": "사람 세션에서 동작별 MFA 증명을 수령한다"
     }
   },
   {
@@ -710,6 +830,48 @@
     }
   },
   {
+    "operationId": "getOIDCSettings",
+    "method": "GET",
+    "path": "/api/v1/auth/oidc/settings",
+    "stability": "alpha",
+    "policy": "human",
+    "risk": "read",
+    "features": [
+      "F-IAM-004",
+      "F-IAM-008",
+      "F-IAM-012"
+    ],
+    "cli": {
+      "flow": "read",
+      "excludedReason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    }
+  },
+  {
+    "operationId": "getOIDCStatus",
+    "method": "GET",
+    "path": "/api/v1/auth/oidc",
+    "stability": "alpha",
+    "policy": "login-proof",
+    "risk": "read",
+    "features": [
+      "F-IAM-004",
+      "F-IAM-008",
+      "F-IAM-012"
+    ],
+    "cli": {
+      "flow": "read",
+      "excludedReason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    }
+  },
+  {
     "operationId": "getOnboardingStatus",
     "method": "GET",
     "path": "/api/v1/bootstrap/status",
@@ -795,6 +957,25 @@
       "toolset": [
         "read"
       ]
+    }
+  },
+  {
+    "operationId": "getPreviewAccess",
+    "method": "GET",
+    "path": "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access",
+    "stability": "alpha",
+    "policy": "human-mfa",
+    "risk": "read",
+    "features": [
+      "F-PRV-007"
+    ],
+    "cli": {
+      "flow": "read",
+      "command": "preview status"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리"
     }
   },
   {
@@ -1441,6 +1622,44 @@
     }
   },
   {
+    "operationId": "listMember",
+    "method": "GET",
+    "path": "/api/v1/organizations/{orgId}/members",
+    "stability": "alpha",
+    "policy": "human-mfa",
+    "risk": "read",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "read",
+      "command": "member list"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
+    }
+  },
+  {
+    "operationId": "listMemberInvitation",
+    "method": "GET",
+    "path": "/api/v1/organizations/{orgId}/member-invitations",
+    "stability": "alpha",
+    "policy": "human-mfa",
+    "risk": "read",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "read",
+      "command": "member invites"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
+    }
+  },
+  {
     "operationId": "listNotification",
     "method": "GET",
     "path": "/api/v1/organizations/{orgId}/notifications",
@@ -1507,6 +1726,25 @@
       "toolset": [
         "read"
       ]
+    }
+  },
+  {
+    "operationId": "listPasskeys",
+    "method": "GET",
+    "path": "/api/v1/auth/passkeys",
+    "stability": "alpha",
+    "policy": "human",
+    "risk": "read",
+    "features": [
+      "F-IAM-004"
+    ],
+    "cli": {
+      "flow": "read",
+      "excludedReason": "관리 웹의 동일 출처 패스키 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리자 본인의 패스키 설정"
     }
   },
   {
@@ -1852,6 +2090,25 @@
     "mcp": {
       "exposure": "excluded",
       "reason": "사람 세션 인증 전용"
+    }
+  },
+  {
+    "operationId": "openPreview",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open",
+    "stability": "alpha",
+    "policy": "human-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-PRV-007"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "preview open"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리"
     }
   },
   {
@@ -2880,6 +3137,82 @@
     }
   },
   {
+    "operationId": "revokeMember",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/members/{userId}/revoke",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "member revoke"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
+    }
+  },
+  {
+    "operationId": "revokeMemberInvitation",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "member cancel"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
+    }
+  },
+  {
+    "operationId": "revokePasskey",
+    "method": "POST",
+    "path": "/api/v1/auth/passkeys/revoke",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-004"
+    ],
+    "cli": {
+      "flow": "direct",
+      "excludedReason": "관리 웹의 동일 출처 패스키 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리자 본인의 패스키 설정"
+    }
+  },
+  {
+    "operationId": "revokePreview",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-PRV-007"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "preview revoke"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리"
+    }
+  },
+  {
     "operationId": "revokeToken",
     "method": "POST",
     "path": "/api/v1/organizations/{orgId}/tokens/{tokenId}/revoke",
@@ -2897,6 +3230,25 @@
     "mcp": {
       "exposure": "excluded",
       "reason": "사람 전용 토큰 관리"
+    }
+  },
+  {
+    "operationId": "sharePreview",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-PRV-007"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "preview share"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리"
     }
   },
   {
@@ -2927,6 +3279,46 @@
     }
   },
   {
+    "operationId": "startOIDCLogin",
+    "method": "POST",
+    "path": "/api/v1/auth/oidc/start",
+    "stability": "alpha",
+    "policy": "login-proof",
+    "risk": "safe",
+    "features": [
+      "F-IAM-004",
+      "F-IAM-008",
+      "F-IAM-012"
+    ],
+    "cli": {
+      "flow": "direct",
+      "excludedReason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 웹의 OIDC 로그인 및 관리자 설정 전용"
+    }
+  },
+  {
+    "operationId": "startPasskeyRegistration",
+    "method": "POST",
+    "path": "/api/v1/auth/passkeys/registration",
+    "stability": "alpha",
+    "policy": "human",
+    "risk": "safe",
+    "features": [
+      "F-IAM-004"
+    ],
+    "cli": {
+      "flow": "direct",
+      "excludedReason": "관리 웹의 동일 출처 패스키 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리자 본인의 패스키 설정"
+    }
+  },
+  {
     "operationId": "startStepUp",
     "method": "POST",
     "path": "/api/v1/auth/step-up/challenge",
@@ -2948,7 +3340,7 @@
     },
     "mcp": {
       "exposure": "excluded",
-      "reason": "사람 세션에서 동작별 TOTP 증명을 수령한다"
+      "reason": "사람 세션에서 동작별 MFA 증명을 수령한다"
     }
   },
   {

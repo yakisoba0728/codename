@@ -22,6 +22,38 @@ type DockerVolumes struct {
 	Availability string
 }
 
+// The allocator, worker and signer all compare the immutable revision to
+// the current claim inventory. A later spec edit must never redirect a
+// reviewed revision to another claim, including when rolling back.
+const dockerRevisionVolumes = `
+    coalesce(revision.immutable_spec->'services'->service.name::text->'volumes', '[]'::jsonb)
+        = coalesce(service.spec->'volumes', '[]'::jsonb)
+    AND (
+        SELECT count(*) = jsonb_array_length(coalesce(service.spec->'volumes', '[]'::jsonb))
+           AND count(*) <= 16
+           AND coalesce(bool_and(
+               placement.desired_replicas=1 AND placement.server_pin IS NOT NULL
+               AND placement.server_pin=claim.server_id AND claim.access_mode='ReadWriteOnce'
+               AND service.availability IN ('singleton','stateful') AND NOT m.read_only
+               AND service.spec->'volumes' @> jsonb_build_array(
+                   jsonb_build_object('claimRef',m.claim_id,'mountPath',m.mount_path))
+               AND NOT EXISTS (SELECT FROM service_volume_mounts other
+                   WHERE (other.org_id,other.claim_id)=(m.org_id,m.claim_id)
+                     AND (other.service_id,other.mount_path)<>(m.service_id,m.mount_path))
+           ),true)
+        FROM service_volume_mounts m
+        JOIN volume_claims claim ON (claim.org_id,claim.project_id,claim.environment_id,claim.id)
+            =(m.org_id,m.project_id,m.environment_id,m.claim_id)
+        WHERE (m.org_id,m.service_id)=(service.org_id,service.id)
+    )`
+
+// Only a reviewed interruption of a pinned, unrouted single writer may
+// replace its container in place. dockerRevisionVolumes binds the claim.
+const dockerWriterRestart = `
+    service.availability IN ('singleton','stateful') AND placement.desired_replicas=1
+    AND placement.server_pin IS NOT NULL AND stage.slot=1 AND routed.count=0
+    AND EXISTS (SELECT FROM service_volume_mounts m WHERE (m.org_id,m.service_id)=(service.org_id,service.id))`
+
 // dockerVolumeRows reads the mounts of a service through the columns both the worker and the signer may select.
 const dockerVolumeRows = `
 SELECT mount.claim_id, mount.mount_path, mount.read_only, claim.environment_id, pinned.id, service.availability,

@@ -25,6 +25,52 @@ func TestRegistrySummaryIncludesCurrentTrustGeneration(t *testing.T) {
 	}
 }
 
+func TestManagementViewsIncludeEditCoordinates(t *testing.T) {
+	src := sourceView(ports.SourceRecord{SupplyMetadata: ports.SupplyMetadata{Generation: 3}}, false)
+	if src.Generation == nil || *src.Generation != 3 {
+		t.Fatal("missing source generation")
+	}
+	ref := model.ScopeRef{InstallationID: work.ID{1}, OrganizationID: work.ID{2}}
+	row := ports.BackupDestinationRecord{}
+	row.Generation = 8
+	dest, _, err := backupDestinationView(ref, row)
+	if err != nil || dest.InstallationRef == nil || work.ID(*dest.InstallationRef) != ref.InstallationID ||
+		dest.OrganizationRef == nil || work.ID(*dest.OrganizationRef) != ref.OrganizationID ||
+		dest.Generation == nil || *dest.Generation != 8 {
+		t.Fatal("missing destination generation or installation scope", err)
+	}
+}
+
+func TestSecretViewReturnsOnlyAnEligibleVersionReference(t *testing.T) {
+	org := work.ID{1}
+	record := ports.SecretRecord{
+		SupplyMetadata: ports.SupplyMetadata{ID: work.ID{2}, Name: "REGISTRY_READ", Generation: 3},
+		VersionID:      work.ID{4}, Version: 2, Purpose: "registry-pull",
+	}
+	status := secretView(org, record).Status
+	if status.VersionRef == nil || work.ID(*status.VersionRef) != record.VersionID || status.Purpose == nil ||
+		string(*status.Purpose) != string(record.Purpose) || status.Version == nil || *status.Version != 2 {
+		t.Fatal("missing current version identity or purpose")
+	}
+	for name, change := range map[string]func(*ports.SecretRecord){
+		"revoked":     func(r *ports.SecretRecord) { r.Version = 0 },
+		"held":        func(r *ports.SecretRecord) { r.NeedsReview = true },
+		"managed":     func(r *ports.SecretRecord) { r.PlatformGenerated = true },
+		"unavailable": func(r *ports.SecretRecord) { r.VersionID = work.ID{} },
+		"internal":    func(r *ports.SecretRecord) { r.Purpose = "connector" },
+		"unknown":     func(r *ports.SecretRecord) { r.Purpose = "unknown" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			row := record
+			change(&row)
+			view := secretView(org, row).Status
+			if view.VersionRef != nil || view.Purpose != nil {
+				t.Fatal("published an ineligible version as a credential")
+			}
+		})
+	}
+}
+
 var errSupplyReached = errors.New("registry plan reached the store")
 
 type reachedSupply struct{ ports.SupplyReader }

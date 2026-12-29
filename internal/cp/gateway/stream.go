@@ -671,6 +671,8 @@ func (g *Gateway) dispatch(ctx context.Context, s stream, l live, envelope *agen
 	if err != nil || !actions[action].Allows(l.hello.AgentVersion, l.checkpoint.Capabilities) ||
 		!agentwire.AllowsRestartInput(envelope, l.checkpoint.Capabilities) ||
 		!agentwire.AllowsKubernetesReplicas(envelope, l.checkpoint.Capabilities) ||
+		!agentwire.AllowsDockerPostgreSQL(envelope, l.checkpoint.Capabilities) ||
+		!agentwire.AllowsDockerStack(envelope, l.checkpoint.Capabilities) ||
 		!agentwire.AllowsRouteTransitionInput(envelope, l.checkpoint.Capabilities) {
 		return nil
 	}
@@ -754,8 +756,7 @@ func (g *Gateway) handleFrame(ctx context.Context, s stream, l live, frame agent
 
 func validHeartbeat(l live, h *agentwire.Heartbeat, last uint64) bool {
 	return l.mode == agentwire.Normal && h.Sequence > last &&
-		(h.ServerMetrics == nil || (l.hello.GetTargetKind() == agentwire.ServerTarget &&
-			slices.Contains(l.checkpoint.Capabilities, agentwire.ServerMetricsCapability))) &&
+		agentwire.ServerMetricsAllowed(l.hello.GetTargetKind() == agentwire.ServerTarget, l.checkpoint.Capabilities, h.ServerMetrics) &&
 		h.SessionId == l.checkpoint.SessionId && h.TrustGeneration == l.checkpoint.TrustGeneration &&
 		h.EnrollmentGeneration == l.checkpoint.EnrollmentGeneration
 }

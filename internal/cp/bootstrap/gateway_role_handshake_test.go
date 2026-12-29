@@ -14,6 +14,33 @@ import (
 
 const roleSession = "00000000-0000-4000-8000-000000000005"
 
+func TestGatewayRoleServerNetworkOffer(t *testing.T) {
+	gauges := []string{agentwire.ServerMetricsCapability}
+	withNetwork := []string{agentwire.ServerMetricsCapability, agentwire.ServerNetworkMetricsCapability}
+	for _, tc := range []struct {
+		server bool
+		caps   []string
+		want   bool
+	}{
+		{true, nil, false}, {true, gauges, false}, {false, withNetwork, false}, {true, withNetwork, true},
+	} {
+		client := gatewaySessionClient{func(_ context.Context, req cpipc.GatewaySessionRequest) (cpipc.GatewaySessionResult, error) {
+			if req.Action != "offer" || req.NetworkMetrics != tc.want {
+				t.Fatalf("unexpected network request for %v: %v", tc.caps, req.NetworkMetrics)
+			}
+			frame, err := agentwire.Encode(&agentwire.HelloResult{ProtocolVersion: 1})
+			return cpipc.GatewaySessionResult{Frame: frame}, err
+		}}
+		hello := &agentwire.Hello{Capabilities: withNetwork}
+		if tc.server {
+			hello.TargetKind = agentwire.ServerTarget
+		}
+		if _, err := client.Checkpoint(t.Context(), gateway.Peer{}, hello, 1, tc.caps); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // undecidedSignerCall is how the gateway reads a signer call that reached no decision:
 // it ends the session as unavailable, so the node connects again.
 func undecidedSignerCall(err error) bool {

@@ -10,7 +10,7 @@ import (
 
 const Mask = "[REDACTED]"
 
-const tokenPattern = `\b(?:cdn_(?:ai|cf|ci|en|et|pat|st|ses|session|login|step|recovery)_|tskey-|ghp_|gho_|github_pat_)[a-z0-9_-]+`
+const tokenPattern = `\b(?:cdn_(?:ai|cf|ci|en|et|pat|st|ses|session|login|step|recovery|invite)_|tskey-|ghp_|gho_|github_pat_)[a-z0-9_-]+`
 
 var (
 	token      = regexp.MustCompile(`(?i)` + tokenPattern)

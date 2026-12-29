@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codename-dev/codename/internal/testkit/fileaccess"
+
 	"github.com/codename-dev/codename/internal/transport/egress/management"
 	"golang.org/x/crypto/ssh"
 )
@@ -295,7 +297,7 @@ func TestSSHPinsRejectUnsafeDirectoriesAndFiles(t *testing.T) {
 			if !tc.dir {
 				path = filepath.Join(path, fmt.Sprintf("ssh-host-%x", sha256.Sum256([]byte(fixture.address))))
 			}
-			if err := shareSSHFixture(path, tc.mode); err != nil {
+			if err := fileaccess.Share(t, path, tc.mode); err != nil {
 				t.Fatal(err)
 			}
 			if err := verifySSHHost(t.Context(), settings, fixture.address, fixture.fingerprint); !errors.Is(err, ErrSSHHostKey) {
@@ -307,7 +309,7 @@ func TestSSHPinsRejectUnsafeDirectoriesAndFiles(t *testing.T) {
 
 func TestSSHIdentityRejectsPublicFile(t *testing.T) {
 	fixture := newSSHFixture(t, "")
-	if err := shareSSHFixture(fixture.settings.IdentityPath, 0o644); err != nil {
+	if err := fileaccess.Share(t, fixture.settings.IdentityPath, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sshIdentity(fixture.settings.IdentityPath); !errors.Is(err, ErrSSHOptions) {

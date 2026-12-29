@@ -29,14 +29,15 @@ type (
 )
 
 const (
-	ServerMetricsCapability   = "server-metrics-v1"
-	ClusterTarget             = workcodec.ClusterTarget
-	ClusterConnector          = workcodec.ClusterConnector
-	UnspecifiedMode           = workcodec.UnspecifiedMode
-	Normal                    = workcodec.Normal
-	Diverged                  = workcodec.Diverged
-	ObserveOnly               = workcodec.ObserveOnly
-	ObservationWatermarkLimit = workcodec.ObservationWatermarkLimit
+	ServerMetricsCapability        = "server-metrics-v1"
+	ServerNetworkMetricsCapability = "server-network-metrics-v1"
+	ClusterTarget                  = workcodec.ClusterTarget
+	ClusterConnector               = workcodec.ClusterConnector
+	UnspecifiedMode                = workcodec.UnspecifiedMode
+	Normal                         = workcodec.Normal
+	Diverged                       = workcodec.Diverged
+	ObserveOnly                    = workcodec.ObserveOnly
+	ObservationWatermarkLimit      = workcodec.ObservationWatermarkLimit
 )
 
 func Encode(m Message) ([]byte, error)    { return workcodec.Canonical(m) }
@@ -102,6 +103,9 @@ func AllowsRestartInput(w *SignedEnvelope, capabilities []string) bool {
 }
 
 var AllowsKubernetesReplicas = workcodec.AllowsKubernetesReplicas
+var AllowsDockerPostgreSQL = workcodec.AllowsDockerPostgreSQL
+var AllowsDockerStack = workcodec.AllowsDockerStack
+var ReadDockerStack = workcodec.ReadDockerStack
 var DecodeEnvelopeInput = workcodec.DecodeEnvelopeInput
 var DecodeSignerInput = workcodec.DecodeSignerInput
 

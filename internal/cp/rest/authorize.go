@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/codename-dev/codename/internal/domain/identity"
 	"github.com/codename-dev/codename/internal/domain/plans"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/model"
@@ -49,25 +50,58 @@ func operationBearer(ctx context.Context) secretvalue.Value {
 	return value
 }
 
+func (s *strictServer) withPeer(ctx context.Context, listener surface, r *http.Request) context.Context {
+	peer, source := requestPeer(r)
+	ctx = context.WithValue(ctx, peerAddressKey{}, peer)
+	if listener != management {
+		return ctx
+	}
+	return identity.WithLoginPath(ctx, identity.LoginPath{Origin: s.config.ManagementOrigin,
+		Profile: s.config.AccessProfile, Termination: s.config.TLSTermination, Peer: source})
+}
+
+func (s *strictServer) authorizeLogin(ctx context.Context, op operation, next server.StrictHandlerFunc,
+	w http.ResponseWriter, r *http.Request, request any) (any, error) {
+	// Only the original local login accepts a bearer response. Every
+	// OIDC operation requires the same-origin management web client.
+	if op.id != "finishLogin" && (op.surface != management || len(r.Header.Values("Authorization")) != 0 || s.checkWebRequest(r) != nil) {
+		return nil, errcode.AUTH002
+	}
+	ctx = context.WithValue(ctx, loginRequestKey{}, loginRequest{listener: op.surface, header: r.Header})
+	return next(ctx, w, r, request)
+}
+
+// Match the mounted operation before admitting any credentials. Preview
+// exchanges also require an enabled, same-origin management endpoint.
+func (s *strictServer) checkedOperation(ctx context.Context, listener surface, name string, w http.ResponseWriter, r *http.Request) (operation, bool) {
+	op, ok := ctx.Value(operationKey{}).(operation)
+	if !ok || op.surface != listener || op.route.Operation.OperationID != name {
+		return operation{}, false
+	}
+	if !previewOperation(op.id) {
+		return op, true
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	return op, listener == management && s.allowPreviewRequest(r)
+}
+
 func (s *strictServer) authorize(listener surface) server.StrictMiddlewareFunc {
 	return func(next server.StrictHandlerFunc, name string) server.StrictHandlerFunc {
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-			op, ok := ctx.Value(operationKey{}).(operation)
-			if !ok || op.surface != listener || op.route.Operation.OperationID != name {
+			op, ok := s.checkedOperation(ctx, listener, name, w, r)
+			if !ok {
 				return nil, errcode.RES001
 			}
-			peer, _ := requestPeer(r)
-			ctx = context.WithValue(ctx, peerAddressKey{}, peer)
+			ctx = s.withPeer(ctx, listener, r)
 			switch op.policy {
 			case "login-proof":
-				// finishLogin decides on its transport after decoding the body.
-				ctx = context.WithValue(ctx, loginRequestKey{}, loginRequest{listener: listener, header: r.Header})
-				return next(ctx, w, r, request)
+				return s.authorizeLogin(ctx, op, next, w, r, request)
 			case "credentials", "local-operator":
 				return next(ctx, w, r, request)
 			}
 
-			ctx, token, err := s.requestCredential(ctx, listener, op, r)
+			ctx, token, err := s.operationCredential(ctx, listener, op, r)
 			if err != nil {
 				reason := "malformed"
 				if len(r.Header.Values("Authorization")) == 0 && len(sessionCookieValues(r.Header)) == 0 {
@@ -85,6 +119,18 @@ func (s *strictServer) authorize(listener surface) server.StrictMiddlewareFunc {
 			return s.authorizeBearer(ctx, op, token, next, w, r, request)
 		}
 	}
+}
+
+func (s *strictServer) operationCredential(ctx context.Context, listener surface, op operation, r *http.Request) (context.Context, secretvalue.Value, error) {
+	if call, ok := remoteInvocation(ctx); ok {
+		if listener != management || !call.permits(op.id) {
+			return ctx, secretvalue.Value{}, errcode.AUTH001
+		}
+		// Dispatch carries an already authenticated AI principal. No secret
+		// or browser session is needed by the shared authorization path.
+		return ctx, secretvalue.Value{}, nil
+	}
+	return s.requestCredential(ctx, listener, op, r)
 }
 
 func (s *strictServer) authorizeBearer(ctx context.Context, op operation, token secretvalue.Value,

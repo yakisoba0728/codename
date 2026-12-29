@@ -67,3 +67,44 @@ func TestPullRequestRejectsInvalidNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewCheckoutRequiresExactPullHeadBeforeReadingTree(t *testing.T) {
+	token := secretvalue.New([]byte("fixture-token"))
+	defer token.Destroy()
+	const commit = "1234567812345678123456781234567812345678"
+	const body = `{"number":7,"state":"open","head":{"sha":"` + commit + `","repo":{"id":23}},"base":{"ref":"main","repo":{"id":23}}}`
+	const endpoint = APIOrigin + "/repos/owner/team"
+	for _, test := range []struct {
+		name, reply string
+		verified    bool
+	}{
+		{"exact", body, true}, {"fork", strings.Replace(body, "23", "24", 1), false},
+		{"closed", strings.Replace(body, "open", "closed", 1), false}, {"retargeted", strings.Replace(body, "main", "other", 1), false},
+		{"superseded", strings.Replace(body, commit, strings.Repeat("a", 40), 1), false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			trees := 0
+			reader := New(func(_ context.Context, _, method, address string, _ map[string][]string, _ []byte) (int, map[string][]string, []byte, error) {
+				if method != "GET" {
+					t.Fatal("checkout must be read only")
+				}
+				switch address {
+				case endpoint + "/pulls/7":
+					return 200, nil, []byte(test.reply), nil
+				case endpoint + "/git/commits/" + commit:
+					return 200, nil, []byte(`{"sha":"` + commit + `","tree":{"sha":"` + commit + `"}}`), nil
+				case endpoint + "/git/trees/" + commit + "?recursive=1":
+					trees++
+					return 404, nil, nil, nil
+				default:
+					t.Errorf("unexpected checkout path %s", address)
+					return 404, nil, nil, nil
+				}
+			})
+			err := reader.CheckoutPullRepository(t.Context(), endpoint, 23, 7, "main", token, commit, ".", t.TempDir())
+			if (trees == 1) != test.verified || (!test.verified && !errors.Is(err, ErrCommit)) {
+				t.Fatalf("tree reads=%d outcome=%v", trees, err)
+			}
+		})
+	}
+}

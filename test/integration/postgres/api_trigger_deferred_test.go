@@ -14,7 +14,7 @@ import (
 	"github.com/codename-dev/codename/internal/ports"
 )
 
-func (f deploymentSupplyFixture) checkDeferredGitHubHead(t *testing.T, store *postgres.Store) {
+func (f deploymentSupplyFixture) checkDeferredGitHubHead(t *testing.T, store *postgres.Store, reader ports.HierarchyReader) {
 	org, install := f.scope.Ref().OrganizationID, f.scope.Ref().InstallationID
 	idle := newFixtureID(t)
 	f.exec(t, `INSERT INTO codename.applications (org_id,project_id,environment_id,id,name,spec_digest,spec,source_id,registry_id)
@@ -68,13 +68,16 @@ WHERE (a.org_id,a.action,t.observed_sha)=($1,$2,$3) AND a.safe_fields->>'applica
 	}
 	lookup("a", true)
 	blocker := operations(f.app, "a", 1)
+	f.checkGitTrigger(t, reader, "a", blocker)
 	finish(operations(idle, "a", 1))
 	lookup("b", true)
 	operations(f.app, "b", 0)
+	f.checkGitTrigger(t, reader, "b", work.ID{})
 	audit("trigger.deferred", "b", blocker)
 	finish(operations(idle, "b", 1))
 	lookup("c", true)
 	operations(f.app, "c", 0)
+	f.checkGitTrigger(t, reader, "c", work.ID{})
 	audit("trigger.superseded", "b", blocker)
 	audit("trigger.deferred", "c", blocker)
 	finish(operations(idle, "c", 1))
@@ -83,7 +86,7 @@ WHERE (a.org_id,a.action,t.observed_sha)=($1,$2,$3) AND a.safe_fields->>'applica
 	operations(f.app, "b", 0)
 	finish(operations(f.app, "c", 1))
 	lookup("c", false)
-	operations(f.app, "c", 1)
+	f.checkGitTrigger(t, reader, "c", operations(f.app, "c", 1))
 
 	lookup("d", true)
 	blocker = operations(f.app, "d", 1)
@@ -117,4 +120,19 @@ WHERE id=(SELECT id FROM codename.operations WHERE (org_id,subject_id,action)=($
 	lookup("7", false)
 	operations(f.app, "7", 0)
 	audit("trigger.superseded", "7", blocker)
+}
+
+func (f deploymentSupplyFixture) checkGitTrigger(t *testing.T, reader ports.HierarchyReader, commit string, operation work.ID) {
+	t.Helper()
+	rows, err := reader.ReadHierarchy(f.ctx, ports.HierarchyQuery{Scope: f.scope.Ref(), Kind: "Application", ID: f.app, Limit: 1})
+	require(t, err)
+	if len(rows) != 1 || rows[0].GitTrigger == nil {
+		t.Fatal("missing approved branch state for application")
+	}
+	trigger := rows[0].GitTrigger
+	deferred := operation == (work.ID{})
+	if trigger.Commit != strings.Repeat(commit, 40) || trigger.Operation != operation ||
+		trigger.Deferred != deferred || (trigger.Phase == "") != deferred {
+		t.Fatalf("wrong approved branch state: %+v", trigger)
+	}
 }

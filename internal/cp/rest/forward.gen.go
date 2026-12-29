@@ -12,9 +12,29 @@ var exposedOperations = map[string]exposure{
 	"GetAccess":                    {management, "getAccess"},
 	"StartLogin":                   {management, "startLogin"},
 	"FinishLogin":                  {management, "finishLogin"},
+	"GetOIDCStatus":                {management, "getOIDCStatus"},
+	"StartOIDCLogin":               {management, "startOIDCLogin"},
+	"ExchangeOIDCCode":             {management, "exchangeOIDCCode"},
+	"FinishOIDCLogin":              {management, "finishOIDCLogin"},
+	"GetOIDCSettings":              {management, "getOIDCSettings"},
+	"ConfigureOIDC":                {management, "configureOIDC"},
 	"Reauthenticate":               {management, "reauthenticate"},
 	"Logout":                       {management, "logout"},
 	"GetSession":                   {management, "getSession"},
+	"GetPreviewAccess":             {management, "getPreviewAccess"},
+	"OpenPreview":                  {management, "openPreview"},
+	"SharePreview":                 {management, "sharePreview"},
+	"RevokePreview":                {management, "revokePreview"},
+	"ListMember":                   {management, "listMember"},
+	"RevokeMember":                 {management, "revokeMember"},
+	"ListMemberInvitation":         {management, "listMemberInvitation"},
+	"CreateMemberInvitation":       {management, "createMemberInvitation"},
+	"AcceptMemberInvitation":       {management, "acceptMemberInvitation"},
+	"RevokeMemberInvitation":       {management, "revokeMemberInvitation"},
+	"ListPasskeys":                 {management, "listPasskeys"},
+	"StartPasskeyRegistration":     {management, "startPasskeyRegistration"},
+	"FinishPasskeyRegistration":    {management, "finishPasskeyRegistration"},
+	"RevokePasskey":                {management, "revokePasskey"},
 	"GetOperation":                 {management, "getOperation"},
 	"StartStepUp":                  {management, "startStepUp"},
 	"FinishStepUp":                 {management, "finishStepUp"},
@@ -154,6 +174,24 @@ func (s *strictServer) StartLogin(ctx context.Context, request server.StartLogin
 func (s *strictServer) FinishLogin(ctx context.Context, request server.FinishLoginRequestObject) (server.FinishLoginResponseObject, error) {
 	return s.finishLogin(ctx, request)
 }
+func (s *strictServer) GetOIDCStatus(ctx context.Context, request server.GetOIDCStatusRequestObject) (server.GetOIDCStatusResponseObject, error) {
+	return s.getOIDCStatus(ctx, request)
+}
+func (s *strictServer) StartOIDCLogin(ctx context.Context, request server.StartOIDCLoginRequestObject) (server.StartOIDCLoginResponseObject, error) {
+	return s.startOIDCLogin(ctx, request)
+}
+func (s *strictServer) ExchangeOIDCCode(ctx context.Context, request server.ExchangeOIDCCodeRequestObject) (server.ExchangeOIDCCodeResponseObject, error) {
+	return s.exchangeOIDCCode(ctx, request)
+}
+func (s *strictServer) FinishOIDCLogin(ctx context.Context, request server.FinishOIDCLoginRequestObject) (server.FinishOIDCLoginResponseObject, error) {
+	return s.finishOIDCLogin(ctx, request)
+}
+func (s *strictServer) GetOIDCSettings(ctx context.Context, request server.GetOIDCSettingsRequestObject) (server.GetOIDCSettingsResponseObject, error) {
+	return s.getOIDCSettings(ctx, request)
+}
+func (s *strictServer) ConfigureOIDC(ctx context.Context, request server.ConfigureOIDCRequestObject) (server.ConfigureOIDCResponseObject, error) {
+	return s.configureOIDC(ctx, request)
+}
 func (s *strictServer) Reauthenticate(ctx context.Context, request server.ReauthenticateRequestObject) (server.ReauthenticateResponseObject, error) {
 	return s.reauthenticate(ctx, request)
 }
@@ -162,6 +200,48 @@ func (s *strictServer) Logout(ctx context.Context, request server.LogoutRequestO
 }
 func (s *strictServer) GetSession(ctx context.Context, request server.GetSessionRequestObject) (server.GetSessionResponseObject, error) {
 	return s.getSession(ctx, request)
+}
+func (s *strictServer) GetPreviewAccess(ctx context.Context, request server.GetPreviewAccessRequestObject) (server.GetPreviewAccessResponseObject, error) {
+	return s.getPreviewAccess(ctx, request)
+}
+func (s *strictServer) OpenPreview(ctx context.Context, request server.OpenPreviewRequestObject) (server.OpenPreviewResponseObject, error) {
+	return s.openPreview(ctx, request)
+}
+func (s *strictServer) SharePreview(ctx context.Context, request server.SharePreviewRequestObject) (server.SharePreviewResponseObject, error) {
+	return s.sharePreview(ctx, request)
+}
+func (s *strictServer) RevokePreview(ctx context.Context, request server.RevokePreviewRequestObject) (server.RevokePreviewResponseObject, error) {
+	return s.revokePreview(ctx, request)
+}
+func (s *strictServer) ListMember(ctx context.Context, request server.ListMemberRequestObject) (server.ListMemberResponseObject, error) {
+	return s.listMember(ctx, request)
+}
+func (s *strictServer) RevokeMember(ctx context.Context, request server.RevokeMemberRequestObject) (server.RevokeMemberResponseObject, error) {
+	return s.revokeMember(ctx, request)
+}
+func (s *strictServer) ListMemberInvitation(ctx context.Context, request server.ListMemberInvitationRequestObject) (server.ListMemberInvitationResponseObject, error) {
+	return s.listMemberInvitation(ctx, request)
+}
+func (s *strictServer) CreateMemberInvitation(ctx context.Context, request server.CreateMemberInvitationRequestObject) (server.CreateMemberInvitationResponseObject, error) {
+	return s.createMemberInvitation(ctx, request)
+}
+func (s *strictServer) AcceptMemberInvitation(ctx context.Context, request server.AcceptMemberInvitationRequestObject) (server.AcceptMemberInvitationResponseObject, error) {
+	return s.acceptMemberInvitation(ctx, request)
+}
+func (s *strictServer) RevokeMemberInvitation(ctx context.Context, request server.RevokeMemberInvitationRequestObject) (server.RevokeMemberInvitationResponseObject, error) {
+	return s.revokeMemberInvitation(ctx, request)
+}
+func (s *strictServer) ListPasskeys(ctx context.Context, request server.ListPasskeysRequestObject) (server.ListPasskeysResponseObject, error) {
+	return s.listPasskeys(ctx, request)
+}
+func (s *strictServer) StartPasskeyRegistration(ctx context.Context, request server.StartPasskeyRegistrationRequestObject) (server.StartPasskeyRegistrationResponseObject, error) {
+	return s.startPasskeyRegistration(ctx, request)
+}
+func (s *strictServer) FinishPasskeyRegistration(ctx context.Context, request server.FinishPasskeyRegistrationRequestObject) (server.FinishPasskeyRegistrationResponseObject, error) {
+	return s.finishPasskeyRegistration(ctx, request)
+}
+func (s *strictServer) RevokePasskey(ctx context.Context, request server.RevokePasskeyRequestObject) (server.RevokePasskeyResponseObject, error) {
+	return s.revokePasskey(ctx, request)
 }
 func (s *strictServer) GetOperation(ctx context.Context, request server.GetOperationRequestObject) (server.GetOperationResponseObject, error) {
 	return s.getOperation(ctx, request)

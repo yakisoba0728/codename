@@ -139,6 +139,8 @@ func invalidDeclaration(doc declaration) string {
 			return "/spec/runtime"
 		}
 		return invalidPlacementGroup(spec)
+	case "PreviewGroup":
+		return invalidPreviewGroup(doc)
 	case "VolumeClaim":
 		var spec server.VolumeClaimSpec
 		if json.Unmarshal(doc.Spec, &spec) != nil || !validVolumeSize(spec.Size) {
@@ -241,13 +243,7 @@ func invalidRouteDeclaration(spec server.RouteSpec) string {
 }
 
 func validVolumeSize(size string) bool {
-	if len(size) < 3 {
-		return false
-	}
-	count, err := strconv.ParseInt(size[:len(size)-2], 10, 64)
-	units := map[string]int64{"Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40}
-	multiplier := units[size[len(size)-2:]]
-	return err == nil && count > 0 && multiplier > 0 && count <= (1<<63-1)/multiplier
+	return validate.VolumeBytes(size) > 0
 }
 
 func (s *strictServer) validateSpec(ctx context.Context, req server.ValidateSpecRequestObject) (server.ValidateSpecResponseObject, error) {
@@ -356,13 +352,34 @@ func (s *strictServer) exportSpec(ctx context.Context, req server.ExportSpecRequ
 		if err := result.UnmarshalJSON(raw); err != nil {
 			return nil, errcode.PLATFORM001
 		}
-		bundle.Documents = append(bundle.Documents, result)
-		if doc.Kind == "SecretRef" {
-			bundle.RequiredSecretKeys = append(bundle.RequiredSecretKeys, strings.TrimPrefix(doc.key(), "SecretRef/"))
+		if err := appendBundleDocument(&bundle, doc, result); err != nil {
+			return nil, err
 		}
+	}
+	if len(bundle.Documents) == 0 {
+		return nil, errcode.REQ006
 	}
 	slices.Sort(bundle.RequiredSecretKeys)
 	return server.ExportSpec200JSONResponse(bundle), nil
+}
+
+func appendBundleDocument(bundle *server.Bundle, doc declaration, result server.Declaration) error {
+	switch doc.Kind {
+	case "PreviewGroup":
+		group, err := result.AsPreviewGroupDeclaration()
+		if err != nil {
+			return errcode.PLATFORM001
+		}
+		if bundle.PreviewGroups == nil {
+			bundle.PreviewGroups = new([]server.PreviewGroupDeclaration)
+		}
+		*bundle.PreviewGroups = append(*bundle.PreviewGroups, group)
+		return nil
+	case "SecretRef":
+		bundle.RequiredSecretKeys = append(bundle.RequiredSecretKeys, strings.TrimPrefix(doc.key(), "SecretRef/"))
+	}
+	bundle.Documents = append(bundle.Documents, result)
+	return nil
 }
 
 func specOperation(action string) bool {
@@ -372,4 +389,22 @@ func specOperation(action string) bool {
 	default:
 		return false
 	}
+}
+
+func invalidPreviewGroup(doc declaration) string {
+	var spec server.PreviewGroupSpec
+	if json.Unmarshal(doc.Spec, &spec) != nil {
+		return "/spec"
+	}
+	if spec.MaxActive < 1 || spec.MaxActive > 100 {
+		return "/spec/maxActive"
+	}
+	if spec.TtlSeconds < 3600 || spec.TtlSeconds > 2592000 {
+		return "/spec/ttlSeconds"
+	}
+	if spec.RuntimeKeys != nil && (!ports.ValidPreviewRuntimeKeys(*spec.RuntimeKeys) ||
+		(spec.Enabled && (spec.AutoDeploy == nil || !*spec.AutoDeploy) && len(*spec.RuntimeKeys) > 0)) {
+		return "/spec/runtimeKeys"
+	}
+	return ""
 }

@@ -9,8 +9,7 @@ import (
 	"github.com/codename-dev/codename/internal/cp/webui"
 )
 
-// webUIRoutes are the only routes outside the OpenAPI exposure list: the
-// embedded bundle, on the management listener.
+// webUIRoutes lists the embedded bundle on the management listener.
 var webUIRoutes = []routeKey{{http.MethodGet, "/"}, {http.MethodGet, "/assets/*"}}
 
 // mountWebUI serves the embedded web bundle (ruling web-ui-v02 R-2) on the

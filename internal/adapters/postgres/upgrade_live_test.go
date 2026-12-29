@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"testing"
@@ -18,6 +19,51 @@ import (
 )
 
 var errRollback = errors.New("roll back the probe")
+
+type identityWriteProbe struct {
+	refused, tenant bool
+	role            Role
+	call            func(*identityRows) error
+}
+
+// These operations must be refused before any account, credential or provider
+// state is written. Token revocation still has its TOTP challenge below.
+func identityEnrollmentProbes(ctx context.Context, now time.Time) map[string]identityWriteProbe {
+	return map[string]identityWriteProbe{
+		"CreateLocalAccount": {true, false, API, func(r *identityRows) error {
+			user := identity.User{ID: model.SubjectID{1}, CredentialGeneration: 1, LastTOTPStep: 1}
+			return r.CreateLocalAccount(ctx, model.SubjectID(workID(subjectA)), user, make([]work.Digest, 10))
+		}},
+		"AdvancePasskeys": {true, false, API, func(r *identityRows) error {
+			return r.AdvancePasskeys(ctx, model.SubjectID{}, 1, work.ID{}, 0)
+		}},
+		"InsertPasskey": {true, false, API, func(r *identityRows) error {
+			return r.InsertPasskey(ctx, model.SubjectID{}, 1, identity.PasskeyRecord{}, work.Digest{})
+		}},
+		"UsePasskey": {true, false, API, func(r *identityRows) error {
+			return r.UsePasskey(ctx, model.SubjectID{}, work.ID{}, nil)
+		}},
+		"CompletePasskeyRegistration": {true, false, API, func(r *identityRows) error {
+			return r.CompletePasskeyRegistration(ctx, model.ChallengeID{}, work.ID{})
+		}},
+		"ConfirmOIDCLink": {true, false, API, func(r *identityRows) error {
+			return r.ConfirmOIDCLink(ctx, work.ID{})
+		}},
+		"ReplaceOIDC": {true, false, API, func(r *identityRows) error {
+			return r.ReplaceOIDC(ctx, identity.OIDCPolicy{Generation: 1}, nil)
+		}},
+		"SaveOIDCState": {true, false, API, func(r *identityRows) error {
+			return r.SaveOIDCState(ctx, identity.OIDCState{ExpiresAt: now.Add(time.Minute)}, now)
+		}},
+		"TakeOIDCState": {true, false, API, func(r *identityRows) error {
+			_, err := r.TakeOIDCState(ctx, identity.OIDCState{}, now)
+			return err
+		}},
+		"EmergencyNotice": {true, false, API, func(r *identityRows) error {
+			return r.EmergencyNotice(ctx, work.ID{}, model.SubjectID{})
+		}},
+	}
+}
 
 // UP-F-11 (R6DV-010, R6DRO-013): while a failed upgrade holds installation
 // writes, the API keeps only the writes that narrow access. Every identity row
@@ -48,12 +94,10 @@ func TestUPF11WriteHoldAllowlist(t *testing.T) {
 	}
 	now := time.Now()
 	reads := []string{"ConfirmationByMAC", "HasOwner", "LoginChallenge", "Session", "SessionByMAC", "SetupChallenge",
-		"StepUp", "StepUpByMAC", "TokenByMAC", "TokenForRevoke", "TokenGrant", "TrustGeneration", "User", "UserByName"}
-	writes := map[string]struct {
-		refused, tenant bool
-		role            Role
-		call            func(*identityRows) error
-	}{
+		"StepUp", "StepUpByMAC", "TokenByMAC", "TokenForRevoke", "TokenGrant", "TrustGeneration", "User", "UserByName",
+		"RemoteAIGrant", "ActivePasskeys", "PasskeyOrigin", "LatestEmergencyNotice",
+		"OIDCPolicy", "OIDCMember", "OIDCLinks", "OIDCSubject", "LockOIDCLink"}
+	writes := map[string]identityWriteProbe{
 		"CreateOwner":                      {true, false, API, func(r *identityRows) error { return r.CreateOwner(ctx, identity.User{}, nil) }},
 		"UpdateUser":                       {false, false, API, raiseTOTPStep(ctx, func(*identity.User) {})},
 		"UpdateUser/credential generation": {true, false, API, raiseTOTPStep(ctx, func(u *identity.User) { u.CredentialGeneration++ })},
@@ -92,6 +136,7 @@ func TestUPF11WriteHoldAllowlist(t *testing.T) {
 		}},
 		"AppendTokenAudit": {false, true, API, func(r *identityRows) error { return r.AppendTokenAudit(ctx, ports.AuditRecord{}) }},
 	}
+	maps.Copy(writes, identityEnrollmentProbes(ctx, now))
 	methods := reflect.TypeFor[*identityRows]()
 	for i := range methods.NumMethod() {
 		if name := methods.Method(i).Name; !slices.Contains(reads, name) && writes[name].call == nil {

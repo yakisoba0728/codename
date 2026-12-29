@@ -72,11 +72,15 @@ func acceptsScheme(contract *openapi3.Operation, scheme string) bool {
 // request, including ones net/http would drop as malformed, so a second copy
 // cannot hide behind a parsing difference.
 func sessionCookieValues(header http.Header) []string {
+	return namedCookieValues(header, sessionCookieName)
+}
+
+func namedCookieValues(header http.Header, key string) []string {
 	var values []string
 	for _, line := range header.Values("Cookie") {
 		for part := range strings.SplitSeq(line, ";") {
 			name, value, _ := strings.Cut(strings.TrimSpace(part), "=")
-			if name == sessionCookieName {
+			if strings.TrimSpace(name) == key {
 				values = append(values, value)
 			}
 		}
@@ -114,6 +118,8 @@ func (s *strictServer) checkWebRequest(r *http.Request) error {
 func (s *strictServer) requestCredential(ctx context.Context, listener surface, op operation, r *http.Request) (context.Context, secretvalue.Value, error) {
 	cookies := sessionCookieValues(r.Header)
 	switch {
+	case len(cookies) == 0 && cookieOnlySettings(op.id):
+		return ctx, secretvalue.Value{}, errcode.AUTH001
 	case len(cookies) == 0:
 		token, err := bearer(r.Header)
 		return ctx, token, err

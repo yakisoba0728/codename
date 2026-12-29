@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { catalog } from "./catalog";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin, type PluginOption, type UserConfig } from "vite";
 
@@ -33,10 +34,20 @@ function packageOf(id: string): string | undefined {
 /**
  * React, react-dom and scheduler go to the vendor chunk; the UI kit (Radix
  * primitives and their helpers, lucide-react, the class name helpers) to the
- * ui chunk; project code stays in the entry chunk. check-dist.mjs holds each
+ * ui chunk. Project code loads in the entry and route groups. check-dist.mjs holds each
  * chunk to its own rules.
  */
-function chunkOf(id: string): "vendor" | "ui" | undefined {
+function chunkOf(id: string): "vendor" | "ui" | "controls" | undefined {
+  if (id.replace(/^\0/, "").startsWith("commonjsHelpers")) return "vendor";
+  const file = id.replaceAll("\\", "/");
+  // Overview metrics use the same clock as plan forms, so keep that hook
+  // in the shell. These exact helpers are shared only between lazy routes.
+  if (/\/src\/components\/(?:NamedRef|ResourceFields|CredentialFields|VerificationAction|ConditionsTable|ActionFields|ActionFactorField|PlanDialog)\.tsx$/.test(file) ||
+      /\/src\/(?:api\/(?:names|changes|passkeys)|hooks\/(?:usePlanAction|useLiveApi)|lib\/(?:destination|secretVersion))\.ts$/.test(file) ||
+      /\/src\/pages\/(?:sc02-projects\/dataService|sc03-app\/(?:versions|previewAccess))\.ts$/.test(file) ||
+      /\/src\/pages\/sc03-app\/PreviewAccessActions\.tsx$/.test(file)) {
+    return "controls";
+  }
   const name = packageOf(id);
   if (name === undefined) return undefined;
   if (REACT.has(name)) return "vendor";
@@ -61,6 +72,15 @@ function bundleGuard(): Plugin {
       const failures = new Set<string>();
       for (const output of Object.values(bundle)) {
         if (output.type !== "chunk") continue;
+        // A static dependency here would silently pull an editor or a whole
+        // route group into the login screen. Check the actual Rollup graph.
+        if (/^assets\/(index|shared|vendor|ui)-/.test(output.fileName)) {
+          for (const dependency of output.imports) {
+            if (!/^assets\/(index|shared|vendor|ui)-/.test(dependency)) {
+              failures.add(`${output.fileName}: unexpected initial dependency ${dependency}`);
+            }
+          }
+        }
         for (const [id, info] of Object.entries(output.modules)) {
           if (info.renderedLength === 0) continue;
           const path = id.replace(/^\0/, "").replace(/\?.*$/, "");
@@ -75,9 +95,11 @@ function bundleGuard(): Plugin {
           if (/[\\/]dev[\\/]mock[\\/]/.test(path)) {
             failures.add(`${output.fileName}: bundles the development API mock (dev/mock)`);
           }
-          const expected = chunkOf(path) ?? "index";
-          if (output.name !== expected && !path.startsWith("commonjsHelpers")) {
-            failures.add(`${output.fileName}: ${short} belongs in the ${expected} chunk`);
+          const expected = chunkOf(path);
+          const projectChunk = ["index", "workloads", "activity", "settings"].includes(output.name) ||
+            output.fileName.startsWith("assets/shared-");
+          if (expected ? output.name !== expected : !projectChunk) {
+            failures.add(`${output.fileName}: ${short} belongs in the ${expected ?? "application"} chunk`);
           }
         }
       }
@@ -151,6 +173,7 @@ async function devMock(command: string, mode: string): Promise<PluginOption[]> {
 
 export default defineConfig(async ({ command, mode }): Promise<UserConfig> => ({
   base: "/",
+  define: catalog,
   // shadcn/ui imports project files as @/…
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // React's automatic JSX runtime through Vite's built-in esbuild transform;
@@ -193,6 +216,7 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => ({
     // A <link rel="modulepreload"> would need the per-response CSP nonce too;
     // the entry script imports the other chunks itself under 'strict-dynamic'.
     modulePreload: false,
+    cssCodeSplit: false,
     reportCompressedSize: false,
     rollupOptions: {
       // Radix and lucide mark their modules "use client" for React Server
@@ -202,6 +226,12 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => ({
         warn(warning);
       },
       output: {
+        chunkFileNames(chunk) {
+          // Rollup otherwise names the shared shell after an arbitrary component.
+          const named = chunk.isDynamicEntry || ["vendor", "ui", "controls"].includes(chunk.name);
+          return named ? "assets/[name]-[hash].js" : "assets/shared-[hash].js";
+        },
+        onlyExplicitManualChunks: true,
         manualChunks: chunkOf,
       },
     },

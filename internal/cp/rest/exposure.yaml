@@ -2,9 +2,29 @@ management:
   - getAccess
   - startLogin
   - finishLogin
+  - getOIDCStatus
+  - startOIDCLogin
+  - exchangeOIDCCode
+  - finishOIDCLogin
+  - getOIDCSettings
+  - configureOIDC
   - reauthenticate
   - logout
   - getSession
+  - getPreviewAccess
+  - openPreview
+  - sharePreview
+  - revokePreview
+  - listMember
+  - revokeMember
+  - listMemberInvitation
+  - createMemberInvitation
+  - acceptMemberInvitation
+  - revokeMemberInvitation
+  - listPasskeys
+  - startPasskeyRegistration
+  - finishPasskeyRegistration
+  - revokePasskey
   - getOperation
   - startStepUp
   - finishStepUp

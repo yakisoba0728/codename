@@ -31,6 +31,7 @@ type deploymentIntent struct {
 	Placements []pgtype.UUID
 	Source     *ports.DeploymentSource `json:",omitempty"`
 	Pull       registryPullApproval    `json:",omitzero"`
+	Lifecycle  *dockerLifecycle        `json:",omitempty"`
 }
 
 type storedDeployment struct {
@@ -201,7 +202,7 @@ func (db *tenantTx) deploymentSnapshot(ctx context.Context, app, revision work.I
 	selected := make([]pgtype.UUID, 0, len(placements))
 	mayLoseData := false
 	for _, placement := range placements {
-		if placement.DesiredReplicas == 0 {
+		if stoppedOutsideScale(placement.DesiredReplicas, scale) {
 			return deploy.Snapshot{}, errcode.RUN002
 		}
 		groups = append(groups, placement.GroupID)
@@ -219,7 +220,9 @@ func (db *tenantTx) deploymentSnapshot(ctx context.Context, app, revision work.I
 	if len(targets) == 0 || len(targets) > 500 {
 		return deploy.Snapshot{}, errcode.RUN002
 	}
-	current, desired, artifacts, err := db.deployVectors(ctx, org, application, revision, placements[0].ActiveRevisionID, lock.Generation, source)
+	active := placements[0].ActiveRevisionID
+	retiring := db.observingSystemStop(scale, active, revision)
+	current, desired, artifacts, err := db.deployVectors(ctx, org, application, revision, active, lock.Generation, source, retiring)
 	if err != nil {
 		return deploy.Snapshot{}, err
 	}
@@ -252,6 +255,19 @@ func (db *tenantTx) deploymentSnapshot(ctx context.Context, app, revision work.I
 	return deploy.Snapshot{Generation: work.Generation(lock.Generation), Base: current, Desired: desired, Steps: steps}, nil
 }
 
+// A system stop only observes the active revision it will remove. It
+// neither consumes credentials nor authorizes a replacement.
+func (db *tenantTx) observingSystemStop(scale *int32, active pgtype.UUID, revision work.ID) bool {
+	return scale != nil && *scale == 0 && active.Valid && active.Bytes == revision &&
+		db.session.scope.Subject().Kind() == model.SubjectSystem
+}
+
+// A paused placement has no active revision to replace. Only the lifecycle
+// transition can establish its next rollout.
+func stoppedOutsideScale(desired int32, scale *int32) bool {
+	return desired == 0 && (scale == nil || *scale != 0)
+}
+
 func deploymentStages(source *ports.DeploymentSource) []deploy.Stage {
 	stages := []deploy.Stage{deploy.Prepare, deploy.Verify, deploy.Shift, deploy.Drain}
 	if source == nil {
@@ -271,7 +287,8 @@ func applyScaleReview(placements []sqlgen.ReadDeployPlacementsRow, wanted int, s
 	if scale == nil {
 		return nil
 	}
-	if len(placements) != 1 || *scale <= 0 {
+	if len(placements) != 1 || *scale < 0 || *scale == 0 &&
+		(placements[0].GRuntime != "docker" || placements[0].Availability != "replicated" || placements[0].ServerPin.Valid) {
 		return errcode.RUN002
 	}
 	placements[0].DesiredReplicas = *scale
@@ -279,7 +296,7 @@ func applyScaleReview(placements []sqlgen.ReadDeployPlacementsRow, wanted int, s
 }
 
 func (db *tenantTx) deployVectors(ctx context.Context, org, app pgtype.UUID, revision work.ID, active pgtype.UUID,
-	generation int64, source *ports.DeploymentSource) (deploy.Vector, deploy.Vector, []sqlgen.ResolveDeployRevisionRow, error) {
+	generation int64, source *ports.DeploymentSource, retiring bool) (deploy.Vector, deploy.Vector, []sqlgen.ResolveDeployRevisionRow, error) {
 	base := deploy.Vector{}
 	desired := deploy.Vector{}
 	if generation <= 0 {
@@ -317,12 +334,8 @@ func (db *tenantTx) deployVectors(ctx context.Context, org, app pgtype.UUID, rev
 		}
 		return base, desired, nil, nil
 	}
-	artifacts, err := db.revisionVector(ctx, org, app, postgresID(revision), &desired)
+	artifacts, err := db.readRevisionVector(ctx, org, app, postgresID(revision), &desired, retiring)
 	return base, desired, artifacts, err
-}
-
-func (db *tenantTx) revisionVector(ctx context.Context, org, app, revision pgtype.UUID, out *deploy.Vector) ([]sqlgen.ResolveDeployRevisionRow, error) {
-	return db.readRevisionVector(ctx, org, app, revision, out, false)
 }
 
 func (db *tenantTx) readRevisionVector(ctx context.Context, org, app, revision pgtype.UUID, out *deploy.Vector, observedOnly bool) ([]sqlgen.ResolveDeployRevisionRow, error) {
@@ -423,7 +436,8 @@ func (s DeploymentStore) AcceptDeployment(ctx context.Context, tx ports.TenantTx
 }
 
 func sameDeploymentIntent(a, b deploymentIntent) bool {
-	if a.Revision != b.Revision || a.Pull != b.Pull || !sameDeploymentSource(a.Source, b.Source) || len(a.Placements) != len(b.Placements) {
+	if a.Revision != b.Revision || a.Pull != b.Pull || !sameDockerLifecycle(a.Lifecycle, b.Lifecycle) ||
+		!sameDeploymentSource(a.Source, b.Source) || len(a.Placements) != len(b.Placements) {
 		return false
 	}
 	for i, id := range a.Placements {
@@ -489,6 +503,10 @@ func (db *tenantTx) insertReleaseForSubject(ctx context.Context, plan model.Chan
 	}
 	if err := db.approveDockerPlacementMembers(ctx, op.ID, app, intent); err != nil {
 		return err
+	}
+	if intent.Lifecycle != nil {
+		// Stop and resume never authorize an edge change.
+		return db.checkDockerLifecycle(ctx, app, intent)
 	}
 	return db.approveDockerRouteShift(ctx, application, op.ID, intent.Placements)
 }

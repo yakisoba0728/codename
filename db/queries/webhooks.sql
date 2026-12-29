@@ -109,6 +109,7 @@ JOIN environments environment ON environment.org_id = app.org_id AND environment
 JOIN organizations org ON org.id = app.org_id
 JOIN installations installation ON installation.id = org.installation_id
 WHERE app.org_id = $1 AND app.source_id = $2 AND app.archived_at IS NULL
+    AND NOT EXISTS (SELECT FROM preview_instances pr WHERE pr.org_id=app.org_id AND pr.application_id=app.id)
     AND NOT installation.restore_locked AND NOT installation.issuance_locked AND NOT installation.upgrade_failed_locked
 ORDER BY app.id LIMIT 101;
 

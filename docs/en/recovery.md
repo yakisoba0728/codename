@@ -1,6 +1,6 @@
 # Control plane recovery rehearsal and production cutover
 
-This procedure targets the control plane management database and the installation keys contained in the archive. Check separately the apps' own databases, volumes and the retention in external registries. Check the input file formats and permissions in the [per-role operations guide](../../deploy/roles/README.md#cp-복원-대상-확인) (Korean).
+This procedure covers the control plane management database and the installation keys in the archive. Check [application database and volume recovery](data-workloads.md) and external registry retention separately. Check the input file formats and permissions in the [per-role operations guide](../../deploy/roles/README.md#cp-복원-대상-확인) (Korean).
 
 ## Before you start
 
@@ -41,4 +41,4 @@ In the rehearsal record, note the time taken, the last data time confirmed and t
 
 - For a production cutover, start on a separate isolated target without `--drill`. At each step check the remaining targets with `codename-server restore status` and follow the order of [checkpoint verification and generation switch](../../deploy/roles/README.md#cp-복원-대상-확인) (Korean). Submit that confirmation only after the previous control plane has actually stopped.
 - After checking the administrator MFA and the per-role connections in the new generation, release the lock. The worker settles cancellation requests from before the restore. For Operations left in `Held` because the effect is unclear, query them with `codename operation show "$OPERATION" -o json` and check the actual result on the node or provider side. Do not re-run commands from the previous generation. Skipping or rolling back goes through review and separate approval.
-- Backups interrupted during creation are excluded from restore candidates. Even if some files remain at the destination, create and verify a new backup. Record the [connection state](../fleet-observability.md) (Korean), the per-placement Revision, the actual service response and the verification result of the next backup together.
+- Backups interrupted during creation are excluded from restore candidates. Even if some files remain at the destination, create and verify a new backup. Record the [connection state](fleet-observability.md), the per-placement Revision, the actual service response and the verification result of the next backup together.

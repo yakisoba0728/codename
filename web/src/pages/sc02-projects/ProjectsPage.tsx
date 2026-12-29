@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { Ident } from "@/components/Ident";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
+import { BuildConnections } from "./BuildConnections";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { ProblemCard } from "@/components/ProblemCard";
@@ -33,6 +34,7 @@ import {
   countEnvironments, filterProjects, isComplete, isProduction, loadProjects, projectCounts,
   type ProjectFilter, type ProjectMatch, type ProjectsView,
 } from "./projects";
+import { CreateEnvironment, CreateProject } from "./ProjectActions";
 
 export function ProjectsPage({ params }: PageProps<"projects">) {
   const { client, orgs } = useAppContext();
@@ -50,11 +52,13 @@ export function ProjectsPage({ params }: PageProps<"projects">) {
         description={t("projects.description")}
         actions={
           <>
+            {orgName ? <CreateProject orgId={orgId} name={orgName} /> : null}
             <HeaderLink to={{ name: "servers", params: { org: orgId } }} icon={Server}>{t("screen.servers")}</HeaderLink>
             <RefreshButton onClick={view.reload} />
           </>
         }
       />
+      {orgName ? <BuildConnections key={orgId} orgId={orgId} /> : null}
       <AsyncContent
         state={view}
         isEmpty={(data) => data.projects.complete && data.entries.length === 0}
@@ -143,7 +147,12 @@ function ProjectSection({ orgId, match, retry }: { orgId: string; match: Project
       icon={FolderKanban}
       title={<UntrustedText text={project.metadata.name} source="project" />}
       description={<Ident value={projectId} className="text-xs" />}
-      aside={<PhaseBadge phase={project.status.phase} />}
+      aside={
+        <div className="flex flex-wrap items-center gap-2">
+          <PhaseBadge phase={project.status.phase} />
+          <CreateEnvironment orgId={orgId} projectId={projectId} name={project.metadata.name} />
+        </div>
+      }
       count={count}
       countLabel={t("projects.envCount", { count: formatNumber(visible.length) })}
       flush

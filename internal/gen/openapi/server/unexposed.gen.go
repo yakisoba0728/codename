@@ -72,6 +72,86 @@ func (unexposedResponse) VisitLogoutResponse(w http.ResponseWriter) error {
 	return writeUnexposed(w)
 }
 
+func (UnexposedStrictServer) GetOIDCStatus(context.Context, GetOIDCStatusRequestObject) (GetOIDCStatusResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitGetOIDCStatusResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) ExchangeOIDCCode(context.Context, ExchangeOIDCCodeRequestObject) (ExchangeOIDCCodeResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitExchangeOIDCCodeResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) GetOIDCSettings(context.Context, GetOIDCSettingsRequestObject) (GetOIDCSettingsResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitGetOIDCSettingsResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) ConfigureOIDC(context.Context, ConfigureOIDCRequestObject) (ConfigureOIDCResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitConfigureOIDCResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) StartOIDCLogin(context.Context, StartOIDCLoginRequestObject) (StartOIDCLoginResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitStartOIDCLoginResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) FinishOIDCLogin(context.Context, FinishOIDCLoginRequestObject) (FinishOIDCLoginResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitFinishOIDCLoginResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) ListPasskeys(context.Context, ListPasskeysRequestObject) (ListPasskeysResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitListPasskeysResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) StartPasskeyRegistration(context.Context, StartPasskeyRegistrationRequestObject) (StartPasskeyRegistrationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitStartPasskeyRegistrationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) FinishPasskeyRegistration(context.Context, FinishPasskeyRegistrationRequestObject) (FinishPasskeyRegistrationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitFinishPasskeyRegistrationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) RevokePasskey(context.Context, RevokePasskeyRequestObject) (RevokePasskeyResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitRevokePasskeyResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
 func (UnexposedStrictServer) Reauthenticate(context.Context, ReauthenticateRequestObject) (ReauthenticateResponseObject, error) {
 	return unexposedResponse{}, nil
 }
@@ -488,6 +568,54 @@ func (unexposedResponse) VisitApproveEnrollmentResponse(w http.ResponseWriter) e
 	return writeUnexposed(w)
 }
 
+func (UnexposedStrictServer) ListMemberInvitation(context.Context, ListMemberInvitationRequestObject) (ListMemberInvitationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitListMemberInvitationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) CreateMemberInvitation(context.Context, CreateMemberInvitationRequestObject) (CreateMemberInvitationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitCreateMemberInvitationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) AcceptMemberInvitation(context.Context, AcceptMemberInvitationRequestObject) (AcceptMemberInvitationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitAcceptMemberInvitationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) RevokeMemberInvitation(context.Context, RevokeMemberInvitationRequestObject) (RevokeMemberInvitationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitRevokeMemberInvitationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) ListMember(context.Context, ListMemberRequestObject) (ListMemberResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitListMemberResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) RevokeMember(context.Context, RevokeMemberRequestObject) (RevokeMemberResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitRevokeMemberResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
 func (UnexposedStrictServer) ListNotification(context.Context, ListNotificationRequestObject) (ListNotificationResponseObject, error) {
 	return unexposedResponse{}, nil
 }
@@ -837,6 +965,38 @@ func (UnexposedStrictServer) GetVolumeClaim(context.Context, GetVolumeClaimReque
 }
 
 func (unexposedResponse) VisitGetVolumeClaimResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) GetPreviewAccess(context.Context, GetPreviewAccessRequestObject) (GetPreviewAccessResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitGetPreviewAccessResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) OpenPreview(context.Context, OpenPreviewRequestObject) (OpenPreviewResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitOpenPreviewResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) RevokePreview(context.Context, RevokePreviewRequestObject) (RevokePreviewResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitRevokePreviewResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) SharePreview(context.Context, SharePreviewRequestObject) (SharePreviewResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitSharePreviewResponse(w http.ResponseWriter) error {
 	return writeUnexposed(w)
 }
 

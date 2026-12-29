@@ -5,6 +5,14 @@ WITH declarations AS (
     FROM applications a
     WHERE (a.org_id,a.project_id,a.environment_id) = (sqlc.arg(org_id),sqlc.arg(project_id),sqlc.arg(environment_id)) AND a.archived_at IS NULL
     UNION ALL
+    SELECT 'PreviewGroup', a.name::text, g.id, g.generation::bigint,
+        jsonb_build_object('applicationRef',g.application_id,'sourceRef',g.source_id,'placementGroupRef',g.placement_group_id,
+          'variablesEnvironmentRef',g.variables_environment_id,'ttlSeconds',g.ttl_seconds,'maxActive',g.max_active,'enabled',g.enabled)
+          || CASE WHEN cardinality(g.runtime_keys)>0 THEN jsonb_build_object('runtimeKeys',g.runtime_keys) ELSE '{}'::jsonb END
+          || CASE WHEN g.auto_deploy THEN '{"autoDeploy":true}'::jsonb ELSE '{}'::jsonb END, NULL, NULL
+    FROM preview_groups g JOIN applications a ON (a.org_id,a.project_id,a.id) = (g.org_id,g.project_id,g.application_id)
+    WHERE (a.org_id,a.project_id,a.environment_id) = (sqlc.arg(org_id),sqlc.arg(project_id),sqlc.arg(environment_id)) AND a.archived_at IS NULL
+    UNION ALL
     SELECT 'PlacementGroup', g.name::text, g.id, g.generation::bigint, jsonb_strip_nulls(jsonb_build_object(
         'runtime',g.runtime,'region',g.region,'edgeServerRef',g.edge_server_id,
         'targetRefs',coalesce((SELECT jsonb_agg(

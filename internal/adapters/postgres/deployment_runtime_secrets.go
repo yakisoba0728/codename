@@ -24,18 +24,19 @@ NOT (revision.immutable_spec->'services'->service.name::text ? 'env') OR
  AND NOT EXISTS (
     SELECT FROM jsonb_each(CASE WHEN jsonb_typeof(revision.immutable_spec->'services'->service.name::text->'env') = 'object'
                                THEN revision.immutable_spec->'services'->service.name::text->'env' END) AS env(key,value)
-    WHERE jsonb_typeof(env.value) <> 'object' OR NOT EXISTS (
+    WHERE jsonb_typeof(env.value) <> 'string'
+      AND (jsonb_typeof(env.value) <> 'object' OR NOT EXISTS (
         SELECT FROM revision_secrets binding
         JOIN secret_versions v ON (v.org_id,v.id,v.purpose)=(binding.org_id,binding.version_id,binding.purpose)
         JOIN secret_refs ref ON (ref.org_id,ref.id)=(v.org_id,v.secret_id)
         WHERE (binding.org_id,binding.revision_id,binding.service_id)=(revision.org_id,revision.id,service.id)
           AND v.purpose='runtime' AND v.revoked_at IS NULL AND ref.archived_at IS NULL AND NOT ref.needs_review
-          AND (ref.project_id IS NULL OR ref.project_id=revision.project_id)
-          AND (ref.environment_id IS NULL OR ref.environment_id=revision.environment_id)
+          AND runtime_secret_in_scope(revision.org_id,revision.project_id,revision.environment_id,revision.application_id,
+              ref.project_id,ref.environment_id,ref.secret_key,v.id,v.purpose)
           AND env.value=jsonb_build_object('secretRef',v.secret_id)
           AND (NOT (revision.immutable_spec ? 'runtimeSecretVersions')
                OR v.id::text=revision.immutable_spec->'runtimeSecretVersions'->service.id::text->>env.key)
-    )
+    ))
  ))`
 
 // snapshotRuntimeSecretVersions preserves per-key pins even when two keys use
@@ -160,8 +161,8 @@ SELECT r.immutable_spec->'services'->(s.name::text), r.immutable_spec->'runtimeS
        coalesce((SELECT jsonb_agg(jsonb_build_object(
             'Secret', v.secret_id, 'Version', v.id, 'FileOnly', ref.delivery_mode = 'file',
             'Allowed', v.revoked_at IS NULL AND ref.archived_at IS NULL AND NOT ref.needs_review
-                AND (ref.project_id IS NULL OR ref.project_id = r.project_id)
-                AND (ref.environment_id IS NULL OR ref.environment_id = r.environment_id)))
+                AND runtime_secret_in_scope(r.org_id,r.project_id,r.environment_id,r.application_id,
+                    ref.project_id,ref.environment_id,ref.secret_key,v.id,v.purpose)))
         FROM revision_secrets rs
         JOIN secret_versions v ON (v.org_id,v.id,v.purpose)=(rs.org_id,rs.version_id,rs.purpose)
         JOIN secret_refs ref ON (ref.org_id,ref.id)=(v.org_id,v.secret_id)
@@ -281,8 +282,8 @@ JOIN agents a ON (a.org_id,a.id,a.target_id)=(rs.org_id,$6,$7)
 JOIN agent_sealing_keys seal ON (seal.org_id,seal.agent_id,seal.enrollment_generation)=(a.org_id,a.id,a.enrollment_generation)
 WHERE (rs.org_id,rs.revision_id,rs.service_id,v.id,v.secret_id)=($1,$2,$3,$4,$5) AND rs.purpose='runtime'
   AND v.revoked_at IS NULL AND ref.archived_at IS NULL AND NOT ref.needs_review
-  AND (ref.project_id IS NULL OR ref.project_id=rs.project_id)
-  AND (ref.environment_id IS NULL OR ref.environment_id=rs.environment_id)
+  AND runtime_secret_in_scope(rs.org_id,rs.project_id,rs.environment_id,rs.application_id,
+      ref.project_id,ref.environment_id,ref.secret_key,v.id,v.purpose)
   AND a.revoked_at IS NULL AND (a.enrollment_generation,a.trust_generation)=($8,$9)
   AND seal.key_id=$10 AND seal.retired_at IS NULL AND seal.revoked_at IS NULL`,
 			postgresID(key.OrganizationID), postgresID(source.Revision), postgresID(source.Service), postgresID(ref.VersionID),

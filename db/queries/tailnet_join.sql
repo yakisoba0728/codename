@@ -75,7 +75,7 @@ SELECT o.plan_digest::bytea,o.finished_at,o.phase,o.reason,w.server_id,w.account
     (o.policy_generation=z.policy_generation AND NOT i.issuance_locked AND auth.principal_user_id=o.actor_id
         AND a.active AND a.generation=w.account_generation AND s.generation=w.server_generation
         AND s.network_provider='tailscale' AND s.decommissioned_at IS NULL
-        AND EXISTS (SELECT FROM memberships m WHERE (m.org_id,m.user_id)=(o.org_id,o.actor_id) AND m.revoked_at IS NULL)
+        AND EXISTS (SELECT FROM memberships m WHERE (m.org_id,m.user_id)=(o.org_id,o.actor_id) AND m.revoked_at IS NULL AND m.role='admin')
         AND EXISTS (SELECT FROM provider_tailnet_tags t WHERE (t.org_id,t.account_id)=(a.org_id,a.id) AND t.tag='tag:codename-server')
         AND v.id IS NOT NULL AND r.id IS NOT NULL AND d.version_id IS NOT NULL)::boolean AS authorized
 FROM provider_tailnet_work w

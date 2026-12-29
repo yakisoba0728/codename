@@ -112,7 +112,7 @@ func (tx *tenantTx) insertTriggeredBuild(ctx context.Context, ids ports.IDSource
 	var buildSource []byte
 	if materialize {
 		var err error
-		diff, buildSource, review, err = tx.triggerSourceReview(ctx, head, app)
+		diff, buildSource, review, err = tx.triggerSourceReview(ctx, head, app, observationID)
 		if err != nil {
 			return err
 		}
@@ -157,7 +157,7 @@ func (tx *tenantTx) insertTriggeredBuild(ctx context.Context, ids ports.IDSource
 }
 
 func (tx *tenantTx) triggerSourceReview(ctx context.Context, head ports.GitHubHeadObservation,
-	app sqlgen.ReadTriggeredAppsRow) ([]byte, []byte, work.Digest, error) {
+	app sqlgen.ReadTriggeredAppsRow, observation work.ID) ([]byte, []byte, work.Digest, error) {
 	scope := tx.session.scope.Ref()
 	scope.ProjectID, scope.EnvironmentID = app.ProjectID.Bytes, app.EnvironmentID.Bytes
 	env, err := model.NewTenantScope(tx.session.scope.Subject(), work.ScopeEnvironment, scope)
@@ -166,9 +166,7 @@ func (tx *tenantTx) triggerSourceReview(ctx context.Context, head ports.GitHubHe
 	}
 	db := *tx
 	db.session.scope = env
-	snapshot, err := db.planSourceDeployment(ctx, app.ID.Bytes, deploy.Request{
-		BaseGeneration: work.Generation(unsignedCounter(app.Generation)), Git: &deploy.GitInput{SourceSHA: head.Revision.Commit},
-	})
+	snapshot, err := db.triggerSnapshot(ctx, app, head.Revision, observation)
 	if err != nil {
 		return nil, nil, work.Digest{}, err
 	}

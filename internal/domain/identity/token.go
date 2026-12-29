@@ -439,10 +439,17 @@ func (s *Service) AuthenticateToken(ctx context.Context, kind TokenKind, value s
 	if err != nil {
 		return AuthenticatedToken{}, rejectedCredential("malformed")
 	}
+	return s.authenticateToken(ctx, kind, peer, func(ctx context.Context, rows Rows) (TokenRecord, error) {
+		return rows.TokenByMAC(ctx, mac)
+	})
+}
+
+func (s *Service) authenticateToken(ctx context.Context, kind TokenKind, peer netip.Addr,
+	lookup func(context.Context, Rows) (TokenRecord, error)) (AuthenticatedToken, error) {
 	var token TokenRecord
-	err = s.store.InIdentityTx(ctx, s.installation, func(ctx context.Context, rows Rows) error {
+	err := s.store.InIdentityTx(ctx, s.installation, func(ctx context.Context, rows Rows) error {
 		var lookupErr error
-		token, lookupErr = rows.TokenByMAC(ctx, mac)
+		token, lookupErr = lookup(ctx, rows)
 		if lookupErr != nil {
 			return lookupErr
 		}

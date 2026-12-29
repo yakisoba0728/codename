@@ -1,0 +1,40 @@
+{
+  "mediaType": "application/vnd.codename.template-index.v1+json",
+  "source": "bundled-development",
+  "version": 1,
+  "issuedAt": "2026-12-28T00:00:00Z",
+  "expiresAt": "2027-12-28T00:00:00Z",
+  "revoked": [],
+  "entries": [
+    {
+      "name": "postgresql",
+      "version": "1.0.0",
+      "manifest": {
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "digest": "sha256:dcf55013d7f5248b9cf7fd80950e8b0c48b719906362652c18cd41bfd4ad3535",
+        "size": 550
+      },
+      "signature": "hNl3Fwu/l4kK7iSU/TAEMpFhsZ67ZFEsruHBTATO838DeneR88bhP+oangNKV6z5TBRhDALGAMdTtrz/YCtVBw=="
+    },
+    {
+      "name": "umami",
+      "version": "1.0.0",
+      "manifest": {
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "digest": "sha256:b82bc0800476afa6e7acee58926b0a8ddd599d2c93c5c0e5c1f1071a8d53891d",
+        "size": 550
+      },
+      "signature": "N4ysgSZdWyM892lYBMoeUAFHYK2CvI8eFqdlzTiHD/7Bma68QwFcmHZHBwgfD7RC9DWxxmvLrxxrpgJK0DE6AA=="
+    },
+    {
+      "name": "uptime-kuma",
+      "version": "1.0.0",
+      "manifest": {
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "digest": "sha256:7110fb5fcd5b9a5d18d03df31eba7f99fd6f29190bbbfa97735276cf4182abf9",
+        "size": 550
+      },
+      "signature": "TdQFTDLl/u+lYVCnp/LHop64Zxxm5hmIL62FzN9LKuyMz5rHeM4TmXyQw1aV/0L+MpVU/x+5KKTtweGYCh3BBQ=="
+    }
+  ]
+}

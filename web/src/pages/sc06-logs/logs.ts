@@ -84,10 +84,19 @@ export function pageItems(page: LogPage): LogItem[] {
   return mergeOlder([], items);
 }
 
+/** Runtime timestamps can differ below the millisecond precision of Date.
+ * Compare the remainder before considering a gap and a line simultaneous. */
+export function compareLogTimes(a: string, b: string): number {
+  const ms = Date.parse(a) - Date.parse(b);
+  if (ms !== 0 || a === b) return ms;
+  const nanos = (value: string) => Number((/\.(\d{1,9})/.exec(value)?.[1] ?? "").padEnd(9, "0").slice(3));
+  return nanos(a) - nanos(b);
+}
+
 // The spool reports a gap immediately before the first line after it, with
 // the same timestamp. Never compare or parse the opaque cursors to sort rows.
 function compareItems(a: LogItem, b: LogItem): number {
-  const delta = Date.parse(a.record.at) - Date.parse(b.record.at);
+  const delta = compareLogTimes(a.record.at, b.record.at);
   return delta === 0 && a.kind !== b.kind ? (a.kind === "gap" ? -1 : 1) : delta;
 }
 
@@ -199,22 +208,50 @@ export function foldedText(text: string): string {
   return end < text.length ? text.slice(0, end) + " …" : text;
 }
 
-export type LogFilter = "all" | "build" | "runtime" | "truncated" | "redacted" | "gaps";
+export type LogSource = "all" | "build" | "runtime" | "stdout" | "stderr" | "unknown";
+export type LogFilter = LogSource | "truncated" | "redacted" | "gaps";
+
+/** Docker workload agents put the output channel at the start of the
+ * untrusted runtime text. A stderr marker is not a severity level. */
+export function matchesSource(record: LogRecord, source: LogSource): boolean {
+  if (source === "all") return true;
+  if (source === "unknown") return record.stream === undefined;
+  if (source === "stdout" || source === "stderr") {
+    return record.stream === "runtime" && record.entry.text.startsWith("[" + source + "] ");
+  }
+  return record.stream === source;
+}
+
+/** Cache the yes/no result per immutable record, never a second copy of the
+ * text. A new query replaces this matcher and retired records can be GC'd. */
+export function localSearch(search: string, matchCase = false) {
+  const needle = matchCase ? search.trim() : search.trim().toLowerCase();
+  if (!needle) return undefined;
+  const known = new WeakMap<LogRecord, boolean>();
+  const includes = (text: string) => (matchCase ? text : text.toLowerCase()).includes(needle);
+  return (record: LogRecord) => {
+    const previous = known.get(record);
+    if (previous !== undefined) return previous;
+    const matches = includes(record.entry.text) || includes(record.service ?? "") || includes(record.operationRef ?? "");
+    known.set(record, matches);
+    return matches;
+  };
+}
 
 /** Match literal text locally. A gap is not evidence of a non-match, so
  * always retain it, including when every log line is filtered out. */
-export function filterLogs(items: readonly LogItem[], search: string, filter: LogFilter): readonly LogItem[] {
-  const needle = search.trim().toLowerCase();
-  if (!needle && filter === "all") return items;
+export function filterLogs(
+  items: readonly LogItem[], search: string | ReturnType<typeof localSearch>, filter: LogFilter,
+): readonly LogItem[] {
+  const matches = typeof search === "string" ? localSearch(search) : search;
+  if (!matches && filter === "all") return items;
   return items.filter((item) => {
     if (item.kind === "gap") return true;
-    const { entry, service, stream, operationRef } = item.record;
+    const { entry } = item.record;
     if (filter === "gaps") return false;
-    if ((filter === "build" || filter === "runtime") && stream !== filter) return false;
-    if (filter === "truncated" && !entry.truncated) return false;
-    if (filter === "redacted" && !isRedacted(entry.text)) return false;
-    return !needle || entry.text.toLowerCase().includes(needle) ||
-      !!service?.toLowerCase().includes(needle) || !!operationRef?.toLowerCase().includes(needle);
+    const included = filter === "truncated" ? entry.truncated :
+      filter === "redacted" ? isRedacted(entry.text) : matchesSource(item.record, filter);
+    return included && (!matches || matches(item.record));
   });
 }
 
@@ -222,7 +259,8 @@ export function filterLogs(items: readonly LogItem[], search: string, filter: Lo
  * advances the resume cursor or the renderer dereferences its entry. */
 export function checkLogRecord(record: LogRecord | GapRecord, expected?: LogItem["kind"]): void {
   if (!record || (expected && record.kind !== expected) || !record.cursor || typeof record.cursor !== "string" ||
-      typeof record.at !== "string" || Number.isNaN(Date.parse(record.at))) {
+      typeof record.at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/i.test(record.at) ||
+      Number.isNaN(Date.parse(record.at))) {
     throw new ApiError("protocol", 200, "Invalid log record header");
   }
   if (record.kind === "gap") {
@@ -282,7 +320,8 @@ export async function loadSnapshot(
     },
     signal,
   });
-  if (!page || !Array.isArray(page.items) || (page.gaps !== undefined && !Array.isArray(page.gaps)) ||
+  if (!page || !Array.isArray(page.items) || page.items.length > MAX_ITEMS ||
+      (page.gaps !== undefined && (!Array.isArray(page.gaps) || page.gaps.length > 64)) ||
       typeof page.truncated !== "boolean" || (page.cursor !== undefined && typeof page.cursor !== "string") ||
       (page.truncated && (!page.items.length && !page.gaps?.length || (cursor && page.cursor === cursor)))) {
     throw new ApiError("protocol", 200, "Invalid or stalled log page");

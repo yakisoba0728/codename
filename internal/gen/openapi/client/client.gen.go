@@ -573,19 +573,23 @@ func (e BuildPoolSpecArchitecture) Valid() bool {
 
 // Defines values for BundleReferenceMappingKind.
 const (
-	BundleReferenceMappingKindApplication     BundleReferenceMappingKind = "Application"
-	BundleReferenceMappingKindPlacementGroup  BundleReferenceMappingKind = "PlacementGroup"
-	BundleReferenceMappingKindProviderAccount BundleReferenceMappingKind = "ProviderAccount"
-	BundleReferenceMappingKindSecretRef       BundleReferenceMappingKind = "SecretRef"
-	BundleReferenceMappingKindServer          BundleReferenceMappingKind = "Server"
-	BundleReferenceMappingKindTunnel          BundleReferenceMappingKind = "Tunnel"
-	BundleReferenceMappingKindVolumeClaim     BundleReferenceMappingKind = "VolumeClaim"
+	BundleReferenceMappingKindApplication      BundleReferenceMappingKind = "Application"
+	BundleReferenceMappingKindEnvironment      BundleReferenceMappingKind = "Environment"
+	BundleReferenceMappingKindPlacementGroup   BundleReferenceMappingKind = "PlacementGroup"
+	BundleReferenceMappingKindProviderAccount  BundleReferenceMappingKind = "ProviderAccount"
+	BundleReferenceMappingKindSecretRef        BundleReferenceMappingKind = "SecretRef"
+	BundleReferenceMappingKindServer           BundleReferenceMappingKind = "Server"
+	BundleReferenceMappingKindSourceConnection BundleReferenceMappingKind = "SourceConnection"
+	BundleReferenceMappingKindTunnel           BundleReferenceMappingKind = "Tunnel"
+	BundleReferenceMappingKindVolumeClaim      BundleReferenceMappingKind = "VolumeClaim"
 )
 
 // Valid indicates whether the value is a known member of the BundleReferenceMappingKind enum.
 func (e BundleReferenceMappingKind) Valid() bool {
 	switch e {
 	case BundleReferenceMappingKindApplication:
+		return true
+	case BundleReferenceMappingKindEnvironment:
 		return true
 	case BundleReferenceMappingKindPlacementGroup:
 		return true
@@ -594,6 +598,8 @@ func (e BundleReferenceMappingKind) Valid() bool {
 	case BundleReferenceMappingKindSecretRef:
 		return true
 	case BundleReferenceMappingKindServer:
+		return true
+	case BundleReferenceMappingKindSourceConnection:
 		return true
 	case BundleReferenceMappingKindTunnel:
 		return true
@@ -1141,6 +1147,123 @@ func (e MFAInputSessionTransport) Valid() bool {
 	}
 }
 
+// Defines values for MemberInvitationAccess.
+const (
+	MemberInvitationAccessRead MemberInvitationAccess = "read"
+)
+
+// Valid indicates whether the value is a known member of the MemberInvitationAccess enum.
+func (e MemberInvitationAccess) Valid() bool {
+	switch e {
+	case MemberInvitationAccessRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemberInvitationPhase.
+const (
+	MemberInvitationPhaseAccepted MemberInvitationPhase = "Accepted"
+	MemberInvitationPhaseExpired  MemberInvitationPhase = "Expired"
+	MemberInvitationPhasePending  MemberInvitationPhase = "Pending"
+	MemberInvitationPhaseRevoked  MemberInvitationPhase = "Revoked"
+)
+
+// Valid indicates whether the value is a known member of the MemberInvitationPhase enum.
+func (e MemberInvitationPhase) Valid() bool {
+	switch e {
+	case MemberInvitationPhaseAccepted:
+		return true
+	case MemberInvitationPhaseExpired:
+		return true
+	case MemberInvitationPhasePending:
+		return true
+	case MemberInvitationPhaseRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemberInvitationRole.
+const (
+	MemberInvitationRoleMember MemberInvitationRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the MemberInvitationRole enum.
+func (e MemberInvitationRole) Valid() bool {
+	switch e {
+	case MemberInvitationRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemberInvitationInputAccess.
+const (
+	MemberInvitationInputAccessRead MemberInvitationInputAccess = "read"
+)
+
+// Valid indicates whether the value is a known member of the MemberInvitationInputAccess enum.
+func (e MemberInvitationInputAccess) Valid() bool {
+	switch e {
+	case MemberInvitationInputAccessRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemberInvitationInputRole.
+const (
+	MemberInvitationInputRoleMember MemberInvitationInputRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the MemberInvitationInputRole enum.
+func (e MemberInvitationInputRole) Valid() bool {
+	switch e {
+	case MemberInvitationInputRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MembershipAccess.
+const (
+	MembershipAccessRead MembershipAccess = "read"
+)
+
+// Valid indicates whether the value is a known member of the MembershipAccess enum.
+func (e MembershipAccess) Valid() bool {
+	switch e {
+	case MembershipAccessRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MembershipRole.
+const (
+	MembershipRoleAdmin  MembershipRole = "admin"
+	MembershipRoleMember MembershipRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the MembershipRole enum.
+func (e MembershipRole) Valid() bool {
+	switch e {
+	case MembershipRoleAdmin:
+		return true
+	case MembershipRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotificationDeliveryAttemptStatus.
 const (
 	NotificationDeliveryAttemptStatusDelivered NotificationDeliveryAttemptStatus = "delivered"
@@ -1318,6 +1441,75 @@ func (e OrganizationKind) Valid() bool {
 	}
 }
 
+// Defines values for OrganizationStatusMembershipRole.
+const (
+	OrganizationStatusMembershipRoleAdmin  OrganizationStatusMembershipRole = "admin"
+	OrganizationStatusMembershipRoleMember OrganizationStatusMembershipRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the OrganizationStatusMembershipRole enum.
+func (e OrganizationStatusMembershipRole) Valid() bool {
+	switch e {
+	case OrganizationStatusMembershipRoleAdmin:
+		return true
+	case OrganizationStatusMembershipRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PasskeyRegistrationChallengeAlgorithms.
+const (
+	Minus257 PasskeyRegistrationChallengeAlgorithms = -257
+	Minus7   PasskeyRegistrationChallengeAlgorithms = -7
+	Minus8   PasskeyRegistrationChallengeAlgorithms = -8
+)
+
+// Valid indicates whether the value is a known member of the PasskeyRegistrationChallengeAlgorithms enum.
+func (e PasskeyRegistrationChallengeAlgorithms) Valid() bool {
+	switch e {
+	case Minus257:
+		return true
+	case Minus7:
+		return true
+	case Minus8:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PasskeyRegistrationChallengeUserVerification.
+const (
+	PasskeyRegistrationChallengeUserVerificationRequired PasskeyRegistrationChallengeUserVerification = "required"
+)
+
+// Valid indicates whether the value is a known member of the PasskeyRegistrationChallengeUserVerification enum.
+func (e PasskeyRegistrationChallengeUserVerification) Valid() bool {
+	switch e {
+	case PasskeyRegistrationChallengeUserVerificationRequired:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PasskeyRequestOptionsUserVerification.
+const (
+	PasskeyRequestOptionsUserVerificationRequired PasskeyRequestOptionsUserVerification = "required"
+)
+
+// Valid indicates whether the value is a known member of the PasskeyRequestOptionsUserVerification enum.
+func (e PasskeyRequestOptionsUserVerification) Valid() bool {
+	switch e {
+	case PasskeyRequestOptionsUserVerificationRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlacementExplanationDecision.
 const (
 	Decided     PlacementExplanationDecision = "decided"
@@ -1474,6 +1666,111 @@ func (e PortObservationProtocol) Valid() bool {
 	case PortObservationProtocolTcp:
 		return true
 	case PortObservationProtocolUdp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewCandidateFailure.
+const (
+	PreviewCandidateFailureBlocked       PreviewCandidateFailure = "blocked"
+	PreviewCandidateFailureCapacity      PreviewCandidateFailure = "capacity"
+	PreviewCandidateFailureConfiguration PreviewCandidateFailure = "configuration"
+	PreviewCandidateFailureUnavailable   PreviewCandidateFailure = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the PreviewCandidateFailure enum.
+func (e PreviewCandidateFailure) Valid() bool {
+	switch e {
+	case PreviewCandidateFailureBlocked:
+		return true
+	case PreviewCandidateFailureCapacity:
+		return true
+	case PreviewCandidateFailureConfiguration:
+		return true
+	case PreviewCandidateFailureUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewCandidatePhase.
+const (
+	Active  PreviewCandidatePhase = "active"
+	Retired PreviewCandidatePhase = "retired"
+)
+
+// Valid indicates whether the value is a known member of the PreviewCandidatePhase enum.
+func (e PreviewCandidatePhase) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Retired:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewCandidateReason.
+const (
+	PreviewCandidateReasonBaseBranch PreviewCandidateReason = "base-branch"
+	PreviewCandidateReasonClosed     PreviewCandidateReason = "closed"
+	PreviewCandidateReasonDisabled   PreviewCandidateReason = "disabled"
+	PreviewCandidateReasonExpired    PreviewCandidateReason = "expired"
+	PreviewCandidateReasonFork       PreviewCandidateReason = "fork"
+)
+
+// Valid indicates whether the value is a known member of the PreviewCandidateReason enum.
+func (e PreviewCandidateReason) Valid() bool {
+	switch e {
+	case PreviewCandidateReasonBaseBranch:
+		return true
+	case PreviewCandidateReasonClosed:
+		return true
+	case PreviewCandidateReasonDisabled:
+		return true
+	case PreviewCandidateReasonExpired:
+		return true
+	case PreviewCandidateReasonFork:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewCandidateRetirementFailure.
+const (
+	PreviewCandidateRetirementFailureBlocked     PreviewCandidateRetirementFailure = "blocked"
+	PreviewCandidateRetirementFailureCapacity    PreviewCandidateRetirementFailure = "capacity"
+	PreviewCandidateRetirementFailureUnavailable PreviewCandidateRetirementFailure = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the PreviewCandidateRetirementFailure enum.
+func (e PreviewCandidateRetirementFailure) Valid() bool {
+	switch e {
+	case PreviewCandidateRetirementFailureBlocked:
+		return true
+	case PreviewCandidateRetirementFailureCapacity:
+		return true
+	case PreviewCandidateRetirementFailureUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewGroupDeclarationKind.
+const (
+	PreviewGroup PreviewGroupDeclarationKind = "PreviewGroup"
+)
+
+// Valid indicates whether the value is a known member of the PreviewGroupDeclarationKind enum.
+func (e PreviewGroupDeclarationKind) Valid() bool {
+	switch e {
+	case PreviewGroup:
 		return true
 	default:
 		return false
@@ -2212,6 +2509,48 @@ func (e SecretRefDeclarationKind) Valid() bool {
 	}
 }
 
+// Defines values for SecretRefStatusPurpose.
+const (
+	SecretRefStatusPurposeBackup             SecretRefStatusPurpose = "backup"
+	SecretRefStatusPurposeBuild              SecretRefStatusPurpose = "build"
+	SecretRefStatusPurposeNotification       SecretRefStatusPurpose = "notification"
+	SecretRefStatusPurposeProviderCloudflare SecretRefStatusPurpose = "provider-cloudflare"
+	SecretRefStatusPurposeProviderTailscale  SecretRefStatusPurpose = "provider-tailscale"
+	SecretRefStatusPurposeRegistryPull       SecretRefStatusPurpose = "registry-pull"
+	SecretRefStatusPurposeRegistryPush       SecretRefStatusPurpose = "registry-push"
+	SecretRefStatusPurposeRuntime            SecretRefStatusPurpose = "runtime"
+	SecretRefStatusPurposeSourceKey          SecretRefStatusPurpose = "source-key"
+	SecretRefStatusPurposeWebhook            SecretRefStatusPurpose = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the SecretRefStatusPurpose enum.
+func (e SecretRefStatusPurpose) Valid() bool {
+	switch e {
+	case SecretRefStatusPurposeBackup:
+		return true
+	case SecretRefStatusPurposeBuild:
+		return true
+	case SecretRefStatusPurposeNotification:
+		return true
+	case SecretRefStatusPurposeProviderCloudflare:
+		return true
+	case SecretRefStatusPurposeProviderTailscale:
+		return true
+	case SecretRefStatusPurposeRegistryPull:
+		return true
+	case SecretRefStatusPurposeRegistryPush:
+		return true
+	case SecretRefStatusPurposeRuntime:
+		return true
+	case SecretRefStatusPurposeSourceKey:
+		return true
+	case SecretRefStatusPurposeWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ServerKind.
 const (
 	ServerKindServer ServerKind = "Server"
@@ -2245,23 +2584,52 @@ func (e ServicePortProtocol) Valid() bool {
 	}
 }
 
+// Defines values for StepUpIntentMethod.
+const (
+	Passkey StepUpIntentMethod = "passkey"
+	Totp    StepUpIntentMethod = "totp"
+)
+
+// Valid indicates whether the value is a known member of the StepUpIntentMethod enum.
+func (e StepUpIntentMethod) Valid() bool {
+	switch e {
+	case Passkey:
+		return true
+	case Totp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StepUpIntentOperation.
 const (
-	ApplyChangePlan        StepUpIntentOperation = "applyChangePlan"
-	ApproveApproval        StepUpIntentOperation = "approveApproval"
-	ApproveApprovalBatch   StepUpIntentOperation = "approveApprovalBatch"
-	ApproveEnrollment      StepUpIntentOperation = "approveEnrollment"
-	CreateToken            StepUpIntentOperation = "createToken"
-	DenyApproval           StepUpIntentOperation = "denyApproval"
-	EnableAI               StepUpIntentOperation = "enableAI"
-	IssueTailnetJoin       StepUpIntentOperation = "issueTailnetJoin"
-	ReleaseAgentQuarantine StepUpIntentOperation = "releaseAgentQuarantine"
-	RevokeToken            StepUpIntentOperation = "revokeToken"
+	AcceptMemberInvitation    StepUpIntentOperation = "acceptMemberInvitation"
+	ApplyChangePlan           StepUpIntentOperation = "applyChangePlan"
+	ApproveApproval           StepUpIntentOperation = "approveApproval"
+	ApproveApprovalBatch      StepUpIntentOperation = "approveApprovalBatch"
+	ApproveEnrollment         StepUpIntentOperation = "approveEnrollment"
+	ConfigureOIDC             StepUpIntentOperation = "configureOIDC"
+	CreateMemberInvitation    StepUpIntentOperation = "createMemberInvitation"
+	CreateToken               StepUpIntentOperation = "createToken"
+	DenyApproval              StepUpIntentOperation = "denyApproval"
+	EnableAI                  StepUpIntentOperation = "enableAI"
+	FinishPasskeyRegistration StepUpIntentOperation = "finishPasskeyRegistration"
+	IssueTailnetJoin          StepUpIntentOperation = "issueTailnetJoin"
+	ReleaseAgentQuarantine    StepUpIntentOperation = "releaseAgentQuarantine"
+	RevokeMember              StepUpIntentOperation = "revokeMember"
+	RevokeMemberInvitation    StepUpIntentOperation = "revokeMemberInvitation"
+	RevokePasskey             StepUpIntentOperation = "revokePasskey"
+	RevokePreview             StepUpIntentOperation = "revokePreview"
+	RevokeToken               StepUpIntentOperation = "revokeToken"
+	SharePreview              StepUpIntentOperation = "sharePreview"
 )
 
 // Valid indicates whether the value is a known member of the StepUpIntentOperation enum.
 func (e StepUpIntentOperation) Valid() bool {
 	switch e {
+	case AcceptMemberInvitation:
+		return true
 	case ApplyChangePlan:
 		return true
 	case ApproveApproval:
@@ -2270,17 +2638,33 @@ func (e StepUpIntentOperation) Valid() bool {
 		return true
 	case ApproveEnrollment:
 		return true
+	case ConfigureOIDC:
+		return true
+	case CreateMemberInvitation:
+		return true
 	case CreateToken:
 		return true
 	case DenyApproval:
 		return true
 	case EnableAI:
 		return true
+	case FinishPasskeyRegistration:
+		return true
 	case IssueTailnetJoin:
 		return true
 	case ReleaseAgentQuarantine:
 		return true
+	case RevokeMember:
+		return true
+	case RevokeMemberInvitation:
+		return true
+	case RevokePasskey:
+		return true
+	case RevokePreview:
+		return true
 	case RevokeToken:
+		return true
+	case SharePreview:
 		return true
 	default:
 		return false
@@ -2931,6 +3315,7 @@ type AccessStatus struct {
 	AvailableVersion         *string                              `json:"availableVersion,omitempty"`
 	DrEvidenceConfigured     *bool                                `json:"drEvidenceConfigured,omitempty"`
 	IsolationProfile         AccessStatusIsolationProfile         `json:"isolationProfile"`
+	LatestEmergencyAt        *Timestamp                           `json:"latestEmergencyAt,omitempty"`
 	ListenAddresses          []string                             `json:"listenAddresses"`
 	ListenPorts              []int                                `json:"listenPorts"`
 	LoginRateLimitEnabled    bool                                 `json:"loginRateLimitEnabled"`
@@ -3137,13 +3522,19 @@ type ApplicationSpec struct {
 
 // ApplicationStatus defines model for ApplicationStatus.
 type ApplicationStatus struct {
-	Conditions         []Condition            `json:"conditions"`
+	Conditions []Condition `json:"conditions"`
+
+	// GitTrigger 현재 승인 브랜치에서 확인한 최신 커밋 중 이 앱의 자동 배포 작업이 생성되었거나 선행 작업을 기다리는 경우에만 표시한다.
+	GitTrigger         *GitHubTriggerStatus   `json:"gitTrigger,omitempty"`
 	ObservedGeneration int                    `json:"observedGeneration"`
 	Phase              ApplicationStatusPhase `json:"phase"`
 
 	// Placements 앱이 선언한 배치의 이름과 서버가 정한 배치 UID. `spec.placements[]` 순서를 따른다. Release·Assignment의 `placementRef`를 배치 이름으로 읽는 데 쓴다. 서버가 채우는 읽기 전용 값이며 `ApplicationSpec`에는 없다.
 	Placements *[]ApplicationPlacementRef `json:"placements,omitempty"`
-	Services   *[]ServiceObservation      `json:"services,omitempty"`
+
+	// PreviewGroup PR 접수 설정과 후보 상태. 앱 상세에서 활성 후보와 PR 번호가 큰 순서로 종료 후보 5건까지 제공한다.
+	PreviewGroup *PreviewGroupStatus   `json:"previewGroup,omitempty"`
+	Services     *[]ServiceObservation `json:"services,omitempty"`
 }
 
 // ApplicationStatusPhase defines model for ApplicationStatus.Phase.
@@ -3358,11 +3749,18 @@ type BackupCreatePlan struct {
 
 // BackupDestinationSummary defines model for BackupDestinationSummary.
 type BackupDestinationSummary struct {
-	Bucket    string     `json:"bucket"`
-	CheckedAt *Timestamp `json:"checkedAt,omitempty"`
-	Name      Name       `json:"name"`
-	Prefix    *string    `json:"prefix,omitempty"`
-	Uid       UID        `json:"uid"`
+	Bucket     string      `json:"bucket"`
+	CheckedAt  *Timestamp  `json:"checkedAt,omitempty"`
+	Generation *Generation `json:"generation,omitempty"`
+
+	// InstallationRef 제어면 백업 정책의 targetRef에 사용할 설치 ID다.
+	InstallationRef *UID `json:"installationRef,omitempty"`
+	Name            Name `json:"name"`
+
+	// OrganizationRef 백업 자격 버전을 소유하는 설치 소유 조직의 ID다.
+	OrganizationRef *UID    `json:"organizationRef,omitempty"`
+	Prefix          *string `json:"prefix,omitempty"`
+	Uid             UID     `json:"uid"`
 }
 
 // BackupDestinationSummaryPage defines model for BackupDestinationSummaryPage.
@@ -3514,8 +3912,11 @@ type BuildPoolStatus struct {
 
 // Bundle defines model for Bundle.
 type Bundle struct {
-	Documents          []Declaration `json:"documents"`
-	RequiredSecretKeys []string      `json:"requiredSecretKeys"`
+	Documents []Declaration `json:"documents"`
+
+	// PreviewGroups 기존 documents의 종류를 보존하기 위해 미리보기 그룹은 별도로 내보낸다. 두 목록을 합쳐 최대 50개까지 가져올 수 있다.
+	PreviewGroups      *[]PreviewGroupDeclaration `json:"previewGroups,omitempty"`
+	RequiredSecretKeys []string                   `json:"requiredSecretKeys"`
 }
 
 // BundlePlan defines model for BundlePlan.
@@ -3955,6 +4356,7 @@ type GitHubSourcePlan struct {
 // GitHubSourceSummary defines model for GitHubSourceSummary.
 type GitHubSourceSummary struct {
 	ApprovedBranch UntrustedBlock `json:"approvedBranch"`
+	Generation     *Generation    `json:"generation,omitempty"`
 	Name           Name           `json:"name"`
 	RepositoryId   string         `json:"repositoryId"`
 	Uid            UID            `json:"uid"`
@@ -3967,6 +4369,15 @@ type GitHubSourceSummary struct {
 type GitHubSourceSummaryPage struct {
 	Items         []GitHubSourceSummary `json:"items"`
 	NextPageToken *Cursor               `json:"nextPageToken,omitempty"`
+}
+
+// GitHubTriggerStatus 현재 승인 브랜치에서 확인한 최신 커밋 중 이 앱의 자동 배포 작업이 생성되었거나 선행 작업을 기다리는 경우에만 표시한다.
+type GitHubTriggerStatus struct {
+	// Deferred 선행 작업이 끝날 때까지 새 배포 작업 생성이 보류된 상태. 다음 커밋이 이 커밋을 대체할 수 있다.
+	Deferred     bool            `json:"deferred"`
+	HeadSha      string          `json:"headSha"`
+	OperationRef *UID            `json:"operationRef,omitempty"`
+	Phase        *OperationPhase `json:"phase,omitempty"`
 }
 
 // GitSHA defines model for GitSHA.
@@ -4017,6 +4428,31 @@ type InstallationMetadata struct {
 	UpdatedAt       Timestamp  `json:"updatedAt"`
 }
 
+// IssuedMemberInvitation defines model for IssuedMemberInvitation.
+type IssuedMemberInvitation struct {
+	Invitation MemberInvitation `json:"invitation"`
+
+	// Token 한 번만 반환하는 초대 코드. 10분 뒤 만료된다.
+	Token string `json:"token"`
+}
+
+// IssuedPreviewAccess defines model for IssuedPreviewAccess.
+type IssuedPreviewAccess struct {
+	EnvironmentRef UID        `json:"environmentRef"`
+	ExchangeBefore Timestamp  `json:"exchangeBefore"`
+	ExpiresAt      Timestamp  `json:"expiresAt"`
+	Generation     Generation `json:"generation"`
+	GroupRef       UID        `json:"groupRef"`
+	HeadSha        GitSHA     `json:"headSha"`
+	Host           Hostname   `json:"host"`
+	Id             UID        `json:"id"`
+	Number         int        `json:"number"`
+	ProjectRef     UID        `json:"projectRef"`
+
+	// Token 한 번만 반환한다. 전용 HTTPS 호스트의 예약 경로 URL 조각으로만 전달한다.
+	Token string `json:"token"`
+}
+
 // JoinClaim defines model for JoinClaim.
 type JoinClaim struct {
 	OperationRef UID `json:"operationRef"`
@@ -4061,7 +4497,10 @@ type LoginInput struct {
 
 // MFAChallenge defines model for MFAChallenge.
 type MFAChallenge struct {
-	ChallengeToken string    `json:"challengeToken"`
+	ChallengeToken string `json:"challengeToken"`
+
+	// EmergencyLogin OIDC의 로컬 비상 관리자 로그인은 TOTP가 필수이며 감사와 알림을 남긴다.
+	EmergencyLogin *bool     `json:"emergencyLogin,omitempty"`
 	ExpiresAt      Timestamp `json:"expiresAt"`
 	PublicExposure bool      `json:"publicExposure"`
 }
@@ -4086,6 +4525,80 @@ type MFAInput0 = any
 // MFAInput1 defines model for MFAInput.1.
 type MFAInput1 = any
 
+// MemberInvitation defines model for MemberInvitation.
+type MemberInvitation struct {
+	Access     MemberInvitationAccess `json:"access"`
+	CreatedAt  Timestamp              `json:"createdAt"`
+	ExpiresAt  Timestamp              `json:"expiresAt"`
+	Generation Generation             `json:"generation"`
+	Id         UID                    `json:"id"`
+	Phase      MemberInvitationPhase  `json:"phase"`
+	ProjectRef UID                    `json:"projectRef"`
+	Role       MemberInvitationRole   `json:"role"`
+	UserRef    UID                    `json:"userRef"`
+}
+
+// MemberInvitationAccess defines model for MemberInvitation.Access.
+type MemberInvitationAccess string
+
+// MemberInvitationPhase defines model for MemberInvitation.Phase.
+type MemberInvitationPhase string
+
+// MemberInvitationRole defines model for MemberInvitation.Role.
+type MemberInvitationRole string
+
+// MemberInvitationAcceptance defines model for MemberInvitationAcceptance.
+type MemberInvitationAcceptance struct {
+	BaseGeneration Generation `json:"baseGeneration"`
+	ProjectRef     UID        `json:"projectRef"`
+	Token          *string    `json:"token,omitempty"`
+}
+
+// MemberInvitationInput defines model for MemberInvitationInput.
+type MemberInvitationInput struct {
+	Access MemberInvitationInputAccess `json:"access"`
+
+	// BaseGeneration 관리자가 검토한 프로젝트의 현재 세대.
+	BaseGeneration Generation                `json:"baseGeneration"`
+	ProjectRef     UID                       `json:"projectRef"`
+	Role           MemberInvitationInputRole `json:"role"`
+	UserRef        UID                       `json:"userRef"`
+}
+
+// MemberInvitationInputAccess defines model for MemberInvitationInput.Access.
+type MemberInvitationInputAccess string
+
+// MemberInvitationInputRole defines model for MemberInvitationInput.Role.
+type MemberInvitationInputRole string
+
+// MemberInvitationPage defines model for MemberInvitationPage.
+type MemberInvitationPage struct {
+	Items         []MemberInvitation `json:"items"`
+	NextPageToken *Cursor            `json:"nextPageToken,omitempty"`
+}
+
+// Membership defines model for Membership.
+type Membership struct {
+	Access     *MembershipAccess `json:"access,omitempty"`
+	Generation Generation        `json:"generation"`
+	ProjectRef *UID              `json:"projectRef,omitempty"`
+	RevokedAt  *Timestamp        `json:"revokedAt,omitempty"`
+	Role       MembershipRole    `json:"role"`
+	UserRef    UID               `json:"userRef"`
+}
+
+// MembershipAccess defines model for Membership.Access.
+type MembershipAccess string
+
+// MembershipRole defines model for Membership.Role.
+type MembershipRole string
+
+// MembershipPage defines model for MembershipPage.
+type MembershipPage struct {
+	Items         []Membership `json:"items"`
+	NextPageToken *Cursor      `json:"nextPageToken,omitempty"`
+}
+
 // Name defines model for Name.
 type Name = string
 
@@ -4106,8 +4619,11 @@ type NotificationDeliveryAttempt struct {
 	FailureCode *string `json:"failureCode,omitempty"`
 
 	// NextRetryAt 자동 재시도가 남은 사건의 다음 시도가 가능한 가장 이른 시각. 전송 중인 요청의 임대 만료 시각은 제외한다.
-	NextRetryAt *time.Time                        `json:"nextRetryAt,omitempty"`
-	Status      NotificationDeliveryAttemptStatus `json:"status"`
+	NextRetryAt *time.Time `json:"nextRetryAt,omitempty"`
+
+	// OperationRef 해당 조직에서 확인된 원래 작업의 ID. 시험 전송은 시험 작업을 가리킨다.
+	OperationRef *UID                              `json:"operationRef,omitempty"`
+	Status       NotificationDeliveryAttemptStatus `json:"status"`
 }
 
 // NotificationDeliveryAttemptStatus defines model for NotificationDeliveryAttempt.Status.
@@ -4146,6 +4662,90 @@ type NotificationSummaryLastDeliveryStatus string
 type NotificationSummaryPage struct {
 	Items         []NotificationSummary `json:"items"`
 	NextPageToken *Cursor               `json:"nextPageToken,omitempty"`
+}
+
+// OIDCBinding 새 연결은 issuer의 정확한 sub, 유지할 연결은 기존 linkId 중 하나만 지정한다.
+type OIDCBinding struct {
+	Account string  `json:"account"`
+	LinkId  *UID    `json:"linkId,omitempty"`
+	Subject *string `json:"subject,omitempty"`
+}
+
+// OIDCCallbackInput defines model for OIDCCallbackInput.
+type OIDCCallbackInput struct {
+	Code   *string `json:"code,omitempty"`
+	Issuer *string `json:"issuer,omitempty"`
+	State  *string `json:"state,omitempty"`
+}
+
+// OIDCChallenge defines model for OIDCChallenge.
+type OIDCChallenge struct {
+	ChallengeToken   string    `json:"challengeToken"`
+	ExpiresAt        Timestamp `json:"expiresAt"`
+	PasswordRequired bool      `json:"passwordRequired"`
+}
+
+// OIDCChange 현재 generation과 전체 매핑을 포함한다. issuer와 clientId를 비우고 모든 매핑을 제거하면 해제한다.
+type OIDCChange struct {
+	ClientId           string        `json:"clientId"`
+	ClientSecretSHA256 *string       `json:"clientSecretSHA256,omitempty"`
+	Confidential       bool          `json:"confidential"`
+	Generation         int64         `json:"generation"`
+	Issuer             string        `json:"issuer"`
+	Mappings           []OIDCBinding `json:"mappings"`
+	PasswordDisabled   bool          `json:"passwordDisabled"`
+}
+
+// OIDCMapping defines model for OIDCMapping.
+type OIDCMapping struct {
+	Account string `json:"account"`
+	Active  bool   `json:"active"`
+	LinkId  UID    `json:"linkId"`
+	Linked  bool   `json:"linked"`
+}
+
+// OIDCRedirect defines model for OIDCRedirect.
+type OIDCRedirect struct {
+	AuthorizationUrl string    `json:"authorizationUrl"`
+	ExpiresAt        Timestamp `json:"expiresAt"`
+	Issuer           string    `json:"issuer"`
+}
+
+// OIDCSettings defines model for OIDCSettings.
+type OIDCSettings struct {
+	Available         bool          `json:"available"`
+	ClientId          string        `json:"clientId"`
+	Confidential      bool          `json:"confidential"`
+	Configurable      bool          `json:"configurable"`
+	CurrentAccount    string        `json:"currentAccount"`
+	EmergencyAccount  *string       `json:"emergencyAccount,omitempty"`
+	Generation        int64         `json:"generation"`
+	Issuer            string        `json:"issuer"`
+	LatestEmergencyAt *Timestamp    `json:"latestEmergencyAt,omitempty"`
+	Mappings          []OIDCMapping `json:"mappings"`
+	PasswordDisabled  bool          `json:"passwordDisabled"`
+}
+
+// OIDCSettingsInput 관리자 자신의 subjectRef와 settings 객체의 RFC 8785 digest에 결속된 증명이 필요하다. 새 비밀을 보낼 때만 settings.clientSecretSHA256을 포함한다.
+type OIDCSettingsInput struct {
+	ClientSecret *string `json:"clientSecret,omitempty"`
+	Password     *string `json:"password,omitempty"`
+
+	// Settings 현재 generation과 전체 매핑을 포함한다. issuer와 clientId를 비우고 모든 매핑을 제거하면 해제한다.
+	Settings OIDCChange `json:"settings"`
+}
+
+// OIDCStatus defines model for OIDCStatus.
+type OIDCStatus struct {
+	Available        bool `json:"available"`
+	PasswordDisabled bool `json:"passwordDisabled"`
+}
+
+// OIDCVerifyInput defines model for OIDCVerifyInput.
+type OIDCVerifyInput struct {
+	ChallengeToken *string `json:"challengeToken,omitempty"`
+	Password       *string `json:"password,omitempty"`
+	Totp           *string `json:"totp,omitempty"`
 }
 
 // OnboardingStatus defines model for OnboardingStatus.
@@ -4239,9 +4839,105 @@ type OrganizationSpec = map[string]any
 
 // OrganizationStatus defines model for OrganizationStatus.
 type OrganizationStatus struct {
-	Conditions         []Condition `json:"conditions"`
-	ObservedGeneration int         `json:"observedGeneration"`
-	Phase              CommonPhase `json:"phase"`
+	// AiWrites 조직의 AI 쓰기 차단 여부와 정책 변경의 기준 세대. 리소스의 일반 세대와 구분한다.
+	AiWrites   *AIDisabled `json:"aiWrites,omitempty"`
+	Conditions []Condition `json:"conditions"`
+
+	// MembershipRole 현재 사람 세션의 유효한 조직 역할. 자동화 자격에는 제공하지 않는다.
+	MembershipRole     *OrganizationStatusMembershipRole `json:"membershipRole,omitempty"`
+	ObservedGeneration int                               `json:"observedGeneration"`
+	Phase              CommonPhase                       `json:"phase"`
+
+	// ReadProjectRef 현재 사람 세션이 읽을 수 있는 단일 프로젝트. 조회 전용 구성원에게만 제공한다.
+	ReadProjectRef *UID `json:"readProjectRef,omitempty"`
+}
+
+// OrganizationStatusMembershipRole 현재 사람 세션의 유효한 조직 역할. 자동화 자격에는 제공하지 않는다.
+type OrganizationStatusMembershipRole string
+
+// PasskeyAssertion 패딩 없는 base64url로 인코딩한 현재 동작의 WebAuthn 응답.
+type PasskeyAssertion struct {
+	AuthenticatorData *string            `json:"authenticatorData,omitempty"`
+	ClientDataJSON    *PasskeyClientData `json:"clientDataJSON,omitempty"`
+
+	// CredentialId 패딩 없는 base64url WebAuthn credential ID.
+	CredentialId PasskeyCredentialId `json:"credentialId"`
+	Signature    *string             `json:"signature,omitempty"`
+	UserHandle   *string             `json:"userHandle,omitempty"`
+}
+
+// PasskeyClientData defines model for PasskeyClientData.
+type PasskeyClientData = string
+
+// PasskeyCredentialId 패딩 없는 base64url WebAuthn credential ID.
+type PasskeyCredentialId = string
+
+// PasskeyInfo defines model for PasskeyInfo.
+type PasskeyInfo struct {
+	CreatedAt Timestamp `json:"createdAt"`
+
+	// Label 앞뒤 공백과 제어 문자가 없는 고유한 기기 별칭.
+	Label      PasskeyLabel `json:"label"`
+	LastUsedAt *Timestamp   `json:"lastUsedAt,omitempty"`
+	PasskeyId  UID          `json:"passkeyId"`
+}
+
+// PasskeyLabel 앞뒤 공백과 제어 문자가 없는 고유한 기기 별칭.
+type PasskeyLabel = string
+
+// PasskeyList defines model for PasskeyList.
+type PasskeyList struct {
+	Items []PasskeyInfo `json:"items"`
+}
+
+// PasskeyRegistrationChallenge defines model for PasskeyRegistrationChallenge.
+type PasskeyRegistrationChallenge struct {
+	Algorithms           []PasskeyRegistrationChallengeAlgorithms     `json:"algorithms"`
+	Challenge            string                                       `json:"challenge"`
+	ExcludeCredentialIds []PasskeyCredentialId                        `json:"excludeCredentialIds"`
+	ExpiresAt            Timestamp                                    `json:"expiresAt"`
+	RegistrationId       UID                                          `json:"registrationId"`
+	RpId                 string                                       `json:"rpId"`
+	TimeoutMs            int                                          `json:"timeoutMs"`
+	UserHandle           string                                       `json:"userHandle"`
+	UserName             string                                       `json:"userName"`
+	UserVerification     PasskeyRegistrationChallengeUserVerification `json:"userVerification"`
+}
+
+// PasskeyRegistrationChallengeAlgorithms defines model for PasskeyRegistrationChallenge.Algorithms.
+type PasskeyRegistrationChallengeAlgorithms int
+
+// PasskeyRegistrationChallengeUserVerification defines model for PasskeyRegistrationChallenge.UserVerification.
+type PasskeyRegistrationChallengeUserVerification string
+
+// PasskeyRegistrationInput defines model for PasskeyRegistrationInput.
+type PasskeyRegistrationInput struct {
+	AttestationObject *string            `json:"attestationObject,omitempty"`
+	ClientDataJSON    *PasskeyClientData `json:"clientDataJSON,omitempty"`
+
+	// CredentialId 패딩 없는 base64url WebAuthn credential ID.
+	CredentialId PasskeyCredentialId `json:"credentialId"`
+
+	// Label 앞뒤 공백과 제어 문자가 없는 고유한 기기 별칭.
+	Label          PasskeyLabel `json:"label"`
+	RegistrationId UID          `json:"registrationId"`
+}
+
+// PasskeyRequestOptions defines model for PasskeyRequestOptions.
+type PasskeyRequestOptions struct {
+	AllowCredentialIds []PasskeyCredentialId                 `json:"allowCredentialIds"`
+	Challenge          string                                `json:"challenge"`
+	RpId               string                                `json:"rpId"`
+	TimeoutMs          int                                   `json:"timeoutMs"`
+	UserVerification   PasskeyRequestOptionsUserVerification `json:"userVerification"`
+}
+
+// PasskeyRequestOptionsUserVerification defines model for PasskeyRequestOptions.UserVerification.
+type PasskeyRequestOptionsUserVerification string
+
+// PasskeyRevokeInput defines model for PasskeyRevokeInput.
+type PasskeyRevokeInput struct {
+	PasskeyId UID `json:"passkeyId"`
 }
 
 // Placement defines model for Placement.
@@ -4425,6 +5121,133 @@ type PortObservation struct {
 
 // PortObservationProtocol defines model for PortObservation.Protocol.
 type PortObservationProtocol string
+
+// PreviewAccessLink defines model for PreviewAccessLink.
+type PreviewAccessLink struct {
+	ExpiresAt Timestamp `json:"expiresAt"`
+	Id        UID       `json:"id"`
+}
+
+// PreviewAccessStatus defines model for PreviewAccessStatus.
+type PreviewAccessStatus struct {
+	CanShare   bool `json:"canShare"`
+	GroupRef   UID  `json:"groupRef"`
+	ProjectRef UID  `json:"projectRef"`
+
+	// Targets 접속 요청 가능한 세대다. 실제 발급과 접속에는 현재 서빙 중인 서명 증거가 필요하다.
+	Targets []PreviewAccessTarget `json:"targets"`
+	Zone    Hostname              `json:"zone"`
+}
+
+// PreviewAccessTarget defines model for PreviewAccessTarget.
+type PreviewAccessTarget struct {
+	ApplicationRef UID                 `json:"applicationRef"`
+	EnvironmentRef UID                 `json:"environmentRef"`
+	ExpiresAt      Timestamp           `json:"expiresAt"`
+	Generation     Generation          `json:"generation"`
+	HeadSha        GitSHA              `json:"headSha"`
+	Host           Hostname            `json:"host"`
+	Links          []PreviewAccessLink `json:"links"`
+	Number         int                 `json:"number"`
+}
+
+// PreviewCandidate GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다.
+type PreviewCandidate struct {
+	ApplicationRef         *UID                               `json:"applicationRef,omitempty"`
+	EnvironmentRef         *UID                               `json:"environmentRef,omitempty"`
+	ExpiresAt              *Timestamp                         `json:"expiresAt,omitempty"`
+	Failure                *PreviewCandidateFailure           `json:"failure,omitempty"`
+	Generation             int                                `json:"generation"`
+	HeadSha                *string                            `json:"headSha,omitempty"`
+	Number                 int                                `json:"number"`
+	OperationPhase         *OperationPhase                    `json:"operationPhase,omitempty"`
+	OperationRef           *UID                               `json:"operationRef,omitempty"`
+	Phase                  PreviewCandidatePhase              `json:"phase"`
+	Reason                 *PreviewCandidateReason            `json:"reason,omitempty"`
+	RetiredAt              *Timestamp                         `json:"retiredAt,omitempty"`
+	RetirementBlockerPhase *OperationPhase                    `json:"retirementBlockerPhase,omitempty"`
+	RetirementBlockerRef   *UID                               `json:"retirementBlockerRef,omitempty"`
+	RetirementFailure      *PreviewCandidateRetirementFailure `json:"retirementFailure,omitempty"`
+
+	// RetirementGeneration 정리 중이거나 정리된 세대. 새 커밋을 기다리는 동안에는 현재 후보보다 이전 세대일 수 있다.
+	RetirementGeneration     *int            `json:"retirementGeneration,omitempty"`
+	RetirementOperationPhase *OperationPhase `json:"retirementOperationPhase,omitempty"`
+	RetirementOperationRef   *UID            `json:"retirementOperationRef,omitempty"`
+}
+
+// PreviewCandidateFailure defines model for PreviewCandidate.Failure.
+type PreviewCandidateFailure string
+
+// PreviewCandidatePhase defines model for PreviewCandidate.Phase.
+type PreviewCandidatePhase string
+
+// PreviewCandidateReason defines model for PreviewCandidate.Reason.
+type PreviewCandidateReason string
+
+// PreviewCandidateRetirementFailure defines model for PreviewCandidate.RetirementFailure.
+type PreviewCandidateRetirementFailure string
+
+// PreviewGroupDeclaration defines model for PreviewGroupDeclaration.
+type PreviewGroupDeclaration struct {
+	ApiVersion APIVersion                  `json:"apiVersion"`
+	Kind       PreviewGroupDeclarationKind `json:"kind"`
+	Metadata   InputMetadata               `json:"metadata"`
+	Spec       PreviewGroupSpec            `json:"spec"`
+}
+
+// PreviewGroupDeclarationKind defines model for PreviewGroupDeclaration.Kind.
+type PreviewGroupDeclarationKind string
+
+// PreviewGroupSpec defines model for PreviewGroupSpec.
+type PreviewGroupSpec struct {
+	ApplicationRef UID `json:"applicationRef"`
+
+	// AutoDeploy 별도 승인을 받은 경우에만 이후의 동일 저장소 PR을 격리된 환경에서 실행한다.
+	AutoDeploy        *bool `json:"autoDeploy,omitempty"`
+	Enabled           bool  `json:"enabled"`
+	MaxActive         int   `json:"maxActive"`
+	PlacementGroupRef UID   `json:"placementGroupRef"`
+
+	// RuntimeKeys 미리보기 전용 환경에서 파일로 전달할 런타임 시크릿 키. 기본값은 선택 없음이며 빌드에는 제공하지 않는다.
+	RuntimeKeys             *[]string `json:"runtimeKeys,omitempty"`
+	SourceRef               UID       `json:"sourceRef"`
+	TtlSeconds              int       `json:"ttlSeconds"`
+	VariablesEnvironmentRef UID       `json:"variablesEnvironmentRef"`
+}
+
+// PreviewGroupStatus PR 접수 설정과 후보 상태. 앱 상세에서 활성 후보와 PR 번호가 큰 순서로 종료 후보 5건까지 제공한다.
+type PreviewGroupStatus struct {
+	// Candidates 활성 후보와 정리 대기 중인 종료 후보를 각각 최대 100건, 그 밖의 종료 기록을 최대 5건 표시한다.
+	Candidates []PreviewCandidate `json:"candidates"`
+	Generation int                `json:"generation"`
+	Spec       PreviewGroupSpec   `json:"spec"`
+	Uid        UID                `json:"uid"`
+}
+
+// PreviewOpenInput defines model for PreviewOpenInput.
+type PreviewOpenInput struct {
+	Generation Generation `json:"generation"`
+	HeadSha    GitSHA     `json:"headSha"`
+	Number     int        `json:"number"`
+}
+
+// PreviewRevokeInput defines model for PreviewRevokeInput.
+type PreviewRevokeInput struct {
+	Generation Generation `json:"generation"`
+	HeadSha    GitSHA     `json:"headSha"`
+	LinkRef    UID        `json:"linkRef"`
+	Number     int        `json:"number"`
+}
+
+// PreviewShareInput defines model for PreviewShareInput.
+type PreviewShareInput struct {
+	Generation Generation `json:"generation"`
+	HeadSha    GitSHA     `json:"headSha"`
+	Number     int        `json:"number"`
+
+	// TtlSeconds 프리뷰 만료가 더 빠르면 그 시각에 함께 만료한다.
+	TtlSeconds int `json:"ttlSeconds"`
+}
 
 // PrivateNetwork defines model for PrivateNetwork.
 type PrivateNetwork struct {
@@ -4718,10 +5541,14 @@ type ResolveHeldOperationPlanResolution string
 
 // ResourceMetrics defines model for ResourceMetrics.
 type ResourceMetrics struct {
-	CpuMillicores  *int      `json:"cpuMillicores,omitempty"`
-	DiskBytes      *int      `json:"diskBytes,omitempty"`
-	MemoryBytes    *int      `json:"memoryBytes,omitempty"`
-	NetworkRxBytes *int      `json:"networkRxBytes,omitempty"`
+	CpuMillicores *int `json:"cpuMillicores,omitempty"`
+	DiskBytes     *int `json:"diskBytes,omitempty"`
+	MemoryBytes   *int `json:"memoryBytes,omitempty"`
+
+	// NetworkRxBytes 서버 네트워크의 누적 수신 바이트 합계. 인터페이스 구성 변경·초기화로 감소할 수 있다.
+	NetworkRxBytes *int `json:"networkRxBytes,omitempty"`
+
+	// NetworkTxBytes 서버 네트워크의 누적 송신 바이트 합계. 초당 전송률이 아니다.
 	NetworkTxBytes *int      `json:"networkTxBytes,omitempty"`
 	ObservedAt     Timestamp `json:"observedAt"`
 }
@@ -4777,6 +5604,12 @@ type RevisionStatus struct {
 type RevocationSourcePlan struct {
 	// Reason 영구 차단을 승인한 사유. 적용 감사에 남긴다.
 	Reason string `json:"reason"`
+}
+
+// RevokedPreviewAccess defines model for RevokedPreviewAccess.
+type RevokedPreviewAccess struct {
+	Id        UID       `json:"id"`
+	RevokedAt Timestamp `json:"revokedAt"`
 }
 
 // Risk defines model for Risk.
@@ -5025,13 +5858,25 @@ type SecretRefSpec struct {
 
 // SecretRefStatus defines model for SecretRefStatus.
 type SecretRefStatus struct {
-	Conditions         []Condition   `json:"conditions"`
-	NeedsReview        *bool         `json:"needsReview,omitempty"`
-	ObservedGeneration int           `json:"observedGeneration"`
-	Phase              CommonPhase   `json:"phase"`
-	UsedBy             *[]SubjectRef `json:"usedBy,omitempty"`
-	Version            *int          `json:"version,omitempty"`
+	Conditions         []Condition `json:"conditions"`
+	NeedsReview        *bool       `json:"needsReview,omitempty"`
+	ObservedGeneration int         `json:"observedGeneration"`
+	Phase              CommonPhase `json:"phase"`
+
+	// PlatformGenerated 플랫폼이 관리하는 키의 값과 연결은 일반 사용자 변경 대상에서 제외된다.
+	PlatformGenerated *bool `json:"platformGenerated,omitempty"`
+
+	// Purpose versionRef에 고정된 용도다. 연동 시 용도와 범위를 모두 대조한다.
+	Purpose *SecretRefStatusPurpose `json:"purpose,omitempty"`
+	UsedBy  *[]SubjectRef           `json:"usedBy,omitempty"`
+	Version *int                    `json:"version,omitempty"`
+
+	// VersionRef 사용 가능한 최신 사용자 버전의 참조다. 검토 보류·회수·플랫폼 생성 버전에는 제공하지 않는다.
+	VersionRef *UID `json:"versionRef,omitempty"`
 }
+
+// SecretRefStatusPurpose versionRef에 고정된 용도다. 연동 시 용도와 범위를 모두 대조한다.
+type SecretRefStatusPurpose string
 
 // Server defines model for Server.
 type Server struct {
@@ -5044,6 +5889,39 @@ type Server struct {
 
 // ServerKind defines model for Server.Kind.
 type ServerKind string
+
+// ServerMetricsHistory defines model for ServerMetricsHistory.
+type ServerMetricsHistory struct {
+	// LastObservedAt 선택된 에이전트의 승인된 세대에서 보존 중인 마지막 정상 관측 시각. 조회 구간보다 오래됐을 수도 있다.
+	LastObservedAt *Timestamp `json:"lastObservedAt,omitempty"`
+
+	// Points 수신 시각 기준 분당 최대 한 건, 시간 오름차순. 항목이 없는 분과 값이 없는 필드는 불명이다.
+	Points []ServerMetricsMinute `json:"points"`
+
+	// WindowEnd 제어 서버 시각 기준 현재 분이 끝나는 시각(제외). 조회 구간은 직전 60분이다.
+	WindowEnd Timestamp `json:"windowEnd"`
+}
+
+// ServerMetricsMinute defines model for ServerMetricsMinute.
+type ServerMetricsMinute struct {
+	// ClockAnomaly 시계 역행, 허용 범위 밖의 수집 시각 등으로 표본을 제외했다.
+	ClockAnomaly bool `json:"clockAnomaly"`
+
+	// HadGap 표본 누락 또는 하트비트 공백을 관측했다.
+	HadGap bool `json:"hadGap"`
+
+	// Minute 제어 서버가 하트비트를 받은 UTC 분의 시작.
+	Minute Timestamp `json:"minute"`
+
+	// PreviousSession 현재 세션과 다른 세션의 이력이다.
+	PreviousSession bool `json:"previousSession"`
+
+	// Sample 이 구간의 마지막 유효 표본. 현재 연결 상태나 최신 사용량을 의미하지 않는다.
+	Sample *ResourceMetrics `json:"sample,omitempty"`
+
+	// SessionChanged 이 구간에서 관측 세션이 바뀌었다.
+	SessionChanged bool `json:"sessionChanged"`
+}
 
 // ServerPage defines model for ServerPage.
 type ServerPage struct {
@@ -5069,15 +5947,21 @@ type ServerSpec struct {
 
 // ServerStatus defines model for ServerStatus.
 type ServerStatus struct {
-	Architecture       *string                `json:"architecture,omitempty"`
-	Capabilities       *map[string]Capability `json:"capabilities,omitempty"`
-	Conditions         []Condition            `json:"conditions"`
-	DataReachable      *bool                  `json:"dataReachable,omitempty"`
-	LastSeenAt         *Timestamp             `json:"lastSeenAt,omitempty"`
-	Metrics            *ResourceMetrics       `json:"metrics,omitempty"`
-	ObservedGeneration int                    `json:"observedGeneration"`
-	Phase              CommonPhase            `json:"phase"`
-	Ports              *[]PortObservation     `json:"ports,omitempty"`
+	Architecture  *string                `json:"architecture,omitempty"`
+	Capabilities  *map[string]Capability `json:"capabilities,omitempty"`
+	Conditions    []Condition            `json:"conditions"`
+	DataReachable *bool                  `json:"dataReachable,omitempty"`
+	LastSeenAt    *Timestamp             `json:"lastSeenAt,omitempty"`
+	Metrics       *ResourceMetrics       `json:"metrics,omitempty"`
+
+	// MetricsHistory 상세 조회에서 요청한 경우에만 제공하는 단기 관측 이력.
+	MetricsHistory     *ServerMetricsHistory `json:"metricsHistory,omitempty"`
+	ObservedGeneration int                   `json:"observedGeneration"`
+	Phase              CommonPhase           `json:"phase"`
+	Ports              *[]PortObservation    `json:"ports,omitempty"`
+
+	// ProviderAccountRef Tailscale 네트워크 편집 때 보존할 공급자 계정 참조다.
+	ProviderAccountRef *UID `json:"providerAccountRef,omitempty"`
 }
 
 // ServiceObservation defines model for ServiceObservation.
@@ -5169,24 +6053,31 @@ type SpecValidation struct {
 
 // StepUpChallenge defines model for StepUpChallenge.
 type StepUpChallenge struct {
-	ChallengeId UID       `json:"challengeId"`
-	ExpiresAt   Timestamp `json:"expiresAt"`
+	ChallengeId UID                    `json:"challengeId"`
+	ExpiresAt   Timestamp              `json:"expiresAt"`
+	Passkey     *PasskeyRequestOptions `json:"passkey,omitempty"`
 }
 
 // StepUpIntent defines model for StepUpIntent.
 type StepUpIntent struct {
 	// ApprovalBatch 승인 ID 순으로 정렬한 계획 digest 목록을 서버가 검증하고 전체에 MFA를 결속한다.
-	ApprovalBatch  *[]ApprovalBatchItem  `json:"approvalBatch,omitempty"`
-	EnvironmentRef *UID                  `json:"environmentRef,omitempty"`
-	Operation      StepUpIntentOperation `json:"operation"`
-	OrgRef         *UID                  `json:"orgRef,omitempty"`
-	ProjectRef     *UID                  `json:"projectRef,omitempty"`
+	ApprovalBatch  *[]ApprovalBatchItem `json:"approvalBatch,omitempty"`
+	EnvironmentRef *UID                 `json:"environmentRef,omitempty"`
 
-	// RequestDigest approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다. createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다. applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다. approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트, 격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다. enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다. issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다. approveApprovalBatch 분기는 이 필드를 쓰지 않는다.
+	// Method 생략하면 totp. 패스키와 OIDC 설정 변경은 totp로만 확인할 수 있다.
+	Method     *StepUpIntentMethod   `json:"method,omitempty"`
+	Operation  StepUpIntentOperation `json:"operation"`
+	OrgRef     *UID                  `json:"orgRef,omitempty"`
+	ProjectRef *UID                  `json:"projectRef,omitempty"`
+
+	// RequestDigest approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다. finishPasskeyRegistration과 revokePasskey는 RFC 8785 정규 본문의 SHA-256과 각각 registrationId, passkeyId를 targetRef로 쓴다. createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다. applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다. approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트, 격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다. enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다. 멤버십·초대는 RFC 8785 정규 요청 본문의 SHA-256을 사용한다. orgRef는 조직 UUID다. targetRef는 발급·멤버 회수 시 사용자 UUID, 수락·초대 회수 시 초대 UUID다. projectRef는 본문에만 넣는다. issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다. approveApprovalBatch 분기는 이 필드를 쓰지 않는다.
 	RequestDigest *Digest `json:"requestDigest,omitempty"`
 	TargetRef     *UID    `json:"targetRef,omitempty"`
 	union         json.RawMessage
 }
+
+// StepUpIntentMethod 생략하면 totp. 패스키와 OIDC 설정 변경은 totp로만 확인할 수 있다.
+type StepUpIntentMethod string
 
 // StepUpIntentOperation defines model for StepUpIntent.Operation.
 type StepUpIntentOperation string
@@ -5201,9 +6092,19 @@ type StepUpIntent1 struct {
 
 // StepUpProofInput defines model for StepUpProofInput.
 type StepUpProofInput struct {
-	ChallengeId UID     `json:"challengeId"`
-	Totp        *string `json:"totp,omitempty"`
+	ChallengeId UID `json:"challengeId"`
+
+	// Passkey 패딩 없는 base64url로 인코딩한 현재 동작의 WebAuthn 응답.
+	Passkey *PasskeyAssertion `json:"passkey,omitempty"`
+	Totp    *string           `json:"totp,omitempty"`
+	union   json.RawMessage
 }
+
+// StepUpProofInput0 defines model for StepUpProofInput.0.
+type StepUpProofInput0 = any
+
+// StepUpProofInput1 defines model for StepUpProofInput.1.
+type StepUpProofInput1 = any
 
 // StepUpProofIssued defines model for StepUpProofIssued.
 type StepUpProofIssued struct {
@@ -5582,6 +6483,9 @@ type PlanDigest = string
 // PlanId defines model for PlanId.
 type PlanId = UID
 
+// PreviewGroupId defines model for PreviewGroupId.
+type PreviewGroupId = UID
+
 // ProjectId defines model for ProjectId.
 type ProjectId = UID
 
@@ -5757,6 +6661,75 @@ type FinishLoginParams struct {
 type LogoutParams struct {
 	// AcceptLanguage 표시용 메시지 언어 선택.
 	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// GetOIDCStatusParams defines parameters for GetOIDCStatus.
+type GetOIDCStatusParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// ExchangeOIDCCodeParams defines parameters for ExchangeOIDCCode.
+type ExchangeOIDCCodeParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// GetOIDCSettingsParams defines parameters for GetOIDCSettings.
+type GetOIDCSettingsParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// ConfigureOIDCParams defines parameters for ConfigureOIDC.
+type ConfigureOIDCParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+}
+
+// StartOIDCLoginParams defines parameters for StartOIDCLogin.
+type StartOIDCLoginParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// FinishOIDCLoginParams defines parameters for FinishOIDCLogin.
+type FinishOIDCLoginParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// ListPasskeysParams defines parameters for ListPasskeys.
+type ListPasskeysParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// StartPasskeyRegistrationParams defines parameters for StartPasskeyRegistration.
+type StartPasskeyRegistrationParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// FinishPasskeyRegistrationParams defines parameters for FinishPasskeyRegistration.
+type FinishPasskeyRegistrationParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+}
+
+// RevokePasskeyParams defines parameters for RevokePasskey.
+type RevokePasskeyParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
 }
 
 // ReauthenticateParams defines parameters for Reauthenticate.
@@ -6332,6 +7305,78 @@ type ApproveEnrollmentParams struct {
 	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
 }
 
+// ListMemberInvitationParams defines parameters for ListMemberInvitation.
+type ListMemberInvitationParams struct {
+	// PageSize 목록 페이지 크기.
+	PageSize *PageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// PageToken 같은 범위·정렬·필터에 결속된 다음 페이지 토큰.
+	PageToken *PageToken `form:"pageToken,omitempty" json:"pageToken,omitempty"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// CreateMemberInvitationParams defines parameters for CreateMemberInvitation.
+type CreateMemberInvitationParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// AcceptMemberInvitationParams defines parameters for AcceptMemberInvitation.
+type AcceptMemberInvitationParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// RevokeMemberInvitationParams defines parameters for RevokeMemberInvitation.
+type RevokeMemberInvitationParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// ListMemberParams defines parameters for ListMember.
+type ListMemberParams struct {
+	// PageSize 목록 페이지 크기.
+	PageSize *PageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// PageToken 같은 범위·정렬·필터에 결속된 다음 페이지 토큰.
+	PageToken *PageToken `form:"pageToken,omitempty" json:"pageToken,omitempty"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// RevokeMemberParams defines parameters for RevokeMember.
+type RevokeMemberParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
 // ListNotificationParams defines parameters for ListNotification.
 type ListNotificationParams struct {
 	// PageSize 목록 페이지 크기.
@@ -6755,6 +7800,45 @@ type GetVolumeClaimParams struct {
 	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
 }
 
+// GetPreviewAccessParams defines parameters for GetPreviewAccess.
+type GetPreviewAccessParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// OpenPreviewParams defines parameters for OpenPreview.
+type OpenPreviewParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// RevokePreviewParams defines parameters for RevokePreview.
+type RevokePreviewParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// SharePreviewParams defines parameters for SharePreview.
+type SharePreviewParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
 // ListProviderAccountParams defines parameters for ListProviderAccount.
 type ListProviderAccountParams struct {
 	// PageSize 목록 페이지 크기.
@@ -6907,6 +7991,9 @@ type PlanServerAddParams struct {
 
 // GetServerParams defines parameters for GetServer.
 type GetServerParams struct {
+	// IncludeMetricsHistory 현재 분을 포함한 60개의 1분 구간에서 검증된 서버 관측과 공백을 요청한다.
+	IncludeMetricsHistory *bool `form:"includeMetricsHistory,omitempty" json:"includeMetricsHistory,omitempty"`
+
 	// AcceptLanguage 표시용 메시지 언어 선택.
 	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
 }
@@ -7100,6 +8187,27 @@ type FinishLoginJSONRequestBody = MFAInput
 // LogoutJSONRequestBody defines body for Logout for application/json ContentType.
 type LogoutJSONRequestBody = Empty
 
+// ExchangeOIDCCodeJSONRequestBody defines body for ExchangeOIDCCode for application/json ContentType.
+type ExchangeOIDCCodeJSONRequestBody = OIDCCallbackInput
+
+// ConfigureOIDCJSONRequestBody defines body for ConfigureOIDC for application/json ContentType.
+type ConfigureOIDCJSONRequestBody = OIDCSettingsInput
+
+// StartOIDCLoginJSONRequestBody defines body for StartOIDCLogin for application/json ContentType.
+type StartOIDCLoginJSONRequestBody = Empty
+
+// FinishOIDCLoginJSONRequestBody defines body for FinishOIDCLogin for application/json ContentType.
+type FinishOIDCLoginJSONRequestBody = OIDCVerifyInput
+
+// StartPasskeyRegistrationJSONRequestBody defines body for StartPasskeyRegistration for application/json ContentType.
+type StartPasskeyRegistrationJSONRequestBody = Empty
+
+// FinishPasskeyRegistrationJSONRequestBody defines body for FinishPasskeyRegistration for application/json ContentType.
+type FinishPasskeyRegistrationJSONRequestBody = PasskeyRegistrationInput
+
+// RevokePasskeyJSONRequestBody defines body for RevokePasskey for application/json ContentType.
+type RevokePasskeyJSONRequestBody = PasskeyRevokeInput
+
 // ReauthenticateJSONRequestBody defines body for Reauthenticate for application/json ContentType.
 type ReauthenticateJSONRequestBody = ReauthInput
 
@@ -7178,6 +8286,18 @@ type VerifyClusterJSONRequestBody = Empty
 // ApproveEnrollmentJSONRequestBody defines body for ApproveEnrollment for application/json ContentType.
 type ApproveEnrollmentJSONRequestBody = EnrollmentApprovalInput
 
+// CreateMemberInvitationJSONRequestBody defines body for CreateMemberInvitation for application/json ContentType.
+type CreateMemberInvitationJSONRequestBody = MemberInvitationInput
+
+// AcceptMemberInvitationJSONRequestBody defines body for AcceptMemberInvitation for application/json ContentType.
+type AcceptMemberInvitationJSONRequestBody = MemberInvitationAcceptance
+
+// RevokeMemberInvitationJSONRequestBody defines body for RevokeMemberInvitation for application/json ContentType.
+type RevokeMemberInvitationJSONRequestBody = BaseGeneration
+
+// RevokeMemberJSONRequestBody defines body for RevokeMember for application/json ContentType.
+type RevokeMemberJSONRequestBody = BaseGeneration
+
 // PlanNotificationSetJSONRequestBody defines body for PlanNotificationSet for application/json ContentType.
 type PlanNotificationSetJSONRequestBody = NotificationPlan
 
@@ -7237,6 +8357,15 @@ type PlanSpecApplyJSONRequestBody = SpecPlan
 
 // ValidateSpecJSONRequestBody defines body for ValidateSpec for application/json ContentType.
 type ValidateSpecJSONRequestBody = SpecInput
+
+// OpenPreviewJSONRequestBody defines body for OpenPreview for application/json ContentType.
+type OpenPreviewJSONRequestBody = PreviewOpenInput
+
+// RevokePreviewJSONRequestBody defines body for RevokePreview for application/json ContentType.
+type RevokePreviewJSONRequestBody = PreviewRevokeInput
+
+// SharePreviewJSONRequestBody defines body for SharePreview for application/json ContentType.
+type SharePreviewJSONRequestBody = PreviewShareInput
 
 // PlanProviderAccountConnectJSONRequestBody defines body for PlanProviderAccountConnect for application/json ContentType.
 type PlanProviderAccountConnectJSONRequestBody = ProviderAccountPlan
@@ -7737,6 +8866,32 @@ func (t *Declaration) FromVolumeClaimDeclaration(v VolumeClaimDeclaration) error
 
 // MergeVolumeClaimDeclaration performs a merge with any union data inside the Declaration, using the provided VolumeClaimDeclaration
 func (t *Declaration) MergeVolumeClaimDeclaration(v VolumeClaimDeclaration) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPreviewGroupDeclaration returns the union data inside the Declaration as a PreviewGroupDeclaration
+func (t Declaration) AsPreviewGroupDeclaration() (PreviewGroupDeclaration, error) {
+	var body PreviewGroupDeclaration
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPreviewGroupDeclaration overwrites any union data inside the Declaration as the provided PreviewGroupDeclaration
+func (t *Declaration) FromPreviewGroupDeclaration(v PreviewGroupDeclaration) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergePreviewGroupDeclaration performs a merge with any union data inside the Declaration, using the provided PreviewGroupDeclaration
+func (t *Declaration) MergePreviewGroupDeclaration(v PreviewGroupDeclaration) error {
 	b, err := runtime.JSONMarshal(v)
 	if err != nil {
 		return err
@@ -8335,6 +9490,13 @@ func (t StepUpIntent) MarshalJSON() ([]byte, error) {
 		}
 	}
 
+	if t.Method != nil {
+		object["method"], err = runtime.JSONMarshal(t.Method)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'method': %w", err)
+		}
+	}
+
 	object["operation"], err = runtime.JSONMarshal(t.Operation)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling 'operation': %w", err)
@@ -8396,6 +9558,13 @@ func (t *StepUpIntent) UnmarshalJSON(b []byte) error {
 		}
 	}
 
+	if raw, found := object["method"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Method)
+		if err != nil {
+			return fmt.Errorf("error reading 'method': %w", err)
+		}
+	}
+
 	if raw, found := object["operation"]; found {
 		err = runtime.JSONUnmarshal(raw, &t.Operation)
 		if err != nil {
@@ -8428,6 +9597,167 @@ func (t *StepUpIntent) UnmarshalJSON(b []byte) error {
 		err = runtime.JSONUnmarshal(raw, &t.TargetRef)
 		if err != nil {
 			return fmt.Errorf("error reading 'targetRef': %w", err)
+		}
+	}
+
+	return err
+}
+
+// adoptUnion reconciles StepUpProofInput's own fields with the union data b that From*
+// or Merge* just put in place of previous.
+// A property that MarshalJSON always writes, and that is unset or still holds the
+// value previous had for it, takes b's value; one the caller has set to something else
+// keeps it. Otherwise a zero value, or an earlier variant's value, would overwrite b's
+// when marshaling.
+func (t *StepUpProofInput) adoptUnion(previous, b json.RawMessage) {
+	object := make(map[string]json.RawMessage)
+	if runtime.JSONUnmarshal(b, &object) != nil {
+		return
+	}
+	held := make(map[string]json.RawMessage)
+	_ = runtime.JSONUnmarshal(previous, &held)
+	if raw, found := object["challengeId"]; found {
+		var old, next UID
+		unchanged := runtime.JSONUnmarshal(held["challengeId"], &old) == nil && reflect.DeepEqual(old, t.ChallengeId)
+		current := reflect.ValueOf(t.ChallengeId)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.ChallengeId = next
+		}
+	}
+}
+
+// AsStepUpProofInput0 returns the union data inside the StepUpProofInput as a StepUpProofInput0
+func (t StepUpProofInput) AsStepUpProofInput0() (StepUpProofInput0, error) {
+	var body StepUpProofInput0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromStepUpProofInput0 overwrites any union data inside the StepUpProofInput as the provided StepUpProofInput0
+func (t *StepUpProofInput) FromStepUpProofInput0(v StepUpProofInput0) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeStepUpProofInput0 performs a merge with any union data inside the StepUpProofInput, using the provided StepUpProofInput0
+func (t *StepUpProofInput) MergeStepUpProofInput0(v StepUpProofInput0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// AsStepUpProofInput1 returns the union data inside the StepUpProofInput as a StepUpProofInput1
+func (t StepUpProofInput) AsStepUpProofInput1() (StepUpProofInput1, error) {
+	var body StepUpProofInput1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromStepUpProofInput1 overwrites any union data inside the StepUpProofInput as the provided StepUpProofInput1
+func (t *StepUpProofInput) FromStepUpProofInput1(v StepUpProofInput1) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeStepUpProofInput1 performs a merge with any union data inside the StepUpProofInput, using the provided StepUpProofInput1
+func (t *StepUpProofInput) MergeStepUpProofInput1(v StepUpProofInput1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+func (t StepUpProofInput) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = runtime.JSONUnmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	object["challengeId"], err = runtime.JSONMarshal(t.ChallengeId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'challengeId': %w", err)
+	}
+
+	if t.Passkey != nil {
+		object["passkey"], err = runtime.JSONMarshal(t.Passkey)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'passkey': %w", err)
+		}
+	}
+
+	if t.Totp != nil {
+		object["totp"], err = runtime.JSONMarshal(t.Totp)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'totp': %w", err)
+		}
+	}
+	b, err = runtime.JSONMarshal(object)
+	return b, err
+}
+
+func (t *StepUpProofInput) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["challengeId"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.ChallengeId)
+		if err != nil {
+			return fmt.Errorf("error reading 'challengeId': %w", err)
+		}
+	}
+
+	if raw, found := object["passkey"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Passkey)
+		if err != nil {
+			return fmt.Errorf("error reading 'passkey': %w", err)
+		}
+	}
+
+	if raw, found := object["totp"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Totp)
+		if err != nil {
+			return fmt.Errorf("error reading 'totp': %w", err)
 		}
 	}
 
@@ -9014,6 +10344,119 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/auth/logout (the `Logout` operationId).
 	Logout(ctx context.Context, params *LogoutParams, body LogoutJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetOIDCStatus 같은 출처의 로그인 화면에서 OIDC와 일반 암호 로그인 사용 여부를 조회한다.
+	//
+	// Corresponds with GET /api/v1/auth/oidc (the `GetOIDCStatus` operationId).
+	GetOIDCStatus(ctx context.Context, params *GetOIDCStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ExchangeOIDCCodeWithBody 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/auth/oidc/callback (the `ExchangeOIDCCode` operationId).
+	ExchangeOIDCCodeWithBody(ctx context.Context, params *ExchangeOIDCCodeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ExchangeOIDCCode 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/auth/oidc/callback (the `ExchangeOIDCCode` operationId).
+	ExchangeOIDCCode(ctx context.Context, params *ExchangeOIDCCodeParams, body ExchangeOIDCCodeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetOIDCSettings 관리자가 OIDC 설정, 연결 상태와 최근 비상 로그인 알림을 조회한다.
+	//
+	// Corresponds with GET /api/v1/auth/oidc/settings (the `GetOIDCSettings` operationId).
+	GetOIDCSettings(ctx context.Context, params *GetOIDCSettingsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConfigureOIDCWithBody 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/auth/oidc/settings (the `ConfigureOIDC` operationId).
+	ConfigureOIDCWithBody(ctx context.Context, params *ConfigureOIDCParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConfigureOIDC 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/auth/oidc/settings (the `ConfigureOIDC` operationId).
+	ConfigureOIDC(ctx context.Context, params *ConfigureOIDCParams, body ConfigureOIDCJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartOIDCLoginWithBody 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/auth/oidc/start (the `StartOIDCLogin` operationId).
+	StartOIDCLoginWithBody(ctx context.Context, params *StartOIDCLoginParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartOIDCLogin 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/auth/oidc/start (the `StartOIDCLogin` operationId).
+	StartOIDCLogin(ctx context.Context, params *StartOIDCLoginParams, body StartOIDCLoginJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinishOIDCLoginWithBody 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/auth/oidc/verify (the `FinishOIDCLogin` operationId).
+	FinishOIDCLoginWithBody(ctx context.Context, params *FinishOIDCLoginParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinishOIDCLogin 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/auth/oidc/verify (the `FinishOIDCLogin` operationId).
+	FinishOIDCLogin(ctx context.Context, params *FinishOIDCLoginParams, body FinishOIDCLoginJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListPasskeys 내 계정에 등록한 현재 관리 출처의 패스키를 조회한다.
+	//
+	// Corresponds with GET /api/v1/auth/passkeys (the `ListPasskeys` operationId).
+	ListPasskeys(ctx context.Context, params *ListPasskeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartPasskeyRegistrationWithBody 승인된 관리 출처의 WebAuthn 등록을 시작한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/registration (the `StartPasskeyRegistration` operationId).
+	StartPasskeyRegistrationWithBody(ctx context.Context, params *StartPasskeyRegistrationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartPasskeyRegistration 승인된 관리 출처의 WebAuthn 등록을 시작한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/registration (the `StartPasskeyRegistration` operationId).
+	StartPasskeyRegistration(ctx context.Context, params *StartPasskeyRegistrationParams, body StartPasskeyRegistrationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinishPasskeyRegistrationWithBody UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/registration/verify (the `FinishPasskeyRegistration` operationId).
+	FinishPasskeyRegistrationWithBody(ctx context.Context, params *FinishPasskeyRegistrationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinishPasskeyRegistration UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/registration/verify (the `FinishPasskeyRegistration` operationId).
+	FinishPasskeyRegistration(ctx context.Context, params *FinishPasskeyRegistrationParams, body FinishPasskeyRegistrationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokePasskeyWithBody 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/revoke (the `RevokePasskey` operationId).
+	RevokePasskeyWithBody(ctx context.Context, params *RevokePasskeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokePasskey 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/revoke (the `RevokePasskey` operationId).
+	RevokePasskey(ctx context.Context, params *RevokePasskeyParams, body RevokePasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ReauthenticateWithBody 관리 인증에서 지정한 사람 검증과 세션 전이를 수행한다.
 	//
 	// Takes any type of body and a specified content type.
@@ -9035,6 +10478,8 @@ type ClientInterface interface {
 
 	// StartStepUpWithBody 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
 	//
+	// 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /api/v1/auth/step-up/challenge (the `StartStepUp` operationId).
@@ -9042,19 +10487,21 @@ type ClientInterface interface {
 
 	// StartStepUp 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
 	//
+	// 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
+	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /api/v1/auth/step-up/challenge (the `StartStepUp` operationId).
 	StartStepUp(ctx context.Context, params *StartStepUpParams, body StartStepUpJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// FinishStepUpWithBody 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+	// FinishStepUpWithBody 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /api/v1/auth/step-up/verify (the `FinishStepUp` operationId).
 	FinishStepUpWithBody(ctx context.Context, params *FinishStepUpParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// FinishStepUp 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+	// FinishStepUp 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -9544,6 +10991,72 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/organizations/{orgId}/enrollments/{enrollmentId}/approve (the `ApproveEnrollment` operationId).
 	ApproveEnrollment(ctx context.Context, orgId OrgId, enrollmentId EnrollmentId, params *ApproveEnrollmentParams, body ApproveEnrollmentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListMemberInvitation 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다.
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/member-invitations (the `ListMemberInvitation` operationId).
+	ListMemberInvitation(ctx context.Context, orgId OrgId, params *ListMemberInvitationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateMemberInvitationWithBody 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+	CreateMemberInvitationWithBody(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateMemberInvitation 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+	CreateMemberInvitation(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, body CreateMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AcceptMemberInvitationWithBody 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+	AcceptMemberInvitationWithBody(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AcceptMemberInvitation 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+	AcceptMemberInvitation(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, body AcceptMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeMemberInvitationWithBody 조직 관리자가 미사용 초대를 회수한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+	RevokeMemberInvitationWithBody(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeMemberInvitation 조직 관리자가 미사용 초대를 회수한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+	RevokeMemberInvitation(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, body RevokeMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListMember 조직 관리자가 구성원과 고정 역할을 조회한다.
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/members (the `ListMember` operationId).
+	ListMember(ctx context.Context, orgId OrgId, params *ListMemberParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeMemberWithBody 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+	RevokeMemberWithBody(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeMember 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+	RevokeMember(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, body RevokeMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListNotification 허용된 NotificationSummary 목록을 조회한다.
 	//
 	// Corresponds with GET /api/v1/organizations/{orgId}/notifications (the `ListNotification` operationId).
@@ -9952,6 +11465,53 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/volume-claims/{volumeClaimId} (the `GetVolumeClaim` operationId).
 	GetVolumeClaim(ctx context.Context, orgId OrgId, projectId ProjectId, environmentId EnvironmentId, volumeClaimId VolumeClaimId, params *GetVolumeClaimParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetPreviewAccess 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다.
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access (the `GetPreviewAccess` operationId).
+	GetPreviewAccess(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *GetPreviewAccessParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// OpenPreviewWithBody 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+	OpenPreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// OpenPreview 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+	OpenPreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, body OpenPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokePreviewWithBody 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+	RevokePreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokePreview 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+	RevokePreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, body RevokePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SharePreviewWithBody 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+	SharePreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SharePreview 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+	SharePreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, body SharePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListProviderAccount 허용된 ProviderAccount 목록을 조회한다.
 	//
 	// Corresponds with GET /api/v1/organizations/{orgId}/provider-accounts (the `ListProviderAccount` operationId).
@@ -10108,6 +11668,8 @@ type ClientInterface interface {
 	PlanServerAdd(ctx context.Context, orgId OrgId, params *PlanServerAddParams, body PlanServerAddJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetServer Server의 현재 상태를 조회한다.
+	//
+	// includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
 	//
 	// Corresponds with GET /api/v1/organizations/{orgId}/servers/{serverId} (the `GetServer` operationId).
 	GetServer(ctx context.Context, orgId OrgId, serverId ServerId, params *GetServerParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -10455,6 +12017,289 @@ func (c *Client) Logout(ctx context.Context, params *LogoutParams, body LogoutJS
 	return c.Client.Do(req)
 }
 
+// GetOIDCStatus 같은 출처의 로그인 화면에서 OIDC와 일반 암호 로그인 사용 여부를 조회한다.
+//
+// Corresponds with GET /api/v1/auth/oidc (the `GetOIDCStatus` operationId).
+func (c *Client) GetOIDCStatus(ctx context.Context, params *GetOIDCStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetOIDCStatusRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ExchangeOIDCCodeWithBody 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/auth/oidc/callback (the `ExchangeOIDCCode` operationId).
+func (c *Client) ExchangeOIDCCodeWithBody(ctx context.Context, params *ExchangeOIDCCodeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExchangeOIDCCodeRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ExchangeOIDCCode 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/auth/oidc/callback (the `ExchangeOIDCCode` operationId).
+func (c *Client) ExchangeOIDCCode(ctx context.Context, params *ExchangeOIDCCodeParams, body ExchangeOIDCCodeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExchangeOIDCCodeRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetOIDCSettings 관리자가 OIDC 설정, 연결 상태와 최근 비상 로그인 알림을 조회한다.
+//
+// Corresponds with GET /api/v1/auth/oidc/settings (the `GetOIDCSettings` operationId).
+func (c *Client) GetOIDCSettings(ctx context.Context, params *GetOIDCSettingsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetOIDCSettingsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConfigureOIDCWithBody 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/auth/oidc/settings (the `ConfigureOIDC` operationId).
+func (c *Client) ConfigureOIDCWithBody(ctx context.Context, params *ConfigureOIDCParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConfigureOIDCRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConfigureOIDC 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/auth/oidc/settings (the `ConfigureOIDC` operationId).
+func (c *Client) ConfigureOIDC(ctx context.Context, params *ConfigureOIDCParams, body ConfigureOIDCJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConfigureOIDCRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StartOIDCLoginWithBody 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/auth/oidc/start (the `StartOIDCLogin` operationId).
+func (c *Client) StartOIDCLoginWithBody(ctx context.Context, params *StartOIDCLoginParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartOIDCLoginRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StartOIDCLogin 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/auth/oidc/start (the `StartOIDCLogin` operationId).
+func (c *Client) StartOIDCLogin(ctx context.Context, params *StartOIDCLoginParams, body StartOIDCLoginJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartOIDCLoginRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FinishOIDCLoginWithBody 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/auth/oidc/verify (the `FinishOIDCLogin` operationId).
+func (c *Client) FinishOIDCLoginWithBody(ctx context.Context, params *FinishOIDCLoginParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinishOIDCLoginRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FinishOIDCLogin 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/auth/oidc/verify (the `FinishOIDCLogin` operationId).
+func (c *Client) FinishOIDCLogin(ctx context.Context, params *FinishOIDCLoginParams, body FinishOIDCLoginJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinishOIDCLoginRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListPasskeys 내 계정에 등록한 현재 관리 출처의 패스키를 조회한다.
+//
+// Corresponds with GET /api/v1/auth/passkeys (the `ListPasskeys` operationId).
+func (c *Client) ListPasskeys(ctx context.Context, params *ListPasskeysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListPasskeysRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StartPasskeyRegistrationWithBody 승인된 관리 출처의 WebAuthn 등록을 시작한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/auth/passkeys/registration (the `StartPasskeyRegistration` operationId).
+func (c *Client) StartPasskeyRegistrationWithBody(ctx context.Context, params *StartPasskeyRegistrationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartPasskeyRegistrationRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StartPasskeyRegistration 승인된 관리 출처의 WebAuthn 등록을 시작한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/auth/passkeys/registration (the `StartPasskeyRegistration` operationId).
+func (c *Client) StartPasskeyRegistration(ctx context.Context, params *StartPasskeyRegistrationParams, body StartPasskeyRegistrationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartPasskeyRegistrationRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FinishPasskeyRegistrationWithBody UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/auth/passkeys/registration/verify (the `FinishPasskeyRegistration` operationId).
+func (c *Client) FinishPasskeyRegistrationWithBody(ctx context.Context, params *FinishPasskeyRegistrationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinishPasskeyRegistrationRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FinishPasskeyRegistration UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/auth/passkeys/registration/verify (the `FinishPasskeyRegistration` operationId).
+func (c *Client) FinishPasskeyRegistration(ctx context.Context, params *FinishPasskeyRegistrationParams, body FinishPasskeyRegistrationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinishPasskeyRegistrationRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokePasskeyWithBody 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/auth/passkeys/revoke (the `RevokePasskey` operationId).
+func (c *Client) RevokePasskeyWithBody(ctx context.Context, params *RevokePasskeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokePasskeyRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokePasskey 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/auth/passkeys/revoke (the `RevokePasskey` operationId).
+func (c *Client) RevokePasskey(ctx context.Context, params *RevokePasskeyParams, body RevokePasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokePasskeyRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ReauthenticateWithBody 관리 인증에서 지정한 사람 검증과 세션 전이를 수행한다.
 //
 // Takes any type of body and a specified content type.
@@ -10506,6 +12351,8 @@ func (c *Client) GetSession(ctx context.Context, params *GetSessionParams, reqEd
 
 // StartStepUpWithBody 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
 //
+// 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /api/v1/auth/step-up/challenge (the `StartStepUp` operationId).
@@ -10523,6 +12370,8 @@ func (c *Client) StartStepUpWithBody(ctx context.Context, params *StartStepUpPar
 
 // StartStepUp 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
 //
+// 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
+//
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /api/v1/auth/step-up/challenge (the `StartStepUp` operationId).
@@ -10538,7 +12387,7 @@ func (c *Client) StartStepUp(ctx context.Context, params *StartStepUpParams, bod
 	return c.Client.Do(req)
 }
 
-// FinishStepUpWithBody 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+// FinishStepUpWithBody 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다.
 //
 // Takes any type of body and a specified content type.
 //
@@ -10555,7 +12404,7 @@ func (c *Client) FinishStepUpWithBody(ctx context.Context, params *FinishStepUpP
 	return c.Client.Do(req)
 }
 
-// FinishStepUp 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+// FinishStepUp 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -11765,6 +13614,172 @@ func (c *Client) ApproveEnrollment(ctx context.Context, orgId OrgId, enrollmentI
 	return c.Client.Do(req)
 }
 
+// ListMemberInvitation 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다.
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/member-invitations (the `ListMemberInvitation` operationId).
+func (c *Client) ListMemberInvitation(ctx context.Context, orgId OrgId, params *ListMemberInvitationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMemberInvitationRequest(c.Server, orgId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateMemberInvitationWithBody 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+func (c *Client) CreateMemberInvitationWithBody(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateMemberInvitationRequestWithBody(c.Server, orgId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateMemberInvitation 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+func (c *Client) CreateMemberInvitation(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, body CreateMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateMemberInvitationRequest(c.Server, orgId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AcceptMemberInvitationWithBody 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+func (c *Client) AcceptMemberInvitationWithBody(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptMemberInvitationRequestWithBody(c.Server, orgId, invitationId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AcceptMemberInvitation 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+func (c *Client) AcceptMemberInvitation(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, body AcceptMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptMemberInvitationRequest(c.Server, orgId, invitationId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokeMemberInvitationWithBody 조직 관리자가 미사용 초대를 회수한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+func (c *Client) RevokeMemberInvitationWithBody(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeMemberInvitationRequestWithBody(c.Server, orgId, invitationId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokeMemberInvitation 조직 관리자가 미사용 초대를 회수한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+func (c *Client) RevokeMemberInvitation(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, body RevokeMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeMemberInvitationRequest(c.Server, orgId, invitationId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListMember 조직 관리자가 구성원과 고정 역할을 조회한다.
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/members (the `ListMember` operationId).
+func (c *Client) ListMember(ctx context.Context, orgId OrgId, params *ListMemberParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMemberRequest(c.Server, orgId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokeMemberWithBody 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+func (c *Client) RevokeMemberWithBody(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeMemberRequestWithBody(c.Server, orgId, userId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokeMember 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+func (c *Client) RevokeMember(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, body RevokeMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeMemberRequest(c.Server, orgId, userId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListNotification 허용된 NotificationSummary 목록을 조회한다.
 //
 // Corresponds with GET /api/v1/organizations/{orgId}/notifications (the `ListNotification` operationId).
@@ -12813,6 +14828,123 @@ func (c *Client) GetVolumeClaim(ctx context.Context, orgId OrgId, projectId Proj
 	return c.Client.Do(req)
 }
 
+// GetPreviewAccess 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다.
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access (the `GetPreviewAccess` operationId).
+func (c *Client) GetPreviewAccess(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *GetPreviewAccessParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPreviewAccessRequest(c.Server, orgId, projectId, previewGroupId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// OpenPreviewWithBody 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+func (c *Client) OpenPreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOpenPreviewRequestWithBody(c.Server, orgId, projectId, previewGroupId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// OpenPreview 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+func (c *Client) OpenPreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, body OpenPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOpenPreviewRequest(c.Server, orgId, projectId, previewGroupId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokePreviewWithBody 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+func (c *Client) RevokePreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokePreviewRequestWithBody(c.Server, orgId, projectId, previewGroupId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokePreview 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+func (c *Client) RevokePreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, body RevokePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokePreviewRequest(c.Server, orgId, projectId, previewGroupId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SharePreviewWithBody 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+func (c *Client) SharePreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSharePreviewRequestWithBody(c.Server, orgId, projectId, previewGroupId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SharePreview 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+func (c *Client) SharePreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, body SharePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSharePreviewRequest(c.Server, orgId, projectId, previewGroupId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListProviderAccount 허용된 ProviderAccount 목록을 조회한다.
 //
 // Corresponds with GET /api/v1/organizations/{orgId}/provider-accounts (the `ListProviderAccount` operationId).
@@ -13199,6 +15331,8 @@ func (c *Client) PlanServerAdd(ctx context.Context, orgId OrgId, params *PlanSer
 }
 
 // GetServer Server의 현재 상태를 조회한다.
+//
+// includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
 //
 // Corresponds with GET /api/v1/organizations/{orgId}/servers/{serverId} (the `GetServer` operationId).
 func (c *Client) GetServer(ctx context.Context, orgId OrgId, serverId ServerId, params *GetServerParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -13944,6 +16078,544 @@ func NewLogoutRequestWithBody(server string, params *LogoutParams, contentType s
 
 			req.Header.Set("Accept-Language", headerParam0)
 		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetOIDCStatusRequest constructs an http.Request for the GetOIDCStatus method
+func NewGetOIDCStatusRequest(server string, params *GetOIDCStatusParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/auth/oidc"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewExchangeOIDCCodeRequest calls the generic ExchangeOIDCCode builder with application/json body
+func NewExchangeOIDCCodeRequest(server string, params *ExchangeOIDCCodeParams, body ExchangeOIDCCodeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewExchangeOIDCCodeRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewExchangeOIDCCodeRequestWithBody constructs an http.Request for the ExchangeOIDCCode method, with any body, and a specified content type
+func NewExchangeOIDCCodeRequestWithBody(server string, params *ExchangeOIDCCodeParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/auth/oidc/callback"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetOIDCSettingsRequest constructs an http.Request for the GetOIDCSettings method
+func NewGetOIDCSettingsRequest(server string, params *GetOIDCSettingsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/auth/oidc/settings"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewConfigureOIDCRequest calls the generic ConfigureOIDC builder with application/json body
+func NewConfigureOIDCRequest(server string, params *ConfigureOIDCParams, body ConfigureOIDCJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewConfigureOIDCRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewConfigureOIDCRequestWithBody constructs an http.Request for the ConfigureOIDC method, with any body, and a specified content type
+func NewConfigureOIDCRequestWithBody(server string, params *ConfigureOIDCParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/auth/oidc/settings"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+	}
+
+	return req, nil
+}
+
+// NewStartOIDCLoginRequest calls the generic StartOIDCLogin builder with application/json body
+func NewStartOIDCLoginRequest(server string, params *StartOIDCLoginParams, body StartOIDCLoginJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewStartOIDCLoginRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewStartOIDCLoginRequestWithBody constructs an http.Request for the StartOIDCLogin method, with any body, and a specified content type
+func NewStartOIDCLoginRequestWithBody(server string, params *StartOIDCLoginParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/auth/oidc/start"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewFinishOIDCLoginRequest calls the generic FinishOIDCLogin builder with application/json body
+func NewFinishOIDCLoginRequest(server string, params *FinishOIDCLoginParams, body FinishOIDCLoginJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewFinishOIDCLoginRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewFinishOIDCLoginRequestWithBody constructs an http.Request for the FinishOIDCLogin method, with any body, and a specified content type
+func NewFinishOIDCLoginRequestWithBody(server string, params *FinishOIDCLoginParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/auth/oidc/verify"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewListPasskeysRequest constructs an http.Request for the ListPasskeys method
+func NewListPasskeysRequest(server string, params *ListPasskeysParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/auth/passkeys"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewStartPasskeyRegistrationRequest calls the generic StartPasskeyRegistration builder with application/json body
+func NewStartPasskeyRegistrationRequest(server string, params *StartPasskeyRegistrationParams, body StartPasskeyRegistrationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewStartPasskeyRegistrationRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewStartPasskeyRegistrationRequestWithBody constructs an http.Request for the StartPasskeyRegistration method, with any body, and a specified content type
+func NewStartPasskeyRegistrationRequestWithBody(server string, params *StartPasskeyRegistrationParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/auth/passkeys/registration"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewFinishPasskeyRegistrationRequest calls the generic FinishPasskeyRegistration builder with application/json body
+func NewFinishPasskeyRegistrationRequest(server string, params *FinishPasskeyRegistrationParams, body FinishPasskeyRegistrationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewFinishPasskeyRegistrationRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewFinishPasskeyRegistrationRequestWithBody constructs an http.Request for the FinishPasskeyRegistration method, with any body, and a specified content type
+func NewFinishPasskeyRegistrationRequestWithBody(server string, params *FinishPasskeyRegistrationParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/auth/passkeys/registration/verify"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+	}
+
+	return req, nil
+}
+
+// NewRevokePasskeyRequest calls the generic RevokePasskey builder with application/json body
+func NewRevokePasskeyRequest(server string, params *RevokePasskeyParams, body RevokePasskeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevokePasskeyRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewRevokePasskeyRequestWithBody constructs an http.Request for the RevokePasskey method, with any body, and a specified content type
+func NewRevokePasskeyRequestWithBody(server string, params *RevokePasskeyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/auth/passkeys/revoke"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
 
 	}
 
@@ -17898,6 +20570,523 @@ func NewApproveEnrollmentRequestWithBody(server string, orgId OrgId, enrollmentI
 	return req, nil
 }
 
+// NewListMemberInvitationRequest constructs an http.Request for the ListMemberInvitation method
+func NewListMemberInvitationRequest(server string, orgId OrgId, params *ListMemberInvitationParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/member-invitations"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pageSize", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pageToken", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewCreateMemberInvitationRequest calls the generic CreateMemberInvitation builder with application/json body
+func NewCreateMemberInvitationRequest(server string, orgId OrgId, params *CreateMemberInvitationParams, body CreateMemberInvitationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateMemberInvitationRequestWithBody(server, orgId, params, "application/json", bodyReader)
+}
+
+// NewCreateMemberInvitationRequestWithBody constructs an http.Request for the CreateMemberInvitation method, with any body, and a specified content type
+func NewCreateMemberInvitationRequestWithBody(server string, orgId OrgId, params *CreateMemberInvitationParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/member-invitations"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewAcceptMemberInvitationRequest calls the generic AcceptMemberInvitation builder with application/json body
+func NewAcceptMemberInvitationRequest(server string, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, body AcceptMemberInvitationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAcceptMemberInvitationRequestWithBody(server, orgId, invitationId, params, "application/json", bodyReader)
+}
+
+// NewAcceptMemberInvitationRequestWithBody constructs an http.Request for the AcceptMemberInvitation method, with any body, and a specified content type
+func NewAcceptMemberInvitationRequestWithBody(server string, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "invitationId", invitationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/member-invitations/" + pathParam1 + "/accept"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewRevokeMemberInvitationRequest calls the generic RevokeMemberInvitation builder with application/json body
+func NewRevokeMemberInvitationRequest(server string, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, body RevokeMemberInvitationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevokeMemberInvitationRequestWithBody(server, orgId, invitationId, params, "application/json", bodyReader)
+}
+
+// NewRevokeMemberInvitationRequestWithBody constructs an http.Request for the RevokeMemberInvitation method, with any body, and a specified content type
+func NewRevokeMemberInvitationRequestWithBody(server string, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "invitationId", invitationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/member-invitations/" + pathParam1 + "/revoke"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewListMemberRequest constructs an http.Request for the ListMember method
+func NewListMemberRequest(server string, orgId OrgId, params *ListMemberParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/members"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pageSize", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pageToken", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewRevokeMemberRequest calls the generic RevokeMember builder with application/json body
+func NewRevokeMemberRequest(server string, orgId OrgId, userId UID, params *RevokeMemberParams, body RevokeMemberJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevokeMemberRequestWithBody(server, orgId, userId, params, "application/json", bodyReader)
+}
+
+// NewRevokeMemberRequestWithBody constructs an http.Request for the RevokeMember method, with any body, and a specified content type
+func NewRevokeMemberRequestWithBody(server string, orgId OrgId, userId UID, params *RevokeMemberParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "userId", userId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/members/" + pathParam1 + "/revoke"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewListNotificationRequest constructs an http.Request for the ListNotification method
 func NewListNotificationRequest(server string, orgId OrgId, params *ListNotificationParams) (*http.Request, error) {
 	var err error
@@ -21712,6 +24901,342 @@ func NewGetVolumeClaimRequest(server string, orgId OrgId, projectId ProjectId, e
 	return req, nil
 }
 
+// NewGetPreviewAccessRequest constructs an http.Request for the GetPreviewAccess method
+func NewGetPreviewAccessRequest(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *GetPreviewAccessParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projectId", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "previewGroupId", previewGroupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/projects/" + pathParam1 + "/preview-groups/" + pathParam2 + "/access"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewOpenPreviewRequest calls the generic OpenPreview builder with application/json body
+func NewOpenPreviewRequest(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, body OpenPreviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewOpenPreviewRequestWithBody(server, orgId, projectId, previewGroupId, params, "application/json", bodyReader)
+}
+
+// NewOpenPreviewRequestWithBody constructs an http.Request for the OpenPreview method, with any body, and a specified content type
+func NewOpenPreviewRequestWithBody(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projectId", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "previewGroupId", previewGroupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/projects/" + pathParam1 + "/preview-groups/" + pathParam2 + "/access/open"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		if params.AcceptLanguage != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewRevokePreviewRequest calls the generic RevokePreview builder with application/json body
+func NewRevokePreviewRequest(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, body RevokePreviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevokePreviewRequestWithBody(server, orgId, projectId, previewGroupId, params, "application/json", bodyReader)
+}
+
+// NewRevokePreviewRequestWithBody constructs an http.Request for the RevokePreview method, with any body, and a specified content type
+func NewRevokePreviewRequestWithBody(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projectId", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "previewGroupId", previewGroupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/projects/" + pathParam1 + "/preview-groups/" + pathParam2 + "/access/revoke"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewSharePreviewRequest calls the generic SharePreview builder with application/json body
+func NewSharePreviewRequest(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, body SharePreviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSharePreviewRequestWithBody(server, orgId, projectId, previewGroupId, params, "application/json", bodyReader)
+}
+
+// NewSharePreviewRequestWithBody constructs an http.Request for the SharePreview method, with any body, and a specified content type
+func NewSharePreviewRequestWithBody(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projectId", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "previewGroupId", previewGroupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/projects/" + pathParam1 + "/preview-groups/" + pathParam2 + "/access/share"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewListProviderAccountRequest constructs an http.Request for the ListProviderAccount method
 func NewListProviderAccountRequest(server string, orgId OrgId, params *ListProviderAccountParams) (*http.Request, error) {
 	var err error
@@ -22910,6 +26435,33 @@ func NewGetServerRequest(server string, orgId OrgId, serverId ServerId, params *
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.IncludeMetricsHistory != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "includeMetricsHistory", *params.IncludeMetricsHistory, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -24388,6 +27940,125 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/auth/logout (the `Logout` operationId).
 	LogoutWithResponse(ctx context.Context, params *LogoutParams, body LogoutJSONRequestBody, reqEditors ...RequestEditorFn) (*LogoutResponse, error)
 
+	// GetOIDCStatusWithResponse 같은 출처의 로그인 화면에서 OIDC와 일반 암호 로그인 사용 여부를 조회한다.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/auth/oidc (the `GetOIDCStatus` operationId).
+	GetOIDCStatusWithResponse(ctx context.Context, params *GetOIDCStatusParams, reqEditors ...RequestEditorFn) (*GetOIDCStatusResponse, error)
+
+	// ExchangeOIDCCodeWithBodyWithResponse 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/oidc/callback (the `ExchangeOIDCCode` operationId).
+	ExchangeOIDCCodeWithBodyWithResponse(ctx context.Context, params *ExchangeOIDCCodeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExchangeOIDCCodeResponse, error)
+
+	// ExchangeOIDCCodeWithResponse 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/oidc/callback (the `ExchangeOIDCCode` operationId).
+	ExchangeOIDCCodeWithResponse(ctx context.Context, params *ExchangeOIDCCodeParams, body ExchangeOIDCCodeJSONRequestBody, reqEditors ...RequestEditorFn) (*ExchangeOIDCCodeResponse, error)
+
+	// GetOIDCSettingsWithResponse 관리자가 OIDC 설정, 연결 상태와 최근 비상 로그인 알림을 조회한다.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/auth/oidc/settings (the `GetOIDCSettings` operationId).
+	GetOIDCSettingsWithResponse(ctx context.Context, params *GetOIDCSettingsParams, reqEditors ...RequestEditorFn) (*GetOIDCSettingsResponse, error)
+
+	// ConfigureOIDCWithBodyWithResponse 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/oidc/settings (the `ConfigureOIDC` operationId).
+	ConfigureOIDCWithBodyWithResponse(ctx context.Context, params *ConfigureOIDCParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConfigureOIDCResponse, error)
+
+	// ConfigureOIDCWithResponse 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/oidc/settings (the `ConfigureOIDC` operationId).
+	ConfigureOIDCWithResponse(ctx context.Context, params *ConfigureOIDCParams, body ConfigureOIDCJSONRequestBody, reqEditors ...RequestEditorFn) (*ConfigureOIDCResponse, error)
+
+	// StartOIDCLoginWithBodyWithResponse 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/oidc/start (the `StartOIDCLogin` operationId).
+	StartOIDCLoginWithBodyWithResponse(ctx context.Context, params *StartOIDCLoginParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartOIDCLoginResponse, error)
+
+	// StartOIDCLoginWithResponse 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/oidc/start (the `StartOIDCLogin` operationId).
+	StartOIDCLoginWithResponse(ctx context.Context, params *StartOIDCLoginParams, body StartOIDCLoginJSONRequestBody, reqEditors ...RequestEditorFn) (*StartOIDCLoginResponse, error)
+
+	// FinishOIDCLoginWithBodyWithResponse 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/oidc/verify (the `FinishOIDCLogin` operationId).
+	FinishOIDCLoginWithBodyWithResponse(ctx context.Context, params *FinishOIDCLoginParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishOIDCLoginResponse, error)
+
+	// FinishOIDCLoginWithResponse 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/oidc/verify (the `FinishOIDCLogin` operationId).
+	FinishOIDCLoginWithResponse(ctx context.Context, params *FinishOIDCLoginParams, body FinishOIDCLoginJSONRequestBody, reqEditors ...RequestEditorFn) (*FinishOIDCLoginResponse, error)
+
+	// ListPasskeysWithResponse 내 계정에 등록한 현재 관리 출처의 패스키를 조회한다.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/auth/passkeys (the `ListPasskeys` operationId).
+	ListPasskeysWithResponse(ctx context.Context, params *ListPasskeysParams, reqEditors ...RequestEditorFn) (*ListPasskeysResponse, error)
+
+	// StartPasskeyRegistrationWithBodyWithResponse 승인된 관리 출처의 WebAuthn 등록을 시작한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/registration (the `StartPasskeyRegistration` operationId).
+	StartPasskeyRegistrationWithBodyWithResponse(ctx context.Context, params *StartPasskeyRegistrationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartPasskeyRegistrationResponse, error)
+
+	// StartPasskeyRegistrationWithResponse 승인된 관리 출처의 WebAuthn 등록을 시작한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/registration (the `StartPasskeyRegistration` operationId).
+	StartPasskeyRegistrationWithResponse(ctx context.Context, params *StartPasskeyRegistrationParams, body StartPasskeyRegistrationJSONRequestBody, reqEditors ...RequestEditorFn) (*StartPasskeyRegistrationResponse, error)
+
+	// FinishPasskeyRegistrationWithBodyWithResponse UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/registration/verify (the `FinishPasskeyRegistration` operationId).
+	FinishPasskeyRegistrationWithBodyWithResponse(ctx context.Context, params *FinishPasskeyRegistrationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishPasskeyRegistrationResponse, error)
+
+	// FinishPasskeyRegistrationWithResponse UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/registration/verify (the `FinishPasskeyRegistration` operationId).
+	FinishPasskeyRegistrationWithResponse(ctx context.Context, params *FinishPasskeyRegistrationParams, body FinishPasskeyRegistrationJSONRequestBody, reqEditors ...RequestEditorFn) (*FinishPasskeyRegistrationResponse, error)
+
+	// RevokePasskeyWithBodyWithResponse 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/revoke (the `RevokePasskey` operationId).
+	RevokePasskeyWithBodyWithResponse(ctx context.Context, params *RevokePasskeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokePasskeyResponse, error)
+
+	// RevokePasskeyWithResponse 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/auth/passkeys/revoke (the `RevokePasskey` operationId).
+	RevokePasskeyWithResponse(ctx context.Context, params *RevokePasskeyParams, body RevokePasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokePasskeyResponse, error)
+
 	// ReauthenticateWithBodyWithResponse 관리 인증에서 지정한 사람 검증과 세션 전이를 수행한다.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -24411,6 +28082,8 @@ type ClientWithResponsesInterface interface {
 
 	// StartStepUpWithBodyWithResponse 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
 	//
+	// 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v1/auth/step-up/challenge (the `StartStepUp` operationId).
@@ -24418,19 +28091,21 @@ type ClientWithResponsesInterface interface {
 
 	// StartStepUpWithResponse 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
 	//
+	// 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
+	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v1/auth/step-up/challenge (the `StartStepUp` operationId).
 	StartStepUpWithResponse(ctx context.Context, params *StartStepUpParams, body StartStepUpJSONRequestBody, reqEditors ...RequestEditorFn) (*StartStepUpResponse, error)
 
-	// FinishStepUpWithBodyWithResponse 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+	// FinishStepUpWithBodyWithResponse 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v1/auth/step-up/verify (the `FinishStepUp` operationId).
 	FinishStepUpWithBodyWithResponse(ctx context.Context, params *FinishStepUpParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishStepUpResponse, error)
 
-	// FinishStepUpWithResponse 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+	// FinishStepUpWithResponse 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -24970,6 +28645,76 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/organizations/{orgId}/enrollments/{enrollmentId}/approve (the `ApproveEnrollment` operationId).
 	ApproveEnrollmentWithResponse(ctx context.Context, orgId OrgId, enrollmentId EnrollmentId, params *ApproveEnrollmentParams, body ApproveEnrollmentJSONRequestBody, reqEditors ...RequestEditorFn) (*ApproveEnrollmentResponse, error)
 
+	// ListMemberInvitationWithResponse 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/member-invitations (the `ListMemberInvitation` operationId).
+	ListMemberInvitationWithResponse(ctx context.Context, orgId OrgId, params *ListMemberInvitationParams, reqEditors ...RequestEditorFn) (*ListMemberInvitationResponse, error)
+
+	// CreateMemberInvitationWithBodyWithResponse 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+	CreateMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMemberInvitationResponse, error)
+
+	// CreateMemberInvitationWithResponse 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+	CreateMemberInvitationWithResponse(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, body CreateMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMemberInvitationResponse, error)
+
+	// AcceptMemberInvitationWithBodyWithResponse 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+	AcceptMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptMemberInvitationResponse, error)
+
+	// AcceptMemberInvitationWithResponse 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+	AcceptMemberInvitationWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, body AcceptMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptMemberInvitationResponse, error)
+
+	// RevokeMemberInvitationWithBodyWithResponse 조직 관리자가 미사용 초대를 회수한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+	RevokeMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokeMemberInvitationResponse, error)
+
+	// RevokeMemberInvitationWithResponse 조직 관리자가 미사용 초대를 회수한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+	RevokeMemberInvitationWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, body RevokeMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeMemberInvitationResponse, error)
+
+	// ListMemberWithResponse 조직 관리자가 구성원과 고정 역할을 조회한다.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/members (the `ListMember` operationId).
+	ListMemberWithResponse(ctx context.Context, orgId OrgId, params *ListMemberParams, reqEditors ...RequestEditorFn) (*ListMemberResponse, error)
+
+	// RevokeMemberWithBodyWithResponse 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+	RevokeMemberWithBodyWithResponse(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokeMemberResponse, error)
+
+	// RevokeMemberWithResponse 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+	RevokeMemberWithResponse(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, body RevokeMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeMemberResponse, error)
+
 	// ListNotificationWithResponse 허용된 NotificationSummary 목록을 조회한다.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -25426,6 +29171,55 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/volume-claims/{volumeClaimId} (the `GetVolumeClaim` operationId).
 	GetVolumeClaimWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, environmentId EnvironmentId, volumeClaimId VolumeClaimId, params *GetVolumeClaimParams, reqEditors ...RequestEditorFn) (*GetVolumeClaimResponse, error)
 
+	// GetPreviewAccessWithResponse 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access (the `GetPreviewAccess` operationId).
+	GetPreviewAccessWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *GetPreviewAccessParams, reqEditors ...RequestEditorFn) (*GetPreviewAccessResponse, error)
+
+	// OpenPreviewWithBodyWithResponse 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+	OpenPreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OpenPreviewResponse, error)
+
+	// OpenPreviewWithResponse 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+	OpenPreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, body OpenPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*OpenPreviewResponse, error)
+
+	// RevokePreviewWithBodyWithResponse 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+	RevokePreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokePreviewResponse, error)
+
+	// RevokePreviewWithResponse 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+	RevokePreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, body RevokePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokePreviewResponse, error)
+
+	// SharePreviewWithBodyWithResponse 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+	SharePreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SharePreviewResponse, error)
+
+	// SharePreviewWithResponse 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+	SharePreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, body SharePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*SharePreviewResponse, error)
+
 	// ListProviderAccountWithResponse 허용된 ProviderAccount 목록을 조회한다.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -25596,6 +29390,8 @@ type ClientWithResponsesInterface interface {
 	PlanServerAddWithResponse(ctx context.Context, orgId OrgId, params *PlanServerAddParams, body PlanServerAddJSONRequestBody, reqEditors ...RequestEditorFn) (*PlanServerAddResponse, error)
 
 	// GetServerWithResponse Server의 현재 상태를 조회한다.
+	//
+	// includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -26417,6 +30213,1247 @@ func (r LogoutResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r LogoutResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetOIDCStatusResponse200Headers the declared response headers of an HTTP 200 response for GetOIDCStatus
+type GetOIDCStatusResponse200Headers struct {
+	CacheControl *string
+}
+
+// GetOIDCStatusResponse401Headers the declared response headers of an HTTP 401 response for GetOIDCStatus
+type GetOIDCStatusResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// GetOIDCStatusResponse429Headers the declared response headers of an HTTP 429 response for GetOIDCStatus
+type GetOIDCStatusResponse429Headers struct {
+	RetryAfter *int
+}
+
+type GetOIDCStatusResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *OIDCStatus
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetOIDCStatusResponse200Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *GetOIDCStatusResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *GetOIDCStatusResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetOIDCStatusResponse) GetJSON200() *OIDCStatus {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetOIDCStatusResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetOIDCStatusResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetOIDCStatusResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r GetOIDCStatusResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r GetOIDCStatusResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetOIDCStatusResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetOIDCStatusResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetOIDCStatusResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetOIDCStatusResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetOIDCStatusResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetOIDCStatusResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ExchangeOIDCCodeResponse200Headers the declared response headers of an HTTP 200 response for ExchangeOIDCCode
+type ExchangeOIDCCodeResponse200Headers struct {
+	CacheControl *string
+}
+
+// ExchangeOIDCCodeResponse401Headers the declared response headers of an HTTP 401 response for ExchangeOIDCCode
+type ExchangeOIDCCodeResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// ExchangeOIDCCodeResponse429Headers the declared response headers of an HTTP 429 response for ExchangeOIDCCode
+type ExchangeOIDCCodeResponse429Headers struct {
+	RetryAfter *int
+}
+
+type ExchangeOIDCCodeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *OIDCChallenge
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ExchangeOIDCCodeResponse200Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ExchangeOIDCCodeResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ExchangeOIDCCodeResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ExchangeOIDCCodeResponse) GetJSON200() *OIDCChallenge {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ExchangeOIDCCodeResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ExchangeOIDCCodeResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ExchangeOIDCCodeResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ExchangeOIDCCodeResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r ExchangeOIDCCodeResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r ExchangeOIDCCodeResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r ExchangeOIDCCodeResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r ExchangeOIDCCodeResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ExchangeOIDCCodeResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ExchangeOIDCCodeResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ExchangeOIDCCodeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ExchangeOIDCCodeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ExchangeOIDCCodeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ExchangeOIDCCodeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetOIDCSettingsResponse200Headers the declared response headers of an HTTP 200 response for GetOIDCSettings
+type GetOIDCSettingsResponse200Headers struct {
+	CacheControl *string
+}
+
+// GetOIDCSettingsResponse401Headers the declared response headers of an HTTP 401 response for GetOIDCSettings
+type GetOIDCSettingsResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// GetOIDCSettingsResponse429Headers the declared response headers of an HTTP 429 response for GetOIDCSettings
+type GetOIDCSettingsResponse429Headers struct {
+	RetryAfter *int
+}
+
+type GetOIDCSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *OIDCSettings
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetOIDCSettingsResponse200Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *GetOIDCSettingsResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *GetOIDCSettingsResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetOIDCSettingsResponse) GetJSON200() *OIDCSettings {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetOIDCSettingsResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetOIDCSettingsResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetOIDCSettingsResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r GetOIDCSettingsResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r GetOIDCSettingsResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetOIDCSettingsResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetOIDCSettingsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetOIDCSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetOIDCSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetOIDCSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetOIDCSettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ConfigureOIDCResponse204Headers the declared response headers of an HTTP 204 response for ConfigureOIDC
+type ConfigureOIDCResponse204Headers struct {
+	CacheControl *string
+	SetCookie    *string
+}
+
+// ConfigureOIDCResponse401Headers the declared response headers of an HTTP 401 response for ConfigureOIDC
+type ConfigureOIDCResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// ConfigureOIDCResponse429Headers the declared response headers of an HTTP 429 response for ConfigureOIDC
+type ConfigureOIDCResponse429Headers struct {
+	RetryAfter *int
+}
+
+type ConfigureOIDCResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers204 the parsed response headers for an HTTP 204 response
+	Headers204 *ConfigureOIDCResponse204Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ConfigureOIDCResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ConfigureOIDCResponse429Headers
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ConfigureOIDCResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ConfigureOIDCResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ConfigureOIDCResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ConfigureOIDCResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r ConfigureOIDCResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r ConfigureOIDCResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r ConfigureOIDCResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r ConfigureOIDCResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ConfigureOIDCResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ConfigureOIDCResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ConfigureOIDCResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ConfigureOIDCResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ConfigureOIDCResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ConfigureOIDCResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// StartOIDCLoginResponse200Headers the declared response headers of an HTTP 200 response for StartOIDCLogin
+type StartOIDCLoginResponse200Headers struct {
+	CacheControl *string
+	SetCookie    *string
+}
+
+// StartOIDCLoginResponse401Headers the declared response headers of an HTTP 401 response for StartOIDCLogin
+type StartOIDCLoginResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// StartOIDCLoginResponse429Headers the declared response headers of an HTTP 429 response for StartOIDCLogin
+type StartOIDCLoginResponse429Headers struct {
+	RetryAfter *int
+}
+
+type StartOIDCLoginResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *OIDCRedirect
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *StartOIDCLoginResponse200Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *StartOIDCLoginResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *StartOIDCLoginResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r StartOIDCLoginResponse) GetJSON200() *OIDCRedirect {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r StartOIDCLoginResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r StartOIDCLoginResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r StartOIDCLoginResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r StartOIDCLoginResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r StartOIDCLoginResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r StartOIDCLoginResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r StartOIDCLoginResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r StartOIDCLoginResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r StartOIDCLoginResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r StartOIDCLoginResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r StartOIDCLoginResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StartOIDCLoginResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartOIDCLoginResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartOIDCLoginResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// FinishOIDCLoginResponse200Headers the declared response headers of an HTTP 200 response for FinishOIDCLogin
+type FinishOIDCLoginResponse200Headers struct {
+	CacheControl *string
+	SetCookie    *string
+}
+
+// FinishOIDCLoginResponse401Headers the declared response headers of an HTTP 401 response for FinishOIDCLogin
+type FinishOIDCLoginResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// FinishOIDCLoginResponse429Headers the declared response headers of an HTTP 429 response for FinishOIDCLogin
+type FinishOIDCLoginResponse429Headers struct {
+	RetryAfter *int
+}
+
+type FinishOIDCLoginResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SessionIssued
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *FinishOIDCLoginResponse200Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *FinishOIDCLoginResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *FinishOIDCLoginResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r FinishOIDCLoginResponse) GetJSON200() *SessionIssued {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r FinishOIDCLoginResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r FinishOIDCLoginResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r FinishOIDCLoginResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r FinishOIDCLoginResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r FinishOIDCLoginResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r FinishOIDCLoginResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r FinishOIDCLoginResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r FinishOIDCLoginResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r FinishOIDCLoginResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r FinishOIDCLoginResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r FinishOIDCLoginResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r FinishOIDCLoginResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r FinishOIDCLoginResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r FinishOIDCLoginResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListPasskeysResponse200Headers the declared response headers of an HTTP 200 response for ListPasskeys
+type ListPasskeysResponse200Headers struct {
+	CacheControl *string
+}
+
+// ListPasskeysResponse401Headers the declared response headers of an HTTP 401 response for ListPasskeys
+type ListPasskeysResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// ListPasskeysResponse429Headers the declared response headers of an HTTP 429 response for ListPasskeys
+type ListPasskeysResponse429Headers struct {
+	RetryAfter *int
+}
+
+type ListPasskeysResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PasskeyList
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ListPasskeysResponse200Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ListPasskeysResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ListPasskeysResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListPasskeysResponse) GetJSON200() *PasskeyList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListPasskeysResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListPasskeysResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListPasskeysResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ListPasskeysResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r ListPasskeysResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListPasskeysResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListPasskeysResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListPasskeysResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListPasskeysResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListPasskeysResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListPasskeysResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// StartPasskeyRegistrationResponse200Headers the declared response headers of an HTTP 200 response for StartPasskeyRegistration
+type StartPasskeyRegistrationResponse200Headers struct {
+	CacheControl *string
+}
+
+// StartPasskeyRegistrationResponse401Headers the declared response headers of an HTTP 401 response for StartPasskeyRegistration
+type StartPasskeyRegistrationResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// StartPasskeyRegistrationResponse429Headers the declared response headers of an HTTP 429 response for StartPasskeyRegistration
+type StartPasskeyRegistrationResponse429Headers struct {
+	RetryAfter *int
+}
+
+type StartPasskeyRegistrationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PasskeyRegistrationChallenge
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *StartPasskeyRegistrationResponse200Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *StartPasskeyRegistrationResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *StartPasskeyRegistrationResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r StartPasskeyRegistrationResponse) GetJSON200() *PasskeyRegistrationChallenge {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r StartPasskeyRegistrationResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r StartPasskeyRegistrationResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r StartPasskeyRegistrationResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r StartPasskeyRegistrationResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r StartPasskeyRegistrationResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r StartPasskeyRegistrationResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r StartPasskeyRegistrationResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r StartPasskeyRegistrationResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r StartPasskeyRegistrationResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r StartPasskeyRegistrationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r StartPasskeyRegistrationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StartPasskeyRegistrationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartPasskeyRegistrationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartPasskeyRegistrationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// FinishPasskeyRegistrationResponse204Headers the declared response headers of an HTTP 204 response for FinishPasskeyRegistration
+type FinishPasskeyRegistrationResponse204Headers struct {
+	CacheControl *string
+	SetCookie    *string
+}
+
+// FinishPasskeyRegistrationResponse401Headers the declared response headers of an HTTP 401 response for FinishPasskeyRegistration
+type FinishPasskeyRegistrationResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// FinishPasskeyRegistrationResponse429Headers the declared response headers of an HTTP 429 response for FinishPasskeyRegistration
+type FinishPasskeyRegistrationResponse429Headers struct {
+	RetryAfter *int
+}
+
+type FinishPasskeyRegistrationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers204 the parsed response headers for an HTTP 204 response
+	Headers204 *FinishPasskeyRegistrationResponse204Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *FinishPasskeyRegistrationResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *FinishPasskeyRegistrationResponse429Headers
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r FinishPasskeyRegistrationResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r FinishPasskeyRegistrationResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r FinishPasskeyRegistrationResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r FinishPasskeyRegistrationResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r FinishPasskeyRegistrationResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r FinishPasskeyRegistrationResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r FinishPasskeyRegistrationResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r FinishPasskeyRegistrationResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r FinishPasskeyRegistrationResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r FinishPasskeyRegistrationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r FinishPasskeyRegistrationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r FinishPasskeyRegistrationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r FinishPasskeyRegistrationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r FinishPasskeyRegistrationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RevokePasskeyResponse204Headers the declared response headers of an HTTP 204 response for RevokePasskey
+type RevokePasskeyResponse204Headers struct {
+	CacheControl *string
+	SetCookie    *string
+}
+
+// RevokePasskeyResponse401Headers the declared response headers of an HTTP 401 response for RevokePasskey
+type RevokePasskeyResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// RevokePasskeyResponse429Headers the declared response headers of an HTTP 429 response for RevokePasskey
+type RevokePasskeyResponse429Headers struct {
+	RetryAfter *int
+}
+
+type RevokePasskeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers204 the parsed response headers for an HTTP 204 response
+	Headers204 *RevokePasskeyResponse204Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RevokePasskeyResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RevokePasskeyResponse429Headers
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RevokePasskeyResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RevokePasskeyResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RevokePasskeyResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RevokePasskeyResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r RevokePasskeyResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r RevokePasskeyResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r RevokePasskeyResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r RevokePasskeyResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RevokePasskeyResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RevokePasskeyResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RevokePasskeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokePasskeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokePasskeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevokePasskeyResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -32912,6 +37949,742 @@ func (r ApproveEnrollmentResponse) ContentType() string {
 	return ""
 }
 
+// ListMemberInvitationResponse401Headers the declared response headers of an HTTP 401 response for ListMemberInvitation
+type ListMemberInvitationResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// ListMemberInvitationResponse429Headers the declared response headers of an HTTP 429 response for ListMemberInvitation
+type ListMemberInvitationResponse429Headers struct {
+	RetryAfter *int
+}
+
+type ListMemberInvitationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *MemberInvitationPage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ListMemberInvitationResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ListMemberInvitationResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMemberInvitationResponse) GetJSON200() *MemberInvitationPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMemberInvitationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMemberInvitationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMemberInvitationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMemberInvitationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateMemberInvitationResponse401Headers the declared response headers of an HTTP 401 response for CreateMemberInvitation
+type CreateMemberInvitationResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// CreateMemberInvitationResponse429Headers the declared response headers of an HTTP 429 response for CreateMemberInvitation
+type CreateMemberInvitationResponse429Headers struct {
+	RetryAfter *int
+}
+
+type CreateMemberInvitationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IssuedMemberInvitation
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *CreateMemberInvitationResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CreateMemberInvitationResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateMemberInvitationResponse) GetJSON200() *IssuedMemberInvitation {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateMemberInvitationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateMemberInvitationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateMemberInvitationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateMemberInvitationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// AcceptMemberInvitationResponse401Headers the declared response headers of an HTTP 401 response for AcceptMemberInvitation
+type AcceptMemberInvitationResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// AcceptMemberInvitationResponse429Headers the declared response headers of an HTTP 429 response for AcceptMemberInvitation
+type AcceptMemberInvitationResponse429Headers struct {
+	RetryAfter *int
+}
+
+type AcceptMemberInvitationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Membership
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *AcceptMemberInvitationResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *AcceptMemberInvitationResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AcceptMemberInvitationResponse) GetJSON200() *Membership {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AcceptMemberInvitationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AcceptMemberInvitationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AcceptMemberInvitationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AcceptMemberInvitationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RevokeMemberInvitationResponse401Headers the declared response headers of an HTTP 401 response for RevokeMemberInvitation
+type RevokeMemberInvitationResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// RevokeMemberInvitationResponse429Headers the declared response headers of an HTTP 429 response for RevokeMemberInvitation
+type RevokeMemberInvitationResponse429Headers struct {
+	RetryAfter *int
+}
+
+type RevokeMemberInvitationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *MemberInvitation
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RevokeMemberInvitationResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RevokeMemberInvitationResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RevokeMemberInvitationResponse) GetJSON200() *MemberInvitation {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RevokeMemberInvitationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeMemberInvitationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeMemberInvitationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevokeMemberInvitationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListMemberResponse401Headers the declared response headers of an HTTP 401 response for ListMember
+type ListMemberResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// ListMemberResponse429Headers the declared response headers of an HTTP 429 response for ListMember
+type ListMemberResponse429Headers struct {
+	RetryAfter *int
+}
+
+type ListMemberResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *MembershipPage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ListMemberResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ListMemberResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMemberResponse) GetJSON200() *MembershipPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMemberResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMemberResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMemberResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMemberResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RevokeMemberResponse401Headers the declared response headers of an HTTP 401 response for RevokeMember
+type RevokeMemberResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// RevokeMemberResponse429Headers the declared response headers of an HTTP 429 response for RevokeMember
+type RevokeMemberResponse429Headers struct {
+	RetryAfter *int
+}
+
+type RevokeMemberResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Membership
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RevokeMemberResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RevokeMemberResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RevokeMemberResponse) GetJSON200() *Membership {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RevokeMemberResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeMemberResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeMemberResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevokeMemberResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListNotificationResponse401Headers the declared response headers of an HTTP 401 response for ListNotification
 type ListNotificationResponse401Headers struct {
 	WWWAuthenticate *string
@@ -38388,6 +44161,506 @@ func (r GetVolumeClaimResponse) ContentType() string {
 	return ""
 }
 
+// GetPreviewAccessResponse401Headers the declared response headers of an HTTP 401 response for GetPreviewAccess
+type GetPreviewAccessResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// GetPreviewAccessResponse429Headers the declared response headers of an HTTP 429 response for GetPreviewAccess
+type GetPreviewAccessResponse429Headers struct {
+	RetryAfter *int
+}
+
+type GetPreviewAccessResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PreviewAccessStatus
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *GetPreviewAccessResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *GetPreviewAccessResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPreviewAccessResponse) GetJSON200() *PreviewAccessStatus {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPreviewAccessResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPreviewAccessResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPreviewAccessResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPreviewAccessResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// OpenPreviewResponse401Headers the declared response headers of an HTTP 401 response for OpenPreview
+type OpenPreviewResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// OpenPreviewResponse429Headers the declared response headers of an HTTP 429 response for OpenPreview
+type OpenPreviewResponse429Headers struct {
+	RetryAfter *int
+}
+
+type OpenPreviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IssuedPreviewAccess
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *OpenPreviewResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *OpenPreviewResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r OpenPreviewResponse) GetJSON200() *IssuedPreviewAccess {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r OpenPreviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r OpenPreviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r OpenPreviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r OpenPreviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RevokePreviewResponse401Headers the declared response headers of an HTTP 401 response for RevokePreview
+type RevokePreviewResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// RevokePreviewResponse429Headers the declared response headers of an HTTP 429 response for RevokePreview
+type RevokePreviewResponse429Headers struct {
+	RetryAfter *int
+}
+
+type RevokePreviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RevokedPreviewAccess
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RevokePreviewResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RevokePreviewResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RevokePreviewResponse) GetJSON200() *RevokedPreviewAccess {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RevokePreviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokePreviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokePreviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevokePreviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// SharePreviewResponse401Headers the declared response headers of an HTTP 401 response for SharePreview
+type SharePreviewResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// SharePreviewResponse429Headers the declared response headers of an HTTP 429 response for SharePreview
+type SharePreviewResponse429Headers struct {
+	RetryAfter *int
+}
+
+type SharePreviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IssuedPreviewAccess
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *SharePreviewResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *SharePreviewResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SharePreviewResponse) GetJSON200() *IssuedPreviewAccess {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SharePreviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SharePreviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SharePreviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SharePreviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListProviderAccountResponse401Headers the declared response headers of an HTTP 401 response for ListProviderAccount
 type ListProviderAccountResponse401Headers struct {
 	WWWAuthenticate *string
@@ -42767,6 +49040,227 @@ func (c *ClientWithResponses) LogoutWithResponse(ctx context.Context, params *Lo
 	return ParseLogoutResponse(rsp)
 }
 
+// GetOIDCStatusWithResponse 같은 출처의 로그인 화면에서 OIDC와 일반 암호 로그인 사용 여부를 조회한다.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/auth/oidc (the `GetOIDCStatus` operationId).
+func (c *ClientWithResponses) GetOIDCStatusWithResponse(ctx context.Context, params *GetOIDCStatusParams, reqEditors ...RequestEditorFn) (*GetOIDCStatusResponse, error) {
+	rsp, err := c.GetOIDCStatus(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetOIDCStatusResponse(rsp)
+}
+
+// ExchangeOIDCCodeWithBodyWithResponse 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/oidc/callback (the `ExchangeOIDCCode` operationId).
+func (c *ClientWithResponses) ExchangeOIDCCodeWithBodyWithResponse(ctx context.Context, params *ExchangeOIDCCodeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExchangeOIDCCodeResponse, error) {
+	rsp, err := c.ExchangeOIDCCodeWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExchangeOIDCCodeResponse(rsp)
+}
+
+// ExchangeOIDCCodeWithResponse 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/oidc/callback (the `ExchangeOIDCCode` operationId).
+func (c *ClientWithResponses) ExchangeOIDCCodeWithResponse(ctx context.Context, params *ExchangeOIDCCodeParams, body ExchangeOIDCCodeJSONRequestBody, reqEditors ...RequestEditorFn) (*ExchangeOIDCCodeResponse, error) {
+	rsp, err := c.ExchangeOIDCCode(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExchangeOIDCCodeResponse(rsp)
+}
+
+// GetOIDCSettingsWithResponse 관리자가 OIDC 설정, 연결 상태와 최근 비상 로그인 알림을 조회한다.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/auth/oidc/settings (the `GetOIDCSettings` operationId).
+func (c *ClientWithResponses) GetOIDCSettingsWithResponse(ctx context.Context, params *GetOIDCSettingsParams, reqEditors ...RequestEditorFn) (*GetOIDCSettingsResponse, error) {
+	rsp, err := c.GetOIDCSettings(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetOIDCSettingsResponse(rsp)
+}
+
+// ConfigureOIDCWithBodyWithResponse 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/oidc/settings (the `ConfigureOIDC` operationId).
+func (c *ClientWithResponses) ConfigureOIDCWithBodyWithResponse(ctx context.Context, params *ConfigureOIDCParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConfigureOIDCResponse, error) {
+	rsp, err := c.ConfigureOIDCWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfigureOIDCResponse(rsp)
+}
+
+// ConfigureOIDCWithResponse 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/oidc/settings (the `ConfigureOIDC` operationId).
+func (c *ClientWithResponses) ConfigureOIDCWithResponse(ctx context.Context, params *ConfigureOIDCParams, body ConfigureOIDCJSONRequestBody, reqEditors ...RequestEditorFn) (*ConfigureOIDCResponse, error) {
+	rsp, err := c.ConfigureOIDC(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfigureOIDCResponse(rsp)
+}
+
+// StartOIDCLoginWithBodyWithResponse 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/oidc/start (the `StartOIDCLogin` operationId).
+func (c *ClientWithResponses) StartOIDCLoginWithBodyWithResponse(ctx context.Context, params *StartOIDCLoginParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartOIDCLoginResponse, error) {
+	rsp, err := c.StartOIDCLoginWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartOIDCLoginResponse(rsp)
+}
+
+// StartOIDCLoginWithResponse 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/oidc/start (the `StartOIDCLogin` operationId).
+func (c *ClientWithResponses) StartOIDCLoginWithResponse(ctx context.Context, params *StartOIDCLoginParams, body StartOIDCLoginJSONRequestBody, reqEditors ...RequestEditorFn) (*StartOIDCLoginResponse, error) {
+	rsp, err := c.StartOIDCLogin(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartOIDCLoginResponse(rsp)
+}
+
+// FinishOIDCLoginWithBodyWithResponse 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/oidc/verify (the `FinishOIDCLogin` operationId).
+func (c *ClientWithResponses) FinishOIDCLoginWithBodyWithResponse(ctx context.Context, params *FinishOIDCLoginParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishOIDCLoginResponse, error) {
+	rsp, err := c.FinishOIDCLoginWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinishOIDCLoginResponse(rsp)
+}
+
+// FinishOIDCLoginWithResponse 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/oidc/verify (the `FinishOIDCLogin` operationId).
+func (c *ClientWithResponses) FinishOIDCLoginWithResponse(ctx context.Context, params *FinishOIDCLoginParams, body FinishOIDCLoginJSONRequestBody, reqEditors ...RequestEditorFn) (*FinishOIDCLoginResponse, error) {
+	rsp, err := c.FinishOIDCLogin(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinishOIDCLoginResponse(rsp)
+}
+
+// ListPasskeysWithResponse 내 계정에 등록한 현재 관리 출처의 패스키를 조회한다.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/auth/passkeys (the `ListPasskeys` operationId).
+func (c *ClientWithResponses) ListPasskeysWithResponse(ctx context.Context, params *ListPasskeysParams, reqEditors ...RequestEditorFn) (*ListPasskeysResponse, error) {
+	rsp, err := c.ListPasskeys(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListPasskeysResponse(rsp)
+}
+
+// StartPasskeyRegistrationWithBodyWithResponse 승인된 관리 출처의 WebAuthn 등록을 시작한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/passkeys/registration (the `StartPasskeyRegistration` operationId).
+func (c *ClientWithResponses) StartPasskeyRegistrationWithBodyWithResponse(ctx context.Context, params *StartPasskeyRegistrationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartPasskeyRegistrationResponse, error) {
+	rsp, err := c.StartPasskeyRegistrationWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartPasskeyRegistrationResponse(rsp)
+}
+
+// StartPasskeyRegistrationWithResponse 승인된 관리 출처의 WebAuthn 등록을 시작한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/passkeys/registration (the `StartPasskeyRegistration` operationId).
+func (c *ClientWithResponses) StartPasskeyRegistrationWithResponse(ctx context.Context, params *StartPasskeyRegistrationParams, body StartPasskeyRegistrationJSONRequestBody, reqEditors ...RequestEditorFn) (*StartPasskeyRegistrationResponse, error) {
+	rsp, err := c.StartPasskeyRegistration(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartPasskeyRegistrationResponse(rsp)
+}
+
+// FinishPasskeyRegistrationWithBodyWithResponse UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/passkeys/registration/verify (the `FinishPasskeyRegistration` operationId).
+func (c *ClientWithResponses) FinishPasskeyRegistrationWithBodyWithResponse(ctx context.Context, params *FinishPasskeyRegistrationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishPasskeyRegistrationResponse, error) {
+	rsp, err := c.FinishPasskeyRegistrationWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinishPasskeyRegistrationResponse(rsp)
+}
+
+// FinishPasskeyRegistrationWithResponse UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/passkeys/registration/verify (the `FinishPasskeyRegistration` operationId).
+func (c *ClientWithResponses) FinishPasskeyRegistrationWithResponse(ctx context.Context, params *FinishPasskeyRegistrationParams, body FinishPasskeyRegistrationJSONRequestBody, reqEditors ...RequestEditorFn) (*FinishPasskeyRegistrationResponse, error) {
+	rsp, err := c.FinishPasskeyRegistration(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinishPasskeyRegistrationResponse(rsp)
+}
+
+// RevokePasskeyWithBodyWithResponse 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/passkeys/revoke (the `RevokePasskey` operationId).
+func (c *ClientWithResponses) RevokePasskeyWithBodyWithResponse(ctx context.Context, params *RevokePasskeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokePasskeyResponse, error) {
+	rsp, err := c.RevokePasskeyWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokePasskeyResponse(rsp)
+}
+
+// RevokePasskeyWithResponse 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/auth/passkeys/revoke (the `RevokePasskey` operationId).
+func (c *ClientWithResponses) RevokePasskeyWithResponse(ctx context.Context, params *RevokePasskeyParams, body RevokePasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokePasskeyResponse, error) {
+	rsp, err := c.RevokePasskey(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokePasskeyResponse(rsp)
+}
+
 // ReauthenticateWithBodyWithResponse 관리 인증에서 지정한 사람 검증과 세션 전이를 수행한다.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -42808,6 +49302,8 @@ func (c *ClientWithResponses) GetSessionWithResponse(ctx context.Context, params
 
 // StartStepUpWithBodyWithResponse 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
 //
+// 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /api/v1/auth/step-up/challenge (the `StartStepUp` operationId).
@@ -42821,6 +49317,8 @@ func (c *ClientWithResponses) StartStepUpWithBodyWithResponse(ctx context.Contex
 
 // StartStepUpWithResponse 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
 //
+// 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
+//
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /api/v1/auth/step-up/challenge (the `StartStepUp` operationId).
@@ -42832,7 +49330,7 @@ func (c *ClientWithResponses) StartStepUpWithResponse(ctx context.Context, param
 	return ParseStartStepUpResponse(rsp)
 }
 
-// FinishStepUpWithBodyWithResponse 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+// FinishStepUpWithBodyWithResponse 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -42845,7 +49343,7 @@ func (c *ClientWithResponses) FinishStepUpWithBodyWithResponse(ctx context.Conte
 	return ParseFinishStepUpResponse(rsp)
 }
 
-// FinishStepUpWithResponse 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+// FinishStepUpWithResponse 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -43817,6 +50315,136 @@ func (c *ClientWithResponses) ApproveEnrollmentWithResponse(ctx context.Context,
 	return ParseApproveEnrollmentResponse(rsp)
 }
 
+// ListMemberInvitationWithResponse 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/member-invitations (the `ListMemberInvitation` operationId).
+func (c *ClientWithResponses) ListMemberInvitationWithResponse(ctx context.Context, orgId OrgId, params *ListMemberInvitationParams, reqEditors ...RequestEditorFn) (*ListMemberInvitationResponse, error) {
+	rsp, err := c.ListMemberInvitation(ctx, orgId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMemberInvitationResponse(rsp)
+}
+
+// CreateMemberInvitationWithBodyWithResponse 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+func (c *ClientWithResponses) CreateMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMemberInvitationResponse, error) {
+	rsp, err := c.CreateMemberInvitationWithBody(ctx, orgId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateMemberInvitationResponse(rsp)
+}
+
+// CreateMemberInvitationWithResponse 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+func (c *ClientWithResponses) CreateMemberInvitationWithResponse(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, body CreateMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMemberInvitationResponse, error) {
+	rsp, err := c.CreateMemberInvitation(ctx, orgId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateMemberInvitationResponse(rsp)
+}
+
+// AcceptMemberInvitationWithBodyWithResponse 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+func (c *ClientWithResponses) AcceptMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptMemberInvitationResponse, error) {
+	rsp, err := c.AcceptMemberInvitationWithBody(ctx, orgId, invitationId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptMemberInvitationResponse(rsp)
+}
+
+// AcceptMemberInvitationWithResponse 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+func (c *ClientWithResponses) AcceptMemberInvitationWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, body AcceptMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptMemberInvitationResponse, error) {
+	rsp, err := c.AcceptMemberInvitation(ctx, orgId, invitationId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptMemberInvitationResponse(rsp)
+}
+
+// RevokeMemberInvitationWithBodyWithResponse 조직 관리자가 미사용 초대를 회수한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+func (c *ClientWithResponses) RevokeMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokeMemberInvitationResponse, error) {
+	rsp, err := c.RevokeMemberInvitationWithBody(ctx, orgId, invitationId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeMemberInvitationResponse(rsp)
+}
+
+// RevokeMemberInvitationWithResponse 조직 관리자가 미사용 초대를 회수한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+func (c *ClientWithResponses) RevokeMemberInvitationWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, body RevokeMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeMemberInvitationResponse, error) {
+	rsp, err := c.RevokeMemberInvitation(ctx, orgId, invitationId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeMemberInvitationResponse(rsp)
+}
+
+// ListMemberWithResponse 조직 관리자가 구성원과 고정 역할을 조회한다.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/members (the `ListMember` operationId).
+func (c *ClientWithResponses) ListMemberWithResponse(ctx context.Context, orgId OrgId, params *ListMemberParams, reqEditors ...RequestEditorFn) (*ListMemberResponse, error) {
+	rsp, err := c.ListMember(ctx, orgId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMemberResponse(rsp)
+}
+
+// RevokeMemberWithBodyWithResponse 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+func (c *ClientWithResponses) RevokeMemberWithBodyWithResponse(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokeMemberResponse, error) {
+	rsp, err := c.RevokeMemberWithBody(ctx, orgId, userId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeMemberResponse(rsp)
+}
+
+// RevokeMemberWithResponse 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+func (c *ClientWithResponses) RevokeMemberWithResponse(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, body RevokeMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeMemberResponse, error) {
+	rsp, err := c.RevokeMember(ctx, orgId, userId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeMemberResponse(rsp)
+}
+
 // ListNotificationWithResponse 허용된 NotificationSummary 목록을 조회한다.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -44657,6 +51285,97 @@ func (c *ClientWithResponses) GetVolumeClaimWithResponse(ctx context.Context, or
 	return ParseGetVolumeClaimResponse(rsp)
 }
 
+// GetPreviewAccessWithResponse 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access (the `GetPreviewAccess` operationId).
+func (c *ClientWithResponses) GetPreviewAccessWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *GetPreviewAccessParams, reqEditors ...RequestEditorFn) (*GetPreviewAccessResponse, error) {
+	rsp, err := c.GetPreviewAccess(ctx, orgId, projectId, previewGroupId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPreviewAccessResponse(rsp)
+}
+
+// OpenPreviewWithBodyWithResponse 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+func (c *ClientWithResponses) OpenPreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OpenPreviewResponse, error) {
+	rsp, err := c.OpenPreviewWithBody(ctx, orgId, projectId, previewGroupId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOpenPreviewResponse(rsp)
+}
+
+// OpenPreviewWithResponse 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+func (c *ClientWithResponses) OpenPreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, body OpenPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*OpenPreviewResponse, error) {
+	rsp, err := c.OpenPreview(ctx, orgId, projectId, previewGroupId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOpenPreviewResponse(rsp)
+}
+
+// RevokePreviewWithBodyWithResponse 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+func (c *ClientWithResponses) RevokePreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokePreviewResponse, error) {
+	rsp, err := c.RevokePreviewWithBody(ctx, orgId, projectId, previewGroupId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokePreviewResponse(rsp)
+}
+
+// RevokePreviewWithResponse 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+func (c *ClientWithResponses) RevokePreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, body RevokePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokePreviewResponse, error) {
+	rsp, err := c.RevokePreview(ctx, orgId, projectId, previewGroupId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokePreviewResponse(rsp)
+}
+
+// SharePreviewWithBodyWithResponse 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+func (c *ClientWithResponses) SharePreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SharePreviewResponse, error) {
+	rsp, err := c.SharePreviewWithBody(ctx, orgId, projectId, previewGroupId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSharePreviewResponse(rsp)
+}
+
+// SharePreviewWithResponse 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+func (c *ClientWithResponses) SharePreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, body SharePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*SharePreviewResponse, error) {
+	rsp, err := c.SharePreview(ctx, orgId, projectId, previewGroupId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSharePreviewResponse(rsp)
+}
+
 // ListProviderAccountWithResponse 허용된 ProviderAccount 목록을 조회한다.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -44965,6 +51684,8 @@ func (c *ClientWithResponses) PlanServerAddWithResponse(ctx context.Context, org
 }
 
 // GetServerWithResponse Server의 현재 상태를 조회한다.
+//
+// includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -45937,6 +52658,1256 @@ func ParseLogoutResponse(rsp *http.Response) (*LogoutResponse, error) {
 		response.Headers401 = &headers
 	case rsp.StatusCode == 429:
 		var headers LogoutResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetOIDCStatusResponse parses an HTTP response from a GetOIDCStatusWithResponse call
+func ParseGetOIDCStatusResponse(rsp *http.Response) (*GetOIDCStatusResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetOIDCStatusResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OIDCStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetOIDCStatusResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 401:
+		var headers GetOIDCStatusResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers GetOIDCStatusResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseExchangeOIDCCodeResponse parses an HTTP response from a ExchangeOIDCCodeWithResponse call
+func ParseExchangeOIDCCodeResponse(rsp *http.Response) (*ExchangeOIDCCodeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ExchangeOIDCCodeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OIDCChallenge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ExchangeOIDCCodeResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 401:
+		var headers ExchangeOIDCCodeResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers ExchangeOIDCCodeResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetOIDCSettingsResponse parses an HTTP response from a GetOIDCSettingsWithResponse call
+func ParseGetOIDCSettingsResponse(rsp *http.Response) (*GetOIDCSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetOIDCSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OIDCSettings
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetOIDCSettingsResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 401:
+		var headers GetOIDCSettingsResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers GetOIDCSettingsResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseConfigureOIDCResponse parses an HTTP response from a ConfigureOIDCWithResponse call
+func ParseConfigureOIDCResponse(rsp *http.Response) (*ConfigureOIDCResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ConfigureOIDCResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		var headers ConfigureOIDCResponse204Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("Set-Cookie"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Set-Cookie", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.SetCookie = &value
+		}
+		response.Headers204 = &headers
+	case rsp.StatusCode == 401:
+		var headers ConfigureOIDCResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers ConfigureOIDCResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseStartOIDCLoginResponse parses an HTTP response from a StartOIDCLoginWithResponse call
+func ParseStartOIDCLoginResponse(rsp *http.Response) (*StartOIDCLoginResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartOIDCLoginResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OIDCRedirect
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers StartOIDCLoginResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("Set-Cookie"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Set-Cookie", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.SetCookie = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 401:
+		var headers StartOIDCLoginResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers StartOIDCLoginResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseFinishOIDCLoginResponse parses an HTTP response from a FinishOIDCLoginWithResponse call
+func ParseFinishOIDCLoginResponse(rsp *http.Response) (*FinishOIDCLoginResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &FinishOIDCLoginResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SessionIssued
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers FinishOIDCLoginResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("Set-Cookie"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Set-Cookie", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.SetCookie = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 401:
+		var headers FinishOIDCLoginResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers FinishOIDCLoginResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListPasskeysResponse parses an HTTP response from a ListPasskeysWithResponse call
+func ParseListPasskeysResponse(rsp *http.Response) (*ListPasskeysResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListPasskeysResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PasskeyList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ListPasskeysResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 401:
+		var headers ListPasskeysResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers ListPasskeysResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseStartPasskeyRegistrationResponse parses an HTTP response from a StartPasskeyRegistrationWithResponse call
+func ParseStartPasskeyRegistrationResponse(rsp *http.Response) (*StartPasskeyRegistrationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartPasskeyRegistrationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PasskeyRegistrationChallenge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers StartPasskeyRegistrationResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 401:
+		var headers StartPasskeyRegistrationResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers StartPasskeyRegistrationResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseFinishPasskeyRegistrationResponse parses an HTTP response from a FinishPasskeyRegistrationWithResponse call
+func ParseFinishPasskeyRegistrationResponse(rsp *http.Response) (*FinishPasskeyRegistrationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &FinishPasskeyRegistrationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		var headers FinishPasskeyRegistrationResponse204Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("Set-Cookie"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Set-Cookie", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.SetCookie = &value
+		}
+		response.Headers204 = &headers
+	case rsp.StatusCode == 401:
+		var headers FinishPasskeyRegistrationResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers FinishPasskeyRegistrationResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRevokePasskeyResponse parses an HTTP response from a RevokePasskeyWithResponse call
+func ParseRevokePasskeyResponse(rsp *http.Response) (*RevokePasskeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokePasskeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		var headers RevokePasskeyResponse204Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("Set-Cookie"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Set-Cookie", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.SetCookie = &value
+		}
+		response.Headers204 = &headers
+	case rsp.StatusCode == 401:
+		var headers RevokePasskeyResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers RevokePasskeyResponse429Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
@@ -52373,6 +60344,706 @@ func ParseApproveEnrollmentResponse(rsp *http.Response) (*ApproveEnrollmentRespo
 	return response, nil
 }
 
+// ParseListMemberInvitationResponse parses an HTTP response from a ListMemberInvitationWithResponse call
+func ParseListMemberInvitationResponse(rsp *http.Response) (*ListMemberInvitationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMemberInvitationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MemberInvitationPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers ListMemberInvitationResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers ListMemberInvitationResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateMemberInvitationResponse parses an HTTP response from a CreateMemberInvitationWithResponse call
+func ParseCreateMemberInvitationResponse(rsp *http.Response) (*CreateMemberInvitationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateMemberInvitationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IssuedMemberInvitation
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers CreateMemberInvitationResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers CreateMemberInvitationResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseAcceptMemberInvitationResponse parses an HTTP response from a AcceptMemberInvitationWithResponse call
+func ParseAcceptMemberInvitationResponse(rsp *http.Response) (*AcceptMemberInvitationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AcceptMemberInvitationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Membership
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers AcceptMemberInvitationResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers AcceptMemberInvitationResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRevokeMemberInvitationResponse parses an HTTP response from a RevokeMemberInvitationWithResponse call
+func ParseRevokeMemberInvitationResponse(rsp *http.Response) (*RevokeMemberInvitationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeMemberInvitationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MemberInvitation
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers RevokeMemberInvitationResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers RevokeMemberInvitationResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListMemberResponse parses an HTTP response from a ListMemberWithResponse call
+func ParseListMemberResponse(rsp *http.Response) (*ListMemberResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMemberResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MembershipPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers ListMemberResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers ListMemberResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRevokeMemberResponse parses an HTTP response from a RevokeMemberWithResponse call
+func ParseRevokeMemberResponse(rsp *http.Response) (*RevokeMemberResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeMemberResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Membership
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers RevokeMemberResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers RevokeMemberResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseListNotificationResponse parses an HTTP response from a ListNotificationWithResponse call
 func ParseListNotificationResponse(rsp *http.Response) (*ListNotificationResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -57851,6 +66522,482 @@ func ParseGetVolumeClaimResponse(rsp *http.Response) (*GetVolumeClaimResponse, e
 		response.Headers401 = &headers
 	case rsp.StatusCode == 429:
 		var headers GetVolumeClaimResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetPreviewAccessResponse parses an HTTP response from a GetPreviewAccessWithResponse call
+func ParseGetPreviewAccessResponse(rsp *http.Response) (*GetPreviewAccessResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPreviewAccessResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PreviewAccessStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers GetPreviewAccessResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers GetPreviewAccessResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseOpenPreviewResponse parses an HTTP response from a OpenPreviewWithResponse call
+func ParseOpenPreviewResponse(rsp *http.Response) (*OpenPreviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &OpenPreviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IssuedPreviewAccess
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers OpenPreviewResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers OpenPreviewResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRevokePreviewResponse parses an HTTP response from a RevokePreviewWithResponse call
+func ParseRevokePreviewResponse(rsp *http.Response) (*RevokePreviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokePreviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RevokedPreviewAccess
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers RevokePreviewResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers RevokePreviewResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseSharePreviewResponse parses an HTTP response from a SharePreviewWithResponse call
+func ParseSharePreviewResponse(rsp *http.Response) (*SharePreviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SharePreviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IssuedPreviewAccess
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers SharePreviewResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers SharePreviewResponse429Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {

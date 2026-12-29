@@ -42,12 +42,14 @@ describe("screenEntries", () => {
       "screen.operations",
       "screen.approvals",
       "screen.security",
+      "screen.members",
       "screen.audit",
       "screen.secrets",
       "screen.notifications",
       "screen.backups",
       "nav.setup",
     ]);
+    expect(entries.find((e) => e.label === "screen.members")?.to).toEqual({ name: "members", params: { org: ORG_ID } });
   });
 
   it("leaves out organization screens when there is no organization", () => {

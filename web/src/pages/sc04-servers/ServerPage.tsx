@@ -14,6 +14,7 @@ import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
+import { RetireTarget, ServerPlanButton } from "./FleetActions";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section, SectionBody, SectionNote } from "@/components/Section";
@@ -27,6 +28,8 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import { cli } from "@/lib/cli";
 import { inventoryText } from "./inventoryText";
+import { ServerHistory } from "./ServerHistory";
+import { measurement } from "./metricWindow";
 import { CapabilitiesTable, ExclusionsList, NextSteps, RoleBadges } from "./parts";
 import {
   exclusionReasons,
@@ -62,7 +65,12 @@ export function ServerPage({ params }: PageProps<"server">) {
         icon={Server}
         description={t("server.description")}
         back={{ to: { name: "servers", params: { org } }, label: t("screen.servers") }}
-        actions={<RefreshButton onClick={detail.reload} />}
+        actions={<>
+          {loaded && loaded.metadata.uid === serverId && loaded.metadata.org === org ? <>
+            <ServerPlanButton orgId={org} server={loaded} /><RetireTarget target={loaded} />
+          </> : null}
+          <RefreshButton onClick={detail.reload} />
+        </>}
       />
       <AsyncContent state={detail}>
         {(server) => {
@@ -70,6 +78,8 @@ export function ServerPage({ params }: PageProps<"server">) {
           const runtime = serverRuntime(server);
           const steps = serverNextSteps(server);
           const metrics = status.metrics;
+          const history = metadata.org === org && metadata.uid === serverId && !["Decommissioned", "Pending"].includes(status.phase)
+            ? status.metricsHistory : undefined;
           const labels = Object.entries(metadata.labels ?? {});
           const annotations = Object.entries(metadata.annotations ?? {});
           return (
@@ -136,9 +146,11 @@ export function ServerPage({ params }: PageProps<"server">) {
                     ]}
                   />
                 ) : (
-                  <SectionNote>{t("server.resourcesNone")}</SectionNote>
+                  <SectionNote>{history?.lastObservedAt ? t("server.resourcesExpired") : t("server.resourcesNone")}</SectionNote>
                 )}
               </Section>
+
+              {history ? <ServerHistory key={metadata.uid} history={history} /> : null}
 
               <CapabilitiesTable
                 capabilities={status.capabilities}
@@ -180,7 +192,7 @@ export function ServerPage({ params }: PageProps<"server">) {
 
 /** A measured amount, with the exact number in the tooltip. */
 function Measured({ value, format = formatBytes }: { value: number | undefined; format?: (value: number) => string }) {
-  if (value === undefined) return <NotObserved />;
+  if (value === undefined || measurement(value) === undefined) return <NotObserved />;
   return (
     <span className="tabular-nums" title={format === formatBytes ? `${value} B` : undefined}>
       {format(value)}

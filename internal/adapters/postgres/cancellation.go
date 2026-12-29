@@ -77,21 +77,10 @@ func (db *tenantTx) settleCancellation(ctx context.Context, key sqlgen.LockCance
 	if err != nil {
 		return lookupError(err)
 	}
-	if due[0].Restored && rollout != nil {
-		// A snapshot can contain a Ready release while later steps are pending.
-		run := rollout.state.Run
-		evidence.Succeeded = evidence.Succeeded && run.Status == releases.Successful
-		evidence.Applied = evidence.Applied || run.Shifted > 0
+	if err := db.mergeCancellationEvidence(ctx, key, rollout, due[0].Restored, &evidence); err != nil {
+		return err
 	}
-	phase, reason := sqlgen.OperationPhaseCancelled, pgtype.Text{}
-	switch {
-	case evidence.Unresolved:
-		phase, reason = sqlgen.OperationPhaseHeld, pgtype.Text{String: "result-unknown", Valid: true}
-	case evidence.Succeeded:
-		phase = sqlgen.OperationPhaseSucceeded
-	case evidence.Applied:
-		phase = sqlgen.OperationPhasePartiallyApplied
-	}
+	phase, reason := cancellationOutcome(evidence)
 	if heldParentFinished(phase) && rollout != nil {
 		if err := db.finishStoppedRollout(ctx, rollout.position, rollout.app, &rollout.state, step.OperationID, evidence.Applied); err != nil {
 			return err
@@ -103,6 +92,41 @@ func (db *tenantTx) settleCancellation(ctx context.Context, key sqlgen.LockCance
 		return err
 	}
 	return lookupError(q.AuditCancellation(ctx, sqlgen.AuditCancellationParams{OrgID: key.OrgID, ID: key.ID}))
+}
+
+func (db *tenantTx) mergeCancellationEvidence(ctx context.Context, key sqlgen.LockCancellationParams, rollout *rolloutReceipt, restored bool, evidence *sqlgen.CancellationEvidenceRow) error {
+	if restored && rollout != nil {
+		// A snapshot can contain a Ready release while later steps are pending.
+		run := rollout.state.Run
+		evidence.Succeeded = evidence.Succeeded && run.Status == releases.Successful
+		evidence.Applied = evidence.Applied || run.Applied()
+	}
+	if rollout != nil && rollout.state.Run.Plan.Stop {
+		// A fully acknowledged stop is Reconciled with no active revision.
+		// Cancellation can race its last receipt, including after a hold.
+		evidence.Applied = evidence.Applied || rollout.state.Run.Applied()
+		evidence.Succeeded = stoppedRollout(rollout.state)
+		if evidence.Succeeded {
+			args := sqlgen.VerifyRolloutReleaseParams{OrgID: key.OrgID, ID: key.ID, ApplicationID: postgresID(rollout.app)}
+			if err := db.confirmDockerStop(ctx, args, rollout.state); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func cancellationOutcome(evidence sqlgen.CancellationEvidenceRow) (sqlgen.OperationPhase, pgtype.Text) {
+	phase, reason := sqlgen.OperationPhaseCancelled, pgtype.Text{}
+	switch {
+	case evidence.Unresolved:
+		phase, reason = sqlgen.OperationPhaseHeld, pgtype.Text{String: "result-unknown", Valid: true}
+	case evidence.Succeeded:
+		phase = sqlgen.OperationPhaseSucceeded
+	case evidence.Applied:
+		phase = sqlgen.OperationPhasePartiallyApplied
+	}
+	return phase, reason
 }
 
 func (db *tenantTx) finishStoppedRollout(ctx context.Context, position sqlgen.ReadRolloutCheckpointParams, app work.ID,

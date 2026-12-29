@@ -5,6 +5,9 @@ import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { adoptScriptNonce } from "./lib/csp-nonce";
 import { createSession } from "./session";
+import { captureOIDCReturn } from "./session/oidc";
+
+captureOIDCReturn(window.location, window.history);
 
 // Before the first render: the scroll lock of Radix dialogs and menus adds a
 // <style> element that needs the page's CSP nonce (src/lib/csp-nonce.ts).

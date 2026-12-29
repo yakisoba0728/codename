@@ -64,6 +64,18 @@ func (r *planRows) Boundary(ctx context.Context, principal ports.Principal, acti
 	if input == nil {
 		return boundary, nil
 	}
+	// A preview can only be advanced or retired by the current pull request
+	// generation. Ordinary plans must not attach routes, secrets or releases.
+	if resource.Scope.EnvironmentID != (work.ID{}) {
+		var managed bool
+		if err := r.raw.QueryRow(ctx, `SELECT EXISTS(SELECT FROM preview_instances
+       WHERE org_id=$1 AND environment_id=$2)`, r.org(), postgresID(resource.Scope.EnvironmentID)).Scan(&managed); err != nil {
+			return plans.Boundary{}, databaseError("could not verify environment ownership", err)
+		}
+		if managed {
+			return plans.Boundary{}, errcode.AUTH002
+		}
+	}
 	if r.store.evaluate == nil {
 		return plans.Boundary{}, errcode.AUTH002
 	}

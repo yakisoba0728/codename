@@ -164,6 +164,7 @@ const readHierarchyPlanApplication = `-- name: ReadHierarchyPlanApplication :one
 SELECT a.name::text AS name, a.generation::bigint AS generation, a.spec, a.archived_at,
     (EXISTS (SELECT FROM releases r WHERE r.org_id = a.org_id AND r.application_id = a.id)
       OR EXISTS (SELECT FROM assignments s WHERE s.org_id = a.org_id AND s.application_id = a.id AND s.retired_at IS NULL)
+      OR EXISTS (SELECT FROM preview_groups g WHERE g.org_id = a.org_id AND g.application_id = a.id AND g.enabled)
       OR EXISTS (SELECT FROM routes r WHERE r.org_id = a.org_id AND r.application_id = a.id)) AS deployed
 FROM applications a
 WHERE a.org_id = $1 AND a.project_id = $2

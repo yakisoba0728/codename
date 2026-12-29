@@ -33,13 +33,15 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApi } from "@/hooks/useApi";
-import { useRecordStream, type DataRecord, type RecordStream } from "@/hooks/useRecordStream";
+import { isStaleCursor, useRecordStream, type DataRecord, type RecordStream } from "@/hooks/useRecordStream";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import { cli, routeScope } from "@/lib/cli";
 import type { Tone } from "@/lib/phase";
 import { cn } from "@/lib/utils";
+import { matchesApplication } from "../sc03-app/versions";
 import {
+  compareLogTimes,
   customRange,
   followLogs,
   isRangeProblem,
@@ -73,16 +75,21 @@ const PRESET_LABEL: Readonly<Record<Preset, MessageKey>> = {
 };
 
 export function LogsPage({ params, query }: PageProps<"logs">) {
-  const { client } = useAppContext();
+  const { client, session } = useAppContext();
   const { t } = useI18n();
   const scope: AppScope = { org: params.org, project: params.project, env: params.env, app: params.app };
   const app = useApi(
-    (signal) =>
-      client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}", {
+    async (signal) => {
+      const application = await client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}", {
         path: { orgId: scope.org, projectId: scope.project, environmentId: scope.env, appId: scope.app },
         signal,
-      }),
-    [client, scope.org, scope.project, scope.env, scope.app],
+      });
+      if (!application?.metadata || !matchesApplication(application, scope) || !application.spec?.services) {
+        throw new ApiError("protocol", 200, "Unexpected application in log scope");
+      }
+      return application;
+    },
+    [client, session, scope.org, scope.project, scope.env, scope.app],
   );
 
   return (
@@ -120,7 +127,7 @@ interface LogsViewProps {
 }
 
 function LogsView({ scope, appName, services, initialService }: LogsViewProps) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const [recovered, setRecovered] = useState(false);
   const [service, setService] = useState(() => (initialService !== undefined && services.includes(initialService) ? initialService : ""));
   const [choice, setChoice] = useState<RangeChoice>({ kind: "preset", preset: "15m" });
@@ -169,9 +176,7 @@ function LogsView({ scope, appName, services, initialService }: LogsViewProps) {
       />
       {recovered ? (
         <p role="status" className="text-sm text-warning">
-          {locale === "ko"
-            ? "이어서 읽을 위치가 만료되어 현재 범위를 다시 불러왔습니다. 일부 기록이 누락되었을 수 있습니다."
-            : "The resume position expired. The time range was reloaded and some records may be missing."}
+          {t("logs.expired")}
         </p>
       ) : null}
       <AsyncContent state={snapshot}>
@@ -183,6 +188,7 @@ function LogsView({ scope, appName, services, initialService }: LogsViewProps) {
             query={data.query}
             page={data.page}
             follow={follow && canFollow}
+            recovered={recovered}
             reload={() => {
               setRecovered(true);
               snapshot.reload();
@@ -300,7 +306,7 @@ const RANGE_PROBLEM: Readonly<Record<RangeProblem, MessageKey>> = {
 };
 
 function CustomRange({ current, onApply }: { current: Range | undefined; onApply: (choice: RangeChoice) => void }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const fromId = useId();
   const untilId = useId();
   const errorId = useId();
@@ -352,9 +358,7 @@ function CustomRange({ current, onApply }: { current: Range | undefined; onApply
       </Button>
       {problem ? (
         <p id={errorId} role="alert" className="basis-full text-sm text-destructive">
-          {problem === "future"
-            ? locale === "ko" ? "끝 시각은 현재보다 늦을 수 없습니다." : "The end time cannot be in the future."
-            : t(RANGE_PROBLEM[problem])}
+          {problem === "future" ? t("logs.future") : t(RANGE_PROBLEM[problem])}
         </p>
       ) : null}
     </ImeSafeForm>
@@ -369,6 +373,7 @@ interface LogViewProps {
   query: LogQuery;
   page: LogPage;
   follow: boolean;
+  recovered: boolean;
   /** Reads a fresh snapshot (after the server dropped our cursor). */
   reload: () => void;
 }
@@ -377,11 +382,16 @@ type Direction = "earlier" | "next";
 type Paging = { status: "idle" } | { status: "loading"; direction: Direction } |
   { status: "error"; direction: Direction; error: unknown };
 
-function LogView({ scope, query, page, follow, reload }: LogViewProps) {
+function lostAccess(error: unknown): error is ApiError {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
+}
+
+function LogView({ scope, query, page, follow, recovered, reload }: LogViewProps) {
   const { client } = useAppContext();
-  const { t, locale, formatNumber } = useI18n();
-  const { append, flush, merge, view, paused, pending, dropped, togglePause } = useLogBuffer(MAX_ITEMS, () => pageItems(page));
+  const { t, formatNumber } = useI18n();
+  const { append, flush, merge, view, paused, pending, dropped, togglePause, reset } = useLogBuffer(MAX_ITEMS, () => pageItems(page));
   const [paging, setPaging] = useState<Paging>({ status: "idle" });
+  const [blocked, setBlocked] = useState(false);
   // Production JSON responses are prefixes. A tail snapshot can also be
   // explored backwards with an exclusive time bound, never a follow cursor.
   const [next, setNext] = useState(page.truncated ? page.cursor : undefined);
@@ -395,7 +405,7 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
   }, [append]);
   const stream = useRecordStream(
     {
-      enabled: follow,
+      enabled: follow && !blocked,
       open: async function* (cursor, signal) {
         // useRecordStream normally reconnects immediately after onStale.
         // Here the new JSON snapshot owns a different follow boundary.
@@ -404,6 +414,9 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
       },
       onRecord,
       onStale: () => {
+        // A replacement snapshot remounts the whole stream hook, including
+        // its retry counters. Bound recovery across that remount as well.
+        if (recovered) throw new ApiError("http", 410, "Repeated log cursor expiration");
         expired.current = true;
         request.current?.abort();
         reload();
@@ -416,10 +429,21 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
     if (!active) flush();
   }, [active, flush]);
 
+  const accessError = paging.status === "error" && lostAccess(paging.error) ? paging.error :
+    lostAccess(stream.error) ? stream.error : undefined;
+  const denied = !!accessError || stream.end?.reason === "revoked" ||
+    [401, 403, 404].includes(stream.end?.problem?.status ?? 0);
+  useEffect(() => {
+    if (!denied) return;
+    request.current?.abort();
+    setBlocked(true);
+    reset();
+  }, [denied, reset]);
+
   const before = oldestAt(view.items) ?? "";
   const atCap = view.items.length >= MAX_ITEMS;
   const canAdvance = !!next && view.received < MAX_ITEMS;
-  const canGoBack = earlier && !atCap && !!before && before !== query.range.from;
+  const canGoBack = earlier && !atCap && !!before && compareLogTimes(before, query.range.from) !== 0;
   const readPage = async (direction: Direction) => {
     if (request.current || paused || (direction === "next" ? !canAdvance : !canGoBack)) return;
     const controller = new AbortController();
@@ -440,7 +464,7 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
         if (history.length > 0) setEarlier(false);
       } else {
         const first = oldestAt(history);
-        if (result.truncated && (!first || Date.parse(first) >= Date.parse(before))) {
+        if (result.truncated && (!first || compareLogTimes(first, before) >= 0)) {
           throw new ApiError("protocol", 200, "Previous log page did not advance");
         }
         setEarlier(result.truncated);
@@ -454,13 +478,35 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
     }
   };
 
+  // A revoked connection must not reveal the old window by switching Follow
+  // off and back on. A fresh authorized snapshot starts a new view.
+  if (denied || blocked) {
+    return (
+      <div className="flex flex-col gap-3">
+        {accessError ? <ProblemCard error={accessError} /> : null}
+        <Alert role="status">
+          <Unplug />
+          <AlertTitle>{t(stream.end?.reason === "revoked" ? "logs.revokedTitle" : "logs.accessLost")}</AlertTitle>
+          <AlertDescription>
+            {stream.end?.reason === "revoked" ? (
+              <>
+                <p>{t("logs.revokedBody")}</p>
+                <p>{t("logs.endReason")} <code>{stream.end.reason}</code> · <Time value={stream.end.at} /></p>
+              </>
+            ) : t("logs.resetAccess")}
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+
   // Keep this component mounted when Follow is switched off. Even a range
   // that started empty may now have received lines and a resume cursor.
   if (!follow && !view.items.length && !paused) return <EmptyState icon={ScrollText}>{t("logs.empty")}</EmptyState>;
 
   return (
     <div className="flex flex-col gap-4">
-      <StreamNotice stream={stream} follow={follow} />
+      <StreamNotice stream={stream} follow={follow} reload={reload} />
       <Section
         icon={ScrollText}
         title={t("logs.title")}
@@ -474,7 +520,7 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
               <ArrowDownToLine />
               {paging.status === "loading" && paging.direction === "next"
                 ? t("logs.loadingOlder")
-                : locale === "ko" ? "다음 로그 더 보기" : "Load next page"}
+                : t("logs.nextPage")}
             </Button>
           ) : null}
           {canGoBack ? (
@@ -485,7 +531,7 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
           ) : null}
           {next ? (
             <span className="text-xs text-warning">
-              {locale === "ko" ? "선택한 범위에서 아직 불러오지 않은 기록이 있습니다." : "Some records in this range have not been loaded."}
+              {t("logs.partial")}
             </span>
           ) : null}
           {atCap || (!canGoBack && !next) || !earlier ? (
@@ -496,6 +542,11 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
           <span className="basis-full text-xs text-muted-foreground">
             <Time value={query.range.from} /> – <Time value={query.range.until} />
           </span>
+          {active && stream.lastEventAt && Number.isFinite(Date.parse(stream.lastEventAt)) ? (
+            <span className="text-xs text-muted-foreground">
+              {t("logs.lastEvent")} <Time value={new Date(stream.lastEventAt).toISOString()} mode="relative" />
+            </span>
+          ) : null}
         </div>
         {paging.status === "error" ? (
           <div className="border-b p-4">
@@ -540,18 +591,17 @@ function FollowBadge({ stream }: { stream: RecordStream }) {
   );
 }
 
-function StreamNotice({ stream, follow }: { stream: RecordStream; follow: boolean }) {
+function StreamNotice({ stream, follow, reload }: { stream: RecordStream; follow: boolean; reload: () => void }) {
   const { t } = useI18n();
   if (!follow) return null;
-  if (stream.status === "failed") return <ProblemCard error={stream.error} onRetry={stream.restart} />;
+  if (stream.status === "failed") return <ProblemCard error={stream.error} onRetry={isStaleCursor(stream.error) ? reload : stream.restart} />;
   if (stream.status !== "ended" || !stream.end) return null;
-  const revoked = stream.end.reason === "revoked";
   return (
     <Alert role="status" className="border-warning/40 bg-warning/5 [&>svg]:text-warning">
-      {revoked ? <Unplug /> : <TriangleAlert />}
-      <AlertTitle>{revoked ? t("logs.revokedTitle") : t("logs.endedTitle")}</AlertTitle>
+      <TriangleAlert />
+      <AlertTitle>{t("logs.endedTitle")}</AlertTitle>
       <AlertDescription className="flex flex-col gap-3 text-foreground">
-        <p>{revoked ? t("logs.revokedBody") : t("logs.endedBody")}</p>
+        <p>{t("logs.endedBody")}</p>
         <p className="text-xs text-muted-foreground">
           {t("logs.endReason")} <code className="font-mono">{stream.end.reason}</code> · <Time value={stream.end.at} />
         </p>

@@ -237,7 +237,7 @@ case "${1:-}" in
         if (( $# == 0 )); then set -- whoami; fi
         prepare_once_more prepare_k3s_images "$directory" "$@"
         ;;
-    verify-k3s-images) verify_k3s_images "${2:?OCI 아카이브 경로를 지정하세요.}" ;;
+    verify-k3s-images) verify_k3s_images "${2:?OCI 아카이브 경로를 지정하세요.}" "${@:3}" ;;
     k3s-images-key)
         # Only the pins that select the archived images name the archive cache, so unrelated pin changes keep it.
         for name in k3s "${k3s_images[@]}"; do image_pin "$name"; done | sha256sum | cut -d ' ' -f 1

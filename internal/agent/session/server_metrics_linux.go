@@ -21,6 +21,7 @@ func (l *live) collectServerMetrics(ctx context.Context) {
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	var previous cpuSample
+	network := agentwire.ServerNetworkNegotiated(l.cp.GetCapabilities())
 	for ctx.Err() == nil {
 		start := time.Now()
 		current := readCPU()
@@ -30,6 +31,9 @@ func (l *live) collectServerMetrics(ctx context.Context) {
 			DiskBytes:     readDisk(),
 		}
 		previous = current
+		if network {
+			metrics.NetworkRxBytes, metrics.NetworkTxBytes = readNetwork()
+		}
 		if at, ok := l.time.observationTime(start, time.Now()); ok && (metrics.CpuMillicores != nil || metrics.MemoryBytes != nil || metrics.DiskBytes != nil) {
 			metrics.ObservedAt = agentwire.Timestamp(at)
 			l.metrics.Store(metrics)
