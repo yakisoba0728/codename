@@ -101,18 +101,9 @@ func (db *tenantTx) approvedRollout(ctx context.Context, ref model.ScopeRef, app
 	}
 	scale := row.Action == string(deploy.ScaleAction)
 	selected := releases.Revision{ID: release.RevisionID.Bytes, Digest: revision.Image}
-	var lifecycle *dockerLifecycle
-	if scale {
-		intent, err := decodeScaleLifecycle(row, selected)
-		if err != nil {
-			return releases.Plan{}, err
-		}
-		lifecycle = intent.Lifecycle
-		if lifecycle != nil {
-			if err := db.checkDockerLifecycle(ctx, app, intent); err != nil {
-				return releases.Plan{}, err
-			}
-		}
+	lifecycle, err := db.approvedScaleLifecycle(ctx, row, app, selected)
+	if err != nil {
+		return releases.Plan{}, err
 	}
 	deployments, err := db.approvedRolloutPlacements(ctx, params.OrgID, postgresID(app), row.ReleaseID, selected, scale, lifecycle)
 	if err != nil {
@@ -121,6 +112,22 @@ func (db *tenantTx) approvedRollout(ctx context.Context, ref model.ScopeRef, app
 	return releases.Plan{OperationID: work.ID(op), Generation: work.Generation(unsignedCounter(release.Generation)), Fence: work.ResourceFence(unsignedCounter(release.Generation)),
 		Stop: lifecycle != nil && lifecycle.Stop, Resume: lifecycle != nil && !lifecycle.Stop,
 		Rollback: row.Action == string(RollbackAction) || row.Action == string(deploy.ResolveHeldAction), Deployments: deployments}, nil
+}
+
+func (db *tenantTx) approvedScaleLifecycle(ctx context.Context, row sqlgen.LoadScopedHeldDeploymentRow, app work.ID, selected releases.Revision) (*dockerLifecycle, error) {
+	if row.Action != string(deploy.ScaleAction) {
+		return nil, nil
+	}
+	intent, err := decodeScaleLifecycle(row, selected)
+	if err != nil {
+		return nil, err
+	}
+	if intent.Lifecycle != nil {
+		if err := db.checkDockerLifecycle(ctx, app, intent); err != nil {
+			return nil, err
+		}
+	}
+	return intent.Lifecycle, nil
 }
 
 func (s *Store) CheckProductRolloutStart(ctx context.Context, scope model.TenantScope, app work.ID, notice ports.DispatchNotice) error {
@@ -352,6 +359,23 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org, release pgt
 	if !validScaleSlots(slots, p.DesiredReplicas) {
 		return nil, errcode.PLAN003
 	}
+	result, err := rolloutDockerSlots(slots, active, p)
+	if err != nil {
+		return nil, err
+	}
+	if lifecycle != nil {
+		members, err := db.approvedLifecycleMembers(ctx, release, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := lifecycle.checkApprovedSlots(slots, result, members); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+func rolloutDockerSlots(slots []sqlgen.ReadAssignmentReservationsRow, active map[work.ID]work.ID, p sqlgen.ReadDeployPlacementsRow) ([]releases.Target, error) {
 	var previous int32
 	result := make([]releases.Target, len(slots))
 	for i, slot := range slots {
@@ -362,17 +386,8 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org, release pgt
 		result[i] = releases.Target{ResourceID: slot.ID.Bytes, HostID: slot.ServerID.Bytes,
 			RemovalGap: work.StepNumber(unsignedStepNumber(slot.Slot - previous - 1)),
 			Exclusive:  p.Availability != "replicated", Removed: i >= int(p.DesiredReplicas),
-			Ref: work.TargetRef{Kind: kind, TargetID: slot.TargetID.Bytes, AgentID: agent}}
+			Ref: work.TargetRef{Kind: work.RuntimeDocker, TargetID: slot.TargetID.Bytes, AgentID: agent}}
 		previous = slot.Slot
-	}
-	if lifecycle != nil {
-		members, err := db.approvedLifecycleMembers(ctx, release, p.ID)
-		if err != nil {
-			return nil, err
-		}
-		if err := lifecycle.checkApprovedSlots(slots, result, members); err != nil {
-			return nil, err
-		}
 	}
 	return result, nil
 }

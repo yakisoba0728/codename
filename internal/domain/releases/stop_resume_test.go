@@ -68,6 +68,12 @@ func TestStopRequiresEveryRetirementAndPreservesHealthyHistory(t *testing.T) {
 		state.Run.Status != Successful || state.Run.Shifted != 0 || !state.Run.Applied() {
 		t.Fatalf("bad stop projection: %+v", p)
 	}
+	requireHealthyResume(t, state, initial)
+}
+
+func requireHealthyResume(t *testing.T, state State, initial Plan) {
+	t.Helper()
+	id := initial.Deployments[0].PlacementID
 	resume := resumeAfter(initial, 3, 7)
 	start(t, &state, resume)
 	for range 3 {
@@ -76,7 +82,7 @@ func TestStopRequiresEveryRetirementAndPreservesHealthyHistory(t *testing.T) {
 			t.Fatalf("bad resumed instance: %+v", cmd)
 		}
 	}
-	p = state.Placements[id]
+	p := state.Placements[id]
 	if state.Run.Status != Successful || len(p.Targets) != 3 || p.LastHealthy != revision(2) || p.PreviousHealthy != revision(1) {
 		t.Fatalf("resuming overwrote rollback history: %+v", p)
 	}

@@ -191,19 +191,7 @@ func (r *planRows) planPresentation(ctx context.Context, plan model.ChangePlan) 
 		data, err := json.Marshal(r.fleetReview.differences)
 		return data, r.fleetReview.kind, r.fleetReview.impact, err
 	case r.hierarchyReview != nil:
-		if r.hierarchyReview.liveScale {
-			if _, _, _, err := r.hierarchyReview.presentation(plan); err != nil {
-				return nil, "", "", err
-			}
-			live := r.stagedReview
-			live.Differences = []ports.PlanDifferenceRecord{r.hierarchyReview.difference}
-			data, err := json.Marshal([]storedDeployment{live})
-			if live.Intent.Lifecycle != nil && live.Intent.Lifecycle.Stop {
-				return data, "Application", "data", err
-			}
-			return data, "Application", "rolling", err
-		}
-		return r.hierarchyReview.presentation(plan)
+		return r.hierarchyPlanPresentation(plan)
 	case r.stagedTransitionAdoption != nil:
 		return transitionPlanPresentation(r.stagedTransitionAdoption)
 	case r.stagedHeld != nil:
@@ -219,6 +207,23 @@ func (r *planRows) planPresentation(ctx context.Context, plan model.ChangePlan) 
 	default:
 		return []byte("[]"), "resource", "instant", nil
 	}
+}
+
+func (r *planRows) hierarchyPlanPresentation(plan model.ChangePlan) ([]byte, string, string, error) {
+	if r.hierarchyReview.liveScale {
+		if _, _, _, err := r.hierarchyReview.presentation(plan); err != nil {
+			return nil, "", "", err
+		}
+		live := r.stagedReview
+		live.Differences = []ports.PlanDifferenceRecord{r.hierarchyReview.difference}
+		data, err := json.Marshal([]storedDeployment{live})
+		if live.Intent.Lifecycle != nil && live.Intent.Lifecycle.Stop {
+			return data, "Application", "data", err
+		}
+		return data, "Application", "rolling", err
+	}
+	return r.hierarchyReview.presentation(plan)
+
 }
 
 func planActor(credential policy.Credential) (string, policy.Credential, model.SubjectKind) {

@@ -244,6 +244,19 @@ func (db *tenantTx) projectRollout(ctx context.Context, args sqlgen.VerifyRollou
 			return databaseError("could not project release placement progress", err)
 		}
 	}
+	allActive, allPrevious := sharedRolloutRevisions(state)
+	count, err := db.queries.RecordReleaseProgress(ctx, sqlgen.RecordReleaseProgressParams{
+		OrgID: args.OrgID, ID: args.ID, ActiveRevisionID: postgresID(allActive), PreviousHealthyRevisionID: postgresID(allPrevious),
+		ObservedGeneration: generation, Phase: phase,
+	})
+	if err := affected("could not project release progress", count, err); err != nil {
+		return err
+	}
+	return db.projectRolloutOperation(ctx, args, run)
+}
+
+func sharedRolloutRevisions(state releases.State) (work.ID, work.ID) {
+	run := state.Run
 	allActive := work.ID{}
 	allPrevious := work.ID{}
 	if !state.Mixed() && len(run.Plan.Deployments) > 0 {
@@ -259,14 +272,7 @@ func (db *tenantTx) projectRollout(ctx context.Context, args sqlgen.VerifyRollou
 			}
 		}
 	}
-	count, err := db.queries.RecordReleaseProgress(ctx, sqlgen.RecordReleaseProgressParams{
-		OrgID: args.OrgID, ID: args.ID, ActiveRevisionID: postgresID(allActive), PreviousHealthyRevisionID: postgresID(allPrevious),
-		ObservedGeneration: generation, Phase: phase,
-	})
-	if err := affected("could not project release progress", count, err); err != nil {
-		return err
-	}
-	return db.projectRolloutOperation(ctx, args, run)
+	return allActive, allPrevious
 }
 
 func (db *tenantTx) projectRolloutOperation(ctx context.Context, args sqlgen.VerifyRolloutReleaseParams, run *releases.Run) error {

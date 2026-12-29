@@ -33,19 +33,11 @@ func prepareLiveScale(ctx context.Context, tx *tenantTx, evaluation *PlanEvaluat
 			return err
 		}
 	} else if placement.Runtime == "docker" && replicas == input.Replicas && replicas > 0 {
-		// Active slots are positive and unique per placement. An equal count
-		// is a retry only when every kept slot is present and extras remain.
-		var active, kept, highest int32
-		err := tx.raw.QueryRow(ctx, `
-SELECT count(*), count(*) FILTER (WHERE slot <= $3), coalesce(max(slot),0)
-FROM assignments WHERE (org_id,placement_id)=($1,$2) AND retired_at IS NULL`,
-			tx.org(), placement.ID, replicas).Scan(&active, &kept, &highest)
+		replicas, err = tx.pendingScaleDownCount(ctx, placement, replicas)
 		if err != nil {
-			return databaseError("could not check pending Docker removals", err)
+			return err
 		}
-		if active > replicas && kept == replicas && highest <= maxInitialDockerReplicas {
-			replicas, fence.Replicas = active, active
-		}
+		fence.Replicas = replicas
 	}
 	if lifecycle == nil {
 		if err := validateLiveScale(placement, replicas, input.Replicas); err != nil {
@@ -77,6 +69,23 @@ FROM assignments WHERE (org_id,placement_id)=($1,$2) AND retired_at IS NULL`,
 	evaluation.Risk, evaluation.Irreversible = review.Risk, review.Irreversible
 	tx.stagedReview = storedDeployment{Review: review, Intent: tx.deploymentIntent}
 	return nil
+}
+
+func (tx *tenantTx) pendingScaleDownCount(ctx context.Context, placement sqlgen.ReadLiveScaleBoundaryRow, replicas int32) (int32, error) {
+	// Active slots are positive and unique per placement. An equal count
+	// is a retry only when every kept slot is present and extras remain.
+	var active, kept, highest int32
+	err := tx.raw.QueryRow(ctx, `
+SELECT count(*), count(*) FILTER (WHERE slot <= $3), coalesce(max(slot),0)
+FROM assignments WHERE (org_id,placement_id)=($1,$2) AND retired_at IS NULL`,
+		tx.org(), placement.ID, replicas).Scan(&active, &kept, &highest)
+	if err != nil {
+		return 0, databaseError("could not check pending Docker removals", err)
+	}
+	if active > replicas && kept == replicas && highest <= maxInitialDockerReplicas {
+		return active, nil
+	}
+	return replicas, nil
 }
 
 func validateLiveScale(binding sqlgen.ReadLiveScaleBoundaryRow, before, after int32) error {

@@ -379,15 +379,8 @@ func (store *Store) prepareDockerStepWith(ctx context.Context, key ports.StepKey
 		if fence.WorkDigest != digest {
 			return errcode.WORK001
 		}
-		if source.Replicas == 0 {
-			// The first step of a stop is already a Drain. Persist that phase
-			// with its lease so normal signing authority still applies.
-			if !source.Lifecycle || source.Stage != StageDrain || discard {
-				return errcode.WORK001
-			}
-			if err := settleStep(ctx, q, key, sqlgen.OperationPhaseDrain, ""); err != nil {
-				return err
-			}
+		if err := prepareStopPhase(ctx, q, key, source, discard); err != nil {
+			return err
 		}
 		return store.insertDockerIntent(ctx, tx, fence, source, raw)
 	})
@@ -395,6 +388,18 @@ func (store *Store) prepareDockerStepWith(ctx context.Context, key ports.StepKey
 		err = errcode.WORK002
 	}
 	return fence, err
+}
+
+func prepareStopPhase(ctx context.Context, q *sqlgen.Queries, key ports.StepKey, source DockerStep, discard bool) error {
+	if source.Replicas != 0 {
+		return nil
+	}
+	// The first step of a stop is already a Drain. Persist that phase
+	// with its lease so normal signing authority still applies.
+	if !source.Lifecycle || source.Stage != StageDrain || discard {
+		return errcode.WORK001
+	}
+	return settleStep(ctx, q, key, sqlgen.OperationPhaseDrain, "")
 }
 
 // DockerStepSource reads the approved description of a step without leasing it.

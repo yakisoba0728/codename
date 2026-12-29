@@ -290,19 +290,8 @@ func (s *State) validateDeployments(plan Plan) ([]TargetProgress, error) {
 		}
 		seen[id] = true
 		state := s.Placements[id]
-		if plan.Stop || plan.Resume {
-			for other, p := range s.Placements {
-				if other != id && len(p.Targets) != 0 {
-					return nil, errcode.RES002
-				}
-			}
-		}
-		if plan.Resume && (plan.Stop || plan.Restart || plan.Rollback || len(plan.Deployments) != 1 ||
-			!s.CanResume(id, deployment.Revision, deployment.RestartOrdinal) ||
-			slices.ContainsFunc(deployment.Targets, func(t Target) bool {
-				return t.Removed || t.Ref.Kind != work.RuntimeDocker || t.Exclusive
-			})) {
-			return nil, errcode.RES002
+		if err := s.validateLifecycle(plan, deployment); err != nil {
+			return nil, err
 		}
 		if plan.Restart && !state.canRestart(deployment) {
 			return nil, errcode.RES002
@@ -324,6 +313,25 @@ func (s *State) validateDeployments(plan Plan) ([]TargetProgress, error) {
 		}
 	}
 	return progress, nil
+}
+
+func (s *State) validateLifecycle(plan Plan, deployment Deployment) error {
+	id := deployment.PlacementID
+	if plan.Stop || plan.Resume {
+		for other, p := range s.Placements {
+			if other != id && len(p.Targets) != 0 {
+				return errcode.RES002
+			}
+		}
+	}
+	if plan.Resume && (plan.Stop || plan.Restart || plan.Rollback || len(plan.Deployments) != 1 ||
+		!s.CanResume(id, deployment.Revision, deployment.RestartOrdinal) ||
+		slices.ContainsFunc(deployment.Targets, func(t Target) bool {
+			return t.Removed || t.Ref.Kind != work.RuntimeDocker || t.Exclusive
+		})) {
+		return errcode.RES002
+	}
+	return nil
 }
 
 // CanResume permits a fresh instance only after the matching stop, or after

@@ -202,7 +202,7 @@ func (db *tenantTx) deploymentSnapshot(ctx context.Context, app, revision work.I
 	selected := make([]pgtype.UUID, 0, len(placements))
 	mayLoseData := false
 	for _, placement := range placements {
-		if placement.DesiredReplicas == 0 && (scale == nil || *scale != 0) {
+		if stoppedOutsideScale(placement.DesiredReplicas, scale) {
 			return deploy.Snapshot{}, errcode.RUN002
 		}
 		groups = append(groups, placement.GroupID)
@@ -251,6 +251,12 @@ func (db *tenantTx) deploymentSnapshot(ctx context.Context, app, revision work.I
 	}
 	db.deploymentIntent = deploymentIntent{Revision: revision, Placements: selected, Source: source, Pull: pull}
 	return deploy.Snapshot{Generation: work.Generation(lock.Generation), Base: current, Desired: desired, Steps: steps}, nil
+}
+
+// A paused placement has no active revision to replace. Only the lifecycle
+// transition can establish its next rollout.
+func stoppedOutsideScale(desired int32, scale *int32) bool {
+	return desired == 0 && (scale == nil || *scale != 0)
 }
 
 func deploymentStages(source *ports.DeploymentSource) []deploy.Stage {

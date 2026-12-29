@@ -159,13 +159,7 @@ func (s *State) Reclaiming() bool {
 func (r *Run) nextPosition(target Target) (Phase, work.StepNumber, error) {
 	kind := target.Ref.Kind
 	if len(r.Results) == 0 {
-		if r.Plan.Stop {
-			if !target.Removed || target.RemovalGap == math.MaxUint32 {
-				return 0, 0, errcode.WORK001
-			}
-			return Drain, 1 + target.RemovalGap, nil
-		}
-		return Prepare, 1, nil
+		return r.firstPosition(target)
 	}
 	result := r.Results[len(r.Results)-1]
 	last := result.Token
@@ -202,6 +196,17 @@ func (r *Run) nextPosition(target Target) (Phase, work.StepNumber, error) {
 		phase = r.nextPhase(last, kind)
 	}
 	return phase, last.Sequence + 1, nil
+}
+
+func (r *Run) firstPosition(target Target) (Phase, work.StepNumber, error) {
+	if r.Plan.Stop {
+		if !target.Removed || target.RemovalGap == math.MaxUint32 {
+			return 0, 0, errcode.WORK001
+		}
+		return Drain, 1 + target.RemovalGap, nil
+	}
+	return Prepare, 1, nil
+
 }
 
 // discardStep places the retirement of a candidate that failed at phase: its

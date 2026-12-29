@@ -104,8 +104,7 @@ SELECT EXISTS (
 // on every unserved slot, including a slot reserved by a failed attempt.
 func (l *dockerLifecycle) checkApprovedSlots(slots []sqlgen.ReadAssignmentReservationsRow,
 	targets []releases.Target, members map[work.ID]uint64) error {
-	if len(slots) == 0 || len(slots) != len(targets) || l.Stop && len(slots) > len(l.Slots) ||
-		!l.Stop && (len(slots) != int(l.Desired) || len(l.Slots) != 0 && len(l.Slots) != len(slots)) {
+	if !l.validApprovalSize(len(slots), len(targets)) {
 		return errcode.PLAN003
 	}
 	for i, slot := range slots {
@@ -127,6 +126,16 @@ func (l *dockerLifecycle) checkApprovedSlots(slots []sqlgen.ReadAssignmentReserv
 		}
 	}
 	return nil
+}
+
+func (l *dockerLifecycle) validApprovalSize(slots, targets int) bool {
+	if slots == 0 || slots != targets {
+		return false
+	}
+	if l.Stop {
+		return slots <= len(l.Slots)
+	}
+	return slots == int(l.Desired) && (len(l.Slots) == 0 || len(l.Slots) == slots)
 }
 
 func (db *tenantTx) approvedLifecycleMembers(ctx context.Context, release, placement pgtype.UUID) (map[work.ID]uint64, error) {

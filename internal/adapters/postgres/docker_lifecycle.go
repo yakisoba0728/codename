@@ -187,18 +187,25 @@ func (l *dockerLifecycle) validate(state releases.State, p sqlgen.ReadDeployPlac
 		if len(l.Slots) == 0 || len(l.Slots) != len(placement.Targets) || p.ActiveRevisionID != p.LastHealthyRevisionID {
 			return 0, errcode.WithDetail(errcode.REQ006, "정지할 모든 슬롯에서 마지막 정상 리비전이 실행 중이어야 합니다.")
 		}
-	} else {
-		if !state.CanResume(p.ID.Bytes, placement.LastHealthy, l.resumeOrdinal()) ||
-			p.ActiveRevisionID.Valid || p.DesiredReplicas == 0 && len(l.Slots) != 0 ||
-			p.DesiredReplicas != 0 && p.DesiredReplicas != l.Desired || len(l.Slots) != 0 && len(l.Slots) != int(l.Desired) ||
-			len(placement.Targets) != 0 && len(placement.Targets) != len(l.Slots) {
-			return 0, errcode.WithDetail(errcode.REQ006, "정지가 완료되어야 재개할 수 있습니다. 실패한 재개는 같은 복제 수로 다시 시도하세요.")
-		}
+	} else if !l.validResume(state, p) {
+		return 0, errcode.WithDetail(errcode.REQ006, "정지가 완료되어야 재개할 수 있습니다. 실패한 재개는 같은 복제 수로 다시 시도하세요.")
 	}
 	if l.Desired < 0 || l.Desired > maxInitialDockerReplicas || ready < int64(max(len(l.Slots), int(l.Desired))) {
 		return 0, errcode.WithDetail(errcode.REQ006, "계속하려면 각 슬롯에 준비된 Docker 호스트가 필요합니다. 복제본은 최대 32개입니다.")
 	}
 	return l.checkSlots(placement)
+}
+
+func (l *dockerLifecycle) validResume(state releases.State, p sqlgen.ReadDeployPlacementsRow) bool {
+	placement := state.Placements[p.ID.Bytes]
+	if !state.CanResume(p.ID.Bytes, placement.LastHealthy, l.resumeOrdinal()) || p.ActiveRevisionID.Valid {
+		return false
+	}
+	if p.DesiredReplicas == 0 {
+		return len(l.Slots) == 0 && len(placement.Targets) == 0
+	}
+	return p.DesiredReplicas == l.Desired && (len(l.Slots) == 0 || len(l.Slots) == int(l.Desired)) &&
+		(len(placement.Targets) == 0 || len(placement.Targets) == len(l.Slots))
 }
 
 func (l *dockerLifecycle) checkSlots(placement releases.PlacementState) (int32, error) {

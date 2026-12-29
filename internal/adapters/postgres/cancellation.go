@@ -95,15 +95,7 @@ func (db *tenantTx) settleCancellation(ctx context.Context, key sqlgen.LockCance
 			}
 		}
 	}
-	phase, reason := sqlgen.OperationPhaseCancelled, pgtype.Text{}
-	switch {
-	case evidence.Unresolved:
-		phase, reason = sqlgen.OperationPhaseHeld, pgtype.Text{String: "result-unknown", Valid: true}
-	case evidence.Succeeded:
-		phase = sqlgen.OperationPhaseSucceeded
-	case evidence.Applied:
-		phase = sqlgen.OperationPhasePartiallyApplied
-	}
+	phase, reason := cancellationOutcome(evidence)
 	if heldParentFinished(phase) && rollout != nil {
 		if err := db.finishStoppedRollout(ctx, rollout.position, rollout.app, &rollout.state, step.OperationID, evidence.Applied); err != nil {
 			return err
@@ -115,6 +107,19 @@ func (db *tenantTx) settleCancellation(ctx context.Context, key sqlgen.LockCance
 		return err
 	}
 	return lookupError(q.AuditCancellation(ctx, sqlgen.AuditCancellationParams{OrgID: key.OrgID, ID: key.ID}))
+}
+
+func cancellationOutcome(evidence sqlgen.CancellationEvidenceRow) (sqlgen.OperationPhase, pgtype.Text) {
+	phase, reason := sqlgen.OperationPhaseCancelled, pgtype.Text{}
+	switch {
+	case evidence.Unresolved:
+		phase, reason = sqlgen.OperationPhaseHeld, pgtype.Text{String: "result-unknown", Valid: true}
+	case evidence.Succeeded:
+		phase = sqlgen.OperationPhaseSucceeded
+	case evidence.Applied:
+		phase = sqlgen.OperationPhasePartiallyApplied
+	}
+	return phase, reason
 }
 
 func (db *tenantTx) finishStoppedRollout(ctx context.Context, position sqlgen.ReadRolloutCheckpointParams, app work.ID,
