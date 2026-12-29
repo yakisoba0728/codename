@@ -9107,6 +9107,10 @@ components:
             $ref: '#/components/schemas/Condition'
           minItems: 0
           maxItems: 64
+        aiWrites:
+          $ref: '#/components/schemas/AIDisabled'
+          description: 조직의 AI 쓰기 차단 여부와 정책 변경의 기준 세대. 리소스의 일반 세대와 구분한다.
+          readOnly: true
     Organization:
       type: object
       additionalProperties: false

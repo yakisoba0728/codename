@@ -96,7 +96,8 @@ func readHierarchy(ctx context.Context, q *sqlgen.Queries, input ports.Hierarchy
 			return nil, unknownOperation(err)
 		}
 		return []ports.HierarchyRecord{{ID: row.ID.Bytes, Name: row.Name, Generation: row.Generation,
-			Version: row.Version, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}}, nil
+			Version: row.Version, AIWriteDisabled: row.AiWriteDisabled,
+			CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}}, nil
 	case "Project":
 		rows, err := q.ReadHierarchyProjects(ctx, sqlgen.ReadHierarchyProjectsParams{OrgID: org, ID: id, AfterID: after, PageLimit: input.Limit})
 		if err != nil {

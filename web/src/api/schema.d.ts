@@ -3073,6 +3073,8 @@ export interface components {
             phase: components["schemas"]["CommonPhase"];
             observedGeneration: number;
             conditions: components["schemas"]["Condition"][];
+            /** @description 조직의 AI 쓰기 차단 여부와 정책 변경의 기준 세대. 리소스의 일반 세대와 구분한다. */
+            readonly aiWrites?: components["schemas"]["AIDisabled"];
         };
         Organization: {
             apiVersion: components["schemas"]["APIVersion"];

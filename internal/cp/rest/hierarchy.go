@@ -232,9 +232,13 @@ func metadata(row ports.HierarchyRecord) server.InstallationMetadata {
 }
 
 func organizationView(_ model.ScopeRef, row ports.HierarchyRecord) (server.Organization, error) {
+	status := server.OrganizationStatus{Phase: "Ready", ObservedGeneration: int(row.Generation), Conditions: []server.Condition{}}
+	if row.Version > 0 {
+		status.AiWrites = &server.AIDisabled{Disabled: row.AIWriteDisabled, PolicyGeneration: row.Version}
+	}
 	return server.Organization{ApiVersion: server.CodenameExamplev1alpha1, Kind: "Organization",
 		Metadata: metadata(row), Spec: server.OrganizationSpec{},
-		Status: &server.OrganizationStatus{Phase: "Ready", ObservedGeneration: int(row.Generation), Conditions: []server.Condition{}}}, nil
+		Status: &status}, nil
 }
 
 func projectView(ref model.ScopeRef, row ports.HierarchyRecord) (server.Project, error) {

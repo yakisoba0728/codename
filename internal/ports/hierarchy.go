@@ -26,6 +26,7 @@ type HierarchyRecord struct {
 	Name                           string
 	Generation, Version            int64
 	CreatedAt, UpdatedAt           time.Time
+	AIWriteDisabled                bool
 	Protected                      bool
 	MutableKeys, ConfirmationRisks []string
 	Spec                           json.RawMessage

@@ -5,7 +5,7 @@ ORDER BY org_id;
 
 -- name: ReadHierarchyOrganization :one
 SELECT id, name::text AS name, generation::bigint AS generation,
-       policy_generation::bigint AS version, created_at, updated_at
+       policy_generation::bigint AS version, ai_write_disabled, created_at, updated_at
 FROM organizations
 WHERE installation_id = sqlc.arg(installation_id) AND id = sqlc.arg(org_id);
 

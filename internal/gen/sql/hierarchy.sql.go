@@ -226,7 +226,7 @@ func (q *Queries) ReadHierarchyEnvironments(ctx context.Context, arg ReadHierarc
 
 const readHierarchyOrganization = `-- name: ReadHierarchyOrganization :one
 SELECT id, name::text AS name, generation::bigint AS generation,
-       policy_generation::bigint AS version, created_at, updated_at
+       policy_generation::bigint AS version, ai_write_disabled, created_at, updated_at
 FROM organizations
 WHERE installation_id = $1 AND id = $2
 `
@@ -237,12 +237,13 @@ type ReadHierarchyOrganizationParams struct {
 }
 
 type ReadHierarchyOrganizationRow struct {
-	ID         pgtype.UUID
-	Name       string
-	Generation int64
-	Version    int64
-	CreatedAt  pgtype.Timestamptz
-	UpdatedAt  pgtype.Timestamptz
+	ID              pgtype.UUID
+	Name            string
+	Generation      int64
+	Version         int64
+	AiWriteDisabled bool
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
 }
 
 func (q *Queries) ReadHierarchyOrganization(ctx context.Context, arg ReadHierarchyOrganizationParams) (ReadHierarchyOrganizationRow, error) {
@@ -253,6 +254,7 @@ func (q *Queries) ReadHierarchyOrganization(ctx context.Context, arg ReadHierarc
 		&i.Name,
 		&i.Generation,
 		&i.Version,
+		&i.AiWriteDisabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

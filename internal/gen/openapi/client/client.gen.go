@@ -4289,6 +4289,8 @@ type OrganizationSpec = map[string]any
 
 // OrganizationStatus defines model for OrganizationStatus.
 type OrganizationStatus struct {
+	// AiWrites 조직의 AI 쓰기 차단 여부와 정책 변경의 기준 세대. 리소스의 일반 세대와 구분한다.
+	AiWrites           *AIDisabled `json:"aiWrites,omitempty"`
 	Conditions         []Condition `json:"conditions"`
 	ObservedGeneration int         `json:"observedGeneration"`
 	Phase              CommonPhase `json:"phase"`
