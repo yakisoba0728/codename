@@ -45,6 +45,7 @@ type ManagedStepEvidence struct {
 	HasShift                                                                                         bool
 	Volumes                                                                                          DockerVolumes
 	Readiness                                                                                        work.HTTPReadiness
+	Stack                                                                                            work.DockerStack
 	// CurrentAuthority reports that the principal and operation phase still
 	// allow a new effect. Without it only a discard may be signed.
 	CurrentAuthority bool
@@ -163,7 +164,8 @@ SELECT o.project_id, o.environment_id, p.id, o.actor_id, coalesce(h.id, token.id
            WHERE (prior.org_id, prior.operation_id, prior.step_no) = (step.org_id, step.operation_id, step.step_no)
              AND prior.attempt < step.attempt
        ) AS unsigned_predecessors,pull.version_id,pull_version.secret_id,stage.pull_delivery,placement.desired_replicas,
-       coalesce(` + currentStepAuthority + `, false), stage.reclaim, ` + revisionReadiness + `
+       coalesce(` + currentStepAuthority + `, false), stage.reclaim, ` + revisionReadiness + `,
+       application.name::text,service.name::text,image.service_spec
 FROM operations AS o
 JOIN operation_steps AS step ON (step.org_id, step.operation_id, step.step_no) = (o.org_id, o.id, $3)
 JOIN operation_authorizations AS a ON (a.org_id, a.operation_id, a.authority) = (o.org_id, o.id, o.authority)
@@ -320,7 +322,8 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 	var signedKey pgtype.Text
 	var pullVersion, pullSecret pgtype.UUID
 	var expires time.Time
-	var checks []byte
+	var checks, serviceSpec []byte
+	var applicationName, serviceName string
 	if err := tx.bindSigningIssuer(ctx); err != nil {
 		return e, err
 	}
@@ -345,7 +348,7 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 		&stage, &minReady, &drain, &routes,
 		&e.HasShift, &shift.ID, &shift.Group, &shift.Target, &shift.Agent, &shift.Generation, &shift.Enrollment, &shift.Host, &shift.Profile,
 		&shift.Step, &logicalStep, &e.UnsignedPredecessors, &pullVersion, &pullSecret, &e.PullDelivery, &replicas,
-		&e.CurrentAuthority, &e.Reclaim, &checks)
+		&e.CurrentAuthority, &e.Reclaim, &checks, &applicationName, &serviceName, &serviceSpec)
 	if err != nil {
 		return e, err
 	}
@@ -355,6 +358,11 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 	if e.Readiness, err = revisionHTTPReadiness(checks); err != nil {
 		return e, pgx.ErrNoRows
 	}
+	stack, valid := work.DockerStackSpec(applicationName, serviceName, serviceSpec)
+	if !valid {
+		return e, pgx.ErrNoRows
+	}
+	e.Stack = stack
 	e.Project, e.Environment, e.Plan, e.Principal, e.Credential = project.Bytes, env.Bytes, plan.Bytes, principal.Bytes, credential.Bytes
 	e.Observation, e.VerifiedBuild = observation.Bytes, verifiedBuild.Bytes
 	e.Group, e.Resource, e.Placement, e.Service, e.Revision = group.Bytes, resource.Bytes, placement.Bytes, service.Bytes, revision.Bytes

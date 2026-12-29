@@ -216,6 +216,14 @@ func supportedDockerRevision(revision *workcodec.DockerRevision) bool {
 	// Accept the signer's exact settings shape. The binder checks the
 	// signature, HTTP path and port, probe timing, target pins and mounts.
 	allowed := &workcodec.WorkloadSettings{Readiness: settings.GetReadiness()}
+	if revision.GetEnvironmentNetwork() != nil {
+		if _, err := workcodec.ReadDockerStack(revision); err != nil {
+			return false
+		}
+		allowed.Environment = settings.GetEnvironment()
+		allowed.CpuLimitMillis = settings.GetCpuLimitMillis()
+		allowed.MemoryLimitBytes = settings.GetMemoryLimitBytes()
+	}
 	if len(revision.GetVolumes()) == 0 {
 		return settings == nil || workcodec.Equal(settings, allowed)
 	}

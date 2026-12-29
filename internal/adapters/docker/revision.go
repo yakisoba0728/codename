@@ -356,6 +356,9 @@ func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, 
 			netID: {NetworkID: netID},
 		}},
 	}
+	if err := configureStack(input.Docker.Stack, netID, &options); err != nil {
+		return container.InspectResponse{}, err
+	}
 	if err := e.configureSecretWorkload(ctx, input, &options); err != nil {
 		return container.InspectResponse{}, err
 	}
@@ -405,12 +408,12 @@ func matchesContainer(item container.InspectResponse, input runtime.ResolvedPlac
 	labels := item.Config.Labels
 	if netID == "" || labels[specLabel] != specDigest(input) || item.Image != imageID ||
 		labels[portLabel] != strconv.Itoa(int(input.Docker.Port)) || labels[readinessLabel] != readinessValue(input.Docker.Readiness) ||
-		!matchesSecretBindings(item, input) || !matchesTmpfs(item, input) ||
+		!matchesSecretBindings(item, input) || !matchesTmpfs(item, input) || !matchesStack(item, input.Docker.Stack) ||
 		item.NetworkSettings == nil || len(item.NetworkSettings.Networks) != 1 {
 		return false
 	}
 	for _, endpoint := range item.NetworkSettings.Networks {
-		return endpoint != nil && endpoint.NetworkID == netID
+		return endpoint != nil && endpoint.NetworkID == netID && (input.Docker.Stack.Empty() || slices.Contains(endpoint.Aliases, input.Docker.Stack.Service))
 	}
 	return false
 }
@@ -492,6 +495,9 @@ func (e *Executor) retire(ctx context.Context, input runtime.ResolvedPlacement) 
 		grace = 0
 	}
 	if item.ID != "" {
+		if !recoverStackNetwork(input.Docker, item.Config.Labels) {
+			return conflict()
+		}
 		if err := e.stopAndRemove(ctx, item.ID, grace, false); err != nil {
 			return err
 		}

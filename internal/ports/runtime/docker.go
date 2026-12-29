@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -44,6 +45,7 @@ type DockerPlacement struct {
 	Replicas       uint32
 	Volumes        []DockerVolume
 	Tmpfs          []string
+	Stack          work.DockerStack
 	Availability   string
 	FixedPort      uint16
 	Readiness      BackendHealth
@@ -146,8 +148,14 @@ func RestartInterruption(availability string, fixedPort, volume bool) string {
 func validDockerWorkload(input ResolvedPlacement) bool {
 	spec := input.Docker
 	return input.ImageDigest != (Digest{}) && validate.OCIRepository(spec.Repository) && spec.Pull.valid() &&
+		validDockerStack(spec) &&
 		(spec.Readiness == (BackendHealth{}) || ValidDockerHTTPReadiness(spec.Readiness, spec.Port)) &&
 		spec.Port != 0 && spec.Replicas == 1 && ValidDockerVolumes(input) && ValidDockerTmpfs(input) && validDockerSecrets(input)
+}
+
+func validDockerStack(spec *DockerPlacement) bool {
+	return spec.Stack.Empty() || (spec.Stack.Valid(spec.Secrets) && spec.Slot == 1 && spec.PlacementID != (ID{}) &&
+		spec.FixedPort == 0 && len(spec.Tmpfs) == 0 && (len(spec.Volumes) == 0 || len(spec.Secrets) == 0))
 }
 
 // ValidDockerHTTPReadiness checks both signed placements and probes recovered from container labels.
@@ -232,6 +240,7 @@ func cloneDockerPlacement(input ResolvedPlacement) ResolvedPlacement {
 		spec.Volumes = slices.Clone(spec.Volumes)
 		spec.Secrets = slices.Clone(spec.Secrets)
 		spec.Tmpfs = slices.Clone(spec.Tmpfs)
+		spec.Stack.Environment = slices.Clone(spec.Stack.Environment)
 		input.Docker = &spec
 	}
 	return input
@@ -263,6 +272,16 @@ func DockerSpecDigestWithTmpfs(repository string, image Digest, port uint16, ord
 		fields = append(fields, slices.Sorted(slices.Values(tmpfs))...)
 	}
 	return sha256.Sum256([]byte(strings.Join(fields, "\x00")))
+}
+
+// DockerStackDigest preserves all earlier workload digests when no Compose
+// settings were signed. The environment is in canonical key order.
+func DockerStackDigest(base Digest, stack work.DockerStack) Digest {
+	if stack.Empty() {
+		return base
+	}
+	encoded, _ := json.Marshal(stack)
+	return sha256.Sum256(append(base[:], encoded...))
 }
 
 // VolumeEvidence binds a named-volume archive to its claim and to the content,

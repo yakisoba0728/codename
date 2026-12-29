@@ -238,7 +238,7 @@ func (e *Executor) observedWorkloadEndpoint(ctx context.Context, item container.
 	input := runtime.ResolvedPlacement{ApplicationID: app, Target: e.target, Docker: &runtime.DockerPlacement{
 		InstallationID: e.installation, OrganizationID: org, EnvironmentID: env,
 	}}
-	if !labelsMatch(labels, scope(input)) {
+	if !labelsMatch(labels, scope(input)) || !recoverStackNetwork(input.Docker, labels) {
 		return netip.AddrPort{}, ""
 	}
 	network, err := e.inspectNetwork(ctx, input)

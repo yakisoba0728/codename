@@ -68,7 +68,8 @@ WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='do
 	return databaseError("could not record approved Docker placement members", err)
 }
 
-const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ? 'resources'),false)
+const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ? 'resources')
+            OR revision.immutable_spec->'services'->service.name::text->'env' ? 'CODENAME_COMPOSE_PROJECT',false)
        AND (` + dockerRevisionVolumes + `)
        AND (` + dockerReservationEnvironmentPredicate + `)
        AND NOT EXISTS (
@@ -154,10 +155,12 @@ SELECT placement.id,placement.server_pin,placement.desired_replicas,
            SELECT FROM approved_docker_route_shifts extra
            WHERE (extra.org_id,extra.operation_id,extra.placement_id)=(rp.org_id,$3,placement.id)
              AND extra.extra_step_no IS NOT NULL
-       )) AS supported, `+revisionReadiness+`
+       )) AS supported, `+revisionReadiness+`, application.name::text, service.name::text,
+       revision.immutable_spec->'services'->service.name::text
 FROM release_placements rp
 JOIN releases rls ON (rls.org_id,rls.id)=(rp.org_id,rp.release_id)
 JOIN revisions revision ON (revision.org_id,revision.id)=(rls.org_id,rls.revision_id)
+JOIN applications application ON (application.org_id,application.id)=(revision.org_id,revision.application_id)
 JOIN placements placement ON (placement.org_id,placement.id)=(rp.org_id,rp.placement_id)
 JOIN placement_groups g ON (g.org_id,g.id)=(placement.org_id,placement.group_id)
 JOIN services service ON (service.org_id,service.id)=(placement.org_id,placement.service_id)
@@ -171,8 +174,13 @@ ORDER BY placement.id`, db.org(), row.ReleaseID, operation)
 	result, err := pgx.CollectRows(rows, func(record pgx.CollectableRow) (initialDockerPlacement, error) {
 		item := initialDockerPlacement{scaleUp: row.Action == string(deploy.ScaleAction)}
 		var p, pin pgtype.UUID
-		var checks []byte
-		err := record.Scan(&p, &pin, &item.replicas, &item.supported, &checks)
+		var checks, serviceSpec []byte
+		var application, service string
+		err := record.Scan(&p, &pin, &item.replicas, &item.supported, &checks, &application, &service, &serviceSpec)
+		stack, valid := work.DockerStackSpec(application, service, serviceSpec)
+		if !valid || !stack.Empty() && (!pin.Valid || item.replicas != 1) {
+			item.supported = false
+		}
 		if _, checkErr := revisionHTTPReadiness(checks); checkErr != nil {
 			item.supported = false
 		}

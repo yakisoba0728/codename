@@ -24,7 +24,9 @@ NOT (revision.immutable_spec->'services'->service.name::text ? 'env') OR
  AND NOT EXISTS (
     SELECT FROM jsonb_each(CASE WHEN jsonb_typeof(revision.immutable_spec->'services'->service.name::text->'env') = 'object'
                                THEN revision.immutable_spec->'services'->service.name::text->'env' END) AS env(key,value)
-    WHERE jsonb_typeof(env.value) <> 'object' OR NOT EXISTS (
+    WHERE NOT (jsonb_typeof(env.value) = 'string' AND
+          revision.immutable_spec->'services'->service.name::text->'env' ? 'CODENAME_COMPOSE_PROJECT')
+      AND (jsonb_typeof(env.value) <> 'object' OR NOT EXISTS (
         SELECT FROM revision_secrets binding
         JOIN secret_versions v ON (v.org_id,v.id,v.purpose)=(binding.org_id,binding.version_id,binding.purpose)
         JOIN secret_refs ref ON (ref.org_id,ref.id)=(v.org_id,v.secret_id)
@@ -35,7 +37,7 @@ NOT (revision.immutable_spec->'services'->service.name::text ? 'env') OR
           AND env.value=jsonb_build_object('secretRef',v.secret_id)
           AND (NOT (revision.immutable_spec ? 'runtimeSecretVersions')
                OR v.id::text=revision.immutable_spec->'runtimeSecretVersions'->service.id::text->>env.key)
-    )
+    ))
  ))`
 
 // snapshotRuntimeSecretVersions preserves per-key pins even when two keys use

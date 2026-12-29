@@ -39,7 +39,7 @@ func (e *Executor) inspectNetwork(ctx context.Context, input runtime.ResolvedPla
 }
 
 func validNetwork(item network.Inspect, input runtime.ResolvedPlacement) bool {
-	return item.ID != "" && item.Name == networkName(input) && labelsMatch(item.Labels, scope(input)) &&
+	return item.ID != "" && item.Name == networkName(input) && labelsMatch(item.Labels, networkScope(input)) &&
 		item.Driver == "bridge" && item.Scope == "local" && item.Internal && !item.EnableIPv6 &&
 		item.Options[gatewayMode] == "isolated"
 }
@@ -50,7 +50,7 @@ func (e *Executor) ensureNetwork(ctx context.Context, input runtime.ResolvedPlac
 	}
 	created, err := e.engine.NetworkCreate(ctx, networkName(input), client.NetworkCreateOptions{
 		Driver: "bridge", Scope: "local", Internal: true, EnableIPv6: new(false),
-		Options: map[string]string{gatewayMode: "isolated"}, Labels: scope(input),
+		Options: map[string]string{gatewayMode: "isolated"}, Labels: networkScope(input),
 	})
 	if err != nil {
 		return "", unknown(ctx)

@@ -72,11 +72,17 @@ func (tx *tenantTx) reviewVolumeBindings(ctx context.Context, doc plans.Specific
 		return errcode.PLAN003
 	}
 	for name, service := range app.Services {
+		_, stack := service.Env[work.ComposeProjectKey]
+		if stack {
+			if err := tx.reviewStackService(ctx, doc, row, app, name); err != nil {
+				return err
+			}
+		}
 		if len(service.Volumes) == 0 {
 			continue
 		}
 		p, ok := singleWriterPlacement(app, name)
-		if !ok || len(service.Env) != 0 && !managed {
+		if !ok || len(service.Env) != 0 && !managed && !stack {
 			return errcode.WithDetail(errcode.REQ006, "쓰기 볼륨에는 서버에 고정된 단일 배치가 필요합니다. 파일 비밀은 관리형 PostgreSQL 프로필에서만 사용할 수 있습니다.")
 		}
 		for _, mount := range service.Volumes {

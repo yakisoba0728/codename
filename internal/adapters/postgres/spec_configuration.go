@@ -55,6 +55,7 @@ type specApplication struct {
 
 type specService struct {
 	serviceChecks
+	Image        string
 	Availability string
 	Build        struct{ Secrets []work.ID }
 	Env          map[string]json.RawMessage

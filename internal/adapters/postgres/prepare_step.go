@@ -44,6 +44,7 @@ type DockerStep struct {
 	// Volumes are set only for the stage that ensures a revision.
 	Volumes   DockerVolumes
 	Readiness work.HTTPReadiness
+	Stack     work.DockerStack
 }
 
 // Equal reports whether two reads describe the same step, mounts included.
@@ -202,6 +203,9 @@ const approvedGitArtifact = approvedGitRevision + `
 
 const dockerRevisionImage = `
   AND (` + dockerRevisionVolumes + `)
+  AND (NOT coalesce(image.service_spec->'env' ? 'CODENAME_COMPOSE_PROJECT',false)
+       OR (placement.server_pin IS NOT NULL AND (stage.phase=2 OR placement.server_pin=target.server_id)
+           AND placement.desired_replicas=1))
   AND ((` + approvedGitArtifact + `) OR (true` + matchesRevisionImage + `))`
 
 // A Shift addresses the edge but keeps the ordinal approved for its workload
@@ -224,7 +228,7 @@ SELECT o.project_id, o.environment_id, application.id, service.id, revision.id, 
        shift.route_generation, shift.enrollment_generation, shift.host, approved_shift.profile,
        ` + dockerShiftStep + `,stage.logical_step,
        pull.version_id,pull_version.secret_id,stage.pull_delivery,seal.key_id::bytea,placement.desired_replicas,stage.reclaim,
-       ` + revisionReadiness + `
+       ` + revisionReadiness + `, application.name::text,service.name::text,image.service_spec
 FROM operations AS o
 JOIN change_plans AS p ON (p.org_id, p.id, p.plan_digest) = (o.org_id, o.plan_id, o.plan_digest)
 ` + dockerStageSQL("$4", plannedRestartTargets) + `
@@ -405,7 +409,8 @@ func insertDockerStep(ctx context.Context, q *sqlgen.Queries, key ports.StepKey,
 func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerStep, error) {
 	var input DockerStep
 	var project, env, app, service, revision, placement, assignment, target, agent, resource, server pgtype.UUID
-	var digest, pullKey, checks []byte
+	var digest, pullKey, checks, serviceSpec []byte
+	var applicationName, serviceName string
 	var pullVersion, pullSecret pgtype.UUID
 	var slot, port int32
 	var policy, generation, enrollment, ordinal int64
@@ -426,7 +431,8 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	if err := rows.Scan(&project, &env, &app, &service, &revision, &placement, &assignment, &target, &agent, &server, &slot, &port, &input.Repository,
 		&digest, &policy, &generation, &enrollment, &resource, &ordinal, &input.Lifecycle, &stage, &minReady, &drain, &routes,
 		&input.HasShift, &shift.ID, &shift.Group, &shift.Target, &shift.Agent, &shift.Generation, &shift.Enrollment, &shift.Host, &shift.Profile,
-		&shift.Step, &logicalStep, &pullVersion, &pullSecret, &input.PullDelivery, &pullKey, &replicas, &input.Reclaim, &checks); err != nil {
+		&shift.Step, &logicalStep, &pullVersion, &pullSecret, &input.PullDelivery, &pullKey, &replicas, &input.Reclaim, &checks,
+		&applicationName, &serviceName, &serviceSpec); err != nil {
 		return input, databaseError("could not read planned worker step", err)
 	}
 	if rows.Next() || len(digest) != 32 || port <= 0 || port > 65535 {
@@ -435,6 +441,11 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	if input.Readiness, err = revisionHTTPReadiness(checks); err != nil {
 		return input, err
 	}
+	stack, valid := work.DockerStackSpec(applicationName, serviceName, serviceSpec)
+	if !valid {
+		return input, errcode.WORK001
+	}
+	input.Stack = stack
 	input.Project, input.Environment, input.Application, input.Service = project.Bytes, env.Bytes, app.Bytes, service.Bytes
 	input.Revision, input.Placement, input.Assignment, input.Target, input.Agent = revision.Bytes, placement.Bytes, assignment.Bytes, target.Bytes, agent.Bytes
 	input.Slot, input.Port, input.ImageDigest = unsignedStepNumber(slot), unsignedStepNumber(port), work.Digest(digest)

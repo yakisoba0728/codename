@@ -52,7 +52,7 @@ func (b DockerRevisionBinder) revision(wire *workcodec.SignedEnvelope, key work.
 	if input == nil || (input.GetServiceId() != resource && !legacy) ||
 		len(image.GetDigest()) != len(work.Digest{}) ||
 		input.GetKubernetesReplicas() != 0 || input.GetKubernetesStage() != workcodec.KubernetesStageUnspecified || input.GetExpectedActiveRevisionId() != "" ||
-		input.GetEnvironmentNetwork() != nil || unsupportedDockerSettings(wire) {
+		unsupportedDockerSettings(wire) {
 		return runtime.DockerAction{}, workcodec.ErrWorkDenied
 	}
 	placement, err := b.placement(wire, key, input.GetApplicationId(), input.GetRevisionId())
@@ -79,6 +79,9 @@ func (b DockerRevisionBinder) revision(wire *workcodec.SignedEnvelope, key work.
 		return runtime.DockerAction{}, err
 	}
 	placement.Docker.Pull = pull
+	if placement.Docker.Stack, err = workcodec.ReadDockerStack(input); err != nil || legacy && !placement.Docker.Stack.Empty() {
+		return runtime.DockerAction{}, workcodec.ErrWorkDenied
+	}
 	if err := bindDockerSecrets(wire, placement.Docker, legacy); err != nil {
 		return runtime.DockerAction{}, err
 	}
@@ -206,9 +209,8 @@ func (b DockerRevisionBinder) placement(wire *workcodec.SignedEnvelope, key work
 
 func unsupportedDockerSettings(wire *workcodec.SignedEnvelope) bool {
 	settings := wire.GetInput().GetEnsureRevision().GetSettings()
-	return settings.GetCpuRequestMillis() != 0 || settings.GetCpuLimitMillis() != 0 ||
-		settings.GetMemoryRequestBytes() != 0 || settings.GetMemoryLimitBytes() != 0 ||
-		len(settings.GetRequiredNodeLabels()) != 0 || len(settings.GetEnvironment()) != 0 || settings.GetNamespace() != "" || settings.GetLiveness() != nil ||
+	return settings.GetCpuRequestMillis() != 0 || settings.GetMemoryRequestBytes() != 0 ||
+		len(settings.GetRequiredNodeLabels()) != 0 || settings.GetNamespace() != "" || settings.GetLiveness() != nil ||
 		settings.GetStartup() != nil || !validDockerAvailability(settings.GetAvailability())
 }
 

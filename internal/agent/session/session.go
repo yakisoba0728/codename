@@ -306,6 +306,7 @@ func (l *live) execute(ctx context.Context, w *workcodec.SignedEnvelope) error {
 	if !l.writable || err != nil || !l.Actions[action].Allows(l.hello.AgentVersion, l.cp.Capabilities) ||
 		!workcodec.AllowsKubernetesReplicas(w, l.cp.Capabilities) ||
 		!workcodec.AllowsDockerPostgreSQL(w, l.cp.Capabilities) ||
+		!workcodec.AllowsDockerStack(w, l.cp.Capabilities) ||
 		!workcodec.AllowsRestartInput(w, l.cp.Capabilities) || !workcodec.AllowsRouteTransitionInput(w, l.cp.Capabilities) {
 		return nil
 	}

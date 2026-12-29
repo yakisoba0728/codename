@@ -324,8 +324,10 @@ func matchesBackendPermit(proof postgres.RouteBackendReview, selected *agentwire
 			continue
 		}
 		revision := msg.GetEnsureRevision()
-		spec := runtime.DockerSpecDigest(proof.Placed.Repository, proof.Placed.ImageDigest, uint16(port),
-			selected.GetRestartOrdinal(), 0, nil)
+		spec, valid := permittedDockerDigest(proof, msg, uint16(port))
+		if !valid {
+			continue
+		}
 		if revision.GetServiceId() == proof.Service.String() && revision.GetRevisionId() == selected.RevisionId &&
 			revision.GetPlacementId() == selected.PlacementId && revision.GetSlot() == selected.Slot &&
 			revision.GetRestartOrdinal() == selected.GetRestartOrdinal() &&
@@ -338,4 +340,25 @@ func matchesBackendPermit(proof postgres.RouteBackendReview, selected *agentwire
 		}
 	}
 	return false
+}
+
+func permittedDockerDigest(proof postgres.RouteBackendReview, msg *agentwire.WorkInput, port uint16) (work.Digest, bool) {
+	revision := msg.GetEnsureRevision()
+	stack, err := agentwire.ReadDockerStack(revision)
+	if err != nil {
+		return work.Digest{}, false
+	}
+	var volumes []runtime.DockerVolume
+	for _, mount := range revision.GetVolumes() {
+		claim, claimErr := work.ParseID(mount.GetClaimId())
+		target, targetErr := work.ParseID(mount.GetPinnedTargetId())
+		if claimErr != nil || claim == (work.ID{}) || targetErr != nil || target != proof.Node.Target ||
+			mount.GetReadOnly() || !runtime.ValidMountPath(mount.GetMountPath()) {
+			return work.Digest{}, false
+		}
+		volumes = append(volumes, runtime.DockerVolume{ClaimID: claim, PinnedTargetID: target, MountPath: mount.GetMountPath()})
+	}
+	base := runtime.DockerSpecDigestWithTmpfs(proof.Placed.Repository, proof.Placed.ImageDigest, port, revision.GetRestartOrdinal(), 0, volumes,
+		revision.GetSettings().GetTmpfsPaths())
+	return runtime.DockerStackDigest(base, stack), true
 }
