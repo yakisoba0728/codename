@@ -815,7 +815,7 @@ func (q *Queries) OwnerOrganization(ctx context.Context, installationID pgtype.U
 
 const recoveryLoginAdministrator = `-- name: RecoveryLoginAdministrator :one
 SELECT EXISTS (SELECT FROM memberships m JOIN users u ON u.id=m.user_id
-    WHERE m.org_id=$1::uuid AND m.user_id=$2::uuid AND m.revoked_at IS NULL
+    WHERE m.org_id=$1::uuid AND m.user_id=$2::uuid AND m.revoked_at IS NULL AND m.role='admin'
       AND u.installation_id=$3::uuid AND u.disabled_at IS NULL)
 `
 

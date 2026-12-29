@@ -15,6 +15,12 @@ var exposedOperations = map[string]exposure{
 	"Reauthenticate":               {management, "reauthenticate"},
 	"Logout":                       {management, "logout"},
 	"GetSession":                   {management, "getSession"},
+	"ListMember":                   {management, "listMember"},
+	"RevokeMember":                 {management, "revokeMember"},
+	"ListMemberInvitation":         {management, "listMemberInvitation"},
+	"CreateMemberInvitation":       {management, "createMemberInvitation"},
+	"AcceptMemberInvitation":       {management, "acceptMemberInvitation"},
+	"RevokeMemberInvitation":       {management, "revokeMemberInvitation"},
 	"GetOperation":                 {management, "getOperation"},
 	"StartStepUp":                  {management, "startStepUp"},
 	"FinishStepUp":                 {management, "finishStepUp"},
@@ -162,6 +168,24 @@ func (s *strictServer) Logout(ctx context.Context, request server.LogoutRequestO
 }
 func (s *strictServer) GetSession(ctx context.Context, request server.GetSessionRequestObject) (server.GetSessionResponseObject, error) {
 	return s.getSession(ctx, request)
+}
+func (s *strictServer) ListMember(ctx context.Context, request server.ListMemberRequestObject) (server.ListMemberResponseObject, error) {
+	return s.listMember(ctx, request)
+}
+func (s *strictServer) RevokeMember(ctx context.Context, request server.RevokeMemberRequestObject) (server.RevokeMemberResponseObject, error) {
+	return s.revokeMember(ctx, request)
+}
+func (s *strictServer) ListMemberInvitation(ctx context.Context, request server.ListMemberInvitationRequestObject) (server.ListMemberInvitationResponseObject, error) {
+	return s.listMemberInvitation(ctx, request)
+}
+func (s *strictServer) CreateMemberInvitation(ctx context.Context, request server.CreateMemberInvitationRequestObject) (server.CreateMemberInvitationResponseObject, error) {
+	return s.createMemberInvitation(ctx, request)
+}
+func (s *strictServer) AcceptMemberInvitation(ctx context.Context, request server.AcceptMemberInvitationRequestObject) (server.AcceptMemberInvitationResponseObject, error) {
+	return s.acceptMemberInvitation(ctx, request)
+}
+func (s *strictServer) RevokeMemberInvitation(ctx context.Context, request server.RevokeMemberInvitationRequestObject) (server.RevokeMemberInvitationResponseObject, error) {
+	return s.revokeMemberInvitation(ctx, request)
 }
 func (s *strictServer) GetOperation(ctx context.Context, request server.GetOperationRequestObject) (server.GetOperationResponseObject, error) {
 	return s.getOperation(ctx, request)

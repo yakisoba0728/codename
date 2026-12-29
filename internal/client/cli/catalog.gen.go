@@ -9,6 +9,18 @@ import (
 )
 
 var operations = []operation{
+	{Operation: Operation{ID: "acceptMemberInvitation", Command: "member accept", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "invitation-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
+		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
+			params, err := decode[client.AcceptMemberInvitationParams](input.params)
+			if err != nil {
+				return reply{}, err
+			}
+			response, err := api.AcceptMemberInvitationWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			if err != nil {
+				return reply{}, err
+			}
+			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		}},
 	{Operation: Operation{ID: "applyChangePlan", Command: "plan apply", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "approveApproval", Command: "approval approve", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "approval-id"}, query: []queryFlag{}, body: true, headers: []string{"If-Match", "Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -48,6 +60,18 @@ var operations = []operation{
 		}},
 	{Operation: Operation{ID: "bootstrapBegin", Command: "codename-server init", Aliases: []string(nil), Transport: "unix", ExcludedReason: "", Flow: "direct", Then: []string{"bootstrapComplete"}, Flags: map[string]string(nil)}},
 	{Operation: Operation{ID: "bootstrapComplete", Command: "codename-server init", Aliases: []string(nil), Transport: "unix", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}},
+	{Operation: Operation{ID: "createMemberInvitation", Command: "member invite", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
+		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
+			params, err := decode[client.CreateMemberInvitationParams](input.params)
+			if err != nil {
+				return reply{}, err
+			}
+			response, err := api.CreateMemberInvitationWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			if err != nil {
+				return reply{}, err
+			}
+			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		}},
 	{Operation: Operation{ID: "createToken", Command: "token create", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
 			params, err := decode[client.CreateTokenParams](input.params)
@@ -683,6 +707,30 @@ var operations = []operation{
 				return reply{}, err
 			}
 			response, err := api.ListEvents(ctx, &params)
+			if err != nil {
+				return reply{}, err
+			}
+			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		}},
+	{Operation: Operation{ID: "listMember", Command: "member list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
+		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
+			params, err := decode[client.ListMemberParams](input.params)
+			if err != nil {
+				return reply{}, err
+			}
+			response, err := api.ListMember(ctx, input.ids[0], &params)
+			if err != nil {
+				return reply{}, err
+			}
+			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		}},
+	{Operation: Operation{ID: "listMemberInvitation", Command: "member invites", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
+		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
+			params, err := decode[client.ListMemberInvitationParams](input.params)
+			if err != nil {
+				return reply{}, err
+			}
+			response, err := api.ListMemberInvitation(ctx, input.ids[0], &params)
 			if err != nil {
 				return reply{}, err
 			}
@@ -1394,6 +1442,30 @@ var operations = []operation{
 				return reply{}, err
 			}
 			response, err := api.ReleaseAgentQuarantineWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			if err != nil {
+				return reply{}, err
+			}
+			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		}},
+	{Operation: Operation{ID: "revokeMember", Command: "member revoke", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "user-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
+		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
+			params, err := decode[client.RevokeMemberParams](input.params)
+			if err != nil {
+				return reply{}, err
+			}
+			response, err := api.RevokeMemberWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			if err != nil {
+				return reply{}, err
+			}
+			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+		}},
+	{Operation: Operation{ID: "revokeMemberInvitation", Command: "member cancel", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "invitation-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
+		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
+			params, err := decode[client.RevokeMemberInvitationParams](input.params)
+			if err != nil {
+				return reply{}, err
+			}
+			response, err := api.RevokeMemberInvitationWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
 			if err != nil {
 				return reply{}, err
 			}

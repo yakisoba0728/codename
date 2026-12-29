@@ -488,6 +488,54 @@ func (unexposedResponse) VisitApproveEnrollmentResponse(w http.ResponseWriter) e
 	return writeUnexposed(w)
 }
 
+func (UnexposedStrictServer) ListMemberInvitation(context.Context, ListMemberInvitationRequestObject) (ListMemberInvitationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitListMemberInvitationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) CreateMemberInvitation(context.Context, CreateMemberInvitationRequestObject) (CreateMemberInvitationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitCreateMemberInvitationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) AcceptMemberInvitation(context.Context, AcceptMemberInvitationRequestObject) (AcceptMemberInvitationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitAcceptMemberInvitationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) RevokeMemberInvitation(context.Context, RevokeMemberInvitationRequestObject) (RevokeMemberInvitationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitRevokeMemberInvitationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) ListMember(context.Context, ListMemberRequestObject) (ListMemberResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitListMemberResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) RevokeMember(context.Context, RevokeMemberRequestObject) (RevokeMemberResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitRevokeMemberResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
 func (UnexposedStrictServer) ListNotification(context.Context, ListNotificationRequestObject) (ListNotificationResponseObject, error) {
 	return unexposedResponse{}, nil
 }

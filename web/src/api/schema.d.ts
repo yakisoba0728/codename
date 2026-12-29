@@ -41,6 +41,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        /** 조직 관리자가 구성원과 고정 역할을 조회한다. */
+        get: operations["listMember"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/members/{userId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                userId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다. */
+        post: operations["revokeMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/member-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        /** 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다. */
+        get: operations["listMemberInvitation"];
+        put?: never;
+        /** 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다. */
+        post: operations["createMemberInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                invitationId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다. */
+        post: operations["acceptMemberInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                invitationId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 조직 관리자가 미사용 초대를 회수한다. */
+        post: operations["revokeMemberInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/projects": {
         parameters: {
             query?: never;
@@ -3070,6 +3174,13 @@ export interface components {
         };
         OrganizationSpec: Record<string, never>;
         OrganizationStatus: {
+            /**
+             * @description 현재 사람 세션의 유효한 조직 역할. 자동화 자격에는 제공하지 않는다.
+             * @enum {string}
+             */
+            membershipRole?: "admin" | "member";
+            /** @description 현재 사람 세션이 읽을 수 있는 단일 프로젝트. 조회 전용 구성원에게만 제공한다. */
+            readProjectRef?: components["schemas"]["UID"];
             phase: components["schemas"]["CommonPhase"];
             observedGeneration: number;
             conditions: components["schemas"]["Condition"][];
@@ -3083,6 +3194,62 @@ export interface components {
             metadata: components["schemas"]["InstallationMetadata"];
             spec: components["schemas"]["OrganizationSpec"];
             readonly status: components["schemas"]["OrganizationStatus"];
+        };
+        Membership: {
+            userRef: components["schemas"]["UID"];
+            /** @enum {string} */
+            role: "admin" | "member";
+            projectRef?: components["schemas"]["UID"];
+            /** @enum {string} */
+            access?: "read";
+            generation: components["schemas"]["Generation"];
+            revokedAt?: components["schemas"]["Timestamp"];
+        };
+        MembershipPage: {
+            items: components["schemas"]["Membership"][];
+            nextPageToken?: components["schemas"]["Cursor"];
+        };
+        MemberInvitation: {
+            id: components["schemas"]["UID"];
+            userRef: components["schemas"]["UID"];
+            projectRef: components["schemas"]["UID"];
+            /** @enum {string} */
+            role: "member";
+            /** @enum {string} */
+            access: "read";
+            generation: components["schemas"]["Generation"];
+            /** @enum {string} */
+            phase: "Pending" | "Accepted" | "Revoked" | "Expired";
+            createdAt: components["schemas"]["Timestamp"];
+            expiresAt: components["schemas"]["Timestamp"];
+        };
+        MemberInvitationPage: {
+            items: components["schemas"]["MemberInvitation"][];
+            nextPageToken?: components["schemas"]["Cursor"];
+        };
+        MemberInvitationInput: {
+            userRef: components["schemas"]["UID"];
+            projectRef: components["schemas"]["UID"];
+            /** @enum {string} */
+            role: "member";
+            /** @enum {string} */
+            access: "read";
+            /** @description 관리자가 검토한 프로젝트의 현재 세대. */
+            baseGeneration: components["schemas"]["Generation"];
+        };
+        IssuedMemberInvitation: {
+            invitation: components["schemas"]["MemberInvitation"];
+            /**
+             * Format: password
+             * @description 한 번만 반환하는 초대 코드. 10분 뒤 만료된다.
+             */
+            token: string;
+        };
+        MemberInvitationAcceptance: {
+            projectRef: components["schemas"]["UID"];
+            /** Format: password */
+            token: string;
+            baseGeneration: components["schemas"]["Generation"];
         };
         ProjectSpec: Record<string, never>;
         ProjectStatus: {
@@ -4459,14 +4626,14 @@ export interface components {
         };
         StepUpIntent: {
             /** @enum {string} */
-            operation: "approveApproval" | "approveApprovalBatch" | "denyApproval" | "createToken" | "enableAI" | "applyChangePlan" | "approveEnrollment" | "releaseAgentQuarantine" | "issueTailnetJoin" | "revokeToken";
+            operation: "approveApproval" | "approveApprovalBatch" | "denyApproval" | "createToken" | "enableAI" | "createMemberInvitation" | "revokeMemberInvitation" | "acceptMemberInvitation" | "revokeMember" | "applyChangePlan" | "approveEnrollment" | "releaseAgentQuarantine" | "issueTailnetJoin" | "revokeToken";
             targetRef?: components["schemas"]["UID"];
             orgRef?: components["schemas"]["UID"];
             projectRef?: components["schemas"]["UID"];
             environmentRef?: components["schemas"]["UID"];
             /** @description 승인 ID 순으로 정렬한 계획 digest 목록을 서버가 검증하고 전체에 MFA를 결속한다. */
             approvalBatch?: components["schemas"]["ApprovalBatchItem"][];
-            /** @description approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다. createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다. applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다. approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트, 격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다. enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다. issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다. approveApprovalBatch 분기는 이 필드를 쓰지 않는다. */
+            /** @description approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다. createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다. applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다. approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트, 격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다. enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다. 멤버십·초대는 RFC 8785 정규 요청 본문의 SHA-256을 사용한다. orgRef는 조직 UUID다. targetRef는 발급·멤버 회수 시 사용자 UUID, 수락·초대 회수 시 초대 UUID다. projectRef는 본문에만 넣는다. issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다. approveApprovalBatch 분기는 이 필드를 쓰지 않는다. */
             requestDigest?: components["schemas"]["Digest"];
         } & (unknown | {
             /** @enum {unknown} */
@@ -5223,6 +5390,265 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMember: {
+        parameters: {
+            query?: {
+                /** @description 목록 페이지 크기. */
+                pageSize?: components["parameters"]["PageSize"];
+                /** @description 같은 범위·정렬·필터에 결속된 다음 페이지 토큰. */
+                pageToken?: components["parameters"]["PageToken"];
+            };
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                userId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BaseGeneration"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMemberInvitation: {
+        parameters: {
+            query?: {
+                /** @description 목록 페이지 크기. */
+                pageSize?: components["parameters"]["PageSize"];
+                /** @description 같은 범위·정렬·필터에 결속된 다음 페이지 토큰. */
+                pageToken?: components["parameters"]["PageToken"];
+            };
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberInvitationPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createMemberInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberInvitationInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedMemberInvitation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptMemberInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                invitationId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberInvitationAcceptance"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeMemberInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                invitationId: components["schemas"]["UID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BaseGeneration"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberInvitation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
             default: components["responses"]["Problem"];

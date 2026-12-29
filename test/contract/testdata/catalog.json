@@ -1,5 +1,24 @@
 [
   {
+    "operationId": "acceptMemberInvitation",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "member accept"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
+    }
+  },
+  {
     "operationId": "applyChangePlan",
     "method": "POST",
     "path": "/api/v1/change-plans/{planId}/apply",
@@ -131,6 +150,25 @@
     "mcp": {
       "exposure": "excluded",
       "reason": "설치 호스트의 로컬 첫 관리자 전용"
+    }
+  },
+  {
+    "operationId": "createMemberInvitation",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/member-invitations",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "member invite"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
     }
   },
   {
@@ -1438,6 +1476,44 @@
       "toolset": [
         "read"
       ]
+    }
+  },
+  {
+    "operationId": "listMember",
+    "method": "GET",
+    "path": "/api/v1/organizations/{orgId}/members",
+    "stability": "alpha",
+    "policy": "human-mfa",
+    "risk": "read",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "read",
+      "command": "member list"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
+    }
+  },
+  {
+    "operationId": "listMemberInvitation",
+    "method": "GET",
+    "path": "/api/v1/organizations/{orgId}/member-invitations",
+    "stability": "alpha",
+    "policy": "human-mfa",
+    "risk": "read",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "read",
+      "command": "member invites"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
     }
   },
   {
@@ -2877,6 +2953,44 @@
     "mcp": {
       "exposure": "excluded",
       "reason": "조직 운영자의 격리 사건 확인과 동작별 MFA"
+    }
+  },
+  {
+    "operationId": "revokeMember",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/members/{userId}/revoke",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "member revoke"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
+    }
+  },
+  {
+    "operationId": "revokeMemberInvitation",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-002"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "member cancel"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "사람 계정의 조직 멤버십과 권한 관리"
     }
   },
   {

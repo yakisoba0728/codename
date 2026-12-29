@@ -1147,6 +1147,123 @@ func (e MFAInputSessionTransport) Valid() bool {
 	}
 }
 
+// Defines values for MemberInvitationAccess.
+const (
+	MemberInvitationAccessRead MemberInvitationAccess = "read"
+)
+
+// Valid indicates whether the value is a known member of the MemberInvitationAccess enum.
+func (e MemberInvitationAccess) Valid() bool {
+	switch e {
+	case MemberInvitationAccessRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemberInvitationPhase.
+const (
+	MemberInvitationPhaseAccepted MemberInvitationPhase = "Accepted"
+	MemberInvitationPhaseExpired  MemberInvitationPhase = "Expired"
+	MemberInvitationPhasePending  MemberInvitationPhase = "Pending"
+	MemberInvitationPhaseRevoked  MemberInvitationPhase = "Revoked"
+)
+
+// Valid indicates whether the value is a known member of the MemberInvitationPhase enum.
+func (e MemberInvitationPhase) Valid() bool {
+	switch e {
+	case MemberInvitationPhaseAccepted:
+		return true
+	case MemberInvitationPhaseExpired:
+		return true
+	case MemberInvitationPhasePending:
+		return true
+	case MemberInvitationPhaseRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemberInvitationRole.
+const (
+	MemberInvitationRoleMember MemberInvitationRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the MemberInvitationRole enum.
+func (e MemberInvitationRole) Valid() bool {
+	switch e {
+	case MemberInvitationRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemberInvitationInputAccess.
+const (
+	MemberInvitationInputAccessRead MemberInvitationInputAccess = "read"
+)
+
+// Valid indicates whether the value is a known member of the MemberInvitationInputAccess enum.
+func (e MemberInvitationInputAccess) Valid() bool {
+	switch e {
+	case MemberInvitationInputAccessRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemberInvitationInputRole.
+const (
+	MemberInvitationInputRoleMember MemberInvitationInputRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the MemberInvitationInputRole enum.
+func (e MemberInvitationInputRole) Valid() bool {
+	switch e {
+	case MemberInvitationInputRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MembershipAccess.
+const (
+	MembershipAccessRead MembershipAccess = "read"
+)
+
+// Valid indicates whether the value is a known member of the MembershipAccess enum.
+func (e MembershipAccess) Valid() bool {
+	switch e {
+	case MembershipAccessRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MembershipRole.
+const (
+	MembershipRoleAdmin  MembershipRole = "admin"
+	MembershipRoleMember MembershipRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the MembershipRole enum.
+func (e MembershipRole) Valid() bool {
+	switch e {
+	case MembershipRoleAdmin:
+		return true
+	case MembershipRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotificationDeliveryAttemptStatus.
 const (
 	NotificationDeliveryAttemptStatusDelivered NotificationDeliveryAttemptStatus = "delivered"
@@ -1318,6 +1435,24 @@ const (
 func (e OrganizationKind) Valid() bool {
 	switch e {
 	case OrganizationKindOrganization:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrganizationStatusMembershipRole.
+const (
+	OrganizationStatusMembershipRoleAdmin  OrganizationStatusMembershipRole = "admin"
+	OrganizationStatusMembershipRoleMember OrganizationStatusMembershipRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the OrganizationStatusMembershipRole enum.
+func (e OrganizationStatusMembershipRole) Valid() bool {
+	switch e {
+	case OrganizationStatusMembershipRoleAdmin:
+		return true
+	case OrganizationStatusMembershipRoleMember:
 		return true
 	default:
 		return false
@@ -2379,21 +2514,27 @@ func (e ServicePortProtocol) Valid() bool {
 
 // Defines values for StepUpIntentOperation.
 const (
+	AcceptMemberInvitation StepUpIntentOperation = "acceptMemberInvitation"
 	ApplyChangePlan        StepUpIntentOperation = "applyChangePlan"
 	ApproveApproval        StepUpIntentOperation = "approveApproval"
 	ApproveApprovalBatch   StepUpIntentOperation = "approveApprovalBatch"
 	ApproveEnrollment      StepUpIntentOperation = "approveEnrollment"
+	CreateMemberInvitation StepUpIntentOperation = "createMemberInvitation"
 	CreateToken            StepUpIntentOperation = "createToken"
 	DenyApproval           StepUpIntentOperation = "denyApproval"
 	EnableAI               StepUpIntentOperation = "enableAI"
 	IssueTailnetJoin       StepUpIntentOperation = "issueTailnetJoin"
 	ReleaseAgentQuarantine StepUpIntentOperation = "releaseAgentQuarantine"
+	RevokeMember           StepUpIntentOperation = "revokeMember"
+	RevokeMemberInvitation StepUpIntentOperation = "revokeMemberInvitation"
 	RevokeToken            StepUpIntentOperation = "revokeToken"
 )
 
 // Valid indicates whether the value is a known member of the StepUpIntentOperation enum.
 func (e StepUpIntentOperation) Valid() bool {
 	switch e {
+	case AcceptMemberInvitation:
+		return true
 	case ApplyChangePlan:
 		return true
 	case ApproveApproval:
@@ -2401,6 +2542,8 @@ func (e StepUpIntentOperation) Valid() bool {
 	case ApproveApprovalBatch:
 		return true
 	case ApproveEnrollment:
+		return true
+	case CreateMemberInvitation:
 		return true
 	case CreateToken:
 		return true
@@ -2411,6 +2554,10 @@ func (e StepUpIntentOperation) Valid() bool {
 	case IssueTailnetJoin:
 		return true
 	case ReleaseAgentQuarantine:
+		return true
+	case RevokeMember:
+		return true
+	case RevokeMemberInvitation:
 		return true
 	case RevokeToken:
 		return true
@@ -4172,6 +4319,14 @@ type InstallationMetadata struct {
 	UpdatedAt       Timestamp  `json:"updatedAt"`
 }
 
+// IssuedMemberInvitation defines model for IssuedMemberInvitation.
+type IssuedMemberInvitation struct {
+	Invitation MemberInvitation `json:"invitation"`
+
+	// Token 한 번만 반환하는 초대 코드. 10분 뒤 만료된다.
+	Token string `json:"token"`
+}
+
 // JoinClaim defines model for JoinClaim.
 type JoinClaim struct {
 	OperationRef UID `json:"operationRef"`
@@ -4240,6 +4395,80 @@ type MFAInput0 = any
 
 // MFAInput1 defines model for MFAInput.1.
 type MFAInput1 = any
+
+// MemberInvitation defines model for MemberInvitation.
+type MemberInvitation struct {
+	Access     MemberInvitationAccess `json:"access"`
+	CreatedAt  Timestamp              `json:"createdAt"`
+	ExpiresAt  Timestamp              `json:"expiresAt"`
+	Generation Generation             `json:"generation"`
+	Id         UID                    `json:"id"`
+	Phase      MemberInvitationPhase  `json:"phase"`
+	ProjectRef UID                    `json:"projectRef"`
+	Role       MemberInvitationRole   `json:"role"`
+	UserRef    UID                    `json:"userRef"`
+}
+
+// MemberInvitationAccess defines model for MemberInvitation.Access.
+type MemberInvitationAccess string
+
+// MemberInvitationPhase defines model for MemberInvitation.Phase.
+type MemberInvitationPhase string
+
+// MemberInvitationRole defines model for MemberInvitation.Role.
+type MemberInvitationRole string
+
+// MemberInvitationAcceptance defines model for MemberInvitationAcceptance.
+type MemberInvitationAcceptance struct {
+	BaseGeneration Generation `json:"baseGeneration"`
+	ProjectRef     UID        `json:"projectRef"`
+	Token          *string    `json:"token,omitempty"`
+}
+
+// MemberInvitationInput defines model for MemberInvitationInput.
+type MemberInvitationInput struct {
+	Access MemberInvitationInputAccess `json:"access"`
+
+	// BaseGeneration 관리자가 검토한 프로젝트의 현재 세대.
+	BaseGeneration Generation                `json:"baseGeneration"`
+	ProjectRef     UID                       `json:"projectRef"`
+	Role           MemberInvitationInputRole `json:"role"`
+	UserRef        UID                       `json:"userRef"`
+}
+
+// MemberInvitationInputAccess defines model for MemberInvitationInput.Access.
+type MemberInvitationInputAccess string
+
+// MemberInvitationInputRole defines model for MemberInvitationInput.Role.
+type MemberInvitationInputRole string
+
+// MemberInvitationPage defines model for MemberInvitationPage.
+type MemberInvitationPage struct {
+	Items         []MemberInvitation `json:"items"`
+	NextPageToken *Cursor            `json:"nextPageToken,omitempty"`
+}
+
+// Membership defines model for Membership.
+type Membership struct {
+	Access     *MembershipAccess `json:"access,omitempty"`
+	Generation Generation        `json:"generation"`
+	ProjectRef *UID              `json:"projectRef,omitempty"`
+	RevokedAt  *Timestamp        `json:"revokedAt,omitempty"`
+	Role       MembershipRole    `json:"role"`
+	UserRef    UID               `json:"userRef"`
+}
+
+// MembershipAccess defines model for Membership.Access.
+type MembershipAccess string
+
+// MembershipRole defines model for Membership.Role.
+type MembershipRole string
+
+// MembershipPage defines model for MembershipPage.
+type MembershipPage struct {
+	Items         []Membership `json:"items"`
+	NextPageToken *Cursor      `json:"nextPageToken,omitempty"`
+}
 
 // Name defines model for Name.
 type Name = string
@@ -4395,11 +4624,20 @@ type OrganizationSpec = map[string]any
 // OrganizationStatus defines model for OrganizationStatus.
 type OrganizationStatus struct {
 	// AiWrites 조직의 AI 쓰기 차단 여부와 정책 변경의 기준 세대. 리소스의 일반 세대와 구분한다.
-	AiWrites           *AIDisabled `json:"aiWrites,omitempty"`
-	Conditions         []Condition `json:"conditions"`
-	ObservedGeneration int         `json:"observedGeneration"`
-	Phase              CommonPhase `json:"phase"`
+	AiWrites   *AIDisabled `json:"aiWrites,omitempty"`
+	Conditions []Condition `json:"conditions"`
+
+	// MembershipRole 현재 사람 세션의 유효한 조직 역할. 자동화 자격에는 제공하지 않는다.
+	MembershipRole     *OrganizationStatusMembershipRole `json:"membershipRole,omitempty"`
+	ObservedGeneration int                               `json:"observedGeneration"`
+	Phase              CommonPhase                       `json:"phase"`
+
+	// ReadProjectRef 현재 사람 세션이 읽을 수 있는 단일 프로젝트. 조회 전용 구성원에게만 제공한다.
+	ReadProjectRef *UID `json:"readProjectRef,omitempty"`
 }
+
+// OrganizationStatusMembershipRole 현재 사람 세션의 유효한 조직 역할. 자동화 자격에는 제공하지 않는다.
+type OrganizationStatusMembershipRole string
 
 // Placement defines model for Placement.
 type Placement struct {
@@ -5412,7 +5650,7 @@ type StepUpIntent struct {
 	OrgRef         *UID                  `json:"orgRef,omitempty"`
 	ProjectRef     *UID                  `json:"projectRef,omitempty"`
 
-	// RequestDigest approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다. createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다. applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다. approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트, 격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다. enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다. issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다. approveApprovalBatch 분기는 이 필드를 쓰지 않는다.
+	// RequestDigest approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다. createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다. applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다. approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트, 격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다. enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다. 멤버십·초대는 RFC 8785 정규 요청 본문의 SHA-256을 사용한다. orgRef는 조직 UUID다. targetRef는 발급·멤버 회수 시 사용자 UUID, 수락·초대 회수 시 초대 UUID다. projectRef는 본문에만 넣는다. issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다. approveApprovalBatch 분기는 이 필드를 쓰지 않는다.
 	RequestDigest *Digest `json:"requestDigest,omitempty"`
 	TargetRef     *UID    `json:"targetRef,omitempty"`
 	union         json.RawMessage
@@ -6562,6 +6800,78 @@ type ApproveEnrollmentParams struct {
 	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
 }
 
+// ListMemberInvitationParams defines parameters for ListMemberInvitation.
+type ListMemberInvitationParams struct {
+	// PageSize 목록 페이지 크기.
+	PageSize *PageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// PageToken 같은 범위·정렬·필터에 결속된 다음 페이지 토큰.
+	PageToken *PageToken `form:"pageToken,omitempty" json:"pageToken,omitempty"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// CreateMemberInvitationParams defines parameters for CreateMemberInvitation.
+type CreateMemberInvitationParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// AcceptMemberInvitationParams defines parameters for AcceptMemberInvitation.
+type AcceptMemberInvitationParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// RevokeMemberInvitationParams defines parameters for RevokeMemberInvitation.
+type RevokeMemberInvitationParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// ListMemberParams defines parameters for ListMember.
+type ListMemberParams struct {
+	// PageSize 목록 페이지 크기.
+	PageSize *PageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// PageToken 같은 범위·정렬·필터에 결속된 다음 페이지 토큰.
+	PageToken *PageToken `form:"pageToken,omitempty" json:"pageToken,omitempty"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// RevokeMemberParams defines parameters for RevokeMember.
+type RevokeMemberParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
 // ListNotificationParams defines parameters for ListNotification.
 type ListNotificationParams struct {
 	// PageSize 목록 페이지 크기.
@@ -7407,6 +7717,18 @@ type VerifyClusterJSONRequestBody = Empty
 
 // ApproveEnrollmentJSONRequestBody defines body for ApproveEnrollment for application/json ContentType.
 type ApproveEnrollmentJSONRequestBody = EnrollmentApprovalInput
+
+// CreateMemberInvitationJSONRequestBody defines body for CreateMemberInvitation for application/json ContentType.
+type CreateMemberInvitationJSONRequestBody = MemberInvitationInput
+
+// AcceptMemberInvitationJSONRequestBody defines body for AcceptMemberInvitation for application/json ContentType.
+type AcceptMemberInvitationJSONRequestBody = MemberInvitationAcceptance
+
+// RevokeMemberInvitationJSONRequestBody defines body for RevokeMemberInvitation for application/json ContentType.
+type RevokeMemberInvitationJSONRequestBody = BaseGeneration
+
+// RevokeMemberJSONRequestBody defines body for RevokeMember for application/json ContentType.
+type RevokeMemberJSONRequestBody = BaseGeneration
 
 // PlanNotificationSetJSONRequestBody defines body for PlanNotificationSet for application/json ContentType.
 type PlanNotificationSetJSONRequestBody = NotificationPlan
@@ -9800,6 +10122,72 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/organizations/{orgId}/enrollments/{enrollmentId}/approve (the `ApproveEnrollment` operationId).
 	ApproveEnrollment(ctx context.Context, orgId OrgId, enrollmentId EnrollmentId, params *ApproveEnrollmentParams, body ApproveEnrollmentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListMemberInvitation 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다.
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/member-invitations (the `ListMemberInvitation` operationId).
+	ListMemberInvitation(ctx context.Context, orgId OrgId, params *ListMemberInvitationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateMemberInvitationWithBody 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+	CreateMemberInvitationWithBody(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateMemberInvitation 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+	CreateMemberInvitation(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, body CreateMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AcceptMemberInvitationWithBody 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+	AcceptMemberInvitationWithBody(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AcceptMemberInvitation 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+	AcceptMemberInvitation(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, body AcceptMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeMemberInvitationWithBody 조직 관리자가 미사용 초대를 회수한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+	RevokeMemberInvitationWithBody(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeMemberInvitation 조직 관리자가 미사용 초대를 회수한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+	RevokeMemberInvitation(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, body RevokeMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListMember 조직 관리자가 구성원과 고정 역할을 조회한다.
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/members (the `ListMember` operationId).
+	ListMember(ctx context.Context, orgId OrgId, params *ListMemberParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeMemberWithBody 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+	RevokeMemberWithBody(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeMember 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+	RevokeMember(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, body RevokeMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListNotification 허용된 NotificationSummary 목록을 조회한다.
 	//
 	// Corresponds with GET /api/v1/organizations/{orgId}/notifications (the `ListNotification` operationId).
@@ -12011,6 +12399,172 @@ func (c *Client) ApproveEnrollmentWithBody(ctx context.Context, orgId OrgId, enr
 // Corresponds with POST /api/v1/organizations/{orgId}/enrollments/{enrollmentId}/approve (the `ApproveEnrollment` operationId).
 func (c *Client) ApproveEnrollment(ctx context.Context, orgId OrgId, enrollmentId EnrollmentId, params *ApproveEnrollmentParams, body ApproveEnrollmentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewApproveEnrollmentRequest(c.Server, orgId, enrollmentId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListMemberInvitation 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다.
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/member-invitations (the `ListMemberInvitation` operationId).
+func (c *Client) ListMemberInvitation(ctx context.Context, orgId OrgId, params *ListMemberInvitationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMemberInvitationRequest(c.Server, orgId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateMemberInvitationWithBody 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+func (c *Client) CreateMemberInvitationWithBody(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateMemberInvitationRequestWithBody(c.Server, orgId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateMemberInvitation 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+func (c *Client) CreateMemberInvitation(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, body CreateMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateMemberInvitationRequest(c.Server, orgId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AcceptMemberInvitationWithBody 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+func (c *Client) AcceptMemberInvitationWithBody(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptMemberInvitationRequestWithBody(c.Server, orgId, invitationId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AcceptMemberInvitation 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+func (c *Client) AcceptMemberInvitation(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, body AcceptMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptMemberInvitationRequest(c.Server, orgId, invitationId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokeMemberInvitationWithBody 조직 관리자가 미사용 초대를 회수한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+func (c *Client) RevokeMemberInvitationWithBody(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeMemberInvitationRequestWithBody(c.Server, orgId, invitationId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokeMemberInvitation 조직 관리자가 미사용 초대를 회수한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+func (c *Client) RevokeMemberInvitation(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, body RevokeMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeMemberInvitationRequest(c.Server, orgId, invitationId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListMember 조직 관리자가 구성원과 고정 역할을 조회한다.
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/members (the `ListMember` operationId).
+func (c *Client) ListMember(ctx context.Context, orgId OrgId, params *ListMemberParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMemberRequest(c.Server, orgId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokeMemberWithBody 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+func (c *Client) RevokeMemberWithBody(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeMemberRequestWithBody(c.Server, orgId, userId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokeMember 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+func (c *Client) RevokeMember(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, body RevokeMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeMemberRequest(c.Server, orgId, userId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -18102,6 +18656,523 @@ func NewApproveEnrollmentRequestWithBody(server string, orgId OrgId, enrollmentI
 	}
 
 	operationPath := "/api/v1/organizations/" + pathParam0 + "/enrollments/" + pathParam1 + "/approve"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewListMemberInvitationRequest constructs an http.Request for the ListMemberInvitation method
+func NewListMemberInvitationRequest(server string, orgId OrgId, params *ListMemberInvitationParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/member-invitations"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pageSize", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pageToken", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewCreateMemberInvitationRequest calls the generic CreateMemberInvitation builder with application/json body
+func NewCreateMemberInvitationRequest(server string, orgId OrgId, params *CreateMemberInvitationParams, body CreateMemberInvitationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateMemberInvitationRequestWithBody(server, orgId, params, "application/json", bodyReader)
+}
+
+// NewCreateMemberInvitationRequestWithBody constructs an http.Request for the CreateMemberInvitation method, with any body, and a specified content type
+func NewCreateMemberInvitationRequestWithBody(server string, orgId OrgId, params *CreateMemberInvitationParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/member-invitations"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewAcceptMemberInvitationRequest calls the generic AcceptMemberInvitation builder with application/json body
+func NewAcceptMemberInvitationRequest(server string, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, body AcceptMemberInvitationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAcceptMemberInvitationRequestWithBody(server, orgId, invitationId, params, "application/json", bodyReader)
+}
+
+// NewAcceptMemberInvitationRequestWithBody constructs an http.Request for the AcceptMemberInvitation method, with any body, and a specified content type
+func NewAcceptMemberInvitationRequestWithBody(server string, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "invitationId", invitationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/member-invitations/" + pathParam1 + "/accept"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewRevokeMemberInvitationRequest calls the generic RevokeMemberInvitation builder with application/json body
+func NewRevokeMemberInvitationRequest(server string, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, body RevokeMemberInvitationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevokeMemberInvitationRequestWithBody(server, orgId, invitationId, params, "application/json", bodyReader)
+}
+
+// NewRevokeMemberInvitationRequestWithBody constructs an http.Request for the RevokeMemberInvitation method, with any body, and a specified content type
+func NewRevokeMemberInvitationRequestWithBody(server string, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "invitationId", invitationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/member-invitations/" + pathParam1 + "/revoke"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewListMemberRequest constructs an http.Request for the ListMember method
+func NewListMemberRequest(server string, orgId OrgId, params *ListMemberParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/members"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pageSize", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pageToken", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewRevokeMemberRequest calls the generic RevokeMember builder with application/json body
+func NewRevokeMemberRequest(server string, orgId OrgId, userId UID, params *RevokeMemberParams, body RevokeMemberJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevokeMemberRequestWithBody(server, orgId, userId, params, "application/json", bodyReader)
+}
+
+// NewRevokeMemberRequestWithBody constructs an http.Request for the RevokeMember method, with any body, and a specified content type
+func NewRevokeMemberRequestWithBody(server string, orgId OrgId, userId UID, params *RevokeMemberParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "userId", userId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/members/" + pathParam1 + "/revoke"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -25225,6 +26296,76 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v1/organizations/{orgId}/enrollments/{enrollmentId}/approve (the `ApproveEnrollment` operationId).
 	ApproveEnrollmentWithResponse(ctx context.Context, orgId OrgId, enrollmentId EnrollmentId, params *ApproveEnrollmentParams, body ApproveEnrollmentJSONRequestBody, reqEditors ...RequestEditorFn) (*ApproveEnrollmentResponse, error)
+
+	// ListMemberInvitationWithResponse 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/member-invitations (the `ListMemberInvitation` operationId).
+	ListMemberInvitationWithResponse(ctx context.Context, orgId OrgId, params *ListMemberInvitationParams, reqEditors ...RequestEditorFn) (*ListMemberInvitationResponse, error)
+
+	// CreateMemberInvitationWithBodyWithResponse 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+	CreateMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMemberInvitationResponse, error)
+
+	// CreateMemberInvitationWithResponse 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+	CreateMemberInvitationWithResponse(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, body CreateMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMemberInvitationResponse, error)
+
+	// AcceptMemberInvitationWithBodyWithResponse 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+	AcceptMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptMemberInvitationResponse, error)
+
+	// AcceptMemberInvitationWithResponse 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+	AcceptMemberInvitationWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, body AcceptMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptMemberInvitationResponse, error)
+
+	// RevokeMemberInvitationWithBodyWithResponse 조직 관리자가 미사용 초대를 회수한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+	RevokeMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokeMemberInvitationResponse, error)
+
+	// RevokeMemberInvitationWithResponse 조직 관리자가 미사용 초대를 회수한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+	RevokeMemberInvitationWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, body RevokeMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeMemberInvitationResponse, error)
+
+	// ListMemberWithResponse 조직 관리자가 구성원과 고정 역할을 조회한다.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/members (the `ListMember` operationId).
+	ListMemberWithResponse(ctx context.Context, orgId OrgId, params *ListMemberParams, reqEditors ...RequestEditorFn) (*ListMemberResponse, error)
+
+	// RevokeMemberWithBodyWithResponse 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+	RevokeMemberWithBodyWithResponse(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokeMemberResponse, error)
+
+	// RevokeMemberWithResponse 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+	RevokeMemberWithResponse(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, body RevokeMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeMemberResponse, error)
 
 	// ListNotificationWithResponse 허용된 NotificationSummary 목록을 조회한다.
 	//
@@ -33162,6 +34303,742 @@ func (r ApproveEnrollmentResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ApproveEnrollmentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListMemberInvitationResponse401Headers the declared response headers of an HTTP 401 response for ListMemberInvitation
+type ListMemberInvitationResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// ListMemberInvitationResponse429Headers the declared response headers of an HTTP 429 response for ListMemberInvitation
+type ListMemberInvitationResponse429Headers struct {
+	RetryAfter *int
+}
+
+type ListMemberInvitationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *MemberInvitationPage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ListMemberInvitationResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ListMemberInvitationResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMemberInvitationResponse) GetJSON200() *MemberInvitationPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListMemberInvitationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMemberInvitationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMemberInvitationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMemberInvitationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMemberInvitationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateMemberInvitationResponse401Headers the declared response headers of an HTTP 401 response for CreateMemberInvitation
+type CreateMemberInvitationResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// CreateMemberInvitationResponse429Headers the declared response headers of an HTTP 429 response for CreateMemberInvitation
+type CreateMemberInvitationResponse429Headers struct {
+	RetryAfter *int
+}
+
+type CreateMemberInvitationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IssuedMemberInvitation
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *CreateMemberInvitationResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CreateMemberInvitationResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateMemberInvitationResponse) GetJSON200() *IssuedMemberInvitation {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateMemberInvitationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateMemberInvitationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateMemberInvitationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateMemberInvitationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateMemberInvitationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// AcceptMemberInvitationResponse401Headers the declared response headers of an HTTP 401 response for AcceptMemberInvitation
+type AcceptMemberInvitationResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// AcceptMemberInvitationResponse429Headers the declared response headers of an HTTP 429 response for AcceptMemberInvitation
+type AcceptMemberInvitationResponse429Headers struct {
+	RetryAfter *int
+}
+
+type AcceptMemberInvitationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Membership
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *AcceptMemberInvitationResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *AcceptMemberInvitationResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AcceptMemberInvitationResponse) GetJSON200() *Membership {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r AcceptMemberInvitationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AcceptMemberInvitationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AcceptMemberInvitationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AcceptMemberInvitationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AcceptMemberInvitationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RevokeMemberInvitationResponse401Headers the declared response headers of an HTTP 401 response for RevokeMemberInvitation
+type RevokeMemberInvitationResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// RevokeMemberInvitationResponse429Headers the declared response headers of an HTTP 429 response for RevokeMemberInvitation
+type RevokeMemberInvitationResponse429Headers struct {
+	RetryAfter *int
+}
+
+type RevokeMemberInvitationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *MemberInvitation
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RevokeMemberInvitationResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RevokeMemberInvitationResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RevokeMemberInvitationResponse) GetJSON200() *MemberInvitation {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RevokeMemberInvitationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RevokeMemberInvitationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeMemberInvitationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeMemberInvitationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevokeMemberInvitationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListMemberResponse401Headers the declared response headers of an HTTP 401 response for ListMember
+type ListMemberResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// ListMemberResponse429Headers the declared response headers of an HTTP 429 response for ListMember
+type ListMemberResponse429Headers struct {
+	RetryAfter *int
+}
+
+type ListMemberResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *MembershipPage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ListMemberResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ListMemberResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMemberResponse) GetJSON200() *MembershipPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListMemberResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMemberResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMemberResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMemberResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMemberResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RevokeMemberResponse401Headers the declared response headers of an HTTP 401 response for RevokeMember
+type RevokeMemberResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// RevokeMemberResponse429Headers the declared response headers of an HTTP 429 response for RevokeMember
+type RevokeMemberResponse429Headers struct {
+	RetryAfter *int
+}
+
+type RevokeMemberResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Membership
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RevokeMemberResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RevokeMemberResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RevokeMemberResponse) GetJSON200() *Membership {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RevokeMemberResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RevokeMemberResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeMemberResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeMemberResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevokeMemberResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -44073,6 +45950,136 @@ func (c *ClientWithResponses) ApproveEnrollmentWithResponse(ctx context.Context,
 	return ParseApproveEnrollmentResponse(rsp)
 }
 
+// ListMemberInvitationWithResponse 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/member-invitations (the `ListMemberInvitation` operationId).
+func (c *ClientWithResponses) ListMemberInvitationWithResponse(ctx context.Context, orgId OrgId, params *ListMemberInvitationParams, reqEditors ...RequestEditorFn) (*ListMemberInvitationResponse, error) {
+	rsp, err := c.ListMemberInvitation(ctx, orgId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMemberInvitationResponse(rsp)
+}
+
+// CreateMemberInvitationWithBodyWithResponse 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+func (c *ClientWithResponses) CreateMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMemberInvitationResponse, error) {
+	rsp, err := c.CreateMemberInvitationWithBody(ctx, orgId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateMemberInvitationResponse(rsp)
+}
+
+// CreateMemberInvitationWithResponse 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations (the `CreateMemberInvitation` operationId).
+func (c *ClientWithResponses) CreateMemberInvitationWithResponse(ctx context.Context, orgId OrgId, params *CreateMemberInvitationParams, body CreateMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMemberInvitationResponse, error) {
+	rsp, err := c.CreateMemberInvitation(ctx, orgId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateMemberInvitationResponse(rsp)
+}
+
+// AcceptMemberInvitationWithBodyWithResponse 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+func (c *ClientWithResponses) AcceptMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptMemberInvitationResponse, error) {
+	rsp, err := c.AcceptMemberInvitationWithBody(ctx, orgId, invitationId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptMemberInvitationResponse(rsp)
+}
+
+// AcceptMemberInvitationWithResponse 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept (the `AcceptMemberInvitation` operationId).
+func (c *ClientWithResponses) AcceptMemberInvitationWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *AcceptMemberInvitationParams, body AcceptMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptMemberInvitationResponse, error) {
+	rsp, err := c.AcceptMemberInvitation(ctx, orgId, invitationId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptMemberInvitationResponse(rsp)
+}
+
+// RevokeMemberInvitationWithBodyWithResponse 조직 관리자가 미사용 초대를 회수한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+func (c *ClientWithResponses) RevokeMemberInvitationWithBodyWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokeMemberInvitationResponse, error) {
+	rsp, err := c.RevokeMemberInvitationWithBody(ctx, orgId, invitationId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeMemberInvitationResponse(rsp)
+}
+
+// RevokeMemberInvitationWithResponse 조직 관리자가 미사용 초대를 회수한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke (the `RevokeMemberInvitation` operationId).
+func (c *ClientWithResponses) RevokeMemberInvitationWithResponse(ctx context.Context, orgId OrgId, invitationId UID, params *RevokeMemberInvitationParams, body RevokeMemberInvitationJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeMemberInvitationResponse, error) {
+	rsp, err := c.RevokeMemberInvitation(ctx, orgId, invitationId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeMemberInvitationResponse(rsp)
+}
+
+// ListMemberWithResponse 조직 관리자가 구성원과 고정 역할을 조회한다.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/members (the `ListMember` operationId).
+func (c *ClientWithResponses) ListMemberWithResponse(ctx context.Context, orgId OrgId, params *ListMemberParams, reqEditors ...RequestEditorFn) (*ListMemberResponse, error) {
+	rsp, err := c.ListMember(ctx, orgId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMemberResponse(rsp)
+}
+
+// RevokeMemberWithBodyWithResponse 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+func (c *ClientWithResponses) RevokeMemberWithBodyWithResponse(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokeMemberResponse, error) {
+	rsp, err := c.RevokeMemberWithBody(ctx, orgId, userId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeMemberResponse(rsp)
+}
+
+// RevokeMemberWithResponse 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/members/{userId}/revoke (the `RevokeMember` operationId).
+func (c *ClientWithResponses) RevokeMemberWithResponse(ctx context.Context, orgId OrgId, userId UID, params *RevokeMemberParams, body RevokeMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeMemberResponse, error) {
+	rsp, err := c.RevokeMember(ctx, orgId, userId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeMemberResponse(rsp)
+}
+
 // ListNotificationWithResponse 허용된 NotificationSummary 목록을 조회한다.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -52616,6 +54623,706 @@ func ParseApproveEnrollmentResponse(rsp *http.Response) (*ApproveEnrollmentRespo
 		response.Headers401 = &headers
 	case rsp.StatusCode == 429:
 		var headers ApproveEnrollmentResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListMemberInvitationResponse parses an HTTP response from a ListMemberInvitationWithResponse call
+func ParseListMemberInvitationResponse(rsp *http.Response) (*ListMemberInvitationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMemberInvitationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MemberInvitationPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers ListMemberInvitationResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers ListMemberInvitationResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateMemberInvitationResponse parses an HTTP response from a CreateMemberInvitationWithResponse call
+func ParseCreateMemberInvitationResponse(rsp *http.Response) (*CreateMemberInvitationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateMemberInvitationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IssuedMemberInvitation
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers CreateMemberInvitationResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers CreateMemberInvitationResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseAcceptMemberInvitationResponse parses an HTTP response from a AcceptMemberInvitationWithResponse call
+func ParseAcceptMemberInvitationResponse(rsp *http.Response) (*AcceptMemberInvitationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AcceptMemberInvitationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Membership
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers AcceptMemberInvitationResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers AcceptMemberInvitationResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRevokeMemberInvitationResponse parses an HTTP response from a RevokeMemberInvitationWithResponse call
+func ParseRevokeMemberInvitationResponse(rsp *http.Response) (*RevokeMemberInvitationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeMemberInvitationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MemberInvitation
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers RevokeMemberInvitationResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers RevokeMemberInvitationResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListMemberResponse parses an HTTP response from a ListMemberWithResponse call
+func ParseListMemberResponse(rsp *http.Response) (*ListMemberResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMemberResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MembershipPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers ListMemberResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers ListMemberResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRevokeMemberResponse parses an HTTP response from a RevokeMemberWithResponse call
+func ParseRevokeMemberResponse(rsp *http.Response) (*RevokeMemberResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeMemberResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Membership
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers RevokeMemberResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers RevokeMemberResponse429Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {

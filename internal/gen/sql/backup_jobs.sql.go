@@ -33,7 +33,7 @@ SELECT CASE
         LEFT JOIN human_sessions s ON s.id = a.principal_session_id AND s.user_id = u.id
         LEFT JOIN api_tokens t ON (t.org_id,t.id,t.issued_by) = (a.org_id,a.principal_token_id,u.id)
         WHERE (a.org_id,a.operation_id) = (o.org_id,o.id) AND a.plan_digest = o.plan_digest
-          AND m.revoked_at IS NULL AND u.disabled_at IS NULL
+          AND m.role='admin' AND m.revoked_at IS NULL AND u.disabled_at IS NULL
           AND (
             (p.actor_kind = 'human' AND u.id = p.actor_id AND s.revoked_at IS NULL
              AND s.credential_generation = u.credential_generation AND s.trust_generation = o.trust_generation)
