@@ -394,6 +394,18 @@ var operations = []operation{
 			}
 			return replyFrom(response), nil
 		}},
+	{Operation: Operation{ID: "getPreviewAccess", Command: "preview status", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "preview-group-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
+		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
+			params, err := decode[client.GetPreviewAccessParams](input.params)
+			if err != nil {
+				return reply{}, err
+			}
+			response, err := rest.TakeResponse(api.GetPreviewAccess(ctx, input.ids[0], input.ids[1], input.ids[2], &params))
+			if err != nil {
+				return reply{}, err
+			}
+			return replyFrom(response), nil
+		}},
 	{Operation: Operation{ID: "getProject", Command: "project show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
 			params, err := decode[client.GetProjectParams](input.params)
@@ -478,7 +490,7 @@ var operations = []operation{
 			}
 			return replyFrom(response), nil
 		}},
-	{Operation: Operation{ID: "getServer", Command: "server show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "server-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
+	{Operation: Operation{ID: "getServer", Command: "server show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "server-id"}, query: []queryFlag{{"include-metrics-history", "includeMetricsHistory", "bool"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
 			params, err := decode[client.GetServerParams](input.params)
 			if err != nil {
@@ -955,6 +967,18 @@ var operations = []operation{
 				return reply{}, err
 			}
 			response, err := rest.TakeResponse(api.LogoutWithBody(ctx, &params, "application/json", bytes.NewReader(input.body)))
+			if err != nil {
+				return reply{}, err
+			}
+			return replyFrom(response), nil
+		}},
+	{Operation: Operation{ID: "openPreview", Command: "preview open", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "preview-group-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
+		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
+			params, err := decode[client.OpenPreviewParams](input.params)
+			if err != nil {
+				return reply{}, err
+			}
+			response, err := rest.TakeResponse(api.OpenPreviewWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
@@ -1480,6 +1504,18 @@ var operations = []operation{
 			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "revokePasskey", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 동일 출처 패스키 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
+	{Operation: Operation{ID: "revokePreview", Command: "preview revoke", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "preview-group-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
+		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
+			params, err := decode[client.RevokePreviewParams](input.params)
+			if err != nil {
+				return reply{}, err
+			}
+			response, err := rest.TakeResponse(api.RevokePreviewWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body)))
+			if err != nil {
+				return reply{}, err
+			}
+			return replyFrom(response), nil
+		}},
 	{Operation: Operation{ID: "revokeToken", Command: "token revoke", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "token-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
 			params, err := decode[client.RevokeTokenParams](input.params)
@@ -1487,6 +1523,18 @@ var operations = []operation{
 				return reply{}, err
 			}
 			response, err := rest.TakeResponse(api.RevokeTokenWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
+			if err != nil {
+				return reply{}, err
+			}
+			return replyFrom(response), nil
+		}},
+	{Operation: Operation{ID: "sharePreview", Command: "preview share", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "preview-group-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
+		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
+			params, err := decode[client.SharePreviewParams](input.params)
+			if err != nil {
+				return reply{}, err
+			}
+			response, err := rest.TakeResponse(api.SharePreviewWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}

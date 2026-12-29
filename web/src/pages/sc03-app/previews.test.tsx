@@ -80,6 +80,22 @@ describe("GitHub PR preview controls", () => {
     expect(rows[0]?.textContent).toContain("활성 후보");
     expect(rows[1]?.textContent).toContain("기한 만료");
   });
+  it("offers access only for deployed generations and loads nothing before the user opens them", async () => {
+    const ready: Schemas["PreviewCandidate"] = {
+      number: 31, phase: "active", generation: 4, headSha: "e".repeat(40), expiresAt: "2099-01-01T00:00:00Z",
+      applicationRef: REV_NEW, environmentRef: REV_OLD, operationRef: OP_ID, operationPhase: "Succeeded",
+    };
+    const app = template({ ...group, spec: { ...spec, autoDeploy: true }, candidates: [
+      ready, { ...ready, number: 32, operationPhase: "Held" },
+      { ...ready, number: 33, phase: "retired", reason: "expired" },
+      { ...ready, number: 34, retirementGeneration: 3, retirementBlockerRef: OP_ID },
+    ] });
+    const { container, calls } = await renderPage(<PullRequestPreviews app={app} scope={scope} />, { routes: {} });
+    const access = container.querySelectorAll('button[aria-label$="미리보기 접속"]');
+    expect(access).toHaveLength(1);
+    expect(access[0]?.getAttribute("aria-label")).toBe("PR #31 미리보기 접속");
+    expect(calls).toHaveLength(0);
+  });
   it("keeps blocked cleanup distinct from an active replacement and a running stop", async () => {
     const app = template({ ...group, candidates: [
       { number: 9, phase: "active", generation: 4, retirementGeneration: 3, retirementBlockerRef: OP_ID, retirementBlockerPhase: "Held" },

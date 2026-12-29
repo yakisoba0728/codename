@@ -7,6 +7,10 @@ URI는 모두 `/api/v1` 아래다. 입출력의 원천은 OpenAPI 요청·응답
 |---|---|---|---|---|---|
 | `org list` ↔ `org_list` | A.9 | F-APP-001 → `listOrg` · `GET /organizations` · `read`. read. 허용 조직 목록 | v0.1 · 웹 v0.2~v0.5 | D-061 | 등록 |
 | `org show` ↔ `org_show` | A.9 | F-APP-001 → `getOrg` · `GET /organizations/{orgId}` · `read`. read. 조직 상태 | v0.1 · 웹 v0.2~v0.5 | D-061 | 등록 |
+| `preview status` · 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | A.9 | F-PRV-007 → `getPreviewAccess` · `GET /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access` · `read`. 현재 세대의 접속 가능 여부와 회수할 수 있는 링크를 조회한다. | v0.1 · 웹 v0.4 | D-070 | 등록 |
+| `preview open` · 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | A.9 | F-PRV-007 → `openPreview` · `POST /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open` · `sensitive`. 프로젝트 구성원에게 일회용 접속 코드를 발급한다. | v0.1 · 웹 v0.4 | D-070 | 등록 |
+| `preview share` · 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | A.9 | F-PRV-007 → `sharePreview` · `POST /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share` · `sensitive`. 관리자가 새 인증 후 만료 기한이 있는 공유 링크를 발급한다. | v0.1 · 웹 v0.4 | D-070 | 등록 |
+| `preview revoke` · 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | A.9 | F-PRV-007 → `revokePreview` · `POST /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke` · `sensitive`. 관리자가 새 인증 후 해당 공유 링크를 회수한다. | v0.1 · 웹 v0.4 | D-070 | 등록 |
 | `member list` · 제외 · 사람 계정의 조직 멤버십과 권한 관리 | A.9 | F-IAM-002 → `listMember` · `GET /organizations/{orgId}/members` · `read`. 조직 관리자가 구성원과 고정 역할을 조회한다. | v0.1 · 웹 v0.6 | D-061 | 등록 |
 | `member revoke` · 제외 · 사람 계정의 조직 멤버십과 권한 관리 | A.9 | F-IAM-002 → `revokeMember` · `POST /organizations/{orgId}/members/{userId}/revoke` · `sensitive`. 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다. | v0.1 · 웹 v0.6 | D-061 | 등록 |
 | `member invites` · 제외 · 사람 계정의 조직 멤버십과 권한 관리 | A.9 | F-IAM-002 → `listMemberInvitation` · `GET /organizations/{orgId}/member-invitations` · `read`. 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다. | v0.1 · 웹 v0.6 | D-061 | 등록 |
@@ -164,13 +168,10 @@ URI는 모두 `/api/v1` 아래다. 입출력의 원천은 OpenAPI 요청·응답
 | `template show` ↔ `template_show` | A.9 | F-TPL-001 → `getTemplate` · `GET /templates/{templateId}` · `read`. config. 공식 템플릿 조회·설치 계획 · toolset `config + read` | v0.4 · 웹 v0.4 | D-061 | 등록 |
 | `template install --name` ↔ `template_install` | A.9 | F-TPL-001 → `planTemplateInstall` · `POST /templates/{templateId}/install/plan` · `change`. config. 공식 템플릿 조회·설치 계획 | v0.4 · 웹 v0.4 | D-061 | 등록 |
 | `preview list` ↔ `preview_list` | A.9 | F-PRV-001 → `listPreview` · `GET /previews` · `read`. config. PR 환경과 공유 링크의 조회 · toolset `config + read` | v0.4 · 웹 v0.4 | D-061 | 등록 |
-| `preview revoke` ↔ `preview_revoke` | A.9 | F-PRV-007 → `planPreviewRevoke` · `POST /previews/{previewId}/revoke/plan` · `sensitive`. config. PR 환경의 조회·공유 링크 폐기 계획 | v0.4 · 웹 v0.4 | D-061 | 등록 |
 | `import show` ↔ `import_show` | A.9 | F-MIG-005 → `getImportPlan` · `GET /import-plans/{importPlanId}` · `read`. config. 외부 분석과 후보 준비. stage는 공통 ChangePlan 필요 · toolset `config + read` | v0.7 · 웹 v0.7 | D-061 | 등록 |
 | `codename import plan` ↔ `import_plan` | A.9 | F-MIG-005 → `createImportPlan` · `POST /import-plans` · `read`. config. 외부 분석과 후보 준비. stage는 공통 ChangePlan 필요 · toolset `config + read` | v0.7 · 웹 v0.7 | D-061 | 등록 |
 | `codename import stage` ↔ `import_stage` | A.9 | F-MIG-005 → `planImportStage` · `POST /import-plans/{importPlanId}/stage/plan` · `sensitive`. config. 외부 분석과 후보 준비. stage는 공통 ChangePlan 필요 | v0.7 · 웹 v0.7 | D-061 | 등록 |
 | `codename-server status` · MCP 제외(설치 로컬 상태) | A.9 | F-ONB-002·F-ONB-003 → `getOnboardingStatus` · `GET /bootstrap/status` · `read`. v0.1은 Unix 소켓의 `local-operator` 자격 전용. v0.2 웹은 관리 출처의 인증된 설치 소유자만 같은 작업 조회. 비밀·부트스트랩 값 제외 | v0.1 · 웹 v0.2 | D-061 | 등록 |
-| `preview open` · MCP 제외(사람 세션) | A.9 | F-PRV-007 → `issuePreviewExchange` · `POST /previews/{previewId}/exchange` · 프로젝트 멤버용 60초 교환 코드 | v0.4 · 웹 v0.4 | D-070 | 등록 |
-| `preview share` · MCP 제외(사람 세션) | A.9 | F-PRV-007 → `createPreviewShare` · `POST /previews/{previewId}/shares` · 승인된 사람이 회수 가능한 링크 발급 | v0.4 · 웹 v0.4 | D-070 | 등록 |
 | `approval approve-batch` · MCP 제외(사람 동작별 MFA) | A.9 | F-DEP-012 → `approveApprovalBatch` · `POST /approvals/batch/approve` · change 최대 10건의 ID·digest 목록 전체에 증명 결속. v0.1 REST·CLI는 사람 전용이며 웹은 승인함에서 제공 | v0.1 · 웹 v0.3 | D-049, D-061 | 등록 |
 | `operation resolve-held` · MCP 제외(운영자 판단) | A.9 | F-DEP-022 → `planResolveHeldOperation` · `POST /operations/{operationId}/resolve-held/plan` · sensitive. 재시도·건너뛰기·되돌리기 선택과 중복 방지 전제 재검증. 사람 전용이며 확정한 계획은 공통 apply를 사용 | v0.1 · 웹 제외(현 계약은 사람 전용 REST·CLI) | D-055, D-061 | 등록 |
 | `operation adopt-transition` · 제외 · 운영자 채택 판단과 동작별 MFA | A.9 | F-DEP-022 → `planAdoptOperationTransition` · `POST /operations/{operationId}/adopt-transition/plan` · `sensitive`. 한 자원·대상의 서명 관측을 검토하고 공통 apply에서 기준을 한 번 채택한다. | v0.1 · 웹 제외(REST·CLI) | D-015, #20 | 등록 |

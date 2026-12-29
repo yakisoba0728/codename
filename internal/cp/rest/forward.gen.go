@@ -21,6 +21,10 @@ var exposedOperations = map[string]exposure{
 	"Reauthenticate":               {management, "reauthenticate"},
 	"Logout":                       {management, "logout"},
 	"GetSession":                   {management, "getSession"},
+	"GetPreviewAccess":             {management, "getPreviewAccess"},
+	"OpenPreview":                  {management, "openPreview"},
+	"SharePreview":                 {management, "sharePreview"},
+	"RevokePreview":                {management, "revokePreview"},
 	"ListMember":                   {management, "listMember"},
 	"RevokeMember":                 {management, "revokeMember"},
 	"ListMemberInvitation":         {management, "listMemberInvitation"},
@@ -196,6 +200,18 @@ func (s *strictServer) Logout(ctx context.Context, request server.LogoutRequestO
 }
 func (s *strictServer) GetSession(ctx context.Context, request server.GetSessionRequestObject) (server.GetSessionResponseObject, error) {
 	return s.getSession(ctx, request)
+}
+func (s *strictServer) GetPreviewAccess(ctx context.Context, request server.GetPreviewAccessRequestObject) (server.GetPreviewAccessResponseObject, error) {
+	return s.getPreviewAccess(ctx, request)
+}
+func (s *strictServer) OpenPreview(ctx context.Context, request server.OpenPreviewRequestObject) (server.OpenPreviewResponseObject, error) {
+	return s.openPreview(ctx, request)
+}
+func (s *strictServer) SharePreview(ctx context.Context, request server.SharePreviewRequestObject) (server.SharePreviewResponseObject, error) {
+	return s.sharePreview(ctx, request)
+}
+func (s *strictServer) RevokePreview(ctx context.Context, request server.RevokePreviewRequestObject) (server.RevokePreviewResponseObject, error) {
+	return s.revokePreview(ctx, request)
 }
 func (s *strictServer) ListMember(ctx context.Context, request server.ListMemberRequestObject) (server.ListMemberResponseObject, error) {
 	return s.listMember(ctx, request)

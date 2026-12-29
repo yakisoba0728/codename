@@ -1034,6 +1034,10 @@ HTTP 429/503은 서버의 `Retry-After`를 따른다.
 |---|---|---|---|---|---|---|
 | `listOrg` | `GET /organizations` | `org list` | org_list | read | `read` | F-APP-001 |
 | `getOrg` | `GET /organizations/{orgId}` | `org show` | org_show | read | `read` | F-APP-001 |
+| `getPreviewAccess` | `GET /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access` | `preview status` | 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | — | `read` | F-PRV-007 |
+| `openPreview` | `POST /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open` | `preview open` | 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | — | `sensitive` | F-PRV-007 |
+| `sharePreview` | `POST /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share` | `preview share` | 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | — | `sensitive` | F-PRV-007 |
+| `revokePreview` | `POST /organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke` | `preview revoke` | 제외 · 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리 | — | `sensitive` | F-PRV-007 |
 | `listMember` | `GET /organizations/{orgId}/members` | `member list` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `read` | F-IAM-002 |
 | `revokeMember` | `POST /organizations/{orgId}/members/{userId}/revoke` | `member revoke` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `sensitive` | F-IAM-002 |
 | `listMemberInvitation` | `GET /organizations/{orgId}/member-invitations` | `member invites` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `read` | F-IAM-002 |

@@ -12,6 +12,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { selectableGroup } from "../sc02-projects/launch";
 import type { AppScope } from "./app";
 import { applicationIssue } from "./plan";
+import { PreviewAccessActions } from "./PreviewAccessActions";
 import { previewPlan, supportsPreviews, validPreviewKeys } from "./previews";
 
 type Props = { app: Application; scope: AppScope };
@@ -55,7 +56,8 @@ export function PullRequestPreviews({ app, scope }: Props) {
           <SectionNote>{ko ? "활성은 배포 후보 상태입니다. 정리 대기 중인 PR은 계속 표시하며 그 밖의 종료 기록은 PR 번호가 큰 순서로 5건까지 표시합니다." :
             "Active PRs are deployment candidates. PRs awaiting cleanup stay visible alongside up to five other closed PRs by descending number."}</SectionNote>
           {group.candidates.length ? <ul className="divide-y">
-            {group.candidates.map((row) => <Candidate key={row.number} row={row} />)}
+            {group.candidates.map((row) => <Candidate key={row.number} row={row} scope={scope}
+              accessGroup={enabled && group.spec.autoDeploy ? group.uid : undefined} />)}
           </ul> : <p className="text-sm text-muted-foreground">{ko ? "아직 확인된 PR이 없습니다." : "No verified PRs yet."}</p>}
         </div>
       ) : null}
@@ -63,7 +65,7 @@ export function PullRequestPreviews({ app, scope }: Props) {
   );
 }
 
-function Candidate({ row }: { row: Schemas["PreviewCandidate"] }) {
+function Candidate({ row, scope, accessGroup }: { row: Schemas["PreviewCandidate"]; scope: AppScope; accessGroup?: string }) {
   const ko = useI18n().locale === "ko";
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2 text-sm">
@@ -85,6 +87,9 @@ function Candidate({ row }: { row: Schemas["PreviewCandidate"] }) {
         unavailable: ko ? "잠시 후 재시도" : "Retry pending",
       })[row.failure]}</ToneBadge> : null}
       <Cleanup row={row} />
+      {accessGroup && !row.retirementGeneration && (
+        <PreviewAccessActions scope={scope} groupId={accessGroup} candidate={row} />
+      )}
       {row.reason ? <span>{reasons[row.reason]?.[ko ? 0 : 1]}</span> : null}
       {row.expiresAt ? <span className="ml-auto text-xs text-muted-foreground">{ko ? "만료 " : "Expires "}<Time value={row.expiresAt} /></span> : null}
     </li>

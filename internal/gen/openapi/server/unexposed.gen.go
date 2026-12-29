@@ -968,6 +968,38 @@ func (unexposedResponse) VisitGetVolumeClaimResponse(w http.ResponseWriter) erro
 	return writeUnexposed(w)
 }
 
+func (UnexposedStrictServer) GetPreviewAccess(context.Context, GetPreviewAccessRequestObject) (GetPreviewAccessResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitGetPreviewAccessResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) OpenPreview(context.Context, OpenPreviewRequestObject) (OpenPreviewResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitOpenPreviewResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) RevokePreview(context.Context, RevokePreviewRequestObject) (RevokePreviewResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitRevokePreviewResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) SharePreview(context.Context, SharePreviewRequestObject) (SharePreviewResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitSharePreviewResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
 func (UnexposedStrictServer) ListProviderAccount(context.Context, ListProviderAccountRequestObject) (ListProviderAccountResponseObject, error) {
 	return unexposedResponse{}, nil
 }

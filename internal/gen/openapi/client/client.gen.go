@@ -2620,7 +2620,9 @@ const (
 	RevokeMember              StepUpIntentOperation = "revokeMember"
 	RevokeMemberInvitation    StepUpIntentOperation = "revokeMemberInvitation"
 	RevokePasskey             StepUpIntentOperation = "revokePasskey"
+	RevokePreview             StepUpIntentOperation = "revokePreview"
 	RevokeToken               StepUpIntentOperation = "revokeToken"
+	SharePreview              StepUpIntentOperation = "sharePreview"
 )
 
 // Valid indicates whether the value is a known member of the StepUpIntentOperation enum.
@@ -2658,7 +2660,11 @@ func (e StepUpIntentOperation) Valid() bool {
 		return true
 	case RevokePasskey:
 		return true
+	case RevokePreview:
+		return true
 	case RevokeToken:
+		return true
+	case SharePreview:
 		return true
 	default:
 		return false
@@ -4430,6 +4436,23 @@ type IssuedMemberInvitation struct {
 	Token string `json:"token"`
 }
 
+// IssuedPreviewAccess defines model for IssuedPreviewAccess.
+type IssuedPreviewAccess struct {
+	EnvironmentRef UID        `json:"environmentRef"`
+	ExchangeBefore Timestamp  `json:"exchangeBefore"`
+	ExpiresAt      Timestamp  `json:"expiresAt"`
+	Generation     Generation `json:"generation"`
+	GroupRef       UID        `json:"groupRef"`
+	HeadSha        GitSHA     `json:"headSha"`
+	Host           Hostname   `json:"host"`
+	Id             UID        `json:"id"`
+	Number         int        `json:"number"`
+	ProjectRef     UID        `json:"projectRef"`
+
+	// Token 한 번만 반환한다. 전용 HTTPS 호스트의 예약 경로 URL 조각으로만 전달한다.
+	Token string `json:"token"`
+}
+
 // JoinClaim defines model for JoinClaim.
 type JoinClaim struct {
 	OperationRef UID `json:"operationRef"`
@@ -5099,6 +5122,35 @@ type PortObservation struct {
 // PortObservationProtocol defines model for PortObservation.Protocol.
 type PortObservationProtocol string
 
+// PreviewAccessLink defines model for PreviewAccessLink.
+type PreviewAccessLink struct {
+	ExpiresAt Timestamp `json:"expiresAt"`
+	Id        UID       `json:"id"`
+}
+
+// PreviewAccessStatus defines model for PreviewAccessStatus.
+type PreviewAccessStatus struct {
+	CanShare   bool `json:"canShare"`
+	GroupRef   UID  `json:"groupRef"`
+	ProjectRef UID  `json:"projectRef"`
+
+	// Targets 접속 요청 가능한 세대다. 실제 발급과 접속에는 현재 서빙 중인 서명 증거가 필요하다.
+	Targets []PreviewAccessTarget `json:"targets"`
+	Zone    Hostname              `json:"zone"`
+}
+
+// PreviewAccessTarget defines model for PreviewAccessTarget.
+type PreviewAccessTarget struct {
+	ApplicationRef UID                 `json:"applicationRef"`
+	EnvironmentRef UID                 `json:"environmentRef"`
+	ExpiresAt      Timestamp           `json:"expiresAt"`
+	Generation     Generation          `json:"generation"`
+	HeadSha        GitSHA              `json:"headSha"`
+	Host           Hostname            `json:"host"`
+	Links          []PreviewAccessLink `json:"links"`
+	Number         int                 `json:"number"`
+}
+
 // PreviewCandidate GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다.
 type PreviewCandidate struct {
 	ApplicationRef         *UID                               `json:"applicationRef,omitempty"`
@@ -5170,6 +5222,31 @@ type PreviewGroupStatus struct {
 	Generation int                `json:"generation"`
 	Spec       PreviewGroupSpec   `json:"spec"`
 	Uid        UID                `json:"uid"`
+}
+
+// PreviewOpenInput defines model for PreviewOpenInput.
+type PreviewOpenInput struct {
+	Generation Generation `json:"generation"`
+	HeadSha    GitSHA     `json:"headSha"`
+	Number     int        `json:"number"`
+}
+
+// PreviewRevokeInput defines model for PreviewRevokeInput.
+type PreviewRevokeInput struct {
+	Generation Generation `json:"generation"`
+	HeadSha    GitSHA     `json:"headSha"`
+	LinkRef    UID        `json:"linkRef"`
+	Number     int        `json:"number"`
+}
+
+// PreviewShareInput defines model for PreviewShareInput.
+type PreviewShareInput struct {
+	Generation Generation `json:"generation"`
+	HeadSha    GitSHA     `json:"headSha"`
+	Number     int        `json:"number"`
+
+	// TtlSeconds 프리뷰 만료가 더 빠르면 그 시각에 함께 만료한다.
+	TtlSeconds int `json:"ttlSeconds"`
 }
 
 // PrivateNetwork defines model for PrivateNetwork.
@@ -5464,10 +5541,14 @@ type ResolveHeldOperationPlanResolution string
 
 // ResourceMetrics defines model for ResourceMetrics.
 type ResourceMetrics struct {
-	CpuMillicores  *int      `json:"cpuMillicores,omitempty"`
-	DiskBytes      *int      `json:"diskBytes,omitempty"`
-	MemoryBytes    *int      `json:"memoryBytes,omitempty"`
-	NetworkRxBytes *int      `json:"networkRxBytes,omitempty"`
+	CpuMillicores *int `json:"cpuMillicores,omitempty"`
+	DiskBytes     *int `json:"diskBytes,omitempty"`
+	MemoryBytes   *int `json:"memoryBytes,omitempty"`
+
+	// NetworkRxBytes 서버 네트워크의 누적 수신 바이트 합계. 인터페이스 구성 변경·초기화로 감소할 수 있다.
+	NetworkRxBytes *int `json:"networkRxBytes,omitempty"`
+
+	// NetworkTxBytes 서버 네트워크의 누적 송신 바이트 합계. 초당 전송률이 아니다.
 	NetworkTxBytes *int      `json:"networkTxBytes,omitempty"`
 	ObservedAt     Timestamp `json:"observedAt"`
 }
@@ -5523,6 +5604,12 @@ type RevisionStatus struct {
 type RevocationSourcePlan struct {
 	// Reason 영구 차단을 승인한 사유. 적용 감사에 남긴다.
 	Reason string `json:"reason"`
+}
+
+// RevokedPreviewAccess defines model for RevokedPreviewAccess.
+type RevokedPreviewAccess struct {
+	Id        UID       `json:"id"`
+	RevokedAt Timestamp `json:"revokedAt"`
 }
 
 // Risk defines model for Risk.
@@ -5803,6 +5890,39 @@ type Server struct {
 // ServerKind defines model for Server.Kind.
 type ServerKind string
 
+// ServerMetricsHistory defines model for ServerMetricsHistory.
+type ServerMetricsHistory struct {
+	// LastObservedAt 선택된 에이전트의 승인된 세대에서 보존 중인 마지막 정상 관측 시각. 조회 구간보다 오래됐을 수도 있다.
+	LastObservedAt *Timestamp `json:"lastObservedAt,omitempty"`
+
+	// Points 수신 시각 기준 분당 최대 한 건, 시간 오름차순. 항목이 없는 분과 값이 없는 필드는 불명이다.
+	Points []ServerMetricsMinute `json:"points"`
+
+	// WindowEnd 제어 서버 시각 기준 현재 분이 끝나는 시각(제외). 조회 구간은 직전 60분이다.
+	WindowEnd Timestamp `json:"windowEnd"`
+}
+
+// ServerMetricsMinute defines model for ServerMetricsMinute.
+type ServerMetricsMinute struct {
+	// ClockAnomaly 시계 역행, 허용 범위 밖의 수집 시각 등으로 표본을 제외했다.
+	ClockAnomaly bool `json:"clockAnomaly"`
+
+	// HadGap 표본 누락 또는 하트비트 공백을 관측했다.
+	HadGap bool `json:"hadGap"`
+
+	// Minute 제어 서버가 하트비트를 받은 UTC 분의 시작.
+	Minute Timestamp `json:"minute"`
+
+	// PreviousSession 현재 세션과 다른 세션의 이력이다.
+	PreviousSession bool `json:"previousSession"`
+
+	// Sample 이 구간의 마지막 유효 표본. 현재 연결 상태나 최신 사용량을 의미하지 않는다.
+	Sample *ResourceMetrics `json:"sample,omitempty"`
+
+	// SessionChanged 이 구간에서 관측 세션이 바뀌었다.
+	SessionChanged bool `json:"sessionChanged"`
+}
+
 // ServerPage defines model for ServerPage.
 type ServerPage struct {
 	Items         []Server `json:"items"`
@@ -5827,15 +5947,18 @@ type ServerSpec struct {
 
 // ServerStatus defines model for ServerStatus.
 type ServerStatus struct {
-	Architecture       *string                `json:"architecture,omitempty"`
-	Capabilities       *map[string]Capability `json:"capabilities,omitempty"`
-	Conditions         []Condition            `json:"conditions"`
-	DataReachable      *bool                  `json:"dataReachable,omitempty"`
-	LastSeenAt         *Timestamp             `json:"lastSeenAt,omitempty"`
-	Metrics            *ResourceMetrics       `json:"metrics,omitempty"`
-	ObservedGeneration int                    `json:"observedGeneration"`
-	Phase              CommonPhase            `json:"phase"`
-	Ports              *[]PortObservation     `json:"ports,omitempty"`
+	Architecture  *string                `json:"architecture,omitempty"`
+	Capabilities  *map[string]Capability `json:"capabilities,omitempty"`
+	Conditions    []Condition            `json:"conditions"`
+	DataReachable *bool                  `json:"dataReachable,omitempty"`
+	LastSeenAt    *Timestamp             `json:"lastSeenAt,omitempty"`
+	Metrics       *ResourceMetrics       `json:"metrics,omitempty"`
+
+	// MetricsHistory 상세 조회에서 요청한 경우에만 제공하는 단기 관측 이력.
+	MetricsHistory     *ServerMetricsHistory `json:"metricsHistory,omitempty"`
+	ObservedGeneration int                   `json:"observedGeneration"`
+	Phase              CommonPhase           `json:"phase"`
+	Ports              *[]PortObservation    `json:"ports,omitempty"`
 
 	// ProviderAccountRef Tailscale 네트워크 편집 때 보존할 공급자 계정 참조다.
 	ProviderAccountRef *UID `json:"providerAccountRef,omitempty"`
@@ -6359,6 +6482,9 @@ type PlanDigest = string
 
 // PlanId defines model for PlanId.
 type PlanId = UID
+
+// PreviewGroupId defines model for PreviewGroupId.
+type PreviewGroupId = UID
 
 // ProjectId defines model for ProjectId.
 type ProjectId = UID
@@ -7674,6 +7800,45 @@ type GetVolumeClaimParams struct {
 	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
 }
 
+// GetPreviewAccessParams defines parameters for GetPreviewAccess.
+type GetPreviewAccessParams struct {
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// OpenPreviewParams defines parameters for OpenPreview.
+type OpenPreviewParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// RevokePreviewParams defines parameters for RevokePreview.
+type RevokePreviewParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
+// SharePreviewParams defines parameters for SharePreview.
+type SharePreviewParams struct {
+	// IdempotencyKey 주체·범위·작업·입력에 결속한 키.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// CodenameStepUp 이 동작에 결속한 일회 MFA 증거.
+	CodenameStepUp StepUpRequired `json:"Codename-Step-Up"`
+
+	// AcceptLanguage 표시용 메시지 언어 선택.
+	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
+}
+
 // ListProviderAccountParams defines parameters for ListProviderAccount.
 type ListProviderAccountParams struct {
 	// PageSize 목록 페이지 크기.
@@ -7826,6 +7991,9 @@ type PlanServerAddParams struct {
 
 // GetServerParams defines parameters for GetServer.
 type GetServerParams struct {
+	// IncludeMetricsHistory 현재 분을 포함한 60개의 1분 구간에서 검증된 서버 관측과 공백을 요청한다.
+	IncludeMetricsHistory *bool `form:"includeMetricsHistory,omitempty" json:"includeMetricsHistory,omitempty"`
+
 	// AcceptLanguage 표시용 메시지 언어 선택.
 	AcceptLanguage *AcceptLanguage `json:"Accept-Language,omitempty"`
 }
@@ -8189,6 +8357,15 @@ type PlanSpecApplyJSONRequestBody = SpecPlan
 
 // ValidateSpecJSONRequestBody defines body for ValidateSpec for application/json ContentType.
 type ValidateSpecJSONRequestBody = SpecInput
+
+// OpenPreviewJSONRequestBody defines body for OpenPreview for application/json ContentType.
+type OpenPreviewJSONRequestBody = PreviewOpenInput
+
+// RevokePreviewJSONRequestBody defines body for RevokePreview for application/json ContentType.
+type RevokePreviewJSONRequestBody = PreviewRevokeInput
+
+// SharePreviewJSONRequestBody defines body for SharePreview for application/json ContentType.
+type SharePreviewJSONRequestBody = PreviewShareInput
 
 // PlanProviderAccountConnectJSONRequestBody defines body for PlanProviderAccountConnect for application/json ContentType.
 type PlanProviderAccountConnectJSONRequestBody = ProviderAccountPlan
@@ -11288,6 +11465,53 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/volume-claims/{volumeClaimId} (the `GetVolumeClaim` operationId).
 	GetVolumeClaim(ctx context.Context, orgId OrgId, projectId ProjectId, environmentId EnvironmentId, volumeClaimId VolumeClaimId, params *GetVolumeClaimParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetPreviewAccess 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다.
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access (the `GetPreviewAccess` operationId).
+	GetPreviewAccess(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *GetPreviewAccessParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// OpenPreviewWithBody 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+	OpenPreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// OpenPreview 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+	OpenPreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, body OpenPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokePreviewWithBody 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+	RevokePreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokePreview 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+	RevokePreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, body RevokePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SharePreviewWithBody 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+	SharePreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SharePreview 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+	SharePreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, body SharePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListProviderAccount 허용된 ProviderAccount 목록을 조회한다.
 	//
 	// Corresponds with GET /api/v1/organizations/{orgId}/provider-accounts (the `ListProviderAccount` operationId).
@@ -11444,6 +11668,8 @@ type ClientInterface interface {
 	PlanServerAdd(ctx context.Context, orgId OrgId, params *PlanServerAddParams, body PlanServerAddJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetServer Server의 현재 상태를 조회한다.
+	//
+	// includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
 	//
 	// Corresponds with GET /api/v1/organizations/{orgId}/servers/{serverId} (the `GetServer` operationId).
 	GetServer(ctx context.Context, orgId OrgId, serverId ServerId, params *GetServerParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -14602,6 +14828,123 @@ func (c *Client) GetVolumeClaim(ctx context.Context, orgId OrgId, projectId Proj
 	return c.Client.Do(req)
 }
 
+// GetPreviewAccess 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다.
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access (the `GetPreviewAccess` operationId).
+func (c *Client) GetPreviewAccess(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *GetPreviewAccessParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPreviewAccessRequest(c.Server, orgId, projectId, previewGroupId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// OpenPreviewWithBody 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+func (c *Client) OpenPreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOpenPreviewRequestWithBody(c.Server, orgId, projectId, previewGroupId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// OpenPreview 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+func (c *Client) OpenPreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, body OpenPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOpenPreviewRequest(c.Server, orgId, projectId, previewGroupId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokePreviewWithBody 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+func (c *Client) RevokePreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokePreviewRequestWithBody(c.Server, orgId, projectId, previewGroupId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokePreview 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+func (c *Client) RevokePreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, body RevokePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokePreviewRequest(c.Server, orgId, projectId, previewGroupId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SharePreviewWithBody 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+func (c *Client) SharePreviewWithBody(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSharePreviewRequestWithBody(c.Server, orgId, projectId, previewGroupId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SharePreview 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+func (c *Client) SharePreview(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, body SharePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSharePreviewRequest(c.Server, orgId, projectId, previewGroupId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListProviderAccount 허용된 ProviderAccount 목록을 조회한다.
 //
 // Corresponds with GET /api/v1/organizations/{orgId}/provider-accounts (the `ListProviderAccount` operationId).
@@ -14988,6 +15331,8 @@ func (c *Client) PlanServerAdd(ctx context.Context, orgId OrgId, params *PlanSer
 }
 
 // GetServer Server의 현재 상태를 조회한다.
+//
+// includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
 //
 // Corresponds with GET /api/v1/organizations/{orgId}/servers/{serverId} (the `GetServer` operationId).
 func (c *Client) GetServer(ctx context.Context, orgId OrgId, serverId ServerId, params *GetServerParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -24556,6 +24901,342 @@ func NewGetVolumeClaimRequest(server string, orgId OrgId, projectId ProjectId, e
 	return req, nil
 }
 
+// NewGetPreviewAccessRequest constructs an http.Request for the GetPreviewAccess method
+func NewGetPreviewAccessRequest(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *GetPreviewAccessParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projectId", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "previewGroupId", previewGroupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/projects/" + pathParam1 + "/preview-groups/" + pathParam2 + "/access"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.AcceptLanguage != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewOpenPreviewRequest calls the generic OpenPreview builder with application/json body
+func NewOpenPreviewRequest(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, body OpenPreviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewOpenPreviewRequestWithBody(server, orgId, projectId, previewGroupId, params, "application/json", bodyReader)
+}
+
+// NewOpenPreviewRequestWithBody constructs an http.Request for the OpenPreview method, with any body, and a specified content type
+func NewOpenPreviewRequestWithBody(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projectId", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "previewGroupId", previewGroupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/projects/" + pathParam1 + "/preview-groups/" + pathParam2 + "/access/open"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		if params.AcceptLanguage != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewRevokePreviewRequest calls the generic RevokePreview builder with application/json body
+func NewRevokePreviewRequest(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, body RevokePreviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevokePreviewRequestWithBody(server, orgId, projectId, previewGroupId, params, "application/json", bodyReader)
+}
+
+// NewRevokePreviewRequestWithBody constructs an http.Request for the RevokePreview method, with any body, and a specified content type
+func NewRevokePreviewRequestWithBody(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projectId", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "previewGroupId", previewGroupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/projects/" + pathParam1 + "/preview-groups/" + pathParam2 + "/access/revoke"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewSharePreviewRequest calls the generic SharePreview builder with application/json body
+func NewSharePreviewRequest(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, body SharePreviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSharePreviewRequestWithBody(server, orgId, projectId, previewGroupId, params, "application/json", bodyReader)
+}
+
+// NewSharePreviewRequestWithBody constructs an http.Request for the SharePreview method, with any body, and a specified content type
+func NewSharePreviewRequestWithBody(server string, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projectId", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "previewGroupId", previewGroupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/organizations/" + pathParam0 + "/projects/" + pathParam1 + "/preview-groups/" + pathParam2 + "/access/share"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Codename-Step-Up", params.CodenameStepUp, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Codename-Step-Up", headerParam1)
+
+		if params.AcceptLanguage != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "Accept-Language", *params.AcceptLanguage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Accept-Language", headerParam2)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewListProviderAccountRequest constructs an http.Request for the ListProviderAccount method
 func NewListProviderAccountRequest(server string, orgId OrgId, params *ListProviderAccountParams) (*http.Request, error) {
 	var err error
@@ -25754,6 +26435,33 @@ func NewGetServerRequest(server string, orgId OrgId, serverId ServerId, params *
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.IncludeMetricsHistory != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "includeMetricsHistory", *params.IncludeMetricsHistory, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -28463,6 +29171,55 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/volume-claims/{volumeClaimId} (the `GetVolumeClaim` operationId).
 	GetVolumeClaimWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, environmentId EnvironmentId, volumeClaimId VolumeClaimId, params *GetVolumeClaimParams, reqEditors ...RequestEditorFn) (*GetVolumeClaimResponse, error)
 
+	// GetPreviewAccessWithResponse 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access (the `GetPreviewAccess` operationId).
+	GetPreviewAccessWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *GetPreviewAccessParams, reqEditors ...RequestEditorFn) (*GetPreviewAccessResponse, error)
+
+	// OpenPreviewWithBodyWithResponse 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+	OpenPreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OpenPreviewResponse, error)
+
+	// OpenPreviewWithResponse 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+	OpenPreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, body OpenPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*OpenPreviewResponse, error)
+
+	// RevokePreviewWithBodyWithResponse 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+	RevokePreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokePreviewResponse, error)
+
+	// RevokePreviewWithResponse 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+	RevokePreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, body RevokePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokePreviewResponse, error)
+
+	// SharePreviewWithBodyWithResponse 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+	SharePreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SharePreviewResponse, error)
+
+	// SharePreviewWithResponse 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+	SharePreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, body SharePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*SharePreviewResponse, error)
+
 	// ListProviderAccountWithResponse 허용된 ProviderAccount 목록을 조회한다.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -28633,6 +29390,8 @@ type ClientWithResponsesInterface interface {
 	PlanServerAddWithResponse(ctx context.Context, orgId OrgId, params *PlanServerAddParams, body PlanServerAddJSONRequestBody, reqEditors ...RequestEditorFn) (*PlanServerAddResponse, error)
 
 	// GetServerWithResponse Server의 현재 상태를 조회한다.
+	//
+	// includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -43402,6 +44161,506 @@ func (r GetVolumeClaimResponse) ContentType() string {
 	return ""
 }
 
+// GetPreviewAccessResponse401Headers the declared response headers of an HTTP 401 response for GetPreviewAccess
+type GetPreviewAccessResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// GetPreviewAccessResponse429Headers the declared response headers of an HTTP 429 response for GetPreviewAccess
+type GetPreviewAccessResponse429Headers struct {
+	RetryAfter *int
+}
+
+type GetPreviewAccessResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PreviewAccessStatus
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *GetPreviewAccessResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *GetPreviewAccessResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPreviewAccessResponse) GetJSON200() *PreviewAccessStatus {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetPreviewAccessResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPreviewAccessResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPreviewAccessResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPreviewAccessResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPreviewAccessResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// OpenPreviewResponse401Headers the declared response headers of an HTTP 401 response for OpenPreview
+type OpenPreviewResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// OpenPreviewResponse429Headers the declared response headers of an HTTP 429 response for OpenPreview
+type OpenPreviewResponse429Headers struct {
+	RetryAfter *int
+}
+
+type OpenPreviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IssuedPreviewAccess
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *OpenPreviewResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *OpenPreviewResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r OpenPreviewResponse) GetJSON200() *IssuedPreviewAccess {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r OpenPreviewResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r OpenPreviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r OpenPreviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r OpenPreviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r OpenPreviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RevokePreviewResponse401Headers the declared response headers of an HTTP 401 response for RevokePreview
+type RevokePreviewResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// RevokePreviewResponse429Headers the declared response headers of an HTTP 429 response for RevokePreview
+type RevokePreviewResponse429Headers struct {
+	RetryAfter *int
+}
+
+type RevokePreviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RevokedPreviewAccess
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RevokePreviewResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RevokePreviewResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RevokePreviewResponse) GetJSON200() *RevokedPreviewAccess {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RevokePreviewResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RevokePreviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokePreviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokePreviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevokePreviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// SharePreviewResponse401Headers the declared response headers of an HTTP 401 response for SharePreview
+type SharePreviewResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+// SharePreviewResponse429Headers the declared response headers of an HTTP 429 response for SharePreview
+type SharePreviewResponse429Headers struct {
+	RetryAfter *int
+}
+
+type SharePreviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IssuedPreviewAccess
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *TooLarge
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *UnsupportedMediaType
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Unprocessable
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Internal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *SharePreviewResponse401Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *SharePreviewResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SharePreviewResponse) GetJSON200() *IssuedPreviewAccess {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON413() *TooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON415() *UnsupportedMediaType {
+	return r.ApplicationproblemJSON415
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON422() *Unprocessable {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSON500() *Internal {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r SharePreviewResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SharePreviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SharePreviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SharePreviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SharePreviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListProviderAccountResponse401Headers the declared response headers of an HTTP 401 response for ListProviderAccount
 type ListProviderAccountResponse401Headers struct {
 	WWWAuthenticate *string
@@ -50026,6 +51285,97 @@ func (c *ClientWithResponses) GetVolumeClaimWithResponse(ctx context.Context, or
 	return ParseGetVolumeClaimResponse(rsp)
 }
 
+// GetPreviewAccessWithResponse 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access (the `GetPreviewAccess` operationId).
+func (c *ClientWithResponses) GetPreviewAccessWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *GetPreviewAccessParams, reqEditors ...RequestEditorFn) (*GetPreviewAccessResponse, error) {
+	rsp, err := c.GetPreviewAccess(ctx, orgId, projectId, previewGroupId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPreviewAccessResponse(rsp)
+}
+
+// OpenPreviewWithBodyWithResponse 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+func (c *ClientWithResponses) OpenPreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OpenPreviewResponse, error) {
+	rsp, err := c.OpenPreviewWithBody(ctx, orgId, projectId, previewGroupId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOpenPreviewResponse(rsp)
+}
+
+// OpenPreviewWithResponse 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open (the `OpenPreview` operationId).
+func (c *ClientWithResponses) OpenPreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *OpenPreviewParams, body OpenPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*OpenPreviewResponse, error) {
+	rsp, err := c.OpenPreview(ctx, orgId, projectId, previewGroupId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOpenPreviewResponse(rsp)
+}
+
+// RevokePreviewWithBodyWithResponse 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+func (c *ClientWithResponses) RevokePreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokePreviewResponse, error) {
+	rsp, err := c.RevokePreviewWithBody(ctx, orgId, projectId, previewGroupId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokePreviewResponse(rsp)
+}
+
+// RevokePreviewWithResponse 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke (the `RevokePreview` operationId).
+func (c *ClientWithResponses) RevokePreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *RevokePreviewParams, body RevokePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokePreviewResponse, error) {
+	rsp, err := c.RevokePreview(ctx, orgId, projectId, previewGroupId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokePreviewResponse(rsp)
+}
+
+// SharePreviewWithBodyWithResponse 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+func (c *ClientWithResponses) SharePreviewWithBodyWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SharePreviewResponse, error) {
+	rsp, err := c.SharePreviewWithBody(ctx, orgId, projectId, previewGroupId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSharePreviewResponse(rsp)
+}
+
+// SharePreviewWithResponse 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share (the `SharePreview` operationId).
+func (c *ClientWithResponses) SharePreviewWithResponse(ctx context.Context, orgId OrgId, projectId ProjectId, previewGroupId PreviewGroupId, params *SharePreviewParams, body SharePreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*SharePreviewResponse, error) {
+	rsp, err := c.SharePreview(ctx, orgId, projectId, previewGroupId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSharePreviewResponse(rsp)
+}
+
 // ListProviderAccountWithResponse 허용된 ProviderAccount 목록을 조회한다.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -50334,6 +51684,8 @@ func (c *ClientWithResponses) PlanServerAddWithResponse(ctx context.Context, org
 }
 
 // GetServerWithResponse Server의 현재 상태를 조회한다.
+//
+// includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -65170,6 +66522,482 @@ func ParseGetVolumeClaimResponse(rsp *http.Response) (*GetVolumeClaimResponse, e
 		response.Headers401 = &headers
 	case rsp.StatusCode == 429:
 		var headers GetVolumeClaimResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetPreviewAccessResponse parses an HTTP response from a GetPreviewAccessWithResponse call
+func ParseGetPreviewAccessResponse(rsp *http.Response) (*GetPreviewAccessResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPreviewAccessResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PreviewAccessStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers GetPreviewAccessResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers GetPreviewAccessResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseOpenPreviewResponse parses an HTTP response from a OpenPreviewWithResponse call
+func ParseOpenPreviewResponse(rsp *http.Response) (*OpenPreviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &OpenPreviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IssuedPreviewAccess
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers OpenPreviewResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers OpenPreviewResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRevokePreviewResponse parses an HTTP response from a RevokePreviewWithResponse call
+func ParseRevokePreviewResponse(rsp *http.Response) (*RevokePreviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokePreviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RevokedPreviewAccess
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers RevokePreviewResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers RevokePreviewResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseSharePreviewResponse parses an HTTP response from a SharePreviewWithResponse call
+func ParseSharePreviewResponse(rsp *http.Response) (*SharePreviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SharePreviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IssuedPreviewAccess
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Unprocessable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Internal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers SharePreviewResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	case rsp.StatusCode == 429:
+		var headers SharePreviewResponse429Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {

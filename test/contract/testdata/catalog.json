@@ -960,6 +960,25 @@
     }
   },
   {
+    "operationId": "getPreviewAccess",
+    "method": "GET",
+    "path": "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access",
+    "stability": "alpha",
+    "policy": "human-mfa",
+    "risk": "read",
+    "features": [
+      "F-PRV-007"
+    ],
+    "cli": {
+      "flow": "read",
+      "command": "preview status"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리"
+    }
+  },
+  {
     "operationId": "getProject",
     "method": "GET",
     "path": "/api/v1/organizations/{orgId}/projects/{projectId}",
@@ -2074,6 +2093,25 @@
     }
   },
   {
+    "operationId": "openPreview",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open",
+    "stability": "alpha",
+    "policy": "human-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-PRV-007"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "preview open"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리"
+    }
+  },
+  {
     "operationId": "planAdoptOperationTransition",
     "method": "POST",
     "path": "/api/v1/operations/{operationId}/adopt-transition/plan",
@@ -3156,6 +3194,25 @@
     }
   },
   {
+    "operationId": "revokePreview",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-PRV-007"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "preview revoke"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리"
+    }
+  },
+  {
     "operationId": "revokeToken",
     "method": "POST",
     "path": "/api/v1/organizations/{orgId}/tokens/{tokenId}/revoke",
@@ -3173,6 +3230,25 @@
     "mcp": {
       "exposure": "excluded",
       "reason": "사람 전용 토큰 관리"
+    }
+  },
+  {
+    "operationId": "sharePreview",
+    "method": "POST",
+    "path": "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-PRV-007"
+    ],
+    "cli": {
+      "flow": "direct",
+      "command": "preview share"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리"
     }
   },
   {

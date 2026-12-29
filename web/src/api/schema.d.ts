@@ -165,6 +165,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        /** 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다. */
+        get: operations["getPreviewAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다. */
+        post: operations["openPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다. */
+        post: operations["sharePreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다. */
+        post: operations["revokePreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/projects/{projectId}": {
         parameters: {
             query?: never;
@@ -331,7 +427,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Server의 현재 상태를 조회한다. */
+        /**
+         * Server의 현재 상태를 조회한다.
+         * @description includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
+         */
         get: operations["getServer"];
         put?: never;
         post?: never;
@@ -3453,8 +3552,32 @@ export interface components {
             cpuMillicores?: number;
             memoryBytes?: number;
             diskBytes?: number;
+            /** @description 서버 네트워크의 누적 수신 바이트 합계. 인터페이스 구성 변경·초기화로 감소할 수 있다. */
             networkRxBytes?: number;
+            /** @description 서버 네트워크의 누적 송신 바이트 합계. 초당 전송률이 아니다. */
             networkTxBytes?: number;
+        };
+        ServerMetricsHistory: {
+            /** @description 제어 서버 시각 기준 현재 분이 끝나는 시각(제외). 조회 구간은 직전 60분이다. */
+            windowEnd: components["schemas"]["Timestamp"];
+            /** @description 선택된 에이전트의 승인된 세대에서 보존 중인 마지막 정상 관측 시각. 조회 구간보다 오래됐을 수도 있다. */
+            lastObservedAt?: components["schemas"]["Timestamp"];
+            /** @description 수신 시각 기준 분당 최대 한 건, 시간 오름차순. 항목이 없는 분과 값이 없는 필드는 불명이다. */
+            points: components["schemas"]["ServerMetricsMinute"][];
+        };
+        ServerMetricsMinute: {
+            /** @description 제어 서버가 하트비트를 받은 UTC 분의 시작. */
+            minute: components["schemas"]["Timestamp"];
+            /** @description 이 구간의 마지막 유효 표본. 현재 연결 상태나 최신 사용량을 의미하지 않는다. */
+            sample?: components["schemas"]["ResourceMetrics"];
+            /** @description 표본 누락 또는 하트비트 공백을 관측했다. */
+            hadGap: boolean;
+            /** @description 시계 역행, 허용 범위 밖의 수집 시각 등으로 표본을 제외했다. */
+            clockAnomaly: boolean;
+            /** @description 이 구간에서 관측 세션이 바뀌었다. */
+            sessionChanged: boolean;
+            /** @description 현재 세션과 다른 세션의 이력이다. */
+            previousSession: boolean;
         };
         PortObservation: {
             port: number;
@@ -3482,6 +3605,8 @@ export interface components {
             };
             dataReachable?: boolean;
             metrics?: components["schemas"]["ResourceMetrics"];
+            /** @description 상세 조회에서 요청한 경우에만 제공하는 단기 관측 이력. */
+            metricsHistory?: components["schemas"]["ServerMetricsHistory"];
             ports?: components["schemas"]["PortObservation"][];
         };
         Server: {
@@ -3854,6 +3979,67 @@ export interface components {
             spec: components["schemas"]["PreviewGroupSpec"];
             /** @description 활성 후보와 정리 대기 중인 종료 후보를 각각 최대 100건, 그 밖의 종료 기록을 최대 5건 표시한다. */
             candidates: components["schemas"]["PreviewCandidate"][];
+        };
+        PreviewOpenInput: {
+            generation: components["schemas"]["Generation"];
+            headSha: components["schemas"]["GitSHA"];
+            number: number;
+        };
+        PreviewShareInput: {
+            generation: components["schemas"]["Generation"];
+            headSha: components["schemas"]["GitSHA"];
+            number: number;
+            /** @description 프리뷰 만료가 더 빠르면 그 시각에 함께 만료한다. */
+            ttlSeconds: number;
+        };
+        PreviewRevokeInput: {
+            generation: components["schemas"]["Generation"];
+            headSha: components["schemas"]["GitSHA"];
+            number: number;
+            linkRef: components["schemas"]["UID"];
+        };
+        PreviewAccessLink: {
+            id: components["schemas"]["UID"];
+            expiresAt: components["schemas"]["Timestamp"];
+        };
+        PreviewAccessTarget: {
+            generation: components["schemas"]["Generation"];
+            headSha: components["schemas"]["GitSHA"];
+            number: number;
+            environmentRef: components["schemas"]["UID"];
+            applicationRef: components["schemas"]["UID"];
+            host: components["schemas"]["Hostname"];
+            expiresAt: components["schemas"]["Timestamp"];
+            links: components["schemas"]["PreviewAccessLink"][];
+        };
+        PreviewAccessStatus: {
+            projectRef: components["schemas"]["UID"];
+            groupRef: components["schemas"]["UID"];
+            zone: components["schemas"]["Hostname"];
+            canShare: boolean;
+            /** @description 접속 요청 가능한 세대다. 실제 발급과 접속에는 현재 서빙 중인 서명 증거가 필요하다. */
+            targets: components["schemas"]["PreviewAccessTarget"][];
+        };
+        IssuedPreviewAccess: {
+            generation: components["schemas"]["Generation"];
+            headSha: components["schemas"]["GitSHA"];
+            number: number;
+            id: components["schemas"]["UID"];
+            projectRef: components["schemas"]["UID"];
+            groupRef: components["schemas"]["UID"];
+            environmentRef: components["schemas"]["UID"];
+            host: components["schemas"]["Hostname"];
+            exchangeBefore: components["schemas"]["Timestamp"];
+            expiresAt: components["schemas"]["Timestamp"];
+            /**
+             * Format: password
+             * @description 한 번만 반환한다. 전용 HTTPS 호스트의 예약 경로 URL 조각으로만 전달한다.
+             */
+            token: string;
+        };
+        RevokedPreviewAccess: {
+            id: components["schemas"]["UID"];
+            revokedAt: components["schemas"]["Timestamp"];
         };
         /** @description GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다. */
         PreviewCandidate: {
@@ -4927,7 +5113,7 @@ export interface components {
         };
         StepUpIntent: {
             /** @enum {string} */
-            operation: "approveApproval" | "approveApprovalBatch" | "denyApproval" | "finishPasskeyRegistration" | "revokePasskey" | "configureOIDC" | "createToken" | "enableAI" | "createMemberInvitation" | "revokeMemberInvitation" | "acceptMemberInvitation" | "revokeMember" | "applyChangePlan" | "approveEnrollment" | "releaseAgentQuarantine" | "issueTailnetJoin" | "revokeToken";
+            operation: "approveApproval" | "approveApprovalBatch" | "denyApproval" | "finishPasskeyRegistration" | "revokePasskey" | "configureOIDC" | "createToken" | "enableAI" | "createMemberInvitation" | "revokeMemberInvitation" | "acceptMemberInvitation" | "revokeMember" | "sharePreview" | "revokePreview" | "applyChangePlan" | "approveEnrollment" | "releaseAgentQuarantine" | "issueTailnetJoin" | "revokeToken";
             /**
              * @description 생략하면 totp. 패스키와 OIDC 설정 변경은 totp로만 확인할 수 있다.
              * @enum {string}
@@ -5494,6 +5680,8 @@ export interface components {
     parameters: {
         /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
         OrgId: components["schemas"]["UID"];
+        /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+        PreviewGroupId: components["schemas"]["UID"];
         /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
         ProjectId: components["schemas"]["UID"];
         /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
@@ -6003,6 +6191,188 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getPreviewAccess: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewAccessStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    openPreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewOpenInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedPreviewAccess"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    sharePreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewShareInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedPreviewAccess"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokePreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 주체·범위·작업·입력에 결속한 키. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                orgId: components["parameters"]["OrgId"];
+                /** @description 불변 리소스 ID. 인가된 소유 범위에서 해석한다. */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 프로젝트에서 사용하는 프리뷰 그룹 ID. */
+                previewGroupId: components["parameters"]["PreviewGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRevokeInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokedPreviewAccess"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getProject: {
         parameters: {
             query?: never;
@@ -6277,7 +6647,10 @@ export interface operations {
     };
     getServer: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 현재 분을 포함한 60개의 1분 구간에서 검증된 서버 관측과 공백을 요청한다. */
+                includeMetricsHistory?: boolean;
+            };
             header?: {
                 /** @description 표시용 메시지 언어 선택. */
                 "Accept-Language"?: components["parameters"]["AcceptLanguage"];
