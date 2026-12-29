@@ -251,7 +251,19 @@ def fixtures(names, scratch):
         elif name == "docker":
             agent, images = scratch / "codename-agent", scratch / "dind-images"
             run("go", "build", "-o", agent, "./cmd/codename-agent", env=os.environ | {"CGO_ENABLED": "0"})
-            run("scripts/lab/prepare-runner", "dind-images", images, timeout=300)
+            # The Docker and k3s labs use the same locked whoami image. Verify a
+            # private copy so concurrent cache updates cannot change our input.
+            cache = Path(os.environ.get("CI_K3S_ARCHIVES_CACHE_DIR") or Path.home() / ".cache/codename-k3s-images")
+            archive = cache / "whoami.tar"
+            if archive.is_file() and not archive.is_symlink():
+                images.mkdir()
+                try:
+                    shutil.copyfile(archive, images / "whoami.tar")
+                    run("scripts/lab/prepare-runner", "verify-k3s-images", images, "whoami", timeout=60)
+                except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    (images / "whoami.tar").unlink(missing_ok=True)
+            if not (images / "whoami.tar").is_file():
+                run("scripts/lab/prepare-runner", "dind-images", images, timeout=300)
             env |= {"CN_TEST_UPLINK_AGENT": str(agent), "CN_TEST_DIND_IMAGE_DIR": str(images)}
         elif name == "builder-images":
             images = scratch / "builder-images"
