@@ -1,5 +1,6 @@
 // Installation backups can be planned here. Restore and re-trust stay on the installation host.
 import { CheckDestination, DestinationPlan, PolicyPlan, RunBackup, VerifyBackup } from "./BackupActions";
+import { WorkloadBackupGuide } from "./WorkloadBackupGuide";
 import { ArchiveRestore, Database, DatabaseBackup, HardDrive, ListChecks, RotateCcw, Server, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useAppContext } from "@/app/AppContext";
@@ -74,6 +75,7 @@ export function BackupsPage({ query }: PageProps<"backups">) {
         actions={<><DestinationPlan /><RefreshButton onClick={data.reload} /></>}
       />
       {recoveryInProgress(access) ? <RecoveryProgress /> : null}
+      <WorkloadBackupGuide />
       <AsyncContent
         state={data}
         isEmpty={(d) => !selected && [d.policies, d.backups, d.destinations].every((list) => list.complete && list.items.length === 0)}
@@ -180,6 +182,14 @@ function ScopeSection({ scope, data }: { scope: Scope; data: BackupsData }) {
   const verified = lastVerified(backups);
   const completed = lastCompleted(backups);
   const complete = data.policies.complete && data.backups.complete;
+  // An empty management inventory cannot establish the health of node jobs.
+  if (scope === "app" && complete && !policies.length && !backups.length) {
+    return (
+      <Section icon={Database} title={t("backups.appTitle")} description={t("backups.appHint")}>
+        <SectionNote>{t("backups.noPolicies")}</SectionNote>
+      </Section>
+    );
+  }
   const latest = new Map<string, Backup>();
   for (const backup of backups) {
     if (!latest.has(backup.spec.policyRef)) latest.set(backup.spec.policyRef, backup);
@@ -697,11 +707,11 @@ function RestoreSection({ data, selected, chosen }: RestoreSectionProps) {
       <SectionNote className="text-xs">{t("backups.restoreCpDigestHint")}</SectionNote>
       <h3 className="text-sm font-semibold">{t("backups.restoreAppTitle")}</h3>
       <SectionNote>{t("backups.restoreAppBody")}</SectionNote>
-      {app && !isCurrentlyVerified(app) ? null : (
-        <NextStep command={backupCli.verify(app?.metadata.uid)} example={app ? verifyExample(app) : undefined}>
+      {app && isCurrentlyVerified(app) ? (
+        <NextStep command={backupCli.verify(app.metadata.uid)} example={verifyExample(app)}>
           {t("backups.restoreAppVerify")}
         </NextStep>
-      )}
+      ) : null}
     </Section>
   );
 }

@@ -4,14 +4,14 @@
 export const PREFIXES = ["backups."] as const;
 
 const ko = {
-  "backups.description": "컨트롤 플레인(CP) 백업과 앱 데이터 백업의 검증 상태, 백업 위치, 정책, 복원 경로입니다.",
-  "backups.emptyAll": "백업 정책도 백업 위치도 없습니다. 위치를 추가하고 연결을 확인한 다음 일일 백업 정책을 만듭니다.",
+  "backups.description": "컨트롤 플레인(CP)의 백업 정책과 검증 상태를 확인하고, 앱 데이터는 노드에서 실행할 백업·복원 명령을 준비합니다.",
+  "backups.emptyAll": "제어면에 등록한 백업 정책도 백업 위치도 없습니다. 위치를 추가하고 연결을 확인한 다음 컨트롤 플레인 일일 백업 정책을 만듭니다.",
 
   // --- Scopes -----------------------------------------------------------------
   "backups.cpTitle": "컨트롤 플레인 백업",
   "backups.cpHint": "설치 전체의 CP 스냅샷입니다. 설치 범위 권한이 있어야 보입니다.",
   "backups.appTitle": "앱 데이터 백업",
-  "backups.appHint": "앱의 PostgreSQL 덤프와 볼륨 백업입니다. CP 백업과 따로 검증합니다.",
+  "backups.appHint": "제어면에 등록된 앱 백업 기록입니다. 노드 소유자가 예약한 백업과 전송 상태는 해당 노드에서만 확인할 수 있습니다.",
   "backups.lastVerified": "마지막 검증된 백업",
   "backups.lastCompleted": "마지막 완료된 백업",
   "backups.policyCount": "정책",
@@ -97,18 +97,18 @@ const ko = {
   "backups.restoreCpNotSourceApp": "선택한 백업은 앱 데이터 백업이라 컨트롤 플레인 복원에 쓸 수 없습니다. 아래 명령에는 digest 자리표시자가 들어 있습니다.",
   "backups.restoreCpNotSourceUnverified": "선택한 백업은 현재 검증된 컨트롤 플레인 백업이 아니라 복원에 쓸 수 없습니다. 검증을 마친 백업을 열면 그 digest가 들어갑니다. 아래 명령에는 digest 자리표시자가 들어 있습니다.",
   "backups.restoreAppTitle": "앱 데이터 복원",
-  "backups.restoreAppBody": "복원은 새 DB·볼륨을 준비하고 백업의 유효성, 대상 접근, 스모크를 확인하는 작업입니다. 원본과 새 DB의 쓰기를 동시에 열지 않고, 앱의 참조 전환은 데이터 경로를 바꾸는 별도 계획에서 검토합니다. 앱 데이터 복원 명령은 CLI에 아직 없습니다. 그동안은 백업을 검증해 리허설 증거를 남깁니다.",
-  "backups.restoreAppVerify": "복원 전에 백업을 검증해 둡니다. 검증은 계획으로 만들고 검토한 뒤 적용합니다.",
+  "backups.restoreAppBody": "노드에서 만든 보관본은 위의 노드 명령 안내에서 새 대상에 복원을 선택하세요. 새 DB나 볼륨에서 데이터를 확인한 뒤 앱 참조 변경을 별도로 검토합니다. 원본과 복원본에 동시에 쓰지 마세요.",
+  "backups.restoreAppVerify": "제어면에 등록된 앱 백업의 검증은 별도 계획으로 검토한 뒤 적용합니다.",
 } as const;
 
 const en: Record<keyof typeof ko, string> = {
-  "backups.description": "Verification state, destinations, policies and the restore path for control-plane (CP) backups and app data backups.",
-  "backups.emptyAll": "No backup policies or destinations yet. Add a destination, check storage access, then create a daily policy.",
+  "backups.description": "Check control plane (CP) policies and verification results. Prepare commands to back up and restore app data on the workload node.",
+  "backups.emptyAll": "No backup policies or destinations yet. Add a destination, check storage access, then create a daily control plane policy.",
 
   "backups.cpTitle": "Control-plane backups",
   "backups.cpHint": "Snapshots of the whole installation. Visible only with installation-level access.",
   "backups.appTitle": "App data backups",
-  "backups.appHint": "PostgreSQL dumps and volume backups of apps. Verified separately from CP backups.",
+  "backups.appHint": "App backup records registered with the control plane. Check the workload host for node schedules and transfer status.",
   "backups.lastVerified": "Last verified backup",
   "backups.lastCompleted": "Last completed backup",
   "backups.policyCount": "Policies",
@@ -189,8 +189,8 @@ const en: Record<keyof typeof ko, string> = {
   "backups.restoreCpNotSourceApp": "The selected backup is an app data backup and cannot be a control-plane restore source. The commands below keep the digest placeholder.",
   "backups.restoreCpNotSourceUnverified": "The selected backup is not a currently verified control-plane backup, so it cannot be a restore source. Open a verified backup to fill in its digest. The commands below keep the digest placeholder.",
   "backups.restoreAppTitle": "App data restore",
-  "backups.restoreAppBody": "A restore prepares a new database or volume and checks the backup's validity, target access and a smoke test. Writes are never open on the original and the new database at once, and switching the app's reference is reviewed in a separate plan that changes the data path. The CLI has no app data restore command yet. Until then, verify the backup to record rehearsal evidence.",
-  "backups.restoreAppVerify": "Verify the backup before a restore. Verification is planned, reviewed, then applied.",
+  "backups.restoreAppBody": "For archives created on the node, choose Restore to a new target in Node commands above. Test the new database or volume before separately reviewing any app reference change. Keep writes on one target only.",
+  "backups.restoreAppVerify": "Review and apply a separate verification plan for this app backup registered with the control plane.",
 };
 
 export const messages = { ko, en };
