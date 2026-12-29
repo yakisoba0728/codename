@@ -25,7 +25,8 @@ WITH pending AS (
 UPDATE operations o SET cancel_requested_at=clock_timestamp()
 FROM pending WHERE (o.org_id,o.id)=(pending.org_id,pending.id)`
 
-// No release means no workload could have run. After deployment, require
+// A cancelled build or a release refused before any runtime work may be
+// archived without sending a stop. After deployment, require
 // the worker's successful stop (which checks every retirement receipt and
 // release of capacity). A Held or uncertain operation never counts as stopped.
 const archiveStoppedPreviews = `
@@ -42,6 +43,12 @@ WITH eligible AS (
       AND NOT EXISTS (SELECT FROM assignments s WHERE (s.org_id,s.application_id)=(pr.org_id,pr.application_id) AND s.retired_at IS NULL)
       AND ((launched.release_id IS NULL AND pr.stop_operation_id IS NULL
             AND NOT EXISTS (SELECT FROM releases r WHERE (r.org_id,r.application_id)=(pr.org_id,pr.application_id)))
+        OR (pr.stop_operation_id IS NULL AND launched.phase IN ('Failed','Cancelled','PartiallyApplied')
+            AND launched.release_id IS NOT NULL AND ` + onlyCompletedBuildSteps + `
+            AND EXISTS (SELECT FROM releases r
+                        WHERE (r.org_id,r.application_id,r.id)=(pr.org_id,pr.application_id,launched.release_id)
+                          AND r.active_revision_id IS NULL AND r.phase IN ('Pending','Degraded'))
+            AND NOT EXISTS (SELECT FROM releases r WHERE (r.org_id,r.application_id)=(pr.org_id,pr.application_id) AND r.id<>launched.release_id))
         OR EXISTS (SELECT FROM operations stopped
                    WHERE (stopped.org_id,stopped.environment_id,stopped.subject_id,stopped.id)=
                          (pr.org_id,pr.environment_id,pr.application_id,pr.stop_operation_id)

@@ -246,6 +246,21 @@ WHERE approved.org_id=$1 AND approved.operation_id=$2 AND approved.placement_id=
 	return result, databaseError("could not read Docker reservation candidates", err)
 }
 
+// A Git deployment already has completed builder steps when it first asks
+// for a workload slot. A pending step or any non-builder work still prevents
+// the "never started" classification.
+const onlyCompletedBuildSteps = `NOT EXISTS (
+    SELECT FROM operation_steps s
+    WHERE (s.org_id,s.operation_id)=(launched.org_id,launched.id)
+      AND (s.completed_at IS NULL OR launched.action<>'planAppDeploy'
+        OR NOT EXISTS (
+          SELECT FROM step_signing_intents intent
+          WHERE (intent.org_id,intent.operation_id,intent.step_no,intent.attempt,intent.agent_id)=
+                (s.org_id,s.operation_id,s.step_no,s.attempt,s.agent_id)
+            AND intent.role='builder' AND intent.authorized_action IN ('RunBuild','DeliverSecret')
+        ))
+)`
+
 // RejectUnplacedDockerRollout makes a placement refusal visible without
 // changing an operation that has already sent runtime work.
 func (s *Store) RejectUnplacedDockerRollout(ctx context.Context, scope model.TenantScope, op model.OperationID) error {
@@ -253,10 +268,10 @@ func (s *Store) RejectUnplacedDockerRollout(ctx context.Context, scope model.Ten
 		db := tx.(*tenantTx)
 		_, err := db.raw.Exec(ctx, `
 WITH refused AS (
-    UPDATE operations o SET phase='Failed',failure_class=$3,finished_at=statement_timestamp()
-    WHERE o.org_id=$1 AND o.id=$2 AND o.release_id IS NOT NULL AND o.phase IN ('Queued','Resolve','Publish')
-      AND o.finished_at IS NULL AND o.cancel_requested_at IS NULL
-      AND NOT EXISTS (SELECT FROM operation_steps s WHERE (s.org_id,s.operation_id)=(o.org_id,o.id))
+    UPDATE operations launched SET phase='Failed',failure_class=$3,finished_at=statement_timestamp()
+    WHERE launched.org_id=$1 AND launched.id=$2 AND launched.release_id IS NOT NULL AND launched.phase IN ('Queued','Resolve','Publish')
+      AND launched.finished_at IS NULL AND launched.cancel_requested_at IS NULL
+      AND `+onlyCompletedBuildSteps+`
     RETURNING org_id, release_id
 )
 UPDATE releases r SET phase='Degraded' FROM refused

@@ -107,3 +107,42 @@ func (b *imageBinding) verifyPreviewRuntimeKey(t *testing.T, worker, signer *pos
 	}
 	checkDockerRuntimeSecretStage(t, b.ctx, worker, signer, b.installation, key, binding, wrong, seal)
 }
+
+func TestPreviewWithoutCapacity(t *testing.T) {
+	// A verified builder has finished. No workload agent has a live session.
+	b, dsns := newImageBinding(t)
+	f := b.setupLivePreview(t)
+	head := ports.PullRequestObservation{Number: 71, Open: true, BaseRepositoryID: 34, HeadRepositoryID: 34,
+		BaseBranch: "stable", Head: strings.Repeat("d", 40)}
+	if !f.observe(t, head).Admitted {
+		t.Fatal("preview not admitted")
+	}
+	require(t, b.store.DispatchPreviewCandidates(b.ctx, b.installation, f.actor.ID()))
+	row := b.previewCandidate(t)
+	if row.ApplicationRef == nil || row.EnvironmentRef == nil || row.OperationRef == nil {
+		t.Fatal("missing preview")
+	}
+	operation, app := model.OperationID(*row.OperationRef), work.ID(*row.ApplicationRef)
+	b.finalizePreview(t, f, work.ID(operation), app)
+	scope, err := model.NewTenantScope(f.actor, work.ScopeEnvironment, model.ScopeRef{
+		InstallationID: b.installation, OrganizationID: b.org, ProjectID: b.project, EnvironmentID: work.ID(*row.EnvironmentRef)})
+	require(t, err)
+	worker, err := postgres.OpenWorker(b.ctx, dsns["worker"], b.installation, 2, time.Minute)
+	require(t, err)
+	defer worker.Close()
+	expectCode(t, worker.EnsureDockerRolloutReservations(b.ctx, scope, app, operation), errcode.RUN002)
+	require(t, worker.RejectUnplacedDockerRollout(b.ctx, scope, operation))
+	row = b.previewCandidate(t)
+	if row.OperationPhase == nil || *row.OperationPhase != "Failed" {
+		t.Fatal("verified build prevented placement refusal from settling")
+	}
+	head.Open = false
+	if !f.observe(t, head).Admitted {
+		t.Fatal("close not admitted")
+	}
+	require(t, b.store.ReconcilePreviewRetirements(b.ctx, b.installation))
+	row = b.previewCandidate(t)
+	if row.RetiredAt == nil || row.RetirementOperationRef != nil {
+		t.Fatal("a release with no runtime work must retire without a synthetic stop")
+	}
+}
