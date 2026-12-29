@@ -12,6 +12,13 @@
 
 후속 개발 빌드 `762eb512`에는 설치 재개 안내, 앱·릴리스 비교, 배치별 롤백 안내, 변경 계획 검색, 실시간 로그 제어와 백업 정책 구분이 포함된다. Docker·Kubernetes의 배포 복구와 PostgreSQL 이력 조회, CLI·MCP의 대상 선택도 개선했다. 이 빌드는 서명하지 않은 개발용이다. 위 설치·배포 시험은 각 시험에 기록한 빌드에만 해당한다.
 
+현재 통합 개발판에는 다음 경로가 추가됐다. 릴리스 판정에서는 이전 빌드의 시험 결과와 구분한다.
+
+- [설치기](control-plane-install.md)는 압축 파일 서명 검증, 기존 설치 재개와 노드 전용 준비를 지원한다. [웹 콘솔](web-console.md)은 앱과 서버 관리, 변경 계획 검토·승인·적용, 배포 복구를 지원한다.
+- [데이터 워크로드](data-workloads.md)는 PostgreSQL 18, 단일 소비 앱 연결과 Compose의 지원 문법을 다룬다. [예약 백업](workload-backup-schedule.md)과 새 대상 복원은 설치한 노드의 권한으로 수행한다.
+- [개발용 템플릿](app-templates.md) 세 종과 [PR별 미리보기](pr-previews.md), 별도 에지의 [접속·공유](preview-access.md), [서버별 최근 한 시간](fleet-observability.md)을 제공한다. 공식 템플릿 지원과 외부 에지 인증서 검증은 남아 있다.
+- 관리자는 [패스키](passkeys.md), [OIDC](oidc.md), [프로젝트 읽기 회원](project-members.md)과 [원격 MCP](mcp.md)의 사용 조건을 각각 설정한다. 웹에서 사용하는 추가 인증과 자동화 자격 증명의 권한 경계를 유지한다.
+
 설치 후 첫 앱은 [빠른 시작](quickstart.md)과 [OCI 승인](oci-approval.md), [설치 호스트의 공개 키 등록](oci-trust-install.md)을 따른다. 다음 출시 판정에는 한 후보의 서명·업데이트·회수 채널, 실계정과 공개 DNS·인증서, 설치부터 복구까지의 동일 버전 시험 결과가 필요하다. 아래 우선순위 표는 계획 시작 시점의 기준이다.
 
 ## 1. 출발점과 우선순위
@@ -23,7 +30,7 @@
 | [서명 스크립트](../scripts/release/ci-sign.sh)는 체크섬 목록에 서명하고 파일별 출처·SBOM 증명을 만든다. [업데이트 클라이언트](../internal/platform/update/repository.go)는 버전별 파일과 `.sigstore.json`을 받아 [실행 파일 자체를 검증](../internal/platform/update/keyless.go)한다. | 바이너리별 서명 번들, 오프라인 TUF 메타데이터와 채널 게시를 연결한다. 설치본이 후보를 실제로 받아 검증할 때까지 미완료다. |
 | [빠른 시작](quickstart.md)은 PostgreSQL 18과 검증된 실행 파일을 미리 요구한다. [설치 명령](control-plane-install.md)과 [첫 관리자 등록](first-admin.md)은 나뉘어 있다. | 서명 검증부터 첫 로그인까지 한 흐름으로 연결한다. 특히 1 GiB 평가 구성에는 같은 VM의 번들 DB가 필요하다. |
 | #90의 기본 로그 수집 4 MiB와 [E2E-15 로그 단언](../test/e2e/role_deploy_test.go), [시크릿 보류 재시도 시험](../test/integration/postgres/docker_runtime_secret_held_test.go)이 존재한다. | 출하 설정과 실제 세션 단절을 조합해 재검증한다. 과거 문서의 미구현 표기만으로 새 코드를 작성하지 않는다. |
-| 웹은 내장된 조회 전용 콘솔이다. DB 카드·볼륨 백업·Compose·PR 프리뷰는 일부 구성요소가 있다. | 알파의 필수 조작은 CLI·REST·로컬 MCP에서 검증한다. 웹 지원 확대와 앱 데이터 복구는 후속 버전에서 제품 경로를 완성한다. |
+| 계획을 시작할 때 웹은 조회 전용이었고, DB 카드·볼륨 백업·Compose·PR 프리뷰가 일부 구현돼 있었다. | 통합 개발판의 기능별 지원 조건을 확인한다. 알파 필수 조작, 웹의 승격 조건과 앱 데이터 복구는 해당 후보로 따로 판정한다. |
 
 ## 2. 시작 즉시 확보할 결정과 자원
 

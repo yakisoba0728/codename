@@ -4,7 +4,7 @@ Codename은 내 서버 여러 대와 기존 k3s 클러스터를 하나의 컨트
 
 English: [docs/en](en/README.md)
 
-> **v0.1 공개 알파를 준비하고 있습니다.** 컨트롤 플레인, 노드 에이전트와 CLI·MCP를 개발 환경에서 평가할 수 있습니다. 웹 콘솔은 조회와 명령 작성을 돕습니다. 운영 환경에서의 사용은 권장하지 않습니다. [지원 범위와 로드맵](#지원-범위와-로드맵)과 [개발 빌드 검증 기록](alpha-lab-notes.md)을 확인하세요.
+> **v0.1 공개 알파를 준비하고 있습니다.** 컨트롤 플레인, 노드 에이전트와 CLI·MCP를 개발 환경에서 평가할 수 있습니다. 웹 콘솔에서 앱과 서버를 관리하고 변경 계획을 검토·승인·적용할 수 있습니다. 운영 환경에서의 사용은 권장하지 않습니다. [지원 범위와 로드맵](#지원-범위와-로드맵)과 [개발 빌드 검증 기록](alpha-lab-notes.md)을 확인하세요.
 
 첫 배포는 [빠른 시작](quickstart.md)을 따르세요. 배포할 이미지가 없다면 [Hello 예제](examples/hello/README.md)로 두 버전 교체와 이전 버전 복귀를 확인할 수 있습니다.
 
@@ -25,7 +25,7 @@ English: [docs/en](en/README.md)
 | OCI 이미지 배포, 롤링 업데이트, 이전 릴리스로 복귀 | `codename spec apply`, `codename app deploy`, `codename release rollback` |
 | 내 도메인에 HTTPS 연결 | `codename route set`(수동 DNS 또는 Cloudflare 관리 DNS) |
 | 앱 로그 조회와 추적 | `codename app logs --follow` |
-| 서버 연결 상태와 CPU·메모리·디스크 확인 | `codename server list`, 웹 콘솔의 인프라 화면 |
+| 서버 연결 상태와 자원 추이 확인 | `codename server list`, [서버별 최근 한 시간](fleet-observability.md) |
 | 컨트롤 플레인 백업과 복구 리허설 | `codename backup create`, `codename-server restore` |
 | 웹에서 앱·인프라 관리와 변경 검토 | 관리 출처의 [웹 콘솔](web-console.md), [관리자 패스키](passkeys.md), [OIDC 로그인](oidc.md) |
 | AI 클라이언트로 조회·배포 계획 검토 | [로컬 stdio와 선택형 원격 MCP](mcp.md) |
@@ -51,7 +51,7 @@ English: [docs/en](en/README.md)
 | 공개 목표 | 개발판에서 확인할 수 있는 범위 |
 | --- | --- |
 | v0.2~v0.3 | 웹에서 변경 계획 생성·검토·승인·적용, PostgreSQL 앱과 새 대상 복원, DB·볼륨 백업, Compose 부분집합 |
-| v0.4 | 앱 생성 프리셋, GitHub PR 미리보기와 정리. 공식 템플릿의 배포와 지원 판정은 별도입니다. |
+| v0.4 | [개발용 앱 템플릿](app-templates.md), GitHub PR 미리보기와 자동 정리, 선택형 [비공개 접속·공유](preview-access.md). 공식 템플릿의 배포와 지원 판정은 별도입니다. |
 | v0.5 | Discord와 HTTPS 웹훅 알림, 전송 기록 |
 | v0.6 | 프로젝트 단위 읽기 초대와 회수. Docker Swarm과 전체 팀 역할은 후속 범위입니다. |
 | v0.7 | 선택형 OIDC 로그인, 원격 MCP. 타 플랫폼 가져오기는 후속 범위입니다. |
