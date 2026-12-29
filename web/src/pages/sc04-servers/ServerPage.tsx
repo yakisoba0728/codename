@@ -14,6 +14,7 @@ import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
+import { RetireTarget, ServerPlanButton } from "./FleetActions";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section, SectionBody, SectionNote } from "@/components/Section";
@@ -62,7 +63,12 @@ export function ServerPage({ params }: PageProps<"server">) {
         icon={Server}
         description={t("server.description")}
         back={{ to: { name: "servers", params: { org } }, label: t("screen.servers") }}
-        actions={<RefreshButton onClick={detail.reload} />}
+        actions={<>
+          {loaded && loaded.metadata.uid === serverId && loaded.metadata.org === org ? <>
+            <ServerPlanButton orgId={org} server={loaded} /><RetireTarget target={loaded} />
+          </> : null}
+          <RefreshButton onClick={detail.reload} />
+        </>}
       />
       <AsyncContent state={detail}>
         {(server) => {

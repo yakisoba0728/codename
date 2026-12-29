@@ -11,6 +11,7 @@ import { DataTable } from "@/components/DataTable";
 import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { PageHeader } from "@/components/PageHeader";
+import { RetireTarget } from "./FleetActions";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section, SectionBody, SectionNote } from "@/components/Section";
@@ -40,7 +41,10 @@ export function ClusterPage({ params }: PageProps<"cluster">) {
         icon={Boxes}
         description={t("cluster.description")}
         back={{ to: { name: "servers", params: { org } }, label: t("screen.servers") }}
-        actions={<RefreshButton onClick={detail.reload} />}
+        actions={<>
+          {loaded && loaded.metadata.uid === clusterId && loaded.metadata.org === org ? <RetireTarget target={loaded} /> : null}
+          <RefreshButton onClick={detail.reload} />
+        </>}
       />
       <AsyncContent state={detail}>
         {(cluster) => {

@@ -2,6 +2,7 @@
 // runtime and last observation of every server and cluster of the
 // organization, with links to the detail pages.
 import { useMemo, useState } from "react";
+import { ConnectCluster, CreateGroup, ServerPlanButton } from "./FleetActions";
 import { Boxes, Server, ServerOff } from "lucide-react";
 import type { Cluster, Server as ServerResource } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
@@ -60,7 +61,12 @@ export function ServersPage({ params: { org } }: PageProps<"servers">) {
         screen="SC-04"
         icon={Server}
         description={t("servers.description")}
-        actions={<RefreshButton onClick={() => { servers.reload(); clusters.reload(); }} />}
+        actions={<>
+          <ServerPlanButton orgId={org} />
+          <ConnectCluster orgId={org} />
+          {total > 0 ? <CreateGroup orgId={org} servers={serverList?.items ?? []} clusters={clusterList?.items ?? []} /> : null}
+          <RefreshButton onClick={() => { servers.reload(); clusters.reload(); }} />
+        </>}
       />
       {empty ? (
         <EmptyState icon={ServerOff} command={cli.serverAdd({ org })} example={example}>
