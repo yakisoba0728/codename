@@ -32,6 +32,7 @@ const ObjectSize = 1 << 20
 const manifestPurpose = "codename/cp-backup-manifest/1\x00"
 
 type Manifest struct {
+	Workload        *work.BackupOrigin `json:",omitempty"`
 	Installation    work.ID
 	Organization    *work.ID    `json:",omitempty"`
 	EncryptedDigest work.Digest `json:"-"`
@@ -48,6 +49,9 @@ func (m Manifest) signingInput() []byte {
 	m.Signature = nil
 	m.CreatedAt = m.CreatedAt.UTC()
 	encoded, _ := json.Marshal(m)
+	if m.Workload != nil {
+		return append([]byte(workloadPurpose), encoded...)
+	}
 	return append([]byte(manifestPurpose), encoded...)
 }
 
@@ -332,12 +336,15 @@ func encryptDump(ctx context.Context, dump dumper, recipient age.Recipient, out 
 }
 
 func (a *Archive) Verify(ctx context.Context, m Manifest, installation work.ID, key ed25519.PublicKey, recoveryKey secretvalue.Value) error {
+	if m.Workload != nil {
+		return ErrManifest
+	}
 	return a.open(ctx, m, installation, key, recoveryKey, nil, nil)
 }
 
 func (a *Archive) Restore(ctx context.Context, m Manifest, installation work.ID, key ed25519.PublicKey,
 	recoveryKey secretvalue.Value, target RestoreTarget) error {
-	if target == nil || m.Volume != nil {
+	if target == nil || m.Workload != nil || m.Volume != nil {
 		return ErrManifest
 	}
 	return a.open(ctx, m, installation, key, recoveryKey, target, nil)
@@ -347,7 +354,7 @@ func (a *Archive) Restore(ctx context.Context, m Manifest, installation work.ID,
 // claim it was taken from. The target receives the evidence to verify against.
 func (a *Archive) RestoreVolume(ctx context.Context, m Manifest, installation, organization, claim work.ID,
 	key ed25519.PublicKey, recoveryKey secretvalue.Value, target VolumeTarget) error {
-	if target == nil || m.Volume == nil || m.Organization == nil || *m.Organization != organization ||
+	if target == nil || m.Workload != nil || m.Volume == nil || m.Organization == nil || *m.Organization != organization ||
 		organization == (work.ID{}) || m.Volume.Claim != claim {
 		return ErrManifest
 	}
@@ -374,7 +381,7 @@ func (a *Archive) VerifiedKeyFiles(ctx context.Context, m Manifest, installation
 	if err := a.checkManifest(m, installation, key); err != nil {
 		return KeyFiles{}, err
 	}
-	if m.KeyFiles == nil {
+	if m.Workload != nil || m.KeyFiles == nil {
 		return KeyFiles{}, ErrManifest
 	}
 	identity, err := recoveryIdentity(recoveryKey)
@@ -387,7 +394,7 @@ func (a *Archive) VerifiedKeyFiles(ctx context.Context, m Manifest, installation
 // RestoreWithKeyFiles restores the two encrypted metadata files with the dump.
 func (a *Archive) RestoreWithKeyFiles(ctx context.Context, m Manifest, installation work.ID, key ed25519.PublicKey,
 	recoveryKey secretvalue.Value, target RestoreTarget, keys KeyFileTarget) error {
-	if target == nil || keys == nil || m.KeyFiles == nil || m.Volume != nil {
+	if target == nil || m.Workload != nil || keys == nil || m.KeyFiles == nil || m.Volume != nil {
 		return ErrManifest
 	}
 	return a.open(ctx, m, installation, key, recoveryKey, target, keys)
@@ -485,7 +492,7 @@ func checkRestoreEnd(plain io.Reader) error {
 }
 
 func (a *Archive) checkManifest(m Manifest, installation work.ID, key ed25519.PublicKey) error {
-	if installation == (work.ID{}) || m.Installation != installation || m.Size <= 0 ||
+	if !m.validOrigin() || installation == (work.ID{}) || m.Installation != installation || m.Size <= 0 ||
 		m.Digest == (work.Digest{}) || !validTime(m.CreatedAt) || len(key) != ed25519.PublicKeySize ||
 		!ed25519.Verify(key, m.signingInput(), m.Signature) {
 		return ErrManifest
