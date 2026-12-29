@@ -167,6 +167,8 @@ components:
     in:
     - internal/adapters/tailscale
     - internal/adapters/tailscale/**
+  backup-stream:
+    in: internal/platform/backupstream
   backup:
     in:
     - internal/adapters/backup
@@ -553,6 +555,7 @@ deps:
     - tuf
   agent-wiring:
     mayDependOn:
+    - backup-stream
     - workload-uplink
     - release-update
     - egress
@@ -787,8 +790,12 @@ deps:
     - ports
     - model
     - tailscale
+  backup-stream:
+    canUse:
+    - crypto
   backup:
     mayDependOn:
+    - backup-stream
     - ports
     - model
     - exec

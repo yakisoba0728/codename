@@ -19,8 +19,6 @@ import (
 	"github.com/codename-dev/codename/internal/transport/egress"
 )
 
-const ObjectSize = 1 << 20
-
 var (
 	ErrStorage        = errors.New("backup storage request failed")
 	ErrObjectMissing  = errors.New("backup object is missing")

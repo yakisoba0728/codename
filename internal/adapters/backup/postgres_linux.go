@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/codename-dev/codename/internal/platform/backupstream"
 	"github.com/codename-dev/codename/internal/platform/execargv"
 	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/ports"
@@ -24,32 +25,12 @@ var (
 	ErrPostgres              = errors.New("postgres backup command failed")
 	ErrPostgresConfiguration = errors.New("postgres backup command configuration rejected")
 	ErrPostgresInputIO       = errors.New("postgres backup executable input I/O failed")
-	ErrScratchSpace          = errors.New("insufficient space for encrypted backup dump")
+	ErrScratchSpace          = backupstream.ErrScratchSpace
 )
 
 // IsStorageFull also covers a quota or space failure after the initial check.
 func IsStorageFull(err error) bool {
 	return errors.Is(err, ErrScratchSpace) || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
-}
-
-func checkScratchSpace(file *os.File, size int64) error {
-	var stats syscall.Statfs_t
-	if err := syscall.Fstatfs(int(file.Fd()), &stats); err != nil {
-		return &os.PathError{Op: "fstatfs", Path: file.Name(), Err: err}
-	}
-	blockSize := stats.Frsize
-	if blockSize == 0 {
-		blockSize = stats.Bsize
-	}
-	if !scratchFits(stats.Bavail, int64(blockSize), size) {
-		return ErrScratchSpace
-	}
-	return nil
-}
-
-func scratchFits(blocks uint64, blockSize, size int64) bool {
-	// Round the signed dump size up to whole blocks without overflowing.
-	return blockSize > 0 && size > 0 && blocks >= uint64((size-1)/blockSize)+1
 }
 
 type backupSnapshot func(context.Context, string, func(context.Context, string) error) (ports.BackupDatabaseEvidence, error)
@@ -106,7 +87,7 @@ func NewPostgres(dump, restore, dir, dsn, passfile string, timeout time.Duration
 	if timeout <= 0 {
 		return nil, ErrPostgres
 	}
-	if err := checkPrivateDirectory(dir); err != nil {
+	if err := backupstream.CheckPrivateDirectory(dir); err != nil {
 		return nil, errors.Join(ErrPostgres, err)
 	}
 	return &Postgres{dump: dump, restore: restore, dir: dir, connection: connection, timeout: timeout}, nil

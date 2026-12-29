@@ -1,4 +1,4 @@
-package backup_test
+package backupstream_test
 
 import (
 	"bytes"
@@ -10,7 +10,6 @@ import (
 	"github.com/codename-dev/codename/internal/adapters/backup"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/work"
-	"github.com/codename-dev/codename/internal/ports"
 )
 
 func TestCheckpointBackupKeyBinding(t *testing.T) {
@@ -26,7 +25,7 @@ func TestCheckpointBackupKeyBinding(t *testing.T) {
 	}
 	seed := private.Seed()
 	t.Cleanup(func() { clear(private); clear(seed) })
-	ref := ports.BackupCheckpointKey{Installation: work.ID{1}, Generation: 9, Public: public}
+	ref := work.BackupCheckpointKey{Installation: work.ID{1}, Generation: 9, Public: public}
 	wrapped, err := backup.WrapCheckpointKey(ref, seed, identity.Recipient().String())
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +38,7 @@ func TestCheckpointBackupKeyBinding(t *testing.T) {
 	if err != nil || !bytes.Equal(seed, opened) {
 		t.Fatal("archived seed could not be recovered")
 	}
-	for _, other := range []ports.BackupCheckpointKey{
+	for _, other := range []work.BackupCheckpointKey{
 		{Installation: work.ID{2}, Generation: ref.Generation, Public: public},
 		{Installation: ref.Installation, Generation: 10, Public: public},
 		{Installation: ref.Installation, Generation: ref.Generation, Public: make(ed25519.PublicKey, ed25519.PublicKeySize)},

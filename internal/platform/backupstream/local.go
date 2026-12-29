@@ -1,4 +1,4 @@
-package backup
+package backupstream
 
 import (
 	"os"
@@ -7,11 +7,7 @@ import (
 	"github.com/codename-dev/codename/internal/platform/validate"
 )
 
-func privateDirectory(dir string) bool {
-	return checkPrivateDirectory(dir) == nil
-}
-
-func checkPrivateDirectory(dir string) error {
+func CheckPrivateDirectory(dir string) error {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
 		return os.ErrInvalid
 	}

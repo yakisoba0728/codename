@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/codename-dev/codename/internal/platform/work"
-	"github.com/codename-dev/codename/internal/ports/runtime"
 )
 
 type BackupResourceQuery struct {
@@ -106,19 +105,9 @@ func (r BackupArchiveRequest) Valid() bool {
 		(r.Artifact == (Digest{})) == (r.Manifest == (Digest{}))
 }
 
-type BackupDatabaseEvidence struct {
-	Catalog           Digest
-	Rows              Digest
-	CheckpointSigning *BackupCheckpointKey `json:"-"`
-}
-
-type BackupVolumeEvidence = runtime.VolumeEvidence
-
-type BackupCheckpointKey struct {
-	Installation ID
-	Generation   work.Generation
-	Public       []byte
-}
+type BackupDatabaseEvidence = work.BackupDatabaseEvidence
+type BackupVolumeEvidence = work.VolumeEvidence
+type BackupCheckpointKey = work.BackupCheckpointKey
 
 type BackupArchiveResult struct {
 	Artifact, Manifest Digest

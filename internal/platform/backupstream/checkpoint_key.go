@@ -1,4 +1,4 @@
-package backup
+package backupstream
 
 import (
 	"bytes"
@@ -12,7 +12,6 @@ import (
 	"filippo.io/age"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/work"
-	"github.com/codename-dev/codename/internal/ports"
 )
 
 type wrappedCheckpointKey struct {
@@ -36,7 +35,7 @@ func CheckpointRecipient(identity secretvalue.Value) (string, error) {
 	return key.Recipient().String(), nil
 }
 
-func WrapCheckpointKey(ref ports.BackupCheckpointKey, seed []byte, recipient string) ([]byte, error) {
+func WrapCheckpointKey(ref work.BackupCheckpointKey, seed []byte, recipient string) ([]byte, error) {
 	public, err := age.ParseHybridRecipient(recipient)
 	if err != nil || !checkpointSeedMatches(ref, seed) {
 		return nil, ErrIntegrity
@@ -56,7 +55,7 @@ func WrapCheckpointKey(ref ports.BackupCheckpointKey, seed []byte, recipient str
 	return ciphertext.Bytes(), nil
 }
 
-func OpenCheckpointKey(raw []byte, identity secretvalue.Value, ref ports.BackupCheckpointKey) ([]byte, error) {
+func OpenCheckpointKey(raw []byte, identity secretvalue.Value, ref work.BackupCheckpointKey) ([]byte, error) {
 	if len(raw) == 0 || len(ref.Public) != ed25519.PublicKeySize {
 		return nil, ErrIntegrity
 	}
@@ -85,7 +84,7 @@ func OpenCheckpointKey(raw []byte, identity secretvalue.Value, ref ports.BackupC
 	return seed, nil
 }
 
-func checkpointSeedMatches(ref ports.BackupCheckpointKey, seed []byte) bool {
+func checkpointSeedMatches(ref work.BackupCheckpointKey, seed []byte) bool {
 	if ref.Installation == (work.ID{}) || ref.Generation == 0 || len(seed) != ed25519.SeedSize {
 		return false
 	}

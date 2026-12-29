@@ -52,6 +52,7 @@ linters:
             - "$all"
             - "!${config-path}/cmd/{codename,codename-agent,codename-server}/main.go"
             - "!${config-path}/internal/adapters/backup/{postgres,watermark}_linux.go"
+            - "!${config-path}/internal/platform/backupstream/scratch_linux.go"
             - "!${config-path}/internal/adapters/docker/state.go"
             - "!${config-path}/internal/adapters/buildkit/{disk,netfilter}_linux.go"
             - "!${config-path}/internal/{agent/secretfiles/volume.go,agent/spool/snapshot.go}"
@@ -142,7 +143,121 @@ linters:
         path: '^internal/transport/cpipc/socket_linux\.go$'
         text: '원시 소켓 호출은 지정 소켓 경계'
       - linters: [forbidigo]
-        path: '^internal/adapters/backup/(postgres|watermark)_linux\.go$'
+        path: '^internal/platform/backupstream/scratch_linux\.go
+        text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/adapters/buildkit/netfilter_linux\.go$'
+        text: '원시 소켓 호출은 지정 소켓 경계'
+        source: 'unix\.(Socket\(unix\.AF_NETLINK,.*unix\.NETLINK_NETFILTER\)|Bind\(fd, &unix\.SockaddrNetlink|Recvmsg\(fd, buffer, nil, 0\))'
+      - linters: [forbidigo]
+        path: '^internal/adapters/buildkit/netfilter_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'unix\.Close\(fd\)'
+      - linters: [forbidigo]
+        path: '^internal/adapters/buildkit/disk_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'unix\.Statfs\(path, &stats\)'
+      - linters: [forbidigo]
+        path: '^internal/client/bootstrap/disk_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: '^\s*if err != nil \|\| !info\.IsDir\(\) \|\| syscall\.Statfs\(path, &stats\) != nil \{$'
+      - linters: [forbidigo]
+        path: '^internal/adapters/docker/state\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/agent/session/disk_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Statfs\("/", &stat\)'
+      - linters: [forbidigo]
+        path: '^internal/agent/secretfiles/volume\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/agent/spool/snapshot\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/cp/local/(bootstrap/socket_linux|recovery/checkpoint_credential)\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/(platform/update/store|cp/bootstrap/secret_keys_unix)\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Flock\(int\(lock\.Fd\(\)\), syscall\.LOCK_EX\|syscall\.LOCK_NB\)'
+      - linters: [forbidigo]
+        path: '^internal/platform/update/store\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Flock\(int\(lock\.Fd\(\)\), syscall\.LOCK_SH\|syscall\.LOCK_NB\)'
+      - linters: [forbidigo]
+        path: '^internal/transport/cpipc/socket_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Flock\(int\(dir\.Fd\(\)\), syscall\.LOCK_EX\|syscall\.LOCK_NB\)'
+      - linters: [forbidigo]
+        path: '^internal/cp/bootstrap/secret_keys_test\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Mkfifo\(path, 0o400\)'
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    generated: strict
+
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Fstatfs\(int\(file\.Fd\(\)\), &stats\)'
+      - linters: [forbidigo]
+        path: '^internal/adapters/backup/(postgres|watermark)_linux\.go
+        text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/adapters/buildkit/netfilter_linux\.go$'
+        text: '원시 소켓 호출은 지정 소켓 경계'
+        source: 'unix\.(Socket\(unix\.AF_NETLINK,.*unix\.NETLINK_NETFILTER\)|Bind\(fd, &unix\.SockaddrNetlink|Recvmsg\(fd, buffer, nil, 0\))'
+      - linters: [forbidigo]
+        path: '^internal/adapters/buildkit/netfilter_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'unix\.Close\(fd\)'
+      - linters: [forbidigo]
+        path: '^internal/adapters/buildkit/disk_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'unix\.Statfs\(path, &stats\)'
+      - linters: [forbidigo]
+        path: '^internal/client/bootstrap/disk_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: '^\s*if err != nil \|\| !info\.IsDir\(\) \|\| syscall\.Statfs\(path, &stats\) != nil \{$'
+      - linters: [forbidigo]
+        path: '^internal/adapters/docker/state\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/agent/session/disk_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Statfs\("/", &stat\)'
+      - linters: [forbidigo]
+        path: '^internal/agent/secretfiles/volume\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/agent/spool/snapshot\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/cp/local/(bootstrap/socket_linux|recovery/checkpoint_credential)\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+      - linters: [forbidigo]
+        path: '^internal/(platform/update/store|cp/bootstrap/secret_keys_unix)\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Flock\(int\(lock\.Fd\(\)\), syscall\.LOCK_EX\|syscall\.LOCK_NB\)'
+      - linters: [forbidigo]
+        path: '^internal/platform/update/store\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Flock\(int\(lock\.Fd\(\)\), syscall\.LOCK_SH\|syscall\.LOCK_NB\)'
+      - linters: [forbidigo]
+        path: '^internal/transport/cpipc/socket_linux\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Flock\(int\(dir\.Fd\(\)\), syscall\.LOCK_EX\|syscall\.LOCK_NB\)'
+      - linters: [forbidigo]
+        path: '^internal/cp/bootstrap/secret_keys_test\.go$'
+        text: '원시 파일 호출은 지정 파일 경계'
+        source: 'syscall\.Mkfifo\(path, 0o400\)'
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    generated: strict
+
         text: '원시 파일 호출은 지정 파일 경계'
       - linters: [forbidigo]
         path: '^internal/adapters/buildkit/netfilter_linux\.go$'

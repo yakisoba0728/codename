@@ -1,4 +1,4 @@
-package backup
+package backupstream
 
 import (
 	"bytes"
@@ -15,6 +15,8 @@ import (
 
 	"github.com/codename-dev/codename/internal/platform/work"
 )
+
+var ErrObjectMissing = errors.New("backup object is missing")
 
 var installation = work.ID{1, 2, 3}
 var now = time.Date(2026, time.December, 3, 0, 0, 0, 0, time.UTC)

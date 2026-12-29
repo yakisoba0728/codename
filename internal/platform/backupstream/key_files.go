@@ -1,4 +1,4 @@
-package backup
+package backupstream
 
 import (
 	"bytes"
@@ -10,7 +10,6 @@ import (
 
 	"filippo.io/age"
 	"github.com/codename-dev/codename/internal/platform/work"
-	"github.com/codename-dev/codename/internal/ports"
 )
 
 const maxKeyFile = 2 << 20
@@ -73,12 +72,12 @@ func (a *Archive) downloadKeyFiles(ctx context.Context, m Manifest) ([]byte, err
 
 type checkpointSigningSnapshot struct{}
 
-func CheckpointSigningSnapshot(ctx context.Context) *ports.BackupCheckpointKey {
-	ref, _ := ctx.Value(checkpointSigningSnapshot{}).(*ports.BackupCheckpointKey)
+func CheckpointSigningSnapshot(ctx context.Context) *work.BackupCheckpointKey {
+	ref, _ := ctx.Value(checkpointSigningSnapshot{}).(*work.BackupCheckpointKey)
 	return ref
 }
 
-func sealKeyFiles(ctx context.Context, source KeyFileSource, recipient age.Recipient, delegated *ports.BackupCheckpointKey) ([]byte, error) {
+func sealKeyFiles(ctx context.Context, source KeyFileSource, recipient age.Recipient, delegated *work.BackupCheckpointKey) ([]byte, error) {
 	files, err := source(context.WithValue(ctx, checkpointSigningSnapshot{}, delegated))
 	if err != nil {
 		return nil, err
