@@ -11,6 +11,8 @@ Connect a Discord bot or an HTTPS webhook to receive events such as a failed dep
 
 The bot posts a Korean and English title, event type, timestamp in UTC, operation ID and event ID. Mentions are disabled. Message text excludes logs, application data and credentials. Use a dedicated bot with access only to the intended channels.
 
+Choose **View operation** in the delivery history to inspect the current state and hold reason. The optional `operationRef` identifies the original operation or test. Older events without a verified operation retain their history without a link. Group retries by `eventId`.
+
 ## Connect Discord from the CLI
 
 Use an organization context without project or environment defaults. Set `ORG_ID` to the organization UUID and `DISCORD_CHANNEL_ID` to the destination channel's decimal ID. Keep the bot token out of arguments, environment variables, URLs and channel JSON.

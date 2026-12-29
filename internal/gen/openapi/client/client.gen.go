@@ -4596,8 +4596,11 @@ type NotificationDeliveryAttempt struct {
 	FailureCode *string `json:"failureCode,omitempty"`
 
 	// NextRetryAt 자동 재시도가 남은 사건의 다음 시도가 가능한 가장 이른 시각. 전송 중인 요청의 임대 만료 시각은 제외한다.
-	NextRetryAt *time.Time                        `json:"nextRetryAt,omitempty"`
-	Status      NotificationDeliveryAttemptStatus `json:"status"`
+	NextRetryAt *time.Time `json:"nextRetryAt,omitempty"`
+
+	// OperationRef 해당 조직에서 확인된 원래 작업의 ID. 시험 전송은 시험 작업을 가리킨다.
+	OperationRef *UID                              `json:"operationRef,omitempty"`
+	Status       NotificationDeliveryAttemptStatus `json:"status"`
 }
 
 // NotificationDeliveryAttemptStatus defines model for NotificationDeliveryAttempt.Status.

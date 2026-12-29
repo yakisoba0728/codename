@@ -4,6 +4,7 @@ import { Bell, BellOff, BellRing, ChevronDown, ChevronUp, HeartPulse, TerminalSq
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/CopyButton";
+import { TextLink } from "@/components/TextLink";
 import { Ident } from "@/components/Ident";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -242,6 +243,11 @@ function History({ org, current, update }: { org: string; current: NotificationS
                         {t("notifications.eventId")} <Ident value={row.eventId} />
                         {isUuid(row.eventId) ? <CopyButton text={row.eventId} label={`${t("notifications.eventId")} ${t("app.copy")}`} /> : null}
                       </span>
+                      {row.operationRef && isUuid(row.operationRef) && (
+                        <TextLink to={{ name: "operation", params: { operation: row.operationRef } }}>
+                          {locale === "ko" ? "작업 상세 보기" : "View operation"}
+                        </TextLink>
+                      )}
                     </div>
                     <div className="flex flex-col items-start gap-1">
                       <span className="flex flex-wrap items-center gap-2">

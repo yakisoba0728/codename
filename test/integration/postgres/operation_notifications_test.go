@@ -152,8 +152,8 @@ func TestOperationNotificationHolds(t *testing.T) {
 	require(t, err)
 	update := func(phase, reason string) {
 		t.Helper()
-		result, updateErr := tx.Exec(ctx, `UPDATE operations SET phase=$2,reason=nullif($3,''),
-			finished_at=CASE WHEN $2='Succeeded' THEN clock_timestamp() END WHERE id=$1`, op, phase, reason)
+		result, updateErr := tx.Exec(ctx, `UPDATE operations SET phase=$2::operation_phase,reason=nullif($3,''),
+			finished_at=CASE WHEN $2::operation_phase='Succeeded' THEN clock_timestamp() END WHERE id=$1`, op, phase, reason)
 		require(t, updateErr)
 		if result.RowsAffected() != 1 {
 			t.Fatal("operation not visible to worker")
@@ -331,7 +331,8 @@ func checkNotificationAttempts(t *testing.T, ctx context.Context, admin *pgx.Con
 		return notificationHistoryAsAPI(t, ctx, admin, refs[channel].OrganizationID, channel)
 	}
 	first := history("retry")
-	if len(first) != 1 || first[0].FailureCode != "http-503" || !first[0].NextRetryAt.Valid ||
+	if len(first) != 1 || !first[0].OperationID.Valid || first[0].OperationID.Bytes != op ||
+		first[0].FailureCode != "http-503" || !first[0].NextRetryAt.Valid ||
 		!first[0].NextRetryAt.Time.After(first[0].CreatedAt.Time) || first[0].EventType != failed {
 		t.Fatalf("missing retry backoff: %+v", first)
 	}
@@ -352,7 +353,8 @@ func checkNotificationAttempts(t *testing.T, ctx context.Context, admin *pgx.Con
 	}
 	completed := history("retry")
 	if len(completed) != 2 || completed[0].Outcome != "delivered" || completed[0].FailureCode != "" ||
-		completed[0].EventID != first[0].EventID || completed[1].FailureCode != "http-503" ||
+		completed[0].EventID != first[0].EventID || completed[0].OperationID != first[0].OperationID ||
+		completed[1].FailureCode != "http-503" ||
 		completed[0].NextRetryAt.Valid || completed[1].NextRetryAt.Valid {
 		t.Fatalf("stale retry after redelivery: %+v", completed)
 	}

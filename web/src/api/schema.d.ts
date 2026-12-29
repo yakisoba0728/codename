@@ -4643,6 +4643,8 @@ export interface components {
         };
         NotificationDeliveryAttempt: {
             eventId: components["schemas"]["UID"];
+            /** @description 해당 조직에서 확인된 원래 작업의 ID. 시험 전송은 시험 작업을 가리킨다. */
+            operationRef?: components["schemas"]["UID"];
             eventType: string;
             attempt: number;
             attemptedAt: components["schemas"]["Timestamp"];

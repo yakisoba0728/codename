@@ -90,6 +90,8 @@ codename notification show "$CHANNEL_ID" --org-id "$ORG_ID"
 
 적용하면 워커가 `example.codename.notification.test`를 한 번 전송한다. 시험 전송에는 자동 재시도가 없다. 검토 중 채널이 바뀌어 `E-PLAN-003`이 나오면 최신 설정과 세대를 확인한 다음 새 시험 계획을 만든다. 적용한 시험의 결과가 불분명하면 수신 기록과 아래 전송 이력을 먼저 확인한다.
 
+전송 이력에서 **작업 상세 보기**를 누르면 현재 상태와 보류 사유를 확인할 수 있다. `operationRef`는 알림이 발생한 작업 또는 시험 전송 작업을 가리킨다. 원래 작업을 확인할 수 없는 이전 이력에는 링크가 없다. 재시도를 묶을 때는 `eventId`를 사용한다.
+
 목록과 상세의 `lastDeliveryAt`과 `lastDeliveryStatus`는 시험과 자동 전송을 합쳐 가장 최근에 시작한 시각과 해당 시도의 결과를 표시한다. `pending`은 결과 미확정, `delivered`는 수신 확인, `failed`는 시도 실패다. 실패한 시도에 후속 재시도가 남아 있을 수 있다.
 
 ### 실패 원인과 다음 시도 확인

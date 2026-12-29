@@ -59,7 +59,7 @@ describe("notifications screen", () => {
 
   it("refreshes the row, summary and test generation with the latest attempt, keeping earlier attempts historical", async () => {
     const failed = {
-      eventId: id(7), eventType: "example.codename.backup.failed", attempt: 1, status: "failed" as const,
+      eventId: id(7), operationRef: id(9), eventType: "example.codename.backup.failed", attempt: 1, status: "failed" as const,
       attemptedAt: "2026-12-14T22:00:00Z", failureCode: "timeout", nextRetryAt: "2026-12-14T22:00:10Z",
     };
     const retry = { ...failed, attempt: 2, status: "delivered" as const, attemptedAt: "2026-12-14T22:00:15Z" };
@@ -73,6 +73,7 @@ describe("notifications screen", () => {
     });
     await click(page.container.querySelector("tbody button[aria-expanded]:not([aria-haspopup])")!);
     expect(page.container.querySelectorAll("ol > li")).toHaveLength(1);
+    expect(page.container.querySelector("ol li a")?.getAttribute("href")).toBe("#/operations/" + id(9));
     expect(page.text()).toContain("자동 재시도 대기");
     expect(page.text()).toContain("수신 기록에서 사건 ID");
     expect(page.text()).not.toContain("codename notification test");

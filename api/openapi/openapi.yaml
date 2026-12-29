@@ -13893,6 +13893,9 @@ components:
       properties:
         eventId:
           $ref: '#/components/schemas/UID'
+        operationRef:
+          description: 해당 조직에서 확인된 원래 작업의 ID. 시험 전송은 시험 작업을 가리킨다.
+          $ref: '#/components/schemas/UID'
         eventType:
           type: string
           maxLength: 128

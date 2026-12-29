@@ -24,6 +24,7 @@ func TestNotificationSummaryKeepsLegacyFieldsAndBoundsHistory(t *testing.T) {
 			AttemptedAt: at.Add(-time.Duration(i) * time.Minute), Status: "failed", FailureCode: "http-503", NextRetryAt: &next,
 		})
 	}
+	row.RecentDeliveries[0].OperationID = ports.ID{54}
 	row.RecentDeliveries[1].Status = "pending"
 	row.RecentDeliveries[1].FailureCode = ""
 	row.RecentDeliveries[2].Status = "delivered"
@@ -32,6 +33,9 @@ func TestNotificationSummaryKeepsLegacyFieldsAndBoundsHistory(t *testing.T) {
 		t.Fatalf("summary = %+v, %v", got, err)
 	}
 	history := *got.RecentDeliveries
+	if history[0].OperationRef == nil || *history[0].OperationRef != [16]byte{54} || history[1].OperationRef != nil {
+		t.Fatal("delivery history confused event and operation IDs")
+	}
 	if *history[0].FailureCode != "http-503" || *history[0].NextRetryAt != next || history[0].EventType != row.EventTypes[0] ||
 		history[0].AttemptedAt != at || history[0].Attempt != 1 || history[9].EventId[0] != 10 ||
 		history[1].NextRetryAt != nil || history[2].NextRetryAt != nil || history[2].FailureCode != nil {

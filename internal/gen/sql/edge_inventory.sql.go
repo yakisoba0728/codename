@@ -90,6 +90,7 @@ WITH recent AS (
     ORDER BY d.created_at DESC, d.id DESC LIMIT $4
 )
 SELECT coalesce(d.event_id,d.test_operation_id)::uuid AS event_id,
+       origin.id AS operation_id,
        coalesce(e.event_type,'example.codename.notification.test')::text AS event_type,
        d.attempt, d.created_at, d.outcome, coalesce(d.failure_code,'')::text AS failure_code,
        (CASE WHEN d.outcome='failed' AND d.event_id IS NOT NULL AND d.retry_at IS NOT NULL
@@ -112,6 +113,11 @@ JOIN notification_channels c ON (c.org_id,c.id)=(d.org_id,d.channel_id)
 JOIN organizations z ON z.id=c.org_id
 JOIN installations i ON i.id=z.installation_id
 LEFT JOIN domain_events e ON (e.org_id,e.id)=(d.org_id,d.event_id)
+LEFT JOIN operations origin ON origin.org_id=d.org_id AND origin.id=coalesce(d.test_operation_id,
+    CASE WHEN e.payload->'subjectRef'->>'kind'='Operation'
+        AND e.payload->'subjectRef'->>'uid'=e.payload->>'operationRef'
+        AND e.payload->>'operationRef' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    THEN (e.payload->>'operationRef')::uuid END)
 ORDER BY d.created_at DESC,d.id DESC
 `
 
@@ -124,6 +130,7 @@ type ReadNotificationDeliveryHistoryParams struct {
 
 type ReadNotificationDeliveryHistoryRow struct {
 	EventID     pgtype.UUID
+	OperationID pgtype.UUID
 	EventType   string
 	Attempt     int32
 	CreatedAt   pgtype.Timestamptz
@@ -134,6 +141,8 @@ type ReadNotificationDeliveryHistoryRow struct {
 
 // retry_at is also the lease of a pending claim. Only advertise a scheduled
 // retry for the latest failed attempt of an event under current authority.
+// Older events may have no operation. Keep their history and return only
+// a verified same-organization reference, never an arbitrary event source.
 func (q *Queries) ReadNotificationDeliveryHistory(ctx context.Context, arg ReadNotificationDeliveryHistoryParams) ([]ReadNotificationDeliveryHistoryRow, error) {
 	rows, err := q.db.Query(ctx, readNotificationDeliveryHistory,
 		arg.MaxAttempts,
@@ -150,6 +159,7 @@ func (q *Queries) ReadNotificationDeliveryHistory(ctx context.Context, arg ReadN
 		var i ReadNotificationDeliveryHistoryRow
 		if err := rows.Scan(
 			&i.EventID,
+			&i.OperationID,
 			&i.EventType,
 			&i.Attempt,
 			&i.CreatedAt,

@@ -78,6 +78,7 @@ const NotificationDeliveryHistoryLimit = 10
 
 type NotificationDeliveryAttempt struct {
 	EventID             ID
+	OperationID         ID
 	EventType           string
 	Attempt             int
 	AttemptedAt         time.Time
