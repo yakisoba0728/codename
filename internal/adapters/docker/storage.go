@@ -92,7 +92,7 @@ func (e *Executor) inspectVolume(ctx context.Context, input runtime.ResolvedPlac
 		if item.Name != name {
 			continue
 		}
-		if !validVolume(item, input, name, spec) {
+		if !validVolume(item, input, name, spec) || !e.readyVolume(item) {
 			return false, conflict()
 		}
 		return true, nil
@@ -113,7 +113,7 @@ func (e *Executor) ensureVolume(ctx context.Context, input runtime.ResolvedPlace
 	if err != nil {
 		return unknown(ctx)
 	}
-	if !validVolume(result.Volume, input, name, spec) {
+	if !validVolume(result.Volume, input, name, spec) || !e.readyVolume(result.Volume) {
 		return conflict()
 	}
 	return nil

@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"slices"
@@ -48,6 +49,7 @@ type VolumeRestore struct {
 	executor *Executor
 	request  VolumeRequest
 	target   work.ID
+	nonce    string
 }
 
 func (e *Executor) checkVolumeRequest(request VolumeRequest) error {
@@ -71,7 +73,7 @@ func (e *Executor) VolumeRestore(request VolumeRequest, target work.ID) (*Volume
 	if target == (work.ID{}) || target == request.Claim {
 		return nil, policy()
 	}
-	return &VolumeRestore{executor: e, request: request, target: target}, nil
+	return &VolumeRestore{executor: e, request: request, target: target, nonce: rand.Text()}, nil
 }
 
 // Held returns ErrWritersHeld when the last DumpVolume could not restart every writer.
@@ -123,29 +125,31 @@ func (r *VolumeRestore) RestoreVolume(ctx context.Context, archive io.Reader, ev
 	if err := r.checkClaim(evidence); err != nil {
 		return err
 	}
+	root, lock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close(); _ = lock.Close() }()
 	if err := r.requireNewVolume(ctx); err != nil {
 		return err
 	}
-	if err := e.ensureVolume(ctx, r.request.Placement, runtime.DockerVolume{ClaimID: r.target}); err != nil {
-		return err
-	}
-	err := e.withVolumeHelper(ctx, r.request, r.target, false, func(helper string) error {
-		// Preflight confined every entry to the volume root, so extracting at
-		// the helper's root writes only into the new volume.
-		if _, err := e.engine.CopyToContainer(ctx, helper, client.CopyToContainerOptions{
-			DestinationPath: "/", Content: archive,
-		}); err != nil {
-			return unknown(ctx)
-		}
-		got, err := e.readVolume(ctx, helper, r.request.Claim, io.Discard)
-		return sameEvidence(got, err, evidence)
+	return e.populateFreshVolume(ctx, r.fresh(), func() error {
+		return e.withVolumeHelper(ctx, r.request, r.target, false, func(helper string) error {
+			// Preflight confined every entry to the volume root, so extracting at
+			// the helper's root writes only into the new volume.
+			if _, err := e.engine.CopyToContainer(ctx, helper, client.CopyToContainerOptions{
+				DestinationPath: "/", Content: archive,
+			}); err != nil {
+				return unknown(ctx)
+			}
+			got, err := e.readVolume(ctx, helper, r.request.Claim, io.Discard)
+			return sameEvidence(got, err, evidence)
+		})
 	})
-	if err != nil {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
-		defer cancel()
-		return errors.Join(err, r.RemoveRestoredVolume(cleanup))
-	}
-	return nil
+}
+
+func (r *VolumeRestore) fresh() freshVolume {
+	return freshVolume{placement: r.request.Placement, claim: r.target, nonce: r.nonce}
 }
 
 func (r *VolumeRestore) checkClaim(evidence runtime.VolumeEvidence) error {
@@ -176,16 +180,14 @@ func sameEvidence(got runtime.VolumeEvidence, err error, want runtime.VolumeEvid
 	return nil
 }
 
-// RemoveRestoredVolume reclaims a rehearsal volume. Only a volume that carries
-// this placement's labels for the target claim is removed.
+// RemoveRestoredVolume only reclaims a rehearsal created by this same operation.
 func (r *VolumeRestore) RemoveRestoredVolume(ctx context.Context) error {
-	e, name := r.executor, volumeName(r.target)
-	exists, err := e.inspectVolume(ctx, r.request.Placement, name, runtime.DockerVolume{ClaimID: r.target})
-	if err != nil || !exists {
+	root, lock, err := r.executor.lock(ctx)
+	if err != nil {
 		return err
 	}
-	_, err = e.engine.VolumeRemove(ctx, name, client.VolumeRemoveOptions{})
-	return removal(ctx, err)
+	defer func() { _ = root.Close(); _ = lock.Close() }()
+	return r.executor.removeFreshVolume(ctx, r.fresh())
 }
 
 func (e *Executor) requireVolume(ctx context.Context, input runtime.ResolvedPlacement, claim work.ID) error {
