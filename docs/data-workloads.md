@@ -27,8 +27,9 @@ codename data-service status main -o json
 ```
 
 `CLAIM`과 `SECRET`은 해당 환경의 `main-pg`와 `PG_MAIN_PASSWORD`의 `metadata.uid`입니다. 새 암호는 재출력하지 않으므로 생성된 계획을 적용하세요.
+DB와 Compose에는 현재 세대가 준비된 환경 단위 `runtime` 시크릿의 참조 ID를 사용합니다. 배포 리비전에서 시크릿 버전을 고정합니다.
 단일 쓰기 앱은 볼륨 서버에 고정됩니다. `volume-claim resize main-pg --claim-id "$CLAIM" --base-generation "$CLAIM_GEN" --size 40Gi --dry-run`은 선언 크기만 늘립니다. Docker 디스크 할당량은 별도로 관리하세요.
-`data-service restart main --dry-run`은 서비스 중단이 발생합니다. 초기화된 DB의 암호를 시크릿만 바꿔 회전할 수 없습니다.
+`data-service restart main --dry-run`으로 재시작 계획을 검토하세요. 적용하면 서비스가 잠시 중단됩니다. 초기화된 DB의 암호를 시크릿만 바꿔 회전할 수 없습니다.
 
 ### 앱 하나에만 연결
 

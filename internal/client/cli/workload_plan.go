@@ -118,17 +118,13 @@ func (l workloadLookup) runtimeSecret(ctx context.Context, id client.UID, flag s
 	if err != nil {
 		return executionError(err)
 	}
-	item, err := reviewedResource[client.SecretRef](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, l.guard)
+	item, err := inspectSecret(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, l.guard, l.ids[0], id)
 	if err != nil {
 		return err
 	}
-	m, status := item.Metadata, item.Status
-	if item.Kind != "SecretRef" || m.Uid != id || m.Org == nil || *m.Org != l.ids[0] || m.Generation < 1 {
-		return issue(errcode.PLATFORM001, "response", "")
-	}
+	m := item.Metadata
 	if m.Project == nil || *m.Project != l.ids[1] || m.Environment == nil || *m.Environment != l.ids[2] ||
-		status == nil || status.Phase != "Ready" || status.Version == nil || *status.Version < 1 ||
-		status.NeedsReview != nil && *status.NeedsReview {
+		!item.usable("runtime") {
 		return invalidOption(flag)
 	}
 	return nil

@@ -14,6 +14,7 @@ import (
 const (
 	dataClaim     = "00000000-0000-4000-8000-000000000007"
 	dataPassword  = "00000000-0000-4000-8000-000000000008"
+	dataVersion   = "00000000-0000-4000-8000-000000000009"
 	dataOrgPath   = "/api/v1/organizations/" + formOrg
 	dataScopePath = dataOrgPath + "/projects/" + formProject + "/environments/" + formEnv
 	dataAppPath   = dataScopePath + "/applications/" + formApp
@@ -32,10 +33,32 @@ func dataReads(t *testing.T, r *http.Request) string {
 	case dataOrgPath + "/placement-groups/" + formGroup:
 		return `{"kind":"PlacementGroup","metadata":` + dataMetadata("primary", formGroup) + `,"spec":{"runtime":"docker","targetRefs":[{"kind":"Server","uid":"` + formTarget + `"}]}}`
 	case dataOrgPath + "/secret-refs/" + dataPassword:
-		return `{"kind":"SecretRef","metadata":` + dataMetadata("password", dataPassword) + `,"spec":{"key":"PG_MAIN_PASSWORD"},"status":{"phase":"Ready","version":1}}`
+		return `{"kind":"SecretRef","metadata":` + dataMetadata("password", dataPassword) + `,"spec":{"key":"PG_MAIN_PASSWORD"},"status":{"phase":"Ready","version":1,"observedGeneration":7,"platformGenerated":false,"purpose":"runtime","versionRef":"` + dataVersion + `"}}`
 	}
 	t.Fatalf("unexpected read %s", r.URL.Path)
 	return ""
+}
+
+func TestWorkloadPlansReviewSecretPurposeAndGenerationBeforeWriting(t *testing.T) {
+	for _, tc := range []struct {
+		find, replace string
+		allow         bool
+	}{
+		{`"observedGeneration":7`, `"observedGeneration":6`, false},
+		{`"platformGenerated":false`, `"platformGenerated":true`, false},
+		{`"purpose":"runtime"`, `"purpose":"backup"`, false},
+		{dataVersion, dataPassword, false},
+		{`,"purpose":"runtime","versionRef":"` + dataVersion + `"`, "", false},
+		{`,"platformGenerated":false,"purpose":"runtime","versionRef":"` + dataVersion + `"`, "", true},
+	} {
+		api := formAPI{t: t, readOverride: func(r *http.Request) string {
+			return strings.Replace(dataReads(t, r), tc.find, tc.replace, 1)
+		}}
+		exit, _ := api.run(dataCreate)
+		if (exit == 0) != tc.allow || (api.body != nil) != tc.allow || strings.Contains(string(api.body), dataVersion) {
+			t.Fatalf("incorrect runtime secret selection for %q", tc.find)
+		}
+	}
 }
 
 func TestVolumeCreationAndGrowth(t *testing.T) {

@@ -133,6 +133,7 @@ func TestBackupDestinationResolvesOnlyReadyOrganizationBackupCredentials(t *test
 	}
 	for _, change := range [][2]string{
 		{formOrg, formProject}, {formTarget, formApp}, {`"backup"`, `"runtime"`}, {`"versionRef"`, `"oldField"`},
+		{`"version":2`, `"platformGenerated":true,"version":2`}, {formGroup, formTarget},
 		{`"observedGeneration":4`, `"observedGeneration":3`}, {`"version":2`, `"needsReview":true,"version":2`},
 		{`"generation":4`, `"generation":4,"project":"` + formProject + `"`}, {`"Ready"`, `"Unknown"`},
 	} {

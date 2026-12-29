@@ -27,6 +27,7 @@ codename data-service status main -o json
 ```
 
 Use the environment's `metadata.uid` values for claim `main-pg` and secret `PG_MAIN_PASSWORD` as `CLAIM` and `SECRET`. Apply the original password plan. The value cannot be retrieved later.
+For PostgreSQL and Compose, supply the reference ID of an environment-scoped `runtime` secret whose current generation is ready. The release revision pins its version.
 The single writer stays on the claim's server. `volume-claim resize main-pg --claim-id "$CLAIM" --base-generation "$CLAIM_GEN" --size 40Gi --dry-run` increases declared size only. Manage filesystem quotas separately.
 `data-service restart main --dry-run` reviews an interruption. Changing just the secret cannot rotate an initialized database password.
 

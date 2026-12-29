@@ -111,32 +111,14 @@ func (s *session) backupVersion(ctx context.Context, api client.ClientInterface,
 	if err != nil {
 		return client.UID{}, executionError(err)
 	}
-	type secretView struct {
-		Kind     string                `json:"kind"`
-		Metadata client.ScopedMetadata `json:"metadata"`
-		Status   struct {
-			Phase              string     `json:"phase"`
-			Purpose            string     `json:"purpose"`
-			ObservedGeneration int        `json:"observedGeneration"`
-			Version            int        `json:"version"`
-			VersionRef         client.UID `json:"versionRef"`
-			NeedsReview        bool       `json:"needsReview"`
-			PlatformGenerated  bool       `json:"platformGenerated"`
-		} `json:"status"`
-	}
-	item, err := reviewedResource[secretView](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	item, err := inspectSecret(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, org, id)
 	if err != nil {
 		return client.UID{}, err
 	}
-	m, status := item.Metadata, item.Status
-	if item.Kind != "SecretRef" || m.Uid != id || m.Org == nil || *m.Org != org || m.Generation < 1 {
-		return client.UID{}, issue(errcode.PLATFORM001, "response", "")
-	}
-	if m.Project != nil || m.Environment != nil || status.Phase != "Ready" || status.Purpose != "backup" || status.NeedsReview ||
-		status.PlatformGenerated || status.Version < 1 || status.ObservedGeneration != int(m.Generation) || status.VersionRef == (client.UID{}) || status.VersionRef == id {
+	if item.Metadata.Project != nil || item.Metadata.Environment != nil || !item.usable("backup") {
 		return client.UID{}, invalidOption("credential-secret-id")
 	}
-	return status.VersionRef, nil
+	return item.Status.VersionRef, nil
 }
 
 func (f *planForm) backupDestination() (client.S3DestinationPlan, error) {
