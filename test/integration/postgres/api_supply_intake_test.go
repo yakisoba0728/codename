@@ -482,7 +482,11 @@ func (f deploymentSupplyFixture) seedSupplyReceipt(t *testing.T, job ports.Suppl
 	target, agent, evidence := newFixtureID(t).String(), newFixtureID(t).String(), newFixtureID(t)
 	// The signer/agent wire round is covered separately. This fixture inserts its
 	// verified receipt projection under the live PostgreSQL foreign keys.
-	f.exec(t, "INSERT INTO codename.targets(org_id,id,runtime,server_id) VALUES ($1,$2,'docker',$3)", org, target, host.String())
+	// A server enrolled through REST already owns its workload target.
+	f.exec(t, "INSERT INTO codename.targets(org_id,id,runtime,server_id) VALUES ($1,$2,'docker',$3) ON CONFLICT (org_id,server_id) DO NOTHING",
+		org, target, host.String())
+	require(t, f.admin.QueryRow(f.ctx, "SELECT id::text FROM codename.targets WHERE org_id=$1 AND server_id=$2 AND runtime='docker'",
+		org, host.String()).Scan(&target))
 	f.exec(t, `INSERT INTO codename.agents(org_id,id,target_id,approved_roles,public_key_fingerprint,delivery_public_key,enrollment_generation,trust_generation,approved_at)
 VALUES ($1,$2,$3,'{builder}',sha256('supply-agent'),sha256('supply-key'),1,1,now())`, org, agent, target)
 	f.exec(t, `INSERT INTO codename.operation_steps(org_id,operation_id,step_no,target_id,agent_id,work_digest)
