@@ -20,6 +20,7 @@ import (
 const backupUsage = `usage: codename-agent backup init --key-dir DIR --recovery-file FILE
        codename-agent backup create --state-dir NODE --directory STORE --key-dir DIR --kind postgresql|volume --environment-id UUID --application-id UUID --claim-id UUID [--database postgres] [--if-due] (--dry-run | --confirm-plan SHA256)
        codename-agent backup verify --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE --id ARCHIVE
+       codename-agent backup prepare-upload --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE --id ARCHIVE
        codename-agent backup list --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE
        codename-agent backup restore --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE --id ARCHIVE --kind postgresql|volume --environment-id UUID --application-id UUID --claim-id UUID (--new-database NAME | --new-claim-id UUID) (--dry-run | --confirm-plan SHA256)
 Use private, separate 0700 directories. Volume capture pauses its writer. --if-due runs at most once per UTC day per approved plan when invoked by your scheduler. No schedule is installed. --max-bytes limits ciphertext per archive (default 32 GiB, maximum 1 TiB).`
@@ -52,13 +53,13 @@ func parseBackupCommand(args []string, out io.Writer) (backupCommand, error) {
 		f.Int64Var(&c.limit, "max-bytes", 32<<30, "")
 	}
 	var id string
-	if c.action == "verify" || c.action == "restore" {
+	if c.action == "verify" || c.action == "restore" || c.action == "prepare-upload" {
 		f.StringVar(&id, "id", "", "")
 	}
 	switch c.action {
 	case "create", "restore":
 		c.bindWorkload(f)
-	case "init", "list", "verify":
+	case "init", "list", "verify", "prepare-upload":
 	default:
 		return c, errUsage
 	}
@@ -74,7 +75,7 @@ func parseBackupCommand(args []string, out io.Writer) (backupCommand, error) {
 	if c.store == "" || c.dir == "" || c.limit <= 0 || c.limit > 1<<40 {
 		return c, errUsage
 	}
-	if c.action == "verify" || c.action == "restore" {
+	if c.action == "verify" || c.action == "restore" || c.action == "prepare-upload" {
 		var ok bool
 		if c.id, ok = backupstream.ParseDigest(id); !ok {
 			return c, errUsage
@@ -192,6 +193,8 @@ func (c backupCommand) run(ctx context.Context) error {
 		return op.list(ctx)
 	case "verify":
 		return op.verify(ctx)
+	case "prepare-upload":
+		return op.prepareUpload(ctx)
 	default:
 		return op.withWorkload(ctx)
 	}

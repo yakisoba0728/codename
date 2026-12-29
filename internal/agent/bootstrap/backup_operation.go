@@ -114,8 +114,8 @@ func (b *localBackup) create(ctx context.Context, source backupstream.WorkloadDu
 	if err != nil {
 		return errors.Join(err, held(), b.objects.Abort())
 	}
-	if err = b.archive.VerifyStored(ctx, m.Digest, m.EncryptedDigest, m.Size); err != nil {
-		return errors.Join(errLocalIntegrity, held())
+	if err = b.archive.SealWorkload(ctx, m, b.trust(), b.keys.sign); err != nil {
+		return errors.Join(errLocalIntegrity, held(), b.report("captured-transfer-failed", m))
 	}
 	if err = held(); err != nil {
 		return errors.Join(err, b.report("captured-writer-held", m))
@@ -126,6 +126,29 @@ func (b *localBackup) create(ctx context.Context, source backupstream.WorkloadDu
 		}
 	}
 	return b.report("created", m)
+}
+
+func (b *localBackup) trust() backupstream.WorkloadTrust {
+	s := b.state.session
+	return backupstream.WorkloadTrust{Installation: s.InstallationID, Organization: s.OrganizationID, Key: b.keys.public}
+}
+
+// Only older archives and interrupted captures need this local step. The
+// storage process never receives either the signing seed or recovery key.
+func (b *localBackup) prepareUpload(ctx context.Context) error {
+	m, err := b.load(ctx, b.cmd.id)
+	if err != nil {
+		return err
+	}
+	signer, err := readBackupKeys(b.cmd.keyDir, "", true)
+	if err != nil {
+		return errLocalKeys
+	}
+	defer signer.destroy()
+	if b.archive.SealWorkload(ctx, m, b.trust(), signer.sign) != nil {
+		return errLocalIntegrity
+	}
+	return b.report("ready-for-upload", m)
 }
 
 func (b *localBackup) load(ctx context.Context, id work.Digest) (backupstream.Manifest, error) {

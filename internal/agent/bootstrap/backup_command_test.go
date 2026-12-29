@@ -267,3 +267,37 @@ func TestNodeBackupRestoreAuthenticatesBeforeWritingAndBindsNewName(t *testing.T
 		t.Fatal("missing data reached target")
 	}
 }
+
+func TestNodeBackupPreparesAnOlderArchiveForOfflineTransfer(t *testing.T) {
+	f := newOwnerFixture(t)
+	captured := f.capture(t, time.Now().UTC())
+	b := f.op
+	id, ok := backupstream.ParseDigest(captured.ID)
+	if !ok {
+		t.Fatal("missing id")
+	}
+	if _, err := b.archive.VerifyTransfer(t.Context(), id, b.trust()); err != nil {
+		t.Fatal("new capture was not signed for transfer")
+	}
+	if err := os.Remove(filepath.Join(b.cmd.store, captured.ID, "transfer")); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := readBackupKeys(b.cmd.keyDir, b.cmd.recovery, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer keys.destroy()
+	b.keys = keys
+	b.cmd.id = id
+	f.out.Reset()
+	if err := b.prepareUpload(t.Context()); err != nil || !strings.Contains(f.out.String(), "ready-for-upload") {
+		t.Fatal("could not authorize older capture")
+	}
+	if _, err := b.archive.VerifyTransfer(t.Context(), id, b.trust()); err != nil {
+		t.Fatal(err)
+	}
+	b.state.session.OrganizationID = work.ID{33}
+	if err := b.prepareUpload(t.Context()); err == nil {
+		t.Fatal("cross-organization upload authorized")
+	}
+}

@@ -85,7 +85,7 @@ func backupPart(key string) (string, string, error) {
 	if _, ok := ParseDigest(parts[1]); !ok {
 		return "", "", ErrDirectory
 	}
-	if parts[2] != "manifest" {
+	if parts[2] != "manifest" && parts[2] != "transfer" {
 		value, err := strconv.ParseUint(parts[2], 10, 32)
 		if err != nil || strconv.FormatUint(value, 10) != parts[2] {
 			return "", "", ErrDirectory
@@ -106,6 +106,9 @@ func (s *DirectoryObjects) Put(ctx context.Context, key string, body []byte) err
 	id, part, err := backupPart(key)
 	if err != nil || ctx.Err() != nil || len(body) == 0 || len(body) > ObjectSize {
 		return ErrDirectory
+	}
+	if part == "transfer" {
+		return s.putReceipt(id, body)
 	}
 	if s.writing == "" {
 		if part != "0" || s.Root.Mkdir(id, 0o700) != nil {
