@@ -108,9 +108,8 @@ func (s *session) issueMemberInvitation(ctx context.Context, cmd *cobra.Command,
 	}
 	var expected client.MemberInvitationInput
 	v := issued.Invitation
-	if json.Unmarshal(input.body, &expected) != nil || !validInvitationCode(issued.Token) || !nonzeroID(v.Id) ||
-		v.ProjectRef != expected.ProjectRef || v.UserRef != expected.UserRef || v.Generation != 1 || v.Role != "member" ||
-		v.Phase != "Pending" || v.Access != "read" || !v.ExpiresAt.After(v.CreatedAt) {
+	if json.Unmarshal(input.body, &expected) != nil || !validInvitationCode(issued.Token) || !validInvitation(v) ||
+		v.ProjectRef != expected.ProjectRef || v.UserRef != expected.UserRef || v.Phase != "Pending" {
 		return issue(errcode.PLATFORM001, "response", "")
 	}
 	if err := file.write(issued.Token); err != nil {

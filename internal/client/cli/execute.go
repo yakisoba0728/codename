@@ -781,6 +781,9 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 
 func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, input request, data []byte, guard protector) error {
 	var err error
+	if op.ID == "listMember" || op.ID == "listMemberInvitation" || membershipMutation(op.ID) {
+		return s.showMembershipResult(op.ID, input, data, guard)
+	}
 	if op.ID == "getApp" && cmd.Annotations[databaseStatus] != "" {
 		return s.showDatabase(data, input.ids, guard)
 	}
