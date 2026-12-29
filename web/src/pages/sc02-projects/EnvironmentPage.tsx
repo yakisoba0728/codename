@@ -1,6 +1,5 @@
 // SC-02 environment (docs/design/05-ux.md §9): the apps and services of one
-// environment with their phase and current release. An empty environment
-// points at connecting a server and deploying with the CLI (final/05 §5.2–§5.3).
+// environment with their phase and current release, plus new app plans.
 import { Boxes, Globe, Info, Layers, PackageOpen, RotateCw, Server } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useAppContext } from "@/app/AppContext";
@@ -37,7 +36,7 @@ import { ListFilters, MoreRows, ROW_BATCH } from "./ListFilters";
 import { isProduction } from "./projects";
 import { NewApplication } from "./NewApplication";
 
-export function EnvironmentPage({ params }: PageProps<"environment">) {
+export function EnvironmentPage({ params, query }: PageProps<"environment">) {
   const { client } = useAppContext();
   const { t } = useI18n();
   const { org, project, env } = params;
@@ -81,7 +80,7 @@ export function EnvironmentPage({ params }: PageProps<"environment">) {
               conditions={data.environment.status.conditions}
               title={t("environment.conditions")}
             />
-            <NewApplication key={env} path={params} view={data} />
+            <NewApplication key={env} path={params} view={data} initiallyOpen={query.newApp === "1"} reloadEnvironment={view.reload} />
             {data.apps.items.length ? null : <AppsSection path={params} view={data} retry={view.reload} />}
           </>
         )}

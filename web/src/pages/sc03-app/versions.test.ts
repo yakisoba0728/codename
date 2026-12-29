@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Schemas } from "@/api/types";
 import { APP_ID, ORG_ID, REV_NEW, REV_OLD, SCOPE, revision } from "../../../test/fixtures";
-import { imageChange, imageDigests, indexVersions, revisionFields, revisionIssue } from "./versions";
+import { declaredImage, imageChange, imageDigests, indexVersions, revisionFields, revisionIssue } from "./versions";
 
 const ref1 = "00000000-0000-4000-8000-0000000000e1";
 const ref2 = "00000000-0000-4000-8000-0000000000e2";
@@ -23,6 +23,30 @@ function versions(images: Schemas["Artifact"][], refs: string[] = [ref2]) {
 }
 
 describe("revision and image review", () => {
+  it("matches registered origins without accepting credentials, arbitrary URLs or broken image pins", () => {
+    expect(declaredImage(`registry.example:5000/team/hello:v2@${digest1}`)).toEqual({
+      repository: "registry.example:5000/team/hello", name: "registry.example:5000/team/hello:v2", pin: digest1,
+    });
+    for (const image of ["https://registry.example/a", "user@registry.example/a", "registry.example:443/a",
+      "registry.example/a@bad", `registry.example/a@${digest1}@${digest2}`, "registry.example/a:-tag", "registry.example/a;echo"]) {
+      expect(declaredImage(image)).toBeUndefined();
+    }
+  });
+
+  it("excludes duplicate version records and blocks an unready revision", () => {
+    const duplicate = revision(REV_NEW, "duplicate");
+    const pending = revision(REV_OLD, "pending");
+    pending.status.phase = "Pending";
+    const index = indexVersions(SCOPE, {
+      items: [duplicate, pending, duplicate], complete: true,
+    }, { items: [artifact(ref1, digest1), artifact(ref1, digest2)], complete: true });
+    expect(index.revisions.has(REV_NEW)).toBe(false);
+    expect(index.artifacts.size).toBe(0);
+    expect(index.revisionCoverage).toBe("partial");
+    expect(index.artifactCoverage).toBe("partial");
+    expect(revisionIssue(index, REV_OLD, undefined)).toBe("revisionNotReady");
+  });
+
   it("joins on artifact UID, compares actual digests and only indexes public fields", () => {
     const index = versions([artifact(ref2, digest2), artifact(ref1, digest1)]);
     expect(imageDigests(index, REV_NEW)).toEqual([digest2]);

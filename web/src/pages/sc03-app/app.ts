@@ -4,8 +4,9 @@ import type { ApiClient } from "../../api/client";
 import { rollbackTarget, type RollbackTarget } from "../../lib/cli";
 import { collectPages, type Collected } from "../../api/paging";
 import { isAbortError } from "../../api/errors";
-import { loadGroupNames, loadServerNames, loadTargets, type Names } from "../../api/names";
+import { loadServerNames, loadTargets, type Names } from "../../api/names";
 import type { Application, Assignment, Release, Schemas, ServiceObservation, Target } from "../../api/types";
+import { loadGroups } from "../sc02-projects/launch";
 import { indexVersions, inEnvironment, validRef, type Versions } from "./versions";
 
 export interface EnvScope {
@@ -107,6 +108,9 @@ export interface AppDetail {
   serverNames: Names;
   /** Placement group UID → name (listPlacementGroup); same fallback. */
   groupNames: Names;
+  /** The same bounded list supplies runtime limits and the declaration editor. */
+  groups: ReadonlyMap<string, Schemas["PlacementGroup"]>;
+  groupsComplete: boolean;
 }
 
 /**
@@ -114,15 +118,26 @@ export interface AppDetail {
  * optional, including artifact metadata for the image comparison.
  */
 export async function loadAppDetail(client: ApiClient, scope: AppScope, signal: AbortSignal): Promise<AppDetail> {
-  const [app, releases, versions, assignments, serverNames, groupNames] = await Promise.all([
+  const [app, releases, versions, assignments, serverNames, groups] = await Promise.all([
     getApplication(client, scope, signal),
     listReleases(client, scope, signal, 2),
     loadVersions(client, scope, signal),
     optional(listAssignments(client, scope, signal), signal),
     loadServerNames(client, scope.org, signal),
-    loadGroupNames(client, scope.org, signal),
+    optional(loadGroups(client, scope.org, signal), signal),
   ]);
-  return { app, releases, versions, assignments, serverNames, groupNames };
+  const activeAssignments = assignments?.items.filter((row) => row.status.phase !== "Decommissioned");
+  const validAssignments = activeAssignments?.filter((row) => row.kind === "Assignment" && inEnvironment(row, scope) &&
+    validRef(row.spec.placementRef) && validRef(row.spec.serverRef));
+  return {
+    app, releases, versions, serverNames,
+    assignments: assignments && validAssignments ? {
+      items: validAssignments, complete: assignments.complete && validAssignments.length === activeAssignments?.length,
+    } : undefined,
+    groupNames: new Map(groups?.items.map(({ metadata }) => [metadata.uid, metadata.name])),
+    groups: new Map(groups?.items.map((group) => [group.metadata.uid, group])),
+    groupsComplete: groups?.complete ?? false,
+  };
 }
 
 export interface ReleaseScope extends AppScope {
@@ -162,7 +177,14 @@ export function currentRelease(releases: readonly Release[]): Release | undefine
 
 /** Placement UID → declared placement name, from ApplicationStatus.placements. */
 export function placementNames(app: Application | undefined): ReadonlyMap<string, string> {
-  return new Map((app?.status.placements ?? []).map((p) => [p.placementRef, p.name]));
+  const refs = new Map<string, string>();
+  const names = new Set<string>();
+  for (const { placementRef, name } of app?.status.placements ?? []) {
+    if (refs.has(placementRef) || names.has(name) || !validRef(placementRef)) return new Map();
+    refs.set(placementRef, name);
+    names.add(name);
+  }
+  return refs;
 }
 
 export interface PlacementRow {
@@ -204,14 +226,13 @@ export function placementReview(app: Application, releases: readonly Release[], 
   const scope = { org: app.metadata.org, project: app.metadata.project, env: app.metadata.environment };
   for (const release of releases) {
     if (!release.spec.placementRefs.some((ref) => !rows.has(ref))) continue;
-    const scoped = release.kind === "Release" && inEnvironment(release, scope);
-    const states = new Map(release.status.placements?.map((state) => [state.placementRef, state]));
+    const scoped = release.kind === "Release" && inEnvironment(release, scope) && validRef(release.spec.revisionRef);
+    const states = releaseStates(release, app);
     const targets = new Map(rollbackCandidates(release, app).map((target) => [target.placement, target.revision]));
     for (const ref of release.spec.placementRefs) {
       if (rows.has(ref)) continue;
       // Never fill in missing state from an older release for the same placement.
-      const declared = names.has(ref) || (app.status.placements === undefined && current.has(ref));
-      const state = scoped && declared ? states.get(ref) : undefined;
+      const state = scoped ? states.get(ref) : undefined;
       rows.set(ref, {
         ref,
         name: names.get(ref),
@@ -242,7 +263,7 @@ export interface ServiceHealth {
   observation: ServiceObservation | undefined;
   /** True when a readiness probe is declared (05 §5.3: otherwise a weak health check). */
   explicitReadiness: boolean;
-  state: "ok" | "partial" | "none" | "unobserved";
+  state: "ok" | "partial" | "none" | "unobserved" | "zero";
 }
 
 export function serviceHealth(app: Application): ServiceHealth[] {
@@ -253,8 +274,8 @@ export function serviceHealth(app: Application): ServiceHealth[] {
     const desired = requested.get(name) ?? 0;
     const observation = observed.get(name);
     const ready = observation?.readyReplicas;
-    const state: ServiceHealth["state"] =
-      ready === undefined ? "unobserved" : desired > 0 && ready >= desired ? "ok" : ready === 0 ? "none" : "partial";
+    const state: ServiceHealth["state"] = desired === 0 ? "zero" :
+      ready === undefined ? "unobserved" : ready >= desired ? "ok" : ready === 0 ? "none" : "partial";
     return {
       name,
       type: service.type,
@@ -263,7 +284,7 @@ export function serviceHealth(app: Application): ServiceHealth[] {
       ready,
       observation,
       explicitReadiness: service.probes?.readiness !== undefined,
-      state: desired === 0 && ready !== undefined ? "ok" : state,
+      state,
     };
   });
 }
@@ -307,20 +328,27 @@ export function envSummary(env: Record<string, string | { secretRef: string }> |
   return { values: values.sort(), secrets: secrets.sort() };
 }
 
-/** Bind a plan to the exact revision shown when the operator copies the command. */
-export function rollbackCandidates(release: Release, app?: Application): RollbackTarget[] {
+/** An ambiguous status is not evidence of an active or recoverable revision. */
+function releaseStates(release: Release, app?: Application) {
   const included = new Set(release.spec.placementRefs);
-  const declared = app?.status.placements && placementNames(app);
+  const declared = app && placementNames(app);
   const states = new Map<string, Schemas["ReleasePlacementState"] | undefined>();
+  if (included.size !== release.spec.placementRefs.length || !validRef(release.spec.revisionRef)) return states;
   for (const state of release.status.placements ?? []) {
     const ref = state.placementRef;
-    if (!included.has(ref) || (declared && !declared.has(ref))) continue;
+    if (!validRef(ref) || !included.has(ref) || (declared && !declared.has(ref))) continue;
     // Conflicting rows cannot safely identify one destination.
-    states.set(ref, states.has(ref) ? undefined : state);
+    const invalid = state.activeRevision !== undefined && !validRef(state.activeRevision);
+    states.set(ref, invalid || states.has(ref) ? undefined : state);
   }
+  return states;
+}
+
+/** Bind a plan to the exact revision shown during review. */
+export function rollbackCandidates(release: Release, app?: Application): RollbackTarget[] {
   const candidates: RollbackTarget[] = [];
-  for (const state of states.values()) {
-    if (!state || (state.activeRevision !== undefined && !validRef(state.activeRevision))) continue;
+  for (const state of releaseStates(release, app).values()) {
+    if (!state) continue;
     const target = rollbackTarget(state);
     if (target && validRef(target.placement) && validRef(target.revision)) candidates.push(target);
   }

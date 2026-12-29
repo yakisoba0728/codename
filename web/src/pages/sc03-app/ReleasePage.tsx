@@ -1,12 +1,11 @@
 // SC-03 release (docs/design/05-ux.md §9, §5.4, §8.1): one release with its
 // revision, per-placement and per-target state, timing and how to roll back.
-// Read-only: the rollback is shown as the CLI commands, never as a button.
+// The app generation and placement's exact recovery revision bind the plan.
 import { Info, Layers, Package, RotateCcw, Server } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
-import { Command } from "@/components/Command";
 import { ConditionsSection } from "@/components/ConditionsTable";
 import { DataTable } from "@/components/DataTable";
 import { Facts } from "@/components/Facts";
@@ -22,15 +21,17 @@ import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Dash, NotObserved, YesNo } from "@/components/Values";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli, routeScope, type RollbackTarget } from "@/lib/cli";
+import type { RollbackTarget } from "@/lib/cli";
 import { endpointSummary, loadReleaseDetail, placementNames, rollbackCandidates, servingOther, type ReleaseDetail } from "./app";
 import { useAppLabels } from "./labels";
 import { RevisionRef, VersionNotes, VersionStamp } from "./parts";
-import { ResultList, selectClass } from "./ResultList";
-import { RevisionComparison } from "./RevisionComparison";
+import { applicationIssue, planPlacements } from "./plan";
+import { ResultList } from "./ResultList";
+import { RollbackForm } from "./RollbackForm";
 import { inEnvironment, matchesApplication, revisionFields, validRef } from "./versions";
 
 type ReleaseParams = PageProps<"release">["params"];
@@ -56,19 +57,19 @@ export function ReleasePage({ params }: PageProps<"release">) {
         back={{ to: { name: "app", params: appParams }, label: t("screen.app") }}
         actions={<RefreshButton onClick={detail.reload} />}
       />
-      <AsyncContent state={detail}>{(data) => <ReleaseBody detail={data} params={params} />}</AsyncContent>
+      <AsyncContent state={detail}>{(data) => <ReleaseBody detail={data} params={params} reload={detail.reload} />}</AsyncContent>
     </>
   );
 }
 
-function ReleaseBody({ detail, params }: { detail: ReleaseDetail; params: ReleaseParams }) {
+function ReleaseBody({ detail, params, reload }: { detail: ReleaseDetail; params: ReleaseParams; reload: () => void }) {
   const { t, formatNumber } = useI18n();
   const labels = useAppLabels();
   const { release, app, versions } = detail;
   const revision = versions.revisions.get(release.spec.revisionRef);
   const matches = release.kind === "Release" && release.metadata.uid === params.release &&
     validRef(params.app) && inEnvironment(release, params) && (!app || matchesApplication(app, params));
-  const candidates = matches ? rollbackCandidates(release, app) : [];
+  const candidates = matches && app ? rollbackCandidates(release, app) : [];
 
   return (
     <>
@@ -132,7 +133,7 @@ function ReleaseBody({ detail, params }: { detail: ReleaseDetail; params: Releas
       <ConditionsSection conditions={release.status.conditions} title={t("release.conditionsTitle")} />
       <PlacementsSection detail={detail} candidates={candidates} />
       <TargetsSection detail={detail} params={params} />
-      <RollbackSection detail={detail} candidates={candidates} params={params} matches={matches} />
+      <RollbackSection detail={detail} candidates={candidates} params={params} matches={matches} reload={reload} />
     </>
   );
 }
@@ -321,55 +322,55 @@ function TargetsSection({ detail, params }: { detail: ReleaseDetail; params: Rel
   );
 }
 
-function RollbackSection({ detail, candidates, params, matches }: {
+function RollbackSection({ detail, candidates, params, matches, reload }: {
   detail: ReleaseDetail;
   candidates: readonly RollbackTarget[];
   params: ReleaseParams;
   matches: boolean;
+  reload: () => void;
 }) {
   const { t, formatNumber } = useI18n();
   const labels = useAppLabels();
-  const [placement, setPlacement] = useState("");
-  const names = placementNames(detail.app);
-  const target = candidates.length === 1 ? candidates[0] : candidates.find((item) => item.placement === placement);
-  const active = detail.release.status.placements?.find((state) => state.placementRef === target?.placement)?.activeRevision;
+  const [open, setOpen] = useState(true);
+  const reopen = useRef<HTMLButtonElement>(null);
+  const form = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+  useLayoutEffect(() => {
+    if (!moved.current) return;
+    if (open) form.current?.querySelector<HTMLElement>('select, button[type="submit"]:enabled')?.focus();
+    else reopen.current?.focus();
+  }, [open]);
+  const { app, versions, release } = detail;
+  const issue = app && applicationIssue(app, params);
+  const placements = app && planPlacements(app, []);
+  const reason = !matches ? labels.scopeMismatch : !app ? t("release.detailUnavailable") :
+    issue ? labels[issue] : !placements ? labels.invalidPlacements : undefined;
+  const destinations = candidates.flatMap((candidate) => {
+    const declared = placements?.find((p) => p.ref === candidate.placement);
+    const active = release.status.placements?.find((p) => p.placementRef === candidate.placement)?.activeRevision;
+    return declared?.replicas ? [{ ...candidate, active }] : [];
+  });
   return (
     <Section icon={RotateCcw} title={t("release.rollbackTitle")} description={t("release.rollbackHint")}>
       <Alert role="note" className="border-info/30 bg-info/5">
         <Info />
         <AlertDescription className="text-foreground">
-          {!matches ? labels.scopeMismatch : candidates.length > 0
-            ? t("release.rollbackCandidates", { count: formatNumber(candidates.length) })
-            : t("release.rollbackNoCandidates")}
+          {reason ?? (destinations.length
+            ? t("release.rollbackCandidates", { count: formatNumber(destinations.length) })
+            : t("release.rollbackNoCandidates"))}
         </AlertDescription>
       </Alert>
-      {candidates.length > 1 ? (
-        <label className="flex min-w-0 flex-col gap-2 text-sm font-medium">
-          {t("planBox.placement")}
-          <select className={selectClass} value={placement} onChange={(e) => setPlacement(e.currentTarget.value)}>
-            <option value="">{t("planBox.choose")}</option>
-            {candidates.map(({ placement: ref }) => (
-              <option key={ref} value={ref}>{names.get(ref) ?? t("app.placement")} · {ref}</option>
-            ))}
-          </select>
-          <span className="text-xs font-normal text-muted-foreground">{labels.rollbackOne}</span>
-        </label>
-      ) : null}
-      {target ? (
-        <ol className="flex min-w-0 flex-col gap-4 text-sm">
-          <li className="flex min-w-0 flex-col items-start gap-2">
-            {t("release.rollbackStep1")}
-            <PlacementRef uid={target.placement} name={names.get(target.placement)} />
-            <RevisionComparison versions={detail.versions} active={active ? [active] : []}
-              destination={target.revision} title={t("release.colRollback")} />
-            <Command key={target.placement}>{cli.releaseRollback(params.app, routeScope(params), target)}</Command>
-            <span className="text-xs text-muted-foreground">{t("release.rollbackPlaceholder")}</span>
-          </li>
-          <li className="flex min-w-0 flex-col items-start gap-2">
-            {t("release.rollbackStep2")}
-            <Command>{cli.planApply()}</Command>
-          </li>
-        </ol>
+      {!reason && app && destinations.length ? (
+        open ? (
+          <div ref={form} className="min-w-0">
+            <RollbackForm scope={params} app={app} versions={versions} destinations={destinations}
+              reload={reload} onCancel={() => { moved.current = true; setOpen(false); }} />
+          </div>
+        ) : (
+          <div>
+            <Button ref={reopen} type="button" variant="outline" onClick={() => setOpen(true)}>{t("planBox.rollback")}</Button>
+          </div>
+        )
       ) : null}
       <Facts
         className="sm:grid-cols-2 lg:grid-cols-2"

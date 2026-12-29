@@ -145,13 +145,15 @@ describe("SC-03 app", () => {
     expect(p.text()).not.toContain("codename release rollback");
   });
 
-  it("keeps plan preparation local and offers no form submission", async () => {
+  it("does not submit when switching actions or when the deployment source is incomplete", async () => {
     const p = await page();
     const actions = [...p.container.querySelectorAll("button[aria-pressed]")];
-    expect(actions.map((b) => b.textContent)).toEqual(["배포", "복제 수 조절", "재시작", "이전 버전 복귀"]);
+    expect(actions.map((b) => b.textContent)).toEqual(["배포", "복제 수 조절", "재시작", "이전 버전 복귀", "이미지 등록", "선언 수정", "앱 삭제·보관"]);
     expect(actions.every((b) => b.getAttribute("type") === "button")).toBe(true);
-    expect(p.container.querySelector('button[type="submit"]')).toBeNull();
-    expect(p.container.querySelector("form")).toBeNull();
+    expect(p.container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    await click(actions[1]!);
+    expect(p.container.querySelector("form")?.getAttribute("aria-label")).toBe("복제 수 조절");
+    expect(p.calls.every((c) => c.method === "GET")).toBe(true);
   });
 
   it("compares the chosen revision, rejects image pin mismatches and clears a filtered-out choice", async () => {

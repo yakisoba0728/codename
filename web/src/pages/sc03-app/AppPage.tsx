@@ -1,6 +1,6 @@
 // SC-03 app detail (docs/design/05-ux.md §9): current revision and release,
 // replicas and health, the declarations the platform supports and the
-// placement review. Read-only: changes are CLI commands (05 §5.3, §5.4).
+// placement review. All changes go through the SC-08 plan review.
 import { Activity, FileText, Layers, LayoutList, ListChecks, Package, ScrollText, Workflow } from "lucide-react";
 import type { Names } from "@/api/names";
 import type { Application, Release } from "@/api/types";
@@ -43,8 +43,9 @@ import {
 import { useAppLabels } from "./labels";
 import { RevisionRef, VersionStamp } from "./parts";
 import { AppPlanPanel } from "./AppPlanPanel";
+import { applicationIssue, planPlacements } from "./plan";
 import { ResultList } from "./ResultList";
-import { matchesApplication, revisionFields, type Versions } from "./versions";
+import { revisionFields, revisionIssue, type Versions } from "./versions";
 
 type AppParams = PageProps<"app">["params"];
 
@@ -81,23 +82,26 @@ export function AppPage({ params }: PageProps<"app">) {
           </>
         }
       />
-      <AsyncContent state={detail}>{(data) => <AppBody detail={data} params={params} />}</AsyncContent>
+      <AsyncContent state={detail}>{(data) => <AppBody detail={data} params={params} reload={detail.reload} />}</AsyncContent>
     </>
   );
 }
 
-function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
+function AppBody({ detail, params, reload }: { detail: AppDetail; params: AppParams; reload: () => void }) {
   const { t, formatNumber } = useI18n();
   const { app, releases, versions, assignments } = detail;
   const release = currentRelease(releases.items);
   const services = serviceHealth(app);
   const rows = placementReview(app, releases.items, assignments?.items ?? []);
-  const never = releases.items.length === 0 && app.status.phase === "Pending";
-  const candidates = matchesApplication(app, params) ? rows.filter((row) => row.rollbackRevision) : [];
+  const never = releases.items.length === 0 && (app.status.phase === "Pending" || app.status.observedGeneration === 0);
+  const placements = planPlacements(app, rows);
+  const candidates = applicationIssue(app, params) ? [] : placements?.flatMap(({ replicas, state }) =>
+    replicas > 0 && state?.rollbackRevision ? [state] : []) ?? [];
   const single = candidates.length === 1 ? candidates[0] : undefined;
-  const rollback = single?.rollbackRevision ? appChangeCommand(routeScope(params), params.app, app.metadata.generation, {
-    kind: "rollback", placement: single.ref, revision: single.rollbackRevision,
-  }) : undefined;
+  const rollback = single?.rollbackRevision && !revisionIssue(versions, single.rollbackRevision, undefined)
+    ? appChangeCommand(routeScope(params), params.app, app.metadata.generation, {
+      kind: "rollback", placement: single.ref, revision: single.rollbackRevision,
+    }) : undefined;
 
   return (
     <>
@@ -127,7 +131,8 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
       ) : (
         <NextStep>{t("appDetail.nextChange")}</NextStep>
       )}
-      <AppPlanPanel key={`${app.metadata.uid}/${app.metadata.generation}/${release?.metadata.uid ?? ""}`} detail={detail} params={params} rows={rows} />
+      <AppPlanPanel key={`${app.metadata.uid}/${app.metadata.generation}/${release?.metadata.uid ?? ""}`}
+        detail={detail} params={params} placements={placements} reload={reload} />
       <ConditionsSection
         conditions={app.status.conditions}
         title={t("appDetail.conditionsTitle")}
@@ -245,6 +250,7 @@ const HEALTH = {
   ok: { tone: "ok", key: "appDetail.healthOk" },
   partial: { tone: "warn", key: "appDetail.healthPartial" },
   none: { tone: "bad", key: "appDetail.healthNone" },
+  zero: { tone: "neutral", key: "appDetail.healthZero" },
   unobserved: { tone: "neutral", key: "appDetail.healthUnobserved" },
 } as const satisfies Record<ServiceHealth["state"], { tone: Tone; key: string }>;
 
