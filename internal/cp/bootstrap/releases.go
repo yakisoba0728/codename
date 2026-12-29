@@ -158,7 +158,7 @@ func startReleaseWithPreviews(ctx context.Context, config APIConfig, deps APIDep
 		return nil, err
 	}
 	// Expiry must continue after a webhook listener is disabled.
-	wait := api.Task.Wait
+	wait := api.Wait
 	api.Task = lifecycle.Start(func() error {
 		return waitProductPair(cancel, wait, func() error {
 			return runPreviewExpiry(run, func(cycle context.Context) error {
