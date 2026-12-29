@@ -6,8 +6,9 @@ Preview access is off by default. Once an operator has configured the dedicated 
 
 ## Open or share a deployment
 
-1. Sign in with a human account at the configured HTTPS management origin. On the application's active pull request, select **Access and sharing**.
-   Check the generation and commit. Organization administrators and readers of this project can choose **Open preview** to continue in the same tab.
+1. Sign in with a human account at the configured HTTPS management origin. Administrators select **Access and sharing** on a deployed pull request.
+   Project readers open the environment and application in the granted project and select **Preview access** for the PR number.
+   Check the generation and commit, then choose **Open preview** to continue in the same tab.
 2. Administrators can select **Create share link**, choose a lifetime and authenticate again. Copy the URL when it first appears.
    Anyone who receives it can open the preview repeatedly without signing in. Keep the link out of public issues, logs and analytics.
 3. To end access, check the link ID and expiry, select **Revoke** and authenticate again.

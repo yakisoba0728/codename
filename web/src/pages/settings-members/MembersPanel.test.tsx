@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { actionDigest } from "@/api/changes";
 import { json, problem, type RecordedRequest } from "../../../test/fake-fetch";
 import {
-  APP_PATH, ENV_ID, ENV_PATH, ORG_ID, PLAN_ID, PROJECT_ID, TARGET_ID,
+  APP_ID, APP_PATH, ENV_ID, ENV_PATH, GROUP_ID, OP_ID, ORG_ID, PLAN_ID, PROJECT_ID, REV_NEW, REV_OLD, SERVER_ID, TARGET_ID,
   access, application, environment, org, project, sessionStatus,
 } from "../../../test/fixtures";
 import { click, renderPage, settle, submit, typeInto } from "../../../test/render";
@@ -109,7 +109,14 @@ describe("current organization access", () => {
         ["GET " + projectPath]: json(item),
         ["GET " + projectPath + "/environments"]: json({ items: [environment(ENV_ID, "prod", PROJECT_ID)] }),
         ["GET " + ENV_PATH + "/applications"]: json({ items: [application()] }),
-        ["GET " + APP_PATH]: json(application()),
+        ["GET " + APP_PATH]: json(application({ previewGroup: {
+          uid: GROUP_ID, generation: 2,
+          spec: { applicationRef: APP_ID, sourceRef: TARGET_ID, placementGroupRef: SERVER_ID, variablesEnvironmentRef: PLAN_ID, enabled: true,
+            autoDeploy: true, maxActive: 2, ttlSeconds: 3600 },
+          candidates: [{ number: 18, generation: 3, headSha: "d".repeat(40), phase: "active",
+            expiresAt: "2099-01-01T00:00:00Z", applicationRef: REV_NEW, environmentRef: REV_OLD,
+            operationRef: OP_ID, operationPhase: "Succeeded" }],
+        } })),
       },
     });
     expect(text()).toContain("sample");
@@ -118,6 +125,8 @@ describe("current organization access", () => {
     await click(container.querySelector('button[aria-label^="환경 열기"]')!);
     await click(container.querySelector('button[aria-label^="앱 열기"]')!);
     expect(text()).toContain("관측된 세대");
+    expect(text()).toContain("PR #18 미리보기 접속");
+    expect(text()).not.toContain("공유");
     expect(container.querySelector("form")).toBeNull();
     expect(calls.map((r) => r.method + " " + r.path)).toEqual([
       base, projectPath, projectPath + "/environments", ENV_PATH + "/applications", APP_PATH,
@@ -127,6 +136,7 @@ describe("current organization access", () => {
     expect(calls.at(-1)?.path).toEqual(base);
     expect(text()).not.toContain("sample");
     expect(text()).not.toContain("관측된 세대");
+    expect(text()).not.toContain("PR #18 미리보기 접속");
   });
 
   it("never loads administration data from an old administrator listing", async () => {

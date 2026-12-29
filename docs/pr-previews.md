@@ -1,6 +1,6 @@
 # GitHub PR 미리보기
 
-[English guide](en/pr-previews.md)
+[English guide](en/pr-previews.md) · [미리보기 접속과 공유 링크 회수](preview-access.md)
 
 같은 저장소에서 승인한 대상 브랜치로 보내는 PR마다 빌드와 배포를 분리해서 시험합니다. 처음에는 꺼져 있습니다. **후보만 수집**으로 접수 대상을 먼저 확인한 뒤 자동 배포를 켜는 것을 권장합니다.
 

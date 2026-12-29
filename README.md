@@ -13,6 +13,7 @@ v0.1 공개 알파를 준비하고 있다. 개발 빌드는 평가용이며 운�
 - [Hello 예제](docs/examples/hello/README.md)로 두 버전을 차례로 배포하고 이전 리비전으로 복귀한다.
 - [개념](docs/concepts.md): 조직·프로젝트·환경·앱, 릴리스, 계획과 승인, AI·MCP 안전장치
 - [PostgreSQL과 Compose](docs/data-workloads.md), [노드 예약 백업](docs/workload-backup-schedule.md), [GitHub PR 미리보기](docs/pr-previews.md)
+- [개발용 앱 템플릿](docs/app-templates.md), [미리보기 접속과 공유](docs/preview-access.md), [서버 자원 추이](docs/fleet-observability.md)
 - [웹 콘솔](docs/web-console.md), [CLI 사용법](docs/cli.md), [MCP 사용법](docs/mcp.md)
 - 공인 IP 없이 쓰기(알파 `preview`): [사설 접속과 터널 선택](docs/private-networking.md), [Cloudflare Tunnel](docs/cloudflare-tunnel.md), [Tailscale](docs/tailscale.md)
 - 운영: [업그레이드](docs/upgrade.md), [복구](docs/recovery.md), [오류 코드별 조치](docs/problems.md)

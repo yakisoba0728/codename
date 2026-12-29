@@ -88,8 +88,10 @@ English: [docs/en](en/README.md)
 | [Docker HTTPS 에지 설치](edge-install.md) | Traefik 준비, 워크로드와 에지 각각의 등록 설정, 배치 그룹과 앱 응답 확인 |
 | [첫 앱 배포](first-deployment.md) | 선언, 이미지 등록, 배포, 확인, 롤백 |
 | [PostgreSQL과 Compose 배포](data-workloads.md) | 데이터 서비스 연결, Compose 변환과 배포, 새 대상 복원 |
+| [개발용 앱 템플릿](app-templates.md) | PostgreSQL, Uptime Kuma, Umami 계획 생성과 적용 |
 | [노드 예약 백업](workload-backup-schedule.md) | 서명한 일일 작업, 미전송 백업 확인과 전송 재개 |
 | [GitHub PR 미리보기](pr-previews.md) | 후보 접수, 전용 변수, 커밋 교체와 자동 정리 |
+| [미리보기 접속과 공유](preview-access.md) | 전용 에지 설정, 프로젝트 회원 접속, 링크 발급과 회수 |
 | [프로젝트 읽기 회원](project-members.md) | 무권한 계정 등록, 일회용 초대, 수락, 조회와 회수 |
 | [사설 접속과 터널 선택](private-networking.md) | 공인 IP 없이 쓰는 접속 프로필, 노출 범위, 보안 trade-off |
 | [Cloudflare Tunnel](cloudflare-tunnel.md) | 최소 권한 토큰, 터널·라우트·DNS, 토큰 회전, 문제 해결 |

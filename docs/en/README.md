@@ -18,8 +18,10 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 | [First deployment](first-deployment.md) | Deploy the first application |
 | [Web console](web-console.md) | Manage infrastructure, review changes and recover deployments |
 | [PostgreSQL and Compose](data-workloads.md) | Configure a private database, deploy a service group and restore data |
+| [Development app templates](app-templates.md) | Review and apply plans for PostgreSQL, Uptime Kuma and Umami |
 | [Node backup schedules](workload-backup-schedule.md) | Review daily jobs, resume uploads and test restores |
 | [GitHub PR previews](pr-previews.md) | Configure intake, dedicated file secrets, deployment and cleanup |
+| [Preview access and sharing](preview-access.md) | Set up a dedicated edge, open a deployed PR and revoke links |
 | [Notifications](operation-notifications.md) | Send alerts to an approved webhook or Discord channel |
 | [Project readers](project-members.md) | Register an account, issue and accept a one-time invitation, review and revoke access |
 | [Hello example](hello.md) | Verify two releases over HTTPS and roll back to the original revision |

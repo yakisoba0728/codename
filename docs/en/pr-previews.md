@@ -1,6 +1,6 @@
 # GitHub pull request previews
 
-[한국어 안내](../pr-previews.md)
+[한국어 안내](../pr-previews.md) · [Access and sharing](preview-access.md)
 
 Previews are off by default. Start with **Intake only** and check which pull requests are accepted before turning on automatic deployment.
 

@@ -87,7 +87,7 @@ function Candidate({ row, scope, accessGroup }: { row: Schemas["PreviewCandidate
         unavailable: ko ? "잠시 후 재시도" : "Retry pending",
       })[row.failure]}</ToneBadge> : null}
       <Cleanup row={row} />
-      {accessGroup && !row.retirementGeneration && (
+      {accessGroup && (
         <PreviewAccessActions scope={scope} groupId={accessGroup} candidate={row} />
       )}
       {row.reason ? <span>{reasons[row.reason]?.[ko ? 0 : 1]}</span> : null}

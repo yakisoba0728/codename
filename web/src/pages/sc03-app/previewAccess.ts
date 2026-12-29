@@ -9,6 +9,7 @@ export interface PreviewProps {
   scope: AppScope;
   groupId: string;
   candidate: Schemas["PreviewCandidate"];
+  reader?: true;
 }
 
 export type LinkInfo = Schemas["PreviewAccessLink"];
@@ -32,7 +33,7 @@ const pathFor = ({ scope, groupId }: PreviewProps) => ({
 export function eligiblePreview({ scope, groupId, candidate: c }: PreviewProps, now: number) {
   return [scope.org, scope.project, scope.env, scope.app, groupId, c.environmentRef, c.applicationRef, c.operationRef].every(validId) &&
     c.applicationRef !== scope.app && c.environmentRef !== scope.env &&
-    c.phase === "active" && c.operationPhase === "Succeeded" && !c.failure && !c.retiredAt && !c.reason &&
+    c.phase === "active" && c.operationPhase === "Succeeded" && !c.failure && !c.retirementGeneration && !c.retiredAt && !c.reason &&
     Number.isSafeInteger(c.number) && c.number > 0 && c.number <= 2147483647 &&
     Number.isSafeInteger(c.generation) && c.generation > 0 && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(c.headSha ?? "") &&
     Date.parse(c.expiresAt ?? "") > now;
@@ -71,7 +72,7 @@ export async function loadPreviewAccess(client: ApiClient, props: PreviewProps, 
   const status = await client.get(accessPath, { path: pathFor(props), signal });
   signal.throwIfAborted();
   assertResponse(status?.groupRef === groupId && status.projectRef === scope.project && typeof status.canShare === "boolean" &&
-    Array.isArray(status.targets) && status.targets.length <= 100);
+    (!props.reader || !status.canShare) && Array.isArray(status.targets) && status.targets.length <= 100);
   const rows = status.targets.filter((row) => row.number === candidate.number);
   const row = rows[0];
   assertResponse(rows.length === 1 && !!row);
@@ -105,7 +106,7 @@ export async function changePreviewAccess(
   assertResponse(eligiblePreview(props, Date.now()) && verifiedHost(target.zone, host, number, target.management) && target.generation === candidate.generation &&
     headSha === candidate.headSha && number === candidate.number && target.environmentRef === candidate.environmentRef &&
     target.applicationRef === candidate.applicationRef && Date.parse(target.expiresAt) === Date.parse(candidate.expiresAt ?? "") &&
-    (request.kind === "open" || target.canShare));
+    (request.kind === "open" || (!props.reader && target.canShare)));
   if (request.kind === "revoke") {
     assertResponse(validId(request.id) && target.links.some((link) => link.id === request.id));
     const body = { generation, headSha, linkRef: request.id, number };

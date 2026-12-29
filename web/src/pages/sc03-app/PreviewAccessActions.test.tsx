@@ -126,6 +126,27 @@ describe("dedicated preview access", () => {
     }
   });
 
+  it("lets a project reader open an eligible preview without listing or managing shares", async () => {
+    const { calls } = await renderPage(<PreviewAccessActions {...props} reader />, {
+      routes: { ["GET " + path]: json({ ...status, canShare: false, targets: [{ ...target, links: [] }] }) },
+    });
+    expect(calls).toHaveLength(0);
+    await click(button("PR #71 미리보기 접속"));
+    expect(button("미리보기 열기").disabled).toBe(false);
+    expect(document.body.textContent).not.toContain("공유 링크");
+    expect(calls.map((call) => call.method)).toEqual(["GET"]);
+    await click(button("닫기"));
+  });
+
+  it("rejects an administrator response or share request from the reader view", async () => {
+    const { client, calls } = api(routes());
+    const reader = { ...props, reader: true } as const;
+    await expect(loadPreviewAccess(client, reader, management, options().signal)).rejects.toThrow();
+    const live = await loadPreviewAccess(client, props, management, options().signal);
+    await expect(changePreviewAccess(client, reader, live, { kind: "share", ttlSeconds: 3600, factor: "123456" }, options())).rejects.toThrow();
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
   it("reads only after expansion and never shares from an untrusted management origin", async () => {
     const { calls } = await renderPage(<PreviewAccessActions {...props} />, {
       routes: routes(), context: { access: access({ managementOrigin: "https://other.example" }) },

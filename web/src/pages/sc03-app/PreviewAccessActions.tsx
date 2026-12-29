@@ -24,7 +24,7 @@ export function PreviewAccessActions(props: PreviewProps) {
   const { scope, candidate, groupId } = props;
   const now = useExpiryClock(candidate.expiresAt ? [candidate.expiresAt] : [], false);
   if (!eligiblePreview(props, now)) return null;
-  const key = [scope.org, scope.project, scope.env, scope.app, groupId, candidate.number, candidate.generation,
+  const key = [props.reader, scope.org, scope.project, scope.env, scope.app, groupId, candidate.number, candidate.generation,
     candidate.headSha, candidate.applicationRef, candidate.environmentRef, candidate.expiresAt].join("/");
   return <PreviewDialog key={key} {...props} />;
 }
@@ -43,7 +43,7 @@ function PreviewDialog(props: PreviewProps) {
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild>
       <Button type="button" variant="outline" size="sm" aria-label={title}>
-        <LockKeyhole aria-hidden />{ko ? "접속 및 공유" : "Access and sharing"}
+        <LockKeyhole aria-hidden />{props.reader ? title : ko ? "접속 및 공유" : "Access and sharing"}
       </Button>
     </DialogTrigger>
     {open && <DialogContent className="max-h-[90dvh] overflow-y-auto">

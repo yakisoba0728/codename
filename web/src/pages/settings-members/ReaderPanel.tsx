@@ -11,6 +11,7 @@ import { UntrustedText } from "@/components/UntrustedText";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useApi } from "@/hooks/useApi";
+import { PreviewAccessActions } from "../sc03-app/PreviewAccessActions";
 import { CurrentRole, IdLine, Pager, Reload, useKorean, usePager } from "./Shared";
 
 interface ProjectPath { orgId: string; projectId: string }
@@ -157,9 +158,17 @@ function ApplicationDetails({ path, appId }: { path: EnvironmentPath; appId: str
   return <Section title={ko ? "앱 상태" : "Application status"} aside={<Reload onClick={state.reload} />}>
     <AsyncContent state={state}>{(app) => {
       const services = Object.entries(app.spec?.services ?? {});
+      const group = app.status.previewGroup;
+      const scope = { org: path.orgId, project: path.projectId, env: path.environmentId, app: appId };
       return <div className="grid gap-4">
         <ResourceSummary item={app} />
         <p className="text-sm">{ko ? "관측된 세대 " : "Observed generation "}{app.status.observedGeneration}</p>
+        {group?.spec.enabled && group.spec.autoDeploy && group.spec.applicationRef === appId && (
+          <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            {group.candidates.map((candidate) => <PreviewAccessActions key={candidate.number}
+              scope={scope} groupId={group.uid} candidate={candidate} reader />)}
+          </div>
+        )}
         {!services.length && <SectionNote>{ko ? "선언된 서비스가 없습니다." : "No services declared."}</SectionNote>}
         <ul className="divide-y">{services.map(([name, service]) => {
           const observed = app.status.services?.find((item) => item.name === name);
