@@ -258,6 +258,7 @@ func (e *Executor) withVolumeHelper(ctx context.Context, request VolumeRequest, 
 			Mounts: []mount.Mount{{Type: mount.TypeVolume, Source: volumeName(claim), Target: volumeMount, ReadOnly: readOnly,
 				VolumeOptions: &mount.VolumeOptions{NoCopy: true}}}},
 	}
+	maskImageVolume(request.Placement, spec.HostConfig)
 	helper, err := e.engine.ContainerCreate(ctx, spec)
 	if errdefs.IsConflict(err) {
 		if err := e.removeVolumeHelper(ctx, name, labels); err != nil {

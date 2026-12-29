@@ -49,7 +49,7 @@ func (e *Executor) ensureRevision(ctx context.Context, input runtime.ResolvedPla
 			return err
 		}
 	}
-	imageID, err := e.resolveImageWithCredential(ctx, imageReference(input), input.Docker.Pull.Version != (runtime.ID{}), credential)
+	imageID, err := e.resolveRevisionImage(ctx, input, credential)
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func (e *Executor) ensureRevision(ctx context.Context, input runtime.ResolvedPla
 		return err
 	}
 	for _, volume := range input.Docker.Volumes {
-		if err := e.ensureVolume(ctx, input, volume); err != nil {
+		if err := e.ensureRevisionVolume(ctx, input, volume, imageID); err != nil {
 			return err
 		}
 	}

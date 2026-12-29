@@ -117,6 +117,7 @@ func (e *Executor) installSecretWrapper(ctx context.Context, input runtime.Resol
 			Mounts: []mount.Mount{{Type: mount.TypeVolume, Source: name, Target: wrapperSeedDir,
 				VolumeOptions: &mount.VolumeOptions{NoCopy: true}}}},
 	}
+	maskImageVolume(input, spec.HostConfig)
 	seed, err := e.engine.ContainerCreate(ctx, spec)
 	if errdefs.IsConflict(err) {
 		if err := e.removeWrapperSeed(ctx, input); err != nil {

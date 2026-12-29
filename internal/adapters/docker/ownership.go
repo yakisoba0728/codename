@@ -10,25 +10,26 @@ import (
 )
 
 const (
-	ownerLabel     = "codename.example/installation"
-	orgLabel       = "codename.example/organization"
-	targetLabel    = "codename.example/target"
-	appLabel       = "codename.example/application"
-	envLabel       = "codename.example/environment"
-	resourceLabel  = "codename.example/resource"
-	revisionLabel  = "codename.example/revision"
-	claimLabel     = "codename.example/claim"
-	genLabel       = "codename.example/generation"
-	fenceLabel     = "codename.example/fence"
-	digestLabel    = "codename.example/digest"
-	readinessLabel = "codename.example/readiness"
-	portLabel      = "codename.example/port"
-	specLabel      = "codename.example/spec"
-	instanceLabel  = "codename.example/instance"
-	placementLabel = "codename.example/placement"
-	slotLabel      = "codename.example/slot"
-	stackLabel     = "codename.example/compose-project"
-	aliasLabel     = "codename.example/compose-service"
+	ownerLabel          = "codename.example/installation"
+	orgLabel            = "codename.example/organization"
+	targetLabel         = "codename.example/target"
+	appLabel            = "codename.example/application"
+	envLabel            = "codename.example/environment"
+	resourceLabel       = "codename.example/resource"
+	revisionLabel       = "codename.example/revision"
+	claimLabel          = "codename.example/claim"
+	databaseVolumeLabel = "codename.example/postgresql"
+	genLabel            = "codename.example/generation"
+	fenceLabel          = "codename.example/fence"
+	digestLabel         = "codename.example/digest"
+	readinessLabel      = "codename.example/readiness"
+	portLabel           = "codename.example/port"
+	specLabel           = "codename.example/spec"
+	instanceLabel       = "codename.example/instance"
+	placementLabel      = "codename.example/placement"
+	slotLabel           = "codename.example/slot"
+	stackLabel          = "codename.example/compose-project"
+	aliasLabel          = "codename.example/compose-service"
 )
 
 func scope(input runtime.ResolvedPlacement) map[string]string {
@@ -50,6 +51,9 @@ func resourceLabels(input runtime.ResolvedPlacement) map[string]string {
 func volumeLabels(input runtime.ResolvedPlacement, claim work.ID) map[string]string {
 	labels := resourceLabels(input)
 	labels[claimLabel] = claim.String()
+	if runtime.ManagedPostgreSQL(input) {
+		labels[databaseVolumeLabel] = "18"
+	}
 	return labels
 }
 

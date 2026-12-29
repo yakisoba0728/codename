@@ -101,6 +101,9 @@ func (e *Executor) inspectVolume(ctx context.Context, input runtime.ResolvedPlac
 }
 
 func validVolume(item volume.Volume, input runtime.ResolvedPlacement, name string, spec runtime.DockerVolume) bool {
+	if input.Docker.Operation == runtime.DockerEnsure && !runtime.ManagedPostgreSQL(input) && item.Labels[databaseVolumeLabel] != "" {
+		return false
+	}
 	return item.Name == name && item.Driver == "local" && item.Scope == "local" && len(item.Options) == 0 &&
 		labelsMatch(item.Labels, volumeLabels(input, spec.ClaimID))
 }

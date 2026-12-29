@@ -13,6 +13,7 @@ import (
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/validate"
+	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/jsonstream"
 	"github.com/moby/moby/client"
@@ -20,12 +21,14 @@ import (
 )
 
 func (e *Executor) resolveImage(ctx context.Context, ref string) (string, error) {
-	return e.resolveImageWith(ctx, ref, func() error { return e.pullImage(ctx, ref, client.ImagePullOptions{}) })
+	return e.resolveImageWith(ctx, ref, false, func() error { return e.pullImage(ctx, ref, client.ImagePullOptions{}) })
 }
 
-func (e *Executor) resolveImageWithCredential(ctx context.Context, ref string, authenticated bool, credential secretvalue.Value) (string, error) {
-	if !authenticated {
-		return e.resolveImage(ctx, ref)
+func (e *Executor) resolveRevisionImage(ctx context.Context, input runtime.ResolvedPlacement, credential secretvalue.Value) (string, error) {
+	ref := imageReference(input)
+	managed := runtime.ManagedPostgreSQL(input)
+	if input.Docker.Pull.Version == (runtime.ID{}) {
+		return e.resolveImageWith(ctx, ref, managed, func() error { return e.pullImage(ctx, ref, client.ImagePullOptions{}) })
 	}
 	if err := credential.Reveal(func(raw []byte) error {
 		_, err := validate.ParseRegistryCredential(raw)
@@ -33,10 +36,10 @@ func (e *Executor) resolveImageWithCredential(ctx context.Context, ref string, a
 	}); err != nil {
 		return "", errcode.RUN002
 	}
-	return e.resolveImageWith(ctx, ref, func() error { return e.loadRegistryImage(ctx, ref, credential) })
+	return e.resolveImageWith(ctx, ref, managed, func() error { return e.loadRegistryImage(ctx, ref, credential) })
 }
 
-func (e *Executor) resolveImageWith(ctx context.Context, ref string, fetch func() error) (string, error) {
+func (e *Executor) resolveImageWith(ctx context.Context, ref string, managed bool, fetch func() error) (string, error) {
 	if ctx.Err() != nil {
 		return "", unknown(ctx)
 	}
@@ -54,7 +57,7 @@ func (e *Executor) resolveImageWith(ctx context.Context, ref string, fetch func(
 		return "", unknown(ctx)
 	}
 	if image.ID == "" || !matchesImageDigest(image.RepoDigests, ref) ||
-		image.Os != "linux" || image.Config == nil || len(image.Config.Volumes) != 0 {
+		image.Os != "linux" || image.Config == nil || !approvedImageVolumes(image.Config.Volumes, managed) {
 		return "", policy()
 	}
 	return image.ID, nil
