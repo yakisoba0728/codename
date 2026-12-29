@@ -5,14 +5,27 @@ import (
 
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/platform/work"
+	"github.com/codename-dev/codename/internal/ports"
 )
 
 func fleetServerVersion(value *server.Server) *string { return &value.Metadata.ResourceVersion }
 
 func (s *strictServer) getServer(ctx context.Context, req server.GetServerRequestObject) (server.GetServerResponseObject, error) {
 	f := s.deps.Fleet
+	history := req.Params.IncludeMetricsHistory != nil && *req.Params.IncludeMetricsHistory
+	read := func(ctx context.Context, query ports.FleetQuery) ([]ports.FleetServer, error) {
+		query.IncludeMetricsHistory = history
+		return f.Reader.FleetServers(ctx, query)
+	}
+	view := func(scope ports.TenantScope, row ports.FleetServer) server.Server {
+		value := fleetServerView(scope, row)
+		if history && row.Decommissioned == nil && row.Connection != ports.FleetConnectionPending {
+			attachServerHistory(value.Status, row.MetricsHistory)
+		}
+		return value
+	}
 	body, tag, err := fleetGet(ctx, f, "getServer", fleetRead{org: req.OrgId, id: work.ID(req.ServerId)},
-		f.Reader.FleetServers, fleetServerView, fleetServerVersion)
+		read, view, fleetServerVersion)
 	return server.GetServer200JSONResponse{Body: body, Headers: server.GetServer200ResponseHeaders{ETag: tag}}, err
 }
 

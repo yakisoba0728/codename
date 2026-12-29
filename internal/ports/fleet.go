@@ -15,6 +15,7 @@ type FleetQuery struct {
 	Application, Group, Target work.ID
 	Runtime, Role              string
 	Limit                      int32
+	IncludeMetricsHistory      bool
 }
 
 type FleetObject struct {
@@ -38,6 +39,21 @@ const (
 type FleetServerMetrics struct {
 	ObservedAt                            time.Time
 	CPUMillicores, MemoryBytes, DiskBytes *int64
+	NetworkRXBytes, NetworkTXBytes        *int64
+	// An invalid or stale collection time is distinct from an absent sample.
+	ClockAnomaly bool
+}
+
+type FleetServerMetricsHistory struct {
+	WindowEnd      time.Time
+	LastObservedAt *time.Time
+	Points         []FleetServerMetricsMinute
+}
+
+type FleetServerMetricsMinute struct {
+	Minute                                                time.Time
+	Sample                                                *FleetServerMetrics
+	HadGap, ClockAnomaly, SessionChanged, PreviousSession bool
 }
 
 type FleetServer struct {
@@ -49,6 +65,7 @@ type FleetServer struct {
 	Labels              json.RawMessage
 	Connection          FleetConnection
 	Metrics             *FleetServerMetrics
+	MetricsHistory      *FleetServerMetricsHistory
 	IsolationDegraded   bool
 	OpenTailnetAccepted bool
 	LastSeen            *time.Time

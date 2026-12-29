@@ -103,6 +103,9 @@ func TestNegotiatedServerMetricsHeartbeat(t *testing.T) {
 				}
 			} else {
 				assertServerMetricsSignature(t, beat, public, cp.ServerTime.AsTime())
+				if beat.ServerMetrics.NetworkRxBytes != nil || beat.ServerMetrics.NetworkTxBytes != nil {
+					t.Fatal("legacy server-metrics-v1 peer received extra network counters")
+				}
 			}
 			p.recv <- testLease(cp, beat)
 			synctest.Wait()
@@ -132,8 +135,14 @@ func assertServerMetricsSignature(t *testing.T, h *workcodec.Heartbeat, public e
 	if err != nil || !ed25519.Verify(public, body, decoded.ReportProof.Signature) {
 		t.Fatal("metrics heartbeat signature failed")
 	}
-	sample.DiskBytes = nil
+	sample.NetworkRxBytes = new(int64(0))
 	changed, err := agentwire.SigningInput(decoded)
+	if err != nil || ed25519.Verify(public, changed, decoded.ReportProof.Signature) {
+		t.Fatal("network measurement was not bound to the signature")
+	}
+	sample.NetworkRxBytes = nil
+	sample.DiskBytes = nil
+	changed, err = agentwire.SigningInput(decoded)
 	if err != nil || ed25519.Verify(public, changed, decoded.ReportProof.Signature) {
 		t.Fatal("disk measurement was not bound to the signature")
 	}

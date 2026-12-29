@@ -98,10 +98,7 @@ func fleetServerView(scope ports.TenantScope, row ports.FleetServer) server.Serv
 		status.Phase = server.CommonPhaseLost
 	case row.Connection == ports.FleetConnectionConnected:
 		status.Phase = server.CommonPhaseReady
-		if m := row.Metrics; m != nil {
-			status.Metrics = &server.ResourceMetrics{ObservedAt: m.ObservedAt, CpuMillicores: fleetMetric(m.CPUMillicores),
-				MemoryBytes: fleetMetric(m.MemoryBytes), DiskBytes: fleetMetric(m.DiskBytes)}
-		}
+		status.Metrics = serverGauges(row.Metrics)
 		status.Capabilities = fleetSessionCapabilities(row.SessionCapabilities)
 	}
 	if row.Decommissioned == nil && row.IsolationDegraded {

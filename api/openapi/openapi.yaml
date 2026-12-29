@@ -1106,6 +1106,7 @@ paths:
     get:
       operationId: getServer
       summary: Server의 현재 상태를 조회한다.
+      description: includeMetricsHistory를 켜면 선택된 서버의 최근 한 시간 사용 추이를 함께 조회한다. 기본 응답과 목록에서는 이력을 생략한다.
       x-stability: alpha
       x-codename-cli:
         command: server show
@@ -1128,6 +1129,12 @@ paths:
       - AutomationBearer: []
       parameters:
       - $ref: '#/components/parameters/AcceptLanguage'
+      - name: includeMetricsHistory
+        in: query
+        description: 현재 분을 포함한 60개의 1분 구간에서 검증된 서버 관측과 공백을 요청한다.
+        schema:
+          type: boolean
+          default: false
       responses:
         '200':
           description: 요청을 처리했다.
@@ -10503,9 +10510,58 @@ components:
         networkRxBytes:
           type: integer
           minimum: 0
+          description: 서버 네트워크의 누적 수신 바이트 합계. 인터페이스 구성 변경·초기화로 감소할 수 있다.
         networkTxBytes:
           type: integer
           minimum: 0
+          description: 서버 네트워크의 누적 송신 바이트 합계. 초당 전송률이 아니다.
+    ServerMetricsHistory:
+      type: object
+      additionalProperties: false
+      required:
+      - windowEnd
+      - points
+      properties:
+        windowEnd:
+          $ref: '#/components/schemas/Timestamp'
+          description: 제어 서버 시각 기준 현재 분이 끝나는 시각(제외). 조회 구간은 직전 60분이다.
+        lastObservedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 선택된 에이전트의 승인된 세대에서 보존 중인 마지막 정상 관측 시각. 조회 구간보다 오래됐을 수도 있다.
+        points:
+          type: array
+          maxItems: 60
+          description: 수신 시각 기준 분당 최대 한 건, 시간 오름차순. 항목이 없는 분과 값이 없는 필드는 불명이다.
+          items:
+            $ref: '#/components/schemas/ServerMetricsMinute'
+    ServerMetricsMinute:
+      type: object
+      additionalProperties: false
+      required:
+      - minute
+      - hadGap
+      - clockAnomaly
+      - sessionChanged
+      - previousSession
+      properties:
+        minute:
+          $ref: '#/components/schemas/Timestamp'
+          description: 제어 서버가 하트비트를 받은 UTC 분의 시작.
+        sample:
+          $ref: '#/components/schemas/ResourceMetrics'
+          description: 이 구간의 마지막 유효 표본. 현재 연결 상태나 최신 사용량을 의미하지 않는다.
+        hadGap:
+          type: boolean
+          description: 표본 누락 또는 하트비트 공백을 관측했다.
+        clockAnomaly:
+          type: boolean
+          description: 시계 역행, 허용 범위 밖의 수집 시각 등으로 표본을 제외했다.
+        sessionChanged:
+          type: boolean
+          description: 이 구간에서 관측 세션이 바뀌었다.
+        previousSession:
+          type: boolean
+          description: 현재 세션과 다른 세션의 이력이다.
     PortObservation:
       type: object
       additionalProperties: false
@@ -10581,6 +10637,9 @@ components:
           type: boolean
         metrics:
           $ref: '#/components/schemas/ResourceMetrics'
+        metricsHistory:
+          $ref: '#/components/schemas/ServerMetricsHistory'
+          description: 상세 조회에서 요청한 경우에만 제공하는 단기 관측 이력.
         ports:
           type: array
           items:

@@ -7,13 +7,39 @@ SELECT s.id, s.name::text AS name, s.roles::text[] AS roles, s.network_provider,
             WHEN peer.lost THEN 'lost'
             ELSE 'unknown' END::text AS connection_state,
        peer.metrics_at, peer.server_cpu_millicores, peer.server_memory_bytes, peer.server_disk_bytes,
-       coalesce(peer.restart_capable, false)::boolean AS restart_capable
+       coalesce(peer.restart_capable, false)::boolean AS restart_capable,
+       -- The correlated subplan runs only on an explicitly requested detail
+       -- read. Use the very same peer and statement snapshot as live status.
+       CASE WHEN sqlc.arg(include_history)::boolean AND sqlc.narg(id)::uuid IS NOT NULL
+                 AND s.decommissioned_at IS NULL AND peer.history_allowed THEN (
+           SELECT jsonb_build_object(
+               'windowEnd', date_trunc('minute', statement_timestamp(), 'UTC') + interval '1 minute',
+               'lastObservedAt', (array_agg(h.observed_at ORDER BY h.minute_at DESC)
+                   FILTER (WHERE h.observed_at IS NOT NULL))[1],
+               'points', coalesce(jsonb_agg(jsonb_build_object(
+                   'minute', h.minute_at, 'observedAt', h.observed_at,
+                   'cpu', h.cpu_millicores, 'memory', h.memory_bytes, 'disk', h.disk_bytes,
+                   'rx', h.network_rx_bytes, 'tx', h.network_tx_bytes,
+                   'hadGap', h.had_gap, 'clockAnomaly', h.clock_anomaly,
+                   'sessionChanged', h.session_changed, 'previousSession', h.session_id <> peer.active_session_id
+               ) ORDER BY h.minute_at) FILTER (
+                   WHERE h.minute_at >= date_trunc('minute', statement_timestamp(), 'UTC') - interval '59 minutes'
+               ), '[]'::jsonb)
+           )
+           FROM server_metric_minutes h
+           WHERE (h.org_id,h.server_id,h.target_id,h.agent_id) = (s.org_id,s.id,target.id,peer.id)
+             AND (h.enrollment_generation,h.trust_generation) = (peer.enrollment_generation,peer.trust_generation)
+             AND h.received_at <= statement_timestamp()
+       ) END::jsonb AS metrics_history
 FROM servers s
 LEFT JOIN targets target ON target.org_id = s.org_id AND target.server_id = s.id
 -- A target may have several approved roles. Prefer a live session, then the most
 -- recent validated heartbeat. Never combine readings from different agents.
 LEFT JOIN LATERAL (
-    SELECT a.id, coalesce(cp.session_heartbeat_at, cp.journal_proven_at, a.last_seen_at)::timestamptz AS last_seen,
+    SELECT a.id, a.enrollment_generation, a.trust_generation, cp.active_session_id,
+           (cp.active_session_id IS NOT NULL AND cert.revoked_at IS NULL AND cert.activated_at <= statement_timestamp()
+             AND cert.expires_at > statement_timestamp() AND quarantine.incident_id IS NULL) IS TRUE AS history_allowed,
+           coalesce(cp.session_heartbeat_at, cp.journal_proven_at, a.last_seen_at)::timestamptz AS last_seen,
            (cp.session_heartbeat_at BETWEEN a.approved_at AND statement_timestamp()
               AND cp.session_heartbeat_at > statement_timestamp() - interval '30 seconds'
               AND cp.session_live_until > statement_timestamp() AND cp.observation_lease_until > statement_timestamp()

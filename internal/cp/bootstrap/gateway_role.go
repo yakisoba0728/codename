@@ -151,9 +151,10 @@ func (c gatewaySessionClient) sessionLifecycle(ctx context.Context, peer gateway
 	return err
 }
 
-func (c gatewaySessionClient) Checkpoint(ctx context.Context, peer gateway.Peer, hello *agentwire.Hello, version uint32, _ []string) (*agentwire.HelloResult, error) {
+func (c gatewaySessionClient) Checkpoint(ctx context.Context, peer gateway.Peer, hello *agentwire.Hello, version uint32, capabilities []string) (*agentwire.HelloResult, error) {
 	cp := new(agentwire.HelloResult)
-	req := cpipc.GatewaySessionRequest{Action: "offer", Leaf: peer.Leaf}
+	req := cpipc.GatewaySessionRequest{Action: "offer", Leaf: peer.Leaf,
+		NetworkMetrics: hello.GetTargetKind() == agentwire.ServerTarget && agentwire.ServerNetworkNegotiated(capabilities)}
 	// A refusal stays one, and a call without a decision is returned as it
 	// came, so the gateway ends the session as unavailable and the node
 	// connects again, as with the standard gateway's signer calls.

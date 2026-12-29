@@ -17,6 +17,9 @@ type GatewaySessionRequest struct {
 	Session       ports.ID
 	Sequence      uint64
 	RemoteAddress netip.Addr
+	// Only an offer may opt into forwarding the extended canonical heartbeat.
+	// Older gateways omit this field, as do sessions with older agents.
+	NetworkMetrics bool `json:",omitempty"`
 }
 
 type GatewaySessionResult struct {
