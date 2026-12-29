@@ -35,6 +35,8 @@ func (s *session) addDataCommands(ctx context.Context, root *cobra.Command, grou
 	if op, ok := workloadOperation(groups["spec apply"], "planSpecApply"); ok {
 		s.addWorkloadForm(ctx, root, op, "volume-claim create", s.message("Create a pinned single-writer claim", "서버에 고정된 단일 쓰기 볼륨 요청 생성"), s.volumeOptions(false))
 		s.addWorkloadForm(ctx, root, op, "volume-claim resize", s.message("Increase a claim's declared size", "볼륨 요청 크기 늘리기"), s.volumeOptions(true))
+		s.addWorkloadForm(ctx, root, op, "data-service bind", s.message("Review a dedicated PostgreSQL connection for one application", "앱 하나의 전용 PostgreSQL 연결 검토"), s.databaseLinkOptions(false))
+		s.addWorkloadForm(ctx, root, op, "data-service unbind", s.message("Remove an application’s PostgreSQL binding", "앱의 PostgreSQL 연결 해제"), s.databaseLinkOptions(true))
 		s.addWorkloadForm(ctx, root, op, "data-service create", s.message("Create a pinned PostgreSQL application", "고정된 PostgreSQL 앱 생성"), s.databaseOptions)
 	}
 	if op, ok := workloadOperation(groups["secret set"], "planSecretSet"); ok {
@@ -246,5 +248,6 @@ func (s *session) showDatabase(data []byte, ids []client.UID, guard protector) e
 	}
 	return s.writeValue(map[string]any{"applicationRef": app.Metadata.Uid, "name": app.Metadata.Name, "generation": app.Metadata.Generation,
 		"engine": instance.Engine, "version": instance.Version, "image": instance.Release.Image, "volumeClaimRef": instance.VolumeClaimRef,
-		"serverRef": instance.Server, "groupRef": instance.GroupRef, "passwordSecretRef": instance.Password, "status": app.Status}, guard)
+		"serverRef": instance.Server, "groupRef": instance.GroupRef, "passwordSecretRef": instance.Password, "status": app.Status,
+		"connectionAfterBinding": managedpg.NewConnection(work.DatabaseHost(app.Metadata.Uid.String()), instance.Password)}, guard)
 }
