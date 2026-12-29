@@ -217,10 +217,12 @@ func (s *strictServer) startStepUp(ctx context.Context, request server.StartStep
 	if err != nil {
 		return nil, err
 	}
-	challenge, err := h.service.Begin(ctx, authSession(ctx).session, intent, nil)
-	return server.StartStepUp200JSONResponse{Body: server.StepUpChallenge{
-		ChallengeId: server.UID(challenge.ID), ExpiresAt: challenge.ExpiresAt,
-	}}, err
+	challenge, err := h.beginStepUp(ctx, intent, request.Body.Method)
+	if err != nil {
+		return nil, err
+	}
+	return server.StartStepUp200JSONResponse{Body: challenge,
+		Headers: server.StartStepUp200ResponseHeaders{CacheControl: new("no-store")}}, nil
 }
 
 func (h *IdentityHandlers) stepUpIntent(ctx context.Context, body server.StepUpIntent) (ports.ActionIntent, error) {
@@ -288,9 +290,7 @@ func (s *strictServer) finishStepUp(ctx context.Context, request server.FinishSt
 	}
 	session := authSession(ctx).session
 	expires := min(time.Now().Add(90*time.Second).UnixMicro(), session.ExpiresAt.UnixMicro())
-	evidence := secretString(request.Body.Totp)
-	defer evidence.Destroy()
-	proof, err := s.deps.Identity.service.Verify(ctx, session, model.ChallengeID(request.Body.ChallengeId), evidence)
+	proof, err := s.deps.Identity.verifyStepUp(ctx, session, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +304,7 @@ func (s *strictServer) finishStepUp(ctx context.Context, request server.FinishSt
 	}
 	return server.FinishStepUp200JSONResponse{Body: server.StepUpProofIssued{
 		Proof: proofValue, ExpiresAt: time.UnixMicro(expires).UTC(),
-	}}, nil
+	}, Headers: server.FinishStepUp200ResponseHeaders{CacheControl: new("no-store")}}, nil
 }
 
 func requestDigest(value string) (work.Digest, error) {

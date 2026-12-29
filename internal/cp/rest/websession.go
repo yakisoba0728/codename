@@ -114,6 +114,8 @@ func (s *strictServer) checkWebRequest(r *http.Request) error {
 func (s *strictServer) requestCredential(ctx context.Context, listener surface, op operation, r *http.Request) (context.Context, secretvalue.Value, error) {
 	cookies := sessionCookieValues(r.Header)
 	switch {
+	case len(cookies) == 0 && passkeySettings(op.id):
+		return ctx, secretvalue.Value{}, errcode.AUTH001
 	case len(cookies) == 0:
 		token, err := bearer(r.Header)
 		return ctx, token, err

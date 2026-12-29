@@ -544,11 +544,18 @@ func (s *surfaces) exposedOperations(t *testing.T) {
 	// TestProjectReaderMembership drives both accounts, their private files
 	// and the acceptance and revocation session boundaries.
 	special = append(special, "createMemberInvitation", "acceptMemberInvitation", "revokeMemberInvitation", "revokeMember")
+	webOnly := []string{"listPasskeys", "startPasskeyRegistration", "finishPasskeyRegistration", "revokePasskey"}
 	expected := expectedCodes(exposedExpectations)
 	until := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
 	observed := map[string]string{}
 	for _, id := range s.exposed {
 		op, known := s.ops[id]
+		if slices.Contains(webOnly, id) {
+			if !known || op.Command != "" || op.MCP.Exposure != "excluded" {
+				t.Errorf("%s: expected WebAuthn settings only on the web surface", id)
+			}
+			continue
+		}
 		if !known || op.Command == "" {
 			t.Errorf("%s: OpenAPI 또는 CLI 매핑 없음", id)
 			continue
@@ -582,7 +589,7 @@ func (s *surfaces) exposedOperations(t *testing.T) {
 	if want := tally(exposedExpectations); !maps.Equal(tally(results), want) {
 		t.Errorf("결과별 집계 %v, 예상 %v\n관측: %v", tally(results), want, results)
 	}
-	if want := len(s.exposed) - len(special); len(observed) != want {
+	if want := len(s.exposed) - len(special) - len(webOnly); len(observed) != want {
 		t.Fatalf("REST·CLI 대조 %d건, 예상 %d건", len(observed), want)
 	}
 }
@@ -963,13 +970,15 @@ func (s *surfaces) publicProfile(t *testing.T) {
 	defer func() { s.nextStep = h.nextStep }()
 	public := *s
 	public.hierarchyFixture = &h
+	public.call(t, false, "GET", "/api/v1/auth/session", s.token, nil, 401, nil)
+	public.loginAfterOriginMove(t)
 	public.managementAccess(t, true)
 	spec := identity.TokenSpec{Kind: identity.TokenPAT, Scope: s.refAtOrg(), Permissions: []string{"organizations:read"}}
 	payload, err := json.Marshal(map[string]any{"kind": "pat", "scopes": spec.Permissions})
 	require(t, err)
 	intent := ports.ActionIntent{Action: "createToken", Resource: ports.ScopedResource{Scope: spec.Scope}, Digest: sha256.Sum256(payload)}
 	var issued server.TokenIssued
-	public.callHeaders(t, false, "POST", s.org+"/tokens", s.token, map[string]any{"kind": "pat", "scopes": spec.Permissions},
+	public.callHeaders(t, false, "POST", s.org+"/tokens", public.token, map[string]any{"kind": "pat", "scopes": spec.Permissions},
 		map[string]string{"Idempotency-Key": rand.Text(), "Codename-Step-Up": public.prove(t, intent)}, 201, &issued)
 	if !issued.PublicExposure {
 		t.Fatal("공개 프로필의 토큰 발급 응답에 공개 경고가 없음")

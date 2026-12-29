@@ -11,6 +11,10 @@ management:
   - createMemberInvitation
   - acceptMemberInvitation
   - revokeMemberInvitation
+  - listPasskeys
+  - startPasskeyRegistration
+  - finishPasskeyRegistration
+  - revokePasskey
   - getOperation
   - startStepUp
   - finishStepUp

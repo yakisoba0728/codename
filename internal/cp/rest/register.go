@@ -180,9 +180,6 @@ func catalog(doc *openapi3.T) (map[routeKey]operation, error) {
 			if err := checkExposure(entry, strict, contract, policy); err != nil {
 				return nil, fmt.Errorf("%s: %w", contract.OperationID, err)
 			}
-			if acceptsScheme(contract, humanCookieScheme) && (entry.surface != management || !acceptsScheme(contract, humanBearerScheme)) {
-				return nil, fmt.Errorf("%s: the web session cookie serves only management human-session operations", contract.OperationID)
-			}
 			if entry.surface == webhook && (method != http.MethodPost || path != webhookPath) {
 				return nil, errors.New("GitHub webhook contract does not match the raw-body route")
 			}
@@ -196,7 +193,23 @@ func catalog(doc *openapi3.T) (map[routeKey]operation, error) {
 	return operations, nil
 }
 
+func checkSessionSchemes(entry exposure, contract *openapi3.Operation) error {
+	cookie := acceptsScheme(contract, humanCookieScheme)
+	bearer := acceptsScheme(contract, humanBearerScheme)
+	if passkeySettings(entry.id) {
+		if entry.surface != management || !cookie || bearer {
+			return errors.New("passkey settings require the management cookie")
+		}
+	} else if cookie && (entry.surface != management || !bearer) {
+		return errors.New("the web session cookie serves only management human-session operations")
+	}
+	return nil
+}
+
 func checkExposure(entry exposure, strict reflect.Type, contract *openapi3.Operation, policy string) error {
+	if err := checkSessionSchemes(entry, contract); err != nil {
+		return err
+	}
 	if _, ok := strict.MethodByName(contract.OperationID); !ok || contract.Extensions["x-stability"] != "alpha" || policy == "" {
 		return errors.New("exposure requires a generated strict handler, policy and alpha contract")
 	}

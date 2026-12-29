@@ -7570,10 +7570,217 @@ paths:
           $ref: '#/components/responses/Internal'
         default:
           $ref: '#/components/responses/Problem'
+  /api/v1/auth/passkeys:
+    get:
+      operationId: listPasskeys
+      summary: 내 계정에 등록한 현재 관리 출처의 패스키를 조회한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: read
+        excludedReason: 관리 웹의 동일 출처 패스키 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리자 본인의 패스키 설정
+      x-codename-risk: read
+      x-codename-feature-ids:
+      - F-IAM-004
+      x-codename-policy: human
+      security:
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/auth/passkeys/registration:
+    post:
+      operationId: startPasskeyRegistration
+      summary: 승인된 관리 출처의 WebAuthn 등록을 시작한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: direct
+        excludedReason: 관리 웹의 동일 출처 패스키 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리자 본인의 패스키 설정
+      x-codename-risk: safe
+      x-codename-feature-ids:
+      - F-IAM-004
+      x-codename-policy: human
+      security:
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyRegistrationChallenge'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/auth/passkeys/registration/verify:
+    post:
+      operationId: finishPasskeyRegistration
+      summary: UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: direct
+        excludedReason: 관리 웹의 동일 출처 패스키 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리자 본인의 패스키 설정
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-IAM-004
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      - $ref: '#/components/parameters/StepUpRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRegistrationInput'
+      responses:
+        '204':
+          description: 변경을 완료했다. 새로 로그인해야 한다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/auth/passkeys/revoke:
+    post:
+      operationId: revokePasskey
+      summary: 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: direct
+        excludedReason: 관리 웹의 동일 출처 패스키 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리자 본인의 패스키 설정
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-IAM-004
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      - $ref: '#/components/parameters/StepUpRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRevokeInput'
+      responses:
+        '204':
+          description: 변경을 완료했다. 새로 로그인해야 한다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
   /api/v1/auth/step-up/challenge:
     post:
       operationId: startStepUp
       summary: 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+      description: 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
       x-stability: alpha
       x-codename-cli:
         command: auth reauth
@@ -7582,7 +7789,7 @@ paths:
         - finishStepUp
       x-codename-mcp:
         exposure: excluded
-        reason: 사람 세션에서 동작별 TOTP 증명을 수령한다
+        reason: 사람 세션에서 동작별 MFA 증명을 수령한다
       x-codename-risk: safe
       x-codename-feature-ids:
       - F-IAM-004
@@ -7636,14 +7843,14 @@ paths:
   /api/v1/auth/step-up/verify:
     post:
       operationId: finishStepUp
-      summary: 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+      summary: 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다.
       x-stability: alpha
       x-codename-cli:
         command: auth reauth
         flow: direct
       x-codename-mcp:
         exposure: excluded
-        reason: 사람 세션에서 동작별 TOTP 증명을 수령한다
+        reason: 사람 세션에서 동작별 MFA 증명을 수령한다
       x-codename-risk: safe
       x-codename-feature-ids:
       - F-IAM-004
@@ -13746,6 +13953,168 @@ components:
           type: string
           pattern: ^[0-9]{6}$
           writeOnly: true
+    PasskeyList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/PasskeyInfo'
+    PasskeyInfo:
+      type: object
+      additionalProperties: false
+      required: [passkeyId, label, createdAt]
+      properties:
+        passkeyId:
+          $ref: '#/components/schemas/UID'
+        label:
+          $ref: '#/components/schemas/PasskeyLabel'
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        lastUsedAt:
+          $ref: '#/components/schemas/Timestamp'
+    PasskeyLabel:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 앞뒤 공백과 제어 문자가 없는 고유한 기기 별칭.
+    PasskeyCredentialId:
+      description: 패딩 없는 base64url WebAuthn credential ID.
+      type: string
+      pattern: ^[A-Za-z0-9_-]+$
+      minLength: 2
+      maxLength: 1364
+    PasskeyClientData:
+      type: string
+      pattern: ^[A-Za-z0-9_-]+$
+      minLength: 1
+      maxLength: 8192
+      writeOnly: true
+    PasskeyRegistrationChallenge:
+      type: object
+      additionalProperties: false
+      required: [registrationId, expiresAt, rpId, challenge, userHandle, userName, timeoutMs, userVerification, algorithms, excludeCredentialIds]
+      properties:
+        registrationId:
+          $ref: '#/components/schemas/UID'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+        rpId:
+          type: string
+          minLength: 1
+          maxLength: 253
+        challenge:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        userHandle:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        userName:
+          type: string
+          minLength: 1
+          maxLength: 254
+        timeoutMs:
+          type: integer
+          minimum: 1
+          maximum: 120000
+        userVerification:
+          type: string
+          enum: [required]
+        algorithms:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: integer
+            enum: [-8, -7, -257]
+        excludeCredentialIds:
+          type: array
+          maxItems: 8
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/PasskeyCredentialId'
+    PasskeyRegistrationInput:
+      type: object
+      additionalProperties: false
+      required: [registrationId, label, credentialId, clientDataJSON, attestationObject]
+      properties:
+        registrationId:
+          $ref: '#/components/schemas/UID'
+        label:
+          $ref: '#/components/schemas/PasskeyLabel'
+        credentialId:
+          $ref: '#/components/schemas/PasskeyCredentialId'
+        clientDataJSON:
+          $ref: '#/components/schemas/PasskeyClientData'
+        attestationObject:
+          type: string
+          pattern: ^[A-Za-z0-9_-]+$
+          minLength: 1
+          maxLength: 32768
+          writeOnly: true
+    PasskeyRevokeInput:
+      type: object
+      additionalProperties: false
+      required: [passkeyId]
+      properties:
+        passkeyId:
+          $ref: '#/components/schemas/UID'
+    PasskeyRequestOptions:
+      type: object
+      additionalProperties: false
+      required: [rpId, challenge, timeoutMs, userVerification, allowCredentialIds]
+      properties:
+        rpId:
+          type: string
+          minLength: 1
+          maxLength: 253
+        challenge:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        timeoutMs:
+          type: integer
+          minimum: 1
+          maximum: 120000
+        userVerification:
+          type: string
+          enum: [required]
+        allowCredentialIds:
+          type: array
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/PasskeyCredentialId'
+    PasskeyAssertion:
+      description: 패딩 없는 base64url로 인코딩한 현재 동작의 WebAuthn 응답.
+      type: object
+      additionalProperties: false
+      required: [credentialId, clientDataJSON, authenticatorData, signature]
+      properties:
+        credentialId:
+          $ref: '#/components/schemas/PasskeyCredentialId'
+        clientDataJSON:
+          $ref: '#/components/schemas/PasskeyClientData'
+        authenticatorData:
+          type: string
+          pattern: ^[A-Za-z0-9_-]+$
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+        signature:
+          type: string
+          pattern: ^[A-Za-z0-9_-]+$
+          minLength: 1
+          maxLength: 2048
+          writeOnly: true
+        userHandle:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+          writeOnly: true
     StepUpIntent:
       type: object
       additionalProperties: false
@@ -13780,6 +14149,8 @@ components:
           - approveApproval
           - approveApprovalBatch
           - denyApproval
+          - finishPasskeyRegistration
+          - revokePasskey
           - createToken
           - enableAI
           - createMemberInvitation
@@ -13791,6 +14162,10 @@ components:
           - releaseAgentQuarantine
           - issueTailnetJoin
           - revokeToken
+        method:
+          type: string
+          enum: [totp, passkey]
+          description: 생략하면 totp. 패스키 설정 변경은 totp로만 확인할 수 있다.
         targetRef:
           $ref: '#/components/schemas/UID'
         orgRef:
@@ -13811,6 +14186,7 @@ components:
           $ref: '#/components/schemas/Digest'
           description: >-
             approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다.
+            finishPasskeyRegistration과 revokePasskey는 RFC 8785 정규 본문의 SHA-256과 각각 registrationId, passkeyId를 targetRef로 쓴다.
             createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다.
             applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다.
             approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트,
@@ -13827,6 +14203,8 @@ components:
       - challengeId
       - expiresAt
       properties:
+        passkey:
+          $ref: '#/components/schemas/PasskeyRequestOptions'
         challengeId:
           $ref: '#/components/schemas/UID'
         expiresAt:
@@ -13836,8 +14214,12 @@ components:
       additionalProperties: false
       required:
       - challengeId
-      - totp
+      oneOf:
+      - required: [totp]
+      - required: [passkey]
       properties:
+        passkey:
+          $ref: '#/components/schemas/PasskeyAssertion'
         challengeId:
           $ref: '#/components/schemas/UID'
         totp:

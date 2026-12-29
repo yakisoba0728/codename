@@ -1681,8 +1681,12 @@ URI는 모두 `/api/v1` 아래다. 입출력의 원천은 OpenAPI 요청·응답
 | `auth login` · 제외 · 사람 세션 인증 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `finishLogin` · `POST /auth/login/verify` · `safe`. | v0.1 · 웹 v0.2 | D-061 | 등록 |
 | `auth reauth` · 제외 · 사람 세션 인증 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `reauthenticate` · `POST /auth/reauth` · `safe`. | v0.1 · 웹 v0.2 | D-061 | 등록 |
 | `auth logout` · 제외 · 사람 세션 인증 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `logout` · `POST /auth/logout` · `safe`. | v0.1 · 웹 v0.2 | D-061 | 등록 |
-| `auth reauth` · 제외 · 사람 세션에서 동작별 TOTP 증명을 수령한다 | A.9 | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 → `startStepUp` · `POST /auth/step-up/challenge` · `safe`. | v0.1 · 웹 v0.3 | D-061 | 등록 |
-| `auth reauth` · 제외 · 사람 세션에서 동작별 TOTP 증명을 수령한다 | A.9 | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 → `finishStepUp` · `POST /auth/step-up/verify` · `safe`. | v0.1 · 웹 v0.3 | D-061 | 등록 |
+| `—` · 제외 · 관리자 본인의 패스키 설정 | A.9 | F-IAM-004 → `listPasskeys` · `GET /auth/passkeys` · `read`. | v0.1 · 웹 v0.3 | D-049 | 등록 |
+| `—` · 제외 · 관리자 본인의 패스키 설정 | A.9 | F-IAM-004 → `startPasskeyRegistration` · `POST /auth/passkeys/registration` · `safe`. | v0.1 · 웹 v0.3 | D-049 | 등록 |
+| `—` · 제외 · 관리자 본인의 패스키 설정 | A.9 | F-IAM-004 → `finishPasskeyRegistration` · `POST /auth/passkeys/registration/verify` · `sensitive`. | v0.1 · 웹 v0.3 | D-049 | 등록 |
+| `—` · 제외 · 관리자 본인의 패스키 설정 | A.9 | F-IAM-004 → `revokePasskey` · `POST /auth/passkeys/revoke` · `sensitive`. | v0.1 · 웹 v0.3 | D-049 | 등록 |
+| `auth reauth` · 제외 · 사람 세션에서 동작별 MFA 증명을 수령한다 | A.9 | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 → `startStepUp` · `POST /auth/step-up/challenge` · `safe`. | v0.1 · 웹 v0.3 | D-061 | 등록 |
+| `auth reauth` · 제외 · 사람 세션에서 동작별 MFA 증명을 수령한다 | A.9 | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 → `finishStepUp` · `POST /auth/step-up/verify` · `safe`. | v0.1 · 웹 v0.3 | D-061 | 등록 |
 | `auth status` · 제외 · 사람 세션 조회 | A.9 | F-IAM-008 → `getSession` · `GET /auth/session` · `read`. | v0.1 · 웹 v0.2 | D-061 | 등록 |
 | `token list` · 제외 · 사람 전용 토큰 관리 | A.9 | F-IAM-007 → `listTokens` · `GET /organizations/{orgId}/tokens` · `read`. | v0.1 · 웹 v0.3 | D-061 | 등록 |
 | `token create` · 제외 · 사람 MFA가 필요한 목적별 토큰 발급 | A.9 | F-IAM-007·F-MCP-004·F-SRV-001 → `createToken` · `POST /organizations/{orgId}/tokens` · `sensitive`. | v0.1 · 웹 v0.3 | D-061 | 등록 |

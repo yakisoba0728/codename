@@ -1163,8 +1163,12 @@ HTTP 429/503은 서버의 `Retry-After`를 따른다.
 | `finishLogin` | `POST /auth/login/verify` | `auth login` | 제외 · 사람 세션 인증 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
 | `reauthenticate` | `POST /auth/reauth` | `auth reauth` | 제외 · 사람 세션 인증 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
 | `logout` | `POST /auth/logout` | `auth logout` | 제외 · 사람 세션 인증 전용 | — | `safe` | F-IAM-004·F-IAM-008·F-IAM-012 |
-| `startStepUp` | `POST /auth/step-up/challenge` | `auth reauth` | 제외 · 사람 세션에서 동작별 TOTP 증명을 수령한다 | — | `safe` | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 |
-| `finishStepUp` | `POST /auth/step-up/verify` | `auth reauth` | 제외 · 사람 세션에서 동작별 TOTP 증명을 수령한다 | — | `safe` | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 |
+| `listPasskeys` | `GET /auth/passkeys` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `read` | F-IAM-004 |
+| `startPasskeyRegistration` | `POST /auth/passkeys/registration` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `safe` | F-IAM-004 |
+| `finishPasskeyRegistration` | `POST /auth/passkeys/registration/verify` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `sensitive` | F-IAM-004 |
+| `revokePasskey` | `POST /auth/passkeys/revoke` | `—` | 제외 · 관리자 본인의 패스키 설정 | — | `sensitive` | F-IAM-004 |
+| `startStepUp` | `POST /auth/step-up/challenge` | `auth reauth` | 제외 · 사람 세션에서 동작별 MFA 증명을 수령한다 | — | `safe` | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 |
+| `finishStepUp` | `POST /auth/step-up/verify` | `auth reauth` | 제외 · 사람 세션에서 동작별 MFA 증명을 수령한다 | — | `safe` | F-IAM-004·F-IAM-012·F-MCP-004·F-SEC-015 |
 | `getSession` | `GET /auth/session` | `auth status` | 제외 · 사람 세션 조회 | — | `read` | F-IAM-008 |
 | `listTokens` | `GET /organizations/{orgId}/tokens` | `token list` | 제외 · 사람 전용 토큰 관리 | — | `read` | F-IAM-007 |
 | `createToken` | `POST /organizations/{orgId}/tokens` | `token create` | 제외 · 사람 MFA가 필요한 목적별 토큰 발급 | — | `sensitive` | F-IAM-007·F-MCP-004·F-SRV-001 |

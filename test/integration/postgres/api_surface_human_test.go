@@ -29,6 +29,27 @@ import (
 	"github.com/codename-dev/codename/internal/ports"
 )
 
+// Changing the management origin invalidates bearer sessions too. The fixture
+// has already advanced the owner's TOTP counter, so use the same test clock.
+func (s *surfaces) loginAfterOriginMove(t *testing.T) {
+	t.Helper()
+	ctx := ports.WithRequestID(s.ctx, model.RequestID(newFixtureID(t)))
+	password := secretvalue.New([]byte(s.password))
+	defer password.Destroy()
+	s.clock.now = time.Unix(s.nextStep*30, 0)
+	login, err := s.auth.BeginLogin(ctx, apiAccount, password)
+	require(t, err)
+	defer login.Token.Destroy()
+	code := secretvalue.New([]byte(s.code(s.nextStep)))
+	defer code.Destroy()
+	s.nextStep++
+	issued, err := s.auth.FinishLogin(ports.WithRequestID(ctx, model.RequestID(newFixtureID(t))), login.Token, identity.TOTP, code)
+	require(t, err)
+	defer issued.Token.Destroy()
+	s.session = issued.Session
+	require(t, issued.Token.Reveal(func(raw []byte) error { s.token = string(raw); return nil }))
+}
+
 func (s *surfaces) approvedPlanApply(t *testing.T) {
 	ai := s.issue(t, identity.TokenSpec{Kind: identity.TokenAI, Scope: s.refAtOrg(), Permissions: []string{"projects:write"},
 		Toolsets: []string{"config"}, Risk: model.RiskChange, IPs: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}})

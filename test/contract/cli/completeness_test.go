@@ -58,13 +58,17 @@ func TestCommandHelpAndExamples(t *testing.T) {
 	}
 }
 
+func webOnlyPasskey(id string) bool {
+	return slices.Contains([]string{"listPasskeys", "startPasskeyRegistration", "finishPasskeyRegistration", "revokePasskey"}, id)
+}
+
 func checkCommandHelp(t *testing.T, op cli.Operation, exposed []string) {
 	t.Helper()
 	if !slices.Contains([]string{"read", "stream", "plan-apply", "direct"}, op.Flow) {
 		t.Fatalf("invalid CLI flow: %q", op.Flow)
 	}
 	if op.ExcludedReason != "" {
-		if op.ID != "receiveGitHubWebhook" || op.Command != "" {
+		if (op.ID != "receiveGitHubWebhook" && !webOnlyPasskey(op.ID)) || op.Command != "" {
 			t.Fatalf("unexpected CLI exclusion: %+v", op)
 		}
 		return
@@ -281,6 +285,12 @@ func TestIntegratedRESTCommandMappings(t *testing.T) {
 	root := cli.New(t.Context(), cli.Options{})
 	for _, id := range exposed.Management {
 		op := catalog[id]
+		if webOnlyPasskey(id) {
+			if op.Command != "" || op.ExcludedReason == "" {
+				t.Errorf("cookie-only security operation was exposed to the CLI: %+v", op)
+			}
+			continue
+		}
 		name, _, _ := strings.Cut(op.Command, " --")
 		for _, path := range append([]string{name}, op.Aliases...) {
 			cmd, rest, err := root.Find(strings.Fields(path))
