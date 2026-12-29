@@ -26,6 +26,7 @@ import (
 )
 
 type RuntimeComponents struct {
+	preview      *previewRuntime
 	builder      *buildkit.Builder
 	session      *configuredSession
 	workloadLogs *workloadLogSources
@@ -262,7 +263,10 @@ func (c RuntimeComponents) Serve(ctx context.Context, gateway string) error {
 	if c.session == nil {
 		return errcode.AGENT001
 	}
-	return c.session.run(ctx, gateway)
+	cfg := c.session.config
+	return c.servePreview(ctx, cfg.Organization, cfg.TrustGeneration, cfg.EnrollmentGeneration, cfg.CPPublicKey, func(ctx context.Context) error {
+		return c.session.run(ctx, gateway)
+	})
 }
 
 type RuntimeFactory func() (RuntimeComponents, error)

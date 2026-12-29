@@ -489,6 +489,233 @@ paths:
           $ref: '#/components/responses/Internal'
         default:
           $ref: '#/components/responses/Problem'
+  /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access:
+    parameters:
+    - $ref: '#/components/parameters/OrgId'
+    - $ref: '#/components/parameters/ProjectId'
+    - $ref: '#/components/parameters/PreviewGroupId'
+    get:
+      operationId: getPreviewAccess
+      summary: 접속을 신청할 수 있는 프로젝트 프리뷰와 관리자가 회수할 수 있는 링크를 조회한다.
+      x-stability: alpha
+      x-codename-cli:
+        command: preview status
+        flow: read
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리
+      x-codename-risk: read
+      x-codename-feature-ids:
+      - F-PRV-007
+      x-codename-policy: human-mfa
+      security:
+      - HumanBearer: []
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewAccessStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/open:
+    parameters:
+    - $ref: '#/components/parameters/OrgId'
+    - $ref: '#/components/parameters/ProjectId'
+    - $ref: '#/components/parameters/PreviewGroupId'
+    post:
+      operationId: openPreview
+      summary: 현재 배포된 PR 세대의 멤버 전용 일회용 교환 코드를 발급한다.
+      x-stability: alpha
+      x-codename-cli:
+        command: preview open
+        flow: direct
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-PRV-007
+      x-codename-policy: human-mfa
+      security:
+      - HumanBearer: []
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewOpenInput'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedPreviewAccess'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/share:
+    parameters:
+    - $ref: '#/components/parameters/OrgId'
+    - $ref: '#/components/parameters/ProjectId'
+    - $ref: '#/components/parameters/PreviewGroupId'
+    post:
+      operationId: sharePreview
+      summary: 관리자가 현재 PR 세대에 한정된 공유 링크를 발급한다.
+      x-stability: alpha
+      x-codename-cli:
+        command: preview share
+        flow: direct
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-PRV-007
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanBearer: []
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/StepUpRequired'
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewShareInput'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedPreviewAccess'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/organizations/{orgId}/projects/{projectId}/preview-groups/{previewGroupId}/access/revoke:
+    parameters:
+    - $ref: '#/components/parameters/OrgId'
+    - $ref: '#/components/parameters/ProjectId'
+    - $ref: '#/components/parameters/PreviewGroupId'
+    post:
+      operationId: revokePreview
+      summary: 관리자가 현재 PR 세대의 공유 링크와 그 링크로 연 세션을 회수한다.
+      x-stability: alpha
+      x-codename-cli:
+        command: preview revoke
+        flow: direct
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리 출처에서 사람만 사용할 수 있는 프리뷰 접속과 공유 링크 관리
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-PRV-007
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanBearer: []
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/StepUpRequired'
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewRevokeInput'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevokedPreviewAccess'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
   /api/v1/organizations/{orgId}/projects/{projectId}:
     parameters:
     - $ref: '#/components/parameters/OrgId'
@@ -8694,6 +8921,13 @@ components:
       description: 불변 리소스 ID. 인가된 소유 범위에서 해석한다.
       schema:
         $ref: '#/components/schemas/UID'
+    PreviewGroupId:
+      name: previewGroupId
+      in: path
+      required: true
+      description: 프로젝트에서 사용하는 프리뷰 그룹 ID.
+      schema:
+        $ref: '#/components/schemas/UID'
     ProjectId:
       name: projectId
       in: path
@@ -11388,6 +11622,148 @@ components:
           maxItems: 205
           items:
             $ref: '#/components/schemas/PreviewCandidate'
+    PreviewOpenInput:
+      type: object
+      additionalProperties: false
+      required: [generation, headSha, number]
+      properties:
+        generation:
+          $ref: '#/components/schemas/Generation'
+        headSha:
+          $ref: '#/components/schemas/GitSHA'
+        number:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    PreviewShareInput:
+      type: object
+      additionalProperties: false
+      required: [generation, headSha, number, ttlSeconds]
+      properties:
+        generation:
+          $ref: '#/components/schemas/Generation'
+        headSha:
+          $ref: '#/components/schemas/GitSHA'
+        number:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        ttlSeconds:
+          type: integer
+          minimum: 1
+          maximum: 604800
+          description: 프리뷰 만료가 더 빠르면 그 시각에 함께 만료한다.
+    PreviewRevokeInput:
+      type: object
+      additionalProperties: false
+      required: [generation, headSha, linkRef, number]
+      properties:
+        generation:
+          $ref: '#/components/schemas/Generation'
+        headSha:
+          $ref: '#/components/schemas/GitSHA'
+        number:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        linkRef:
+          $ref: '#/components/schemas/UID'
+    PreviewAccessLink:
+      type: object
+      additionalProperties: false
+      required: [id, expiresAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UID'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+    PreviewAccessTarget:
+      type: object
+      additionalProperties: false
+      required: [generation, headSha, number, environmentRef, applicationRef, host, expiresAt, links]
+      properties:
+        generation:
+          $ref: '#/components/schemas/Generation'
+        headSha:
+          $ref: '#/components/schemas/GitSHA'
+        number:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        environmentRef:
+          $ref: '#/components/schemas/UID'
+        applicationRef:
+          $ref: '#/components/schemas/UID'
+        host:
+          $ref: '#/components/schemas/Hostname'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+        links:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PreviewAccessLink'
+    PreviewAccessStatus:
+      type: object
+      additionalProperties: false
+      required: [projectRef, groupRef, zone, canShare, targets]
+      properties:
+        projectRef:
+          $ref: '#/components/schemas/UID'
+        groupRef:
+          $ref: '#/components/schemas/UID'
+        zone:
+          $ref: '#/components/schemas/Hostname'
+        canShare:
+          type: boolean
+        targets:
+          type: array
+          maxItems: 100
+          description: 접속 요청 가능한 세대다. 실제 발급과 접속에는 현재 서빙 중인 서명 증거가 필요하다.
+          items:
+            $ref: '#/components/schemas/PreviewAccessTarget'
+    IssuedPreviewAccess:
+      type: object
+      additionalProperties: false
+      required: [id, projectRef, groupRef, generation, headSha, number, environmentRef, host, exchangeBefore, expiresAt, token]
+      properties:
+        generation:
+          $ref: '#/components/schemas/Generation'
+        headSha:
+          $ref: '#/components/schemas/GitSHA'
+        number:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        id:
+          $ref: '#/components/schemas/UID'
+        projectRef:
+          $ref: '#/components/schemas/UID'
+        groupRef:
+          $ref: '#/components/schemas/UID'
+        environmentRef:
+          $ref: '#/components/schemas/UID'
+        host:
+          $ref: '#/components/schemas/Hostname'
+        exchangeBefore:
+          $ref: '#/components/schemas/Timestamp'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+        token:
+          type: string
+          format: password
+          maxLength: 4096
+          pattern: '^[A-Za-z0-9_-]+[.][A-Za-z0-9_-]{86}$'
+          description: 한 번만 반환한다. 전용 HTTPS 호스트의 예약 경로 URL 조각으로만 전달한다.
+    RevokedPreviewAccess:
+      type: object
+      additionalProperties: false
+      required: [id, revokedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UID'
+        revokedAt:
+          $ref: '#/components/schemas/Timestamp'
     PreviewCandidate:
       type: object
       additionalProperties: false
@@ -14760,6 +15136,8 @@ components:
           - revokeMemberInvitation
           - acceptMemberInvitation
           - revokeMember
+          - sharePreview
+          - revokePreview
           - applyChangePlan
           - approveEnrollment
           - releaseAgentQuarantine

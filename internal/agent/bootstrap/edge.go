@@ -18,6 +18,7 @@ import (
 )
 
 type EdgeRuntimeConfig struct {
+	Preview             *EdgePreviewConfig         `json:"preview,omitempty"`
 	Connector           *EdgeConnectorConfig       `json:"connector,omitempty"`
 	TraefikAPI          string                     `json:"traefikApi"`
 	Peers               []netip.AddrPort           `json:"peers"`
@@ -115,7 +116,7 @@ func (config RuntimeConfig) openEdge(ctx context.Context) (RuntimeComponents, er
 		probeTimeout = time.Duration(edge.ProbeTimeoutSeconds) * time.Second
 	}
 	renderer, err := traefik.New(ctx, edge.Directory, routeProbe(management, listener, request), traefik.Options{
-		Target: config.Target, Installation: config.Installation,
+		Target: config.Target, Installation: config.Installation, PreviewZone: edge.Preview.zone(),
 		BackendProbe:   edgeBackendProbe(probes, slices.Clone(edge.Peers), slices.Clone(edge.PeerRanges)),
 		LoadedBackends: edgeLoadedBackends(management), PublicProbe: edgePublicProbe,
 		EntryPoint: edge.EntryPoint, ReservedHosts: edge.ReservedHosts,
@@ -162,6 +163,10 @@ func (config RuntimeConfig) openEdgeExecution(ctx context.Context, renderer *tra
 			components.Executor = routes
 		}
 	}
+	if err := components.preparePreview(config, renderer); err != nil {
+		_ = components.Close()
+		return RuntimeComponents{}, err
+	}
 	return components, nil
 }
 
@@ -182,7 +187,7 @@ func (config RuntimeConfig) openTunnelRenderer(ctx context.Context, probes runti
 		return nil, errcode.RUN002
 	}
 	return traefik.New(ctx, tunnel.Directory, routeProbe(management, listener, plainRoute), traefik.Options{
-		Target: config.Target, Installation: config.Installation, EntryPoint: tunnel.EntryPoint,
+		Target: config.Target, Installation: config.Installation, EntryPoint: tunnel.EntryPoint, PreviewZone: edge.Preview.zone(),
 		ReservedHosts: edge.ReservedHosts, ProbeTimeout: timeout,
 		BackendProbe:   edgeBackendProbe(probes, slices.Clone(edge.Peers), slices.Clone(edge.PeerRanges)),
 		LoadedBackends: edgeLoadedBackends(management), PublicProbe: edgePublicProbe, ConfirmRolloutPublic: true,

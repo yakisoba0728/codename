@@ -330,27 +330,35 @@ WHERE (r.org_id,r.project_id,r.environment_id,r.id,r.selected_group_id,inst.id)=
 		return source, errcode.RUN002
 	}
 	source.Agent, source.Service, source.Slot = agent.Bytes, service.Bytes, unsignedStepNumber(slot)
-	current := &AgentTx{tx: tx, scope: AgentScope{Installation: scope.InstallationID, Org: scope.OrganizationID, Agent: source.Agent}}
-	source.Node, err = current.Identity(ctx)
-	if err != nil {
-		return source, err
-	}
-	source.Session, source.Journal, source.Floor, source.LeaseUntil, err = transitionObservationFloor(ctx, tx,
-		scope.OrganizationID, source.Agent, source.Service, source.Node.Trust, source.Node.Enrollment)
-	if err != nil {
-		return source, err
+	source.ReadWork = func(generation uint64) ([]RouteBackendWork, error) {
+		return readRouteBackendWork(ctx, tx, request, bind.Target, source.Service, generation)
 	}
 	source.Placed, err = loadPlacedRevision(ctx, tx, scope.OrganizationID, bind.Placement, source.Service, bind.Revision)
 	if err != nil {
 		return source, rowError("could not read the route workload revision", err)
 	}
-	source.Reports, err = (&SigningStepTx{tx: tx, key: ports.StepKey{OrganizationID: scope.OrganizationID}}).
+	return reviewDockerBackend(ctx, tx, scope.InstallationID, scope.OrganizationID, bind, source)
+}
+
+// Both ordinary routes and preview grants must verify the same live node,
+// session, observation floor and signed serving evidence. Each caller loads
+// its own approved revision, from a declared image or a verified PR build.
+func reviewDockerBackend(ctx context.Context, tx pgx.Tx, installation, org work.ID, bind work.RouteBackendBinding, source RouteBackendReview) (RouteBackendReview, error) {
+	var err error
+	current := &AgentTx{tx: tx, scope: AgentScope{Installation: installation, Org: org, Agent: source.Agent}}
+	source.Node, err = current.Identity(ctx)
+	if err != nil {
+		return source, err
+	}
+	source.Session, source.Journal, source.Floor, source.LeaseUntil, err = transitionObservationFloor(ctx, tx,
+		org, source.Agent, source.Service, source.Node.Trust, source.Node.Enrollment)
+	if err != nil {
+		return source, err
+	}
+	source.Reports, err = (&SigningStepTx{tx: tx, key: ports.StepKey{OrganizationID: org}}).
 		ConnectorObservations(ctx, KubernetesStepEvidence{ManagedStepEvidence: ManagedStepEvidence{
 			Agent: source.Agent, Target: bind.Target, Service: source.Service,
 		}}, 4)
-	source.ReadWork = func(generation uint64) ([]RouteBackendWork, error) {
-		return readRouteBackendWork(ctx, tx, request, bind.Target, source.Service, generation)
-	}
 	return source, err
 }
 
@@ -374,6 +382,10 @@ ORDER BY i.resource_fence DESC LIMIT 32`, postgresID(scope.OrganizationID), post
 	if err != nil {
 		return nil, databaseError("could not read prior route workload permits", err)
 	}
+	return collectBackendWork(rows)
+}
+
+func collectBackendWork(rows pgx.Rows) ([]RouteBackendWork, error) {
 	result, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (RouteBackendWork, error) {
 		var item RouteBackendWork
 		var op pgtype.UUID

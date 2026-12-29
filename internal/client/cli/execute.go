@@ -97,7 +97,7 @@ func (s *session) addQueryFlags(cmd *cobra.Command, op operation) {
 // and file bodies, request keys, the reviewed plan digest and MFA proofs.
 func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 	flags := cmd.Flags()
-	if !membershipMutation(op.ID) && (op.body || op.ID == "planSecretSet" || sessionCommand(op.ID)) {
+	if !membershipMutation(op.ID) && !previewMutation(op.ID) && (op.body || op.ID == "planSecretSet" || sessionCommand(op.ID)) {
 		flags.Bool("from-stdin", false, s.t("ui.read-request-input-from-stdin"))
 	}
 	if slices.Contains(op.headers, "Idempotency-Key") || op.ID == "planSecretSet" || op.ID == "applyChangePlan" {
@@ -106,7 +106,7 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 	if slices.Contains(op.headers, "If-Match") {
 		s.addPlanDigestFlags(cmd)
 	}
-	if op.body && !membershipMutation(op.ID) && (automaticMFA(op.ID) || op.Flow == "plan-apply" || slices.Contains(op.headers, "Codename-Step-Up")) {
+	if op.body && !membershipMutation(op.ID) && !previewMutation(op.ID) && (automaticMFA(op.ID) || op.Flow == "plan-apply" || slices.Contains(op.headers, "Codename-Step-Up")) {
 		flags.String("request-file", "", s.t("ui.read-request-input-from-file"))
 	}
 	if automaticMFA(op.ID) {
@@ -120,6 +120,10 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 
 // addOperationSpecificFlags registers flags that only one operation accepts.
 func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
+	if previewMutation(id) {
+		s.addPreviewFlags(cmd, id)
+		return
+	}
 	if membershipMutation(id) {
 		s.addMembershipFlags(cmd, id)
 		return
@@ -212,6 +216,9 @@ func (s *session) execute(ctx context.Context, cmd *cobra.Command, args []string
 		return err
 	}
 	defer link.Credential.Destroy()
+	if (previewMutation(op.ID) || op.ID == "getPreviewAccess") && !strings.HasPrefix(link.Origin, "https://") {
+		return invalidOption("server")
+	}
 	guard := guardFor(link)
 	if op.ID == "acceptMemberInvitation" {
 		guard = protectInvitation(guard, input.body)
@@ -536,6 +543,11 @@ func setRequestHeaders(cmd *cobra.Command, op operation, input *request, params 
 }
 
 func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
+	if previewMutation(op.ID) {
+		body, err := previewBody(cmd, op.ID)
+		input.body = body
+		return err
+	}
 	if membershipMutation(op.ID) {
 		body, err := membershipBody(cmd, op.ID)
 		input.body = body
@@ -781,6 +793,9 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 
 func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, input request, data []byte, guard protector) error {
 	var err error
+	if op.ID == "getPreviewAccess" || op.ID == "revokePreview" {
+		return s.showPreviewResult(op.ID, input, data, guard)
+	}
 	if op.ID == "listMember" || op.ID == "listMemberInvitation" || membershipMutation(op.ID) {
 		return s.showMembershipResult(op.ID, input, data, guard)
 	}

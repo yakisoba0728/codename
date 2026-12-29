@@ -108,6 +108,8 @@ func newStrictServer(config Config, deps Dependencies, operations map[routeKey]o
 
 func (d Dependencies) exposes(op operation) bool {
 	switch {
+	case previewOperation(op.id):
+		return d.PreviewAccess != nil && d.Identity != nil && d.RequestAudit != nil
 	case isHierarchyOperation(op.id, op.policy):
 		return d.Identity != nil && d.Hierarchy != nil
 	case op.id == "planAppRestart":

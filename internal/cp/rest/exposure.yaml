@@ -11,6 +11,10 @@ management:
   - reauthenticate
   - logout
   - getSession
+  - getPreviewAccess
+  - openPreview
+  - sharePreview
+  - revokePreview
   - listMember
   - revokeMember
   - listMemberInvitation

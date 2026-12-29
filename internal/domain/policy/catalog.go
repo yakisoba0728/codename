@@ -4,6 +4,10 @@ import "github.com/codename-dev/codename/internal/model"
 
 // Keep this projection aligned with the OpenAPI operation metadata.
 var catalog = map[model.Action]Rule{
+	"getPreviewAccess":             {Permission: "human-mfa", Risk: model.RiskRead},
+	"openPreview":                  {Permission: "human-mfa", Risk: model.RiskSensitive},
+	"sharePreview":                 {Permission: "human-fresh-mfa", Risk: model.RiskSensitive},
+	"revokePreview":                {Permission: "human-fresh-mfa", Risk: model.RiskSensitive},
 	"listMember":                   {Permission: "human-mfa", Risk: model.RiskRead},
 	"revokeMember":                 {Permission: "human-fresh-mfa", Risk: model.RiskSensitive},
 	"listMemberInvitation":         {Permission: "human-mfa", Risk: model.RiskRead},

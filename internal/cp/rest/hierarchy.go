@@ -34,6 +34,7 @@ func hierarchyCredential(ctx context.Context) identity.AuthenticatedToken {
 func isHierarchyOperation(action string, permission string) bool {
 	switch action {
 	case "getOrg", "listOrg", "getProject", "listProject", "getEnv", "listEnv", "getApp", "listApp",
+		"getPreviewAccess", "openPreview", "sharePreview", "revokePreview",
 		"listMember", "listMemberInvitation", "createMemberInvitation", "acceptMemberInvitation", "revokeMemberInvitation", "revokeMember",
 		"listAudit", "listTokens", "listOperations", "listEvents", "getAppLogs", "streamOperation",
 		"planProjectCreate", "planEnvironmentCreate", "planEnvironmentAIPolicy", "planAppDelete", "planAppScale",

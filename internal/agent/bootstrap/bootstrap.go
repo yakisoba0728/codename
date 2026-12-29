@@ -111,6 +111,9 @@ func runAgent(ctx context.Context, args []string, output io.Writer) int {
 		return 0
 	}
 	if path := os.Getenv(sessionConfigEnv); path != "" {
+		if runtime.preview != nil {
+			return 2
+		}
 		if err := runConfiguredSession(ctx, gateway, path, runtime.Executor, runtime.workloadLogs); err != nil {
 			_, _ = fmt.Fprintln(output, err)
 			return 2
@@ -125,7 +128,7 @@ func runAgent(ctx context.Context, args []string, output io.Writer) int {
 		return 0
 	}
 	if runtime.session != nil {
-		if err := runtime.session.run(ctx, gateway); err != nil && ctx.Err() == nil {
+		if err := runtime.Serve(ctx, gateway); err != nil && ctx.Err() == nil {
 			// The reason is a fixed label (session.FailureReason), never the raw error.
 			_, _ = fmt.Fprintln(output, "agent session failed: reason="+session.FailureReason(err))
 			return 2

@@ -78,6 +78,13 @@ func (s *strictServer) authorize(listener surface) server.StrictMiddlewareFunc {
 			if !ok || op.surface != listener || op.route.Operation.OperationID != name {
 				return nil, errcode.RES001
 			}
+			if previewOperation(op.id) {
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("Referrer-Policy", "no-referrer")
+				if listener != management || !s.allowPreviewRequest(r) {
+					return nil, errcode.RES001
+				}
+			}
 			ctx = s.withPeer(ctx, listener, r)
 			switch op.policy {
 			case "login-proof":

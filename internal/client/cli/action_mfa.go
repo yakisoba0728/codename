@@ -19,7 +19,7 @@ func automaticMFA(operation string) bool {
 		return true
 	}
 	switch operation {
-	case "approveApproval", "denyApproval", "createToken", "revokeToken":
+	case "approveApproval", "denyApproval", "createToken", "revokeToken", "sharePreview", "revokePreview":
 		return true
 	default:
 		return false
@@ -27,7 +27,7 @@ func automaticMFA(operation string) bool {
 }
 
 func emptyHumanBody(operation string) bool {
-	return automaticMFA(operation) && operation != "createToken" && !membershipMutation(operation)
+	return automaticMFA(operation) && operation != "createToken" && !membershipMutation(operation) && !previewMutation(operation)
 }
 
 func (s *session) fillMutationProof(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, op operation, input *request, guard protector) error {
@@ -55,6 +55,9 @@ func (s *session) fillMutationProof(ctx context.Context, cmd *cobra.Command, api
 func (s *session) mutationIntent(ctx context.Context, api client.ClientInterface, op operation, input *request, guard protector) (client.StepUpIntent, error) {
 	intent := client.StepUpIntent{Operation: client.StepUpIntentOperation(op.ID), OrgRef: &input.ids[0]}
 	switch op.ID {
+	case "sharePreview", "revokePreview":
+		intent.ProjectRef, intent.TargetRef = &input.ids[1], &input.ids[2]
+		return bodyIntent(intent, input.body)
 	case "approveApproval", "denyApproval":
 		return s.approvalIntent(ctx, api, intent, input, guard)
 	case "createMemberInvitation":
@@ -146,6 +149,9 @@ func (s *session) actionTOTP(ctx context.Context, cmd *cobra.Command) (string, e
 }
 
 func (s *session) invokeWithProof(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface, link Connection, input request, guard protector) error {
+	if op.ID == "openPreview" || op.ID == "sharePreview" {
+		return s.issuePreview(ctx, cmd, op, api, link, input, guard)
+	}
 	if op.ID == "createMemberInvitation" {
 		return s.issueMemberInvitation(ctx, cmd, op, api, input, guard)
 	}

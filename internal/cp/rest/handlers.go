@@ -44,6 +44,7 @@ type AccessState struct {
 }
 
 type Dependencies struct {
+	PreviewAccess             *PreviewAccess
 	RemoteMCP                 func() ([]byte, error)
 	RequestAudit              ports.RequestAuditor
 	Fleet                     *Fleet

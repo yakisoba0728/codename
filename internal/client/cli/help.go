@@ -61,6 +61,15 @@ func exampleCommand(path string, op operation) string {
 		path += " --" + flag + " " + exampleID
 	}
 	switch op.ID {
+	case "openPreview", "sharePreview", "revokePreview":
+		path += " --number 17 --generation 1 --head-sha " + strings.Repeat("a", 40)
+		if op.ID == "revokePreview" {
+			return path + " --link-id " + exampleID
+		}
+		if op.ID == "sharePreview" {
+			path += " --ttl-seconds 3600"
+		}
+		return path + " --link-file preview.url"
 	case "createMemberInvitation":
 		return path + " --user-id " + exampleID + " --project-id " + exampleID + " --base-generation 1 --invite-file invitation.code"
 	case "acceptMemberInvitation":

@@ -43,7 +43,7 @@ func (r *Renderer) Validate(intent runtime.RouteIntent, caps runtime.CapabilityS
 	case len(intent.Backends) == 0 || len(intent.Backends) > maxBackends:
 		return invalid("backends")
 	}
-	if _, reserved := r.reserved[intent.Hostname]; reserved {
+	if r.reserves(intent.Hostname) {
 		return invalid("hostname")
 	}
 	seen := make(map[string]bool, len(intent.Backends))

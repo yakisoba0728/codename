@@ -51,7 +51,8 @@ func (h *IdentityHandlers) authorizeOrganizationAction(ctx context.Context, org 
 		return h.recipient(ctx, org, work.ID{}, principal)
 	}
 	err := h.backend.AuthorizeOrganization(ctx, org, principal.ID())
-	if err == nil || errcode.Of(err) != errcode.AUTH002 || policy.ProjectReaderKind(action) == "" {
+	if err == nil || errcode.Of(err) != errcode.AUTH002 ||
+		policy.ProjectReaderKind(action) == "" && action != "getPreviewAccess" && action != "openPreview" {
 		return err
 	}
 	reader, ok := h.backend.(ports.ProjectReader)

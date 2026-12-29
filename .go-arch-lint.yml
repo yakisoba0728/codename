@@ -104,6 +104,7 @@ components:
     - internal/platform/log
     - internal/platform/managedpg
     - internal/platform/opsmetrics
+    - internal/platform/previewaccess
     - internal/platform/redact
     - internal/platform/retry
     - internal/platform/secretvalue
@@ -179,6 +180,8 @@ components:
     in: internal/transport/egress
   oidc-egress:
     in: internal/transport/egress/oidclogin
+  preview-edge:
+    in: internal/transport/egress/preview
   management-dial:
     in: internal/transport/egress/management
   data-probe:
@@ -573,6 +576,7 @@ deps:
     - tuf
   agent-wiring:
     mayDependOn:
+    - preview-edge
     - backup-stream
     - workload-uplink
     - release-update
@@ -832,6 +836,9 @@ deps:
     - outbound-ports
     canUse:
     - oidc
+  preview-edge:
+    mayDependOn:
+    - runtime-ports
   egress:
     mayDependOn:
     - data-probe

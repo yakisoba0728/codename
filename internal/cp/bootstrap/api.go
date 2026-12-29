@@ -354,6 +354,10 @@ func (env apiEnvironment) serve(ctx context.Context, output io.Writer) error {
 	}
 	deps := IdentityAPIDependencies(identityService, backend, operator)
 	deps.RemoteMCP = configuredRemoteMCP()
+	deps.PreviewAccess, err = configuredPreviewAPI(env.installation, config.ManagementOrigin)
+	if err != nil {
+		return err
+	}
 	releaseDeps := ReleaseDependencies{
 		Store: store, Identity: backend, Installation: env.installation, CursorKey: pagination, PlanKey: planSecret,
 		StepUp: identityService, Confirmation: identityService.ConsumeConfirmationInTx,
