@@ -4664,6 +4664,165 @@ GRANT UPDATE (retire_after, retire_failure) ON preview_instances TO codename_api
 CREATE INDEX preview_retirement_due ON preview_instances (org_id,retire_after,application_id)
     WHERE revoked_at IS NOT NULL AND retired_at IS NULL;
 
+-- 0184 · Project access and expiring preview links.
+-- Preview names use the same global uniqueness boundary as ordinary routes.
+-- A reserved name stays attached to one group and PR across generations.
+ALTER TABLE host_reservations
+    DROP CONSTRAINT host_reservations_reservation_kind_check,
+    DROP CONSTRAINT host_reservations_check,
+    ADD CONSTRAINT host_reservations_reservation_kind_check
+        CHECK (reservation_kind IN ('management', 'reserved', 'route', 'preview')),
+    ADD CONSTRAINT host_reservations_check CHECK (
+        (reservation_kind = 'route' AND org_id IS NOT NULL AND route_id IS NOT NULL)
+        OR (reservation_kind IN ('management', 'reserved') AND org_id IS NULL AND route_id IS NULL)
+        OR (reservation_kind = 'preview' AND org_id IS NOT NULL AND route_id IS NULL
+            AND host ~ '^pr-[1-9][0-9]{0,9}-[a-z0-9]([a-z0-9-]*[a-z0-9])?-preview[.]')),
+    ADD CONSTRAINT preview_name_owner UNIQUE (org_id, host, reservation_kind);
+
+CREATE TABLE preview_access_hosts (
+    org_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    number integer NOT NULL,
+    host fqdn NOT NULL,
+    reservation_kind text GENERATED ALWAYS AS ('preview') STORED,
+    PRIMARY KEY (org_id, group_id, number),
+    UNIQUE (org_id, group_id, number, host),
+    UNIQUE (host),
+    FOREIGN KEY (org_id, group_id, number) REFERENCES preview_pulls (org_id, group_id, number),
+    FOREIGN KEY (org_id, host, reservation_kind) REFERENCES host_reservations (org_id, host, reservation_kind)
+);
+ALTER TABLE preview_access_hosts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE preview_access_hosts FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON preview_access_hosts TO codename_api
+    USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
+GRANT SELECT, INSERT ON preview_access_hosts TO codename_api;
+GRANT SELECT ON preview_access_hosts TO codename_backup;
+
+-- Only durable evidence is kept. The signed exchange secret and session
+-- cookies are never persisted by the control plane or its audit records.
+CREATE TABLE preview_access_issuances (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    number integer NOT NULL,
+    candidate_generation generation_no NOT NULL,
+    environment_id uuid NOT NULL,
+    head_sha text NOT NULL CHECK (head_sha ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'),
+    host fqdn NOT NULL,
+    agent_id uuid NOT NULL,
+    enrollment_generation generation_no NOT NULL,
+    subject_id uuid NOT NULL,
+    session_id uuid NOT NULL,
+    credential_generation generation_no NOT NULL,
+    trust_generation generation_no NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('member', 'share')),
+    issued_at timestamptz NOT NULL,
+    exchange_before timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz,
+    request_id uuid NOT NULL,
+    PRIMARY KEY (org_id, id),
+    FOREIGN KEY (org_id, group_id, number, candidate_generation)
+        REFERENCES preview_instances (org_id, group_id, number, candidate_generation),
+    FOREIGN KEY (org_id, environment_id) REFERENCES preview_instances (org_id, environment_id),
+    FOREIGN KEY (org_id, group_id, number, host) REFERENCES preview_access_hosts (org_id, group_id, number, host),
+    FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id),
+    FOREIGN KEY (org_id, agent_id) REFERENCES agents (org_id, id),
+    FOREIGN KEY (org_id, subject_id) REFERENCES memberships (org_id, user_id),
+    FOREIGN KEY (session_id, subject_id) REFERENCES human_sessions (id, user_id),
+    CHECK (issued_at < exchange_before AND exchange_before <= expires_at),
+    CHECK ((kind = 'member' AND exchange_before <= issued_at + interval '60 seconds'
+             AND expires_at <= issued_at + interval '12 hours')
+        OR (kind = 'share' AND exchange_before = expires_at AND expires_at <= issued_at + interval '168 hours'))
+);
+CREATE INDEX preview_access_active ON preview_access_issuances (org_id, group_id, trust_generation, expires_at)
+    WHERE revoked_at IS NULL;
+CREATE INDEX preview_access_subject ON preview_access_issuances (org_id, subject_id)
+    WHERE revoked_at IS NULL;
+ALTER TABLE preview_access_issuances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE preview_access_issuances FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON preview_access_issuances TO codename_api
+    USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
+CREATE POLICY preview_issue_subject ON preview_access_issuances AS RESTRICTIVE FOR INSERT TO codename_api
+    WITH CHECK (subject_id = tenant_subject() AND revoked_at IS NULL);
+CREATE POLICY preview_revoke_once ON preview_access_issuances AS RESTRICTIVE FOR UPDATE TO codename_api
+    USING (revoked_at IS NULL) WITH CHECK (revoked_at IS NOT NULL);
+CREATE POLICY preview_approval ON preview_access_issuances FOR SELECT TO codename_signer
+    USING (org_id = tenant_org());
+GRANT SELECT, INSERT, UPDATE (revoked_at) ON preview_access_issuances TO codename_api;
+GRANT SELECT ON preview_access_issuances TO codename_backup;
+GRANT SELECT (org_id, id, project_id, group_id, number, candidate_generation, environment_id, head_sha,
+              host, agent_id, enrollment_generation, subject_id, session_id, credential_generation,
+              trust_generation, kind, issued_at, exchange_before, expires_at, revoked_at)
+    ON preview_access_issuances TO codename_signer;
+
+CREATE POLICY preview_access_review ON preview_groups FOR SELECT TO codename_signer
+    USING (org_id = tenant_org());
+CREATE POLICY preview_access_review ON preview_pulls FOR SELECT TO codename_signer
+    USING (org_id = tenant_org());
+GRANT SELECT (org_id, id, project_id, application_id, source_id, placement_group_id, enabled, auto_deploy)
+    ON preview_groups TO codename_signer;
+GRANT SELECT (org_id, group_id, number, phase, head_sha, candidate_generation, expires_at)
+    ON preview_pulls TO codename_signer;
+
+-- +goose StatementBegin
+CREATE FUNCTION record_preview_revocation() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, codename AS $$
+BEGIN
+    -- Use the ordinary organization revocation clock, including for bulk
+    -- withdrawals caused by changing a member or replacing an environment.
+    PERFORM id FROM codename.organizations WHERE id = NEW.org_id FOR UPDATE;
+    INSERT INTO codename.revocations
+        (org_id, sequence, subject_type, subject_id, trust_generation, proof_digest, occurred_at)
+    SELECT NEW.org_id, coalesce(max(sequence), 0) + 1, 'token', NEW.id, NEW.trust_generation,
+           sha256(convert_to('preview-access/' || NEW.id::text, 'UTF8')), NEW.revoked_at
+    FROM codename.revocations WHERE org_id = NEW.org_id;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER preview_revocation AFTER UPDATE OF revoked_at ON preview_access_issuances
+    FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
+    EXECUTE FUNCTION record_preview_revocation();
+
+-- +goose StatementBegin
+CREATE FUNCTION withdraw_preview_access() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, codename AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'preview_instances' THEN
+        UPDATE codename.preview_access_issuances SET revoked_at = clock_timestamp()
+        WHERE org_id = OLD.org_id AND environment_id = OLD.environment_id AND revoked_at IS NULL;
+    ELSIF TG_TABLE_NAME = 'preview_groups' THEN
+        UPDATE codename.preview_access_issuances SET revoked_at = clock_timestamp()
+        WHERE org_id = OLD.org_id AND group_id = OLD.id AND revoked_at IS NULL;
+    ELSIF TG_TABLE_NAME = 'project_grants' THEN
+        UPDATE codename.preview_access_issuances SET revoked_at = clock_timestamp()
+        WHERE org_id = OLD.org_id AND subject_id = OLD.user_id AND project_id = OLD.project_id AND revoked_at IS NULL;
+    ELSIF TG_TABLE_NAME = 'memberships' THEN
+        UPDATE codename.preview_access_issuances SET revoked_at = clock_timestamp()
+        WHERE org_id = OLD.org_id AND subject_id = OLD.user_id AND revoked_at IS NULL;
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER withdraw_preview_environment AFTER UPDATE OF revoked_at ON preview_instances
+    FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
+    EXECUTE FUNCTION withdraw_preview_access();
+CREATE TRIGGER withdraw_preview_group AFTER UPDATE OF enabled, auto_deploy ON preview_groups
+    FOR EACH ROW WHEN (OLD.enabled AND OLD.auto_deploy AND NOT (NEW.enabled AND NEW.auto_deploy))
+    EXECUTE FUNCTION withdraw_preview_access();
+-- Recovery already fences the entire trust generation. Do not give that
+-- separate role read or write access to interactive preview grants.
+CREATE TRIGGER withdraw_preview_project AFTER UPDATE OF revoked_at ON project_grants
+    FOR EACH ROW WHEN (current_user = 'codename_api' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
+    EXECUTE FUNCTION withdraw_preview_access();
+CREATE TRIGGER withdraw_preview_member AFTER UPDATE OF revoked_at, role ON memberships
+    FOR EACH ROW WHEN (current_user = 'codename_api' AND OLD.revoked_at IS NULL
+        AND (NEW.revoked_at IS NOT NULL OR OLD.role <> NEW.role))
+    EXECUTE FUNCTION withdraw_preview_access();
+
 -- 0185 · Explicit runtime key selection for isolated PR environments.
 ALTER TABLE preview_groups ADD COLUMN runtime_keys text[] NOT NULL DEFAULT '{}'
     CHECK (cardinality(runtime_keys) <= 64 AND array_position(runtime_keys,NULL) IS NULL);
@@ -4709,7 +4868,58 @@ REVOKE ALL ON FUNCTION runtime_secret_in_scope(uuid,uuid,uuid,uuid,uuid,uuid,tex
 GRANT EXECUTE ON FUNCTION runtime_secret_in_scope(uuid,uuid,uuid,uuid,uuid,uuid,text,uuid,text)
     TO codename_api,codename_worker,codename_signer;
 
--- 0187 · 0187_held_notifications
+-- 0186 · Bounded server resource observations by UTC minute.
+-- Neither a missing sample nor a rejected timestamp may lower the high-water
+-- mark for this session. Session identifiers are fresh on every handshake.
+ALTER TABLE agent_progress_checkpoints
+    ADD COLUMN server_metric_floor_session uuid,
+    ADD COLUMN server_metric_floor_at timestamptz,
+    ADD COLUMN server_network_for uuid,
+    ADD CONSTRAINT server_metric_floor_pair CHECK
+        ((server_metric_floor_session IS NULL) = (server_metric_floor_at IS NULL));
+
+-- One slot per UTC minute of the hour, shared by every role of the server.
+-- Role changes and reconnects cannot grow the ring. Each slot contains a
+-- single complete or partial snapshot, never a mixture of independent gauges.
+CREATE TABLE server_metric_minutes (
+    org_id uuid NOT NULL,
+    server_id uuid NOT NULL,
+    slot smallint NOT NULL CHECK (slot BETWEEN 0 AND 59),
+    minute_at timestamptz NOT NULL,
+    received_at timestamptz NOT NULL,
+    target_id uuid NOT NULL,
+    agent_id uuid NOT NULL,
+    enrollment_generation generation_no NOT NULL,
+    trust_generation generation_no NOT NULL,
+    session_id uuid NOT NULL,
+    observed_at timestamptz,
+    cpu_millicores bigint CHECK (cpu_millicores >= 0),
+    memory_bytes bigint CHECK (memory_bytes >= 0),
+    disk_bytes bigint CHECK (disk_bytes >= 0),
+    network_rx_bytes bigint CHECK (network_rx_bytes >= 0),
+    network_tx_bytes bigint CHECK (network_tx_bytes >= 0),
+    had_gap boolean NOT NULL,
+    clock_anomaly boolean NOT NULL,
+    session_changed boolean NOT NULL,
+    PRIMARY KEY (org_id, server_id, slot),
+    FOREIGN KEY (org_id, target_id, server_id) REFERENCES targets (org_id, id, server_id),
+    FOREIGN KEY (org_id, agent_id, target_id) REFERENCES agents (org_id, id, target_id),
+    CHECK (minute_at = date_trunc('minute', received_at, 'UTC')
+        AND slot = extract(minute FROM received_at AT TIME ZONE 'UTC')),
+    CHECK ((observed_at IS NULL) = (num_nonnulls(cpu_millicores, memory_bytes, disk_bytes) = 0)),
+    CHECK ((network_rx_bytes IS NULL) = (network_tx_bytes IS NULL)
+        AND (observed_at IS NOT NULL OR network_rx_bytes IS NULL))
+) WITH (fillfactor = 80);
+ALTER TABLE server_metric_minutes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE server_metric_minutes FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON server_metric_minutes TO codename_signer
+    USING (org_id = tenant_org()) WITH CHECK (org_id = tenant_org());
+CREATE POLICY inventory_read ON server_metric_minutes FOR SELECT TO codename_api
+    USING (org_id = tenant_org());
+GRANT SELECT, INSERT, UPDATE ON server_metric_minutes TO codename_signer;
+GRANT SELECT ON server_metric_minutes TO codename_api, codename_backup;
+
+-- 0187 · Opt-in notification for each transition to Held.
 -- A hold can recur within one operation. All channels for one transition
 -- share its incident but select their own most specific subscription.
 -- +goose StatementBegin

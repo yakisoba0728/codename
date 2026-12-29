@@ -506,4 +506,8 @@ message ServerMetrics {
   optional int64 cpu_millicores = 2;
   optional int64 memory_bytes = 3;
   optional int64 disk_bytes = 4;
+  // server-network-metrics-v1도 협상한 서버만 두 누적 합계를 함께 보낸다.
+  // 인터페이스 이름, 주소나 원격 상대 정보는 포함하지 않는다.
+  optional int64 network_rx_bytes = 5;
+  optional int64 network_tx_bytes = 6;
 }
