@@ -74,6 +74,13 @@ func TestDockerReleaseResolvesReusedOCIRevision(t *testing.T) {
 // accepted release pins revision e8 of the given digest on placement e4.
 func releasedOCIFixture(t *testing.T, digestHex string) (context.Context, *pgx.Conn, map[string]string) {
 	t.Helper()
+	return releasedOCIWithSpec(t, digestHex, "")
+}
+
+// Apply the scenario's service and placement declarations before the seed
+// freezes the revision. Later edits deliberately cannot change that revision.
+func releasedOCIWithSpec(t *testing.T, digestHex, specSQL string) (context.Context, *pgx.Conn, map[string]string) {
+	t.Helper()
 	ctx, dsn := testkit.Postgres(t)
 	admin := connect(t, ctx, dsn)
 	root, err := filepath.Abs("../../..")
@@ -83,6 +90,14 @@ func releasedOCIFixture(t *testing.T, digestHex string) (context.Context, *pgx.C
 		"-dir", filepath.Join(root, "db/migrations"), "-table", "codename_migrations.goose_db_version", "up")
 	runSQLFixture(t, ctx, admin, dsns, "seed.sql")
 	base := read(t, "../docker/r2_product_seed.sql")
+	if specSQL != "" {
+		const marker = "INSERT INTO codename.revisions "
+		before, after, ok := strings.Cut(base, marker)
+		if !ok {
+			t.Fatal("seed does not freeze a revision")
+		}
+		base = before + specSQL + "\n" + marker + after
+	}
 	execute(t, ctx, admin, strings.NewReplacer("IMG_HEX", digestHex, "REPO", "example.invalid/cn-r3a-fixture").Replace(base))
 	// The seed's operation f1 registered revision e8 and was cancelled. Operation f2
 	// deploys the same digest from its own plan, and its release pins revision e8.

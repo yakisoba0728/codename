@@ -18,9 +18,22 @@ import (
 // from their own columns and refuse otherwise.
 func TestDockerVolumesBindToTheTargetServer(t *testing.T) {
 	const digestHex = "7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b"
-	ctx, admin, dsns := releasedOCIFixture(t, digestHex)
-	execute(t, ctx, admin, `
-UPDATE codename.services SET availability='stateful' WHERE id='00000000-0000-4000-8000-0000000000e2';
+	ctx, admin, dsns := releasedOCIWithSpec(t, digestHex, `
+UPDATE codename.services SET availability='stateful',
+    spec=spec || '{"availability":"stateful","volumes":[{"claimRef":"00000000-0000-4000-8000-0000000003c1","mountPath":"/data"}]}'::jsonb
+WHERE id='00000000-0000-4000-8000-0000000000e2';
+UPDATE codename.placements SET server_pin='00000000-0000-4000-8000-0000000000a4'
+WHERE id='00000000-0000-4000-8000-0000000000e4';
+WITH declared AS (
+    SELECT a.id, jsonb_set(jsonb_set(a.spec,'{services,service}',s.spec),
+        '{placements,0,scheduling}',jsonb_build_object('serverRef',p.server_pin)) AS spec
+    FROM codename.applications a
+    JOIN codename.services s ON (a.org_id,a.id)=(s.org_id,s.application_id)
+    JOIN codename.placements p ON (s.org_id,s.id)=(p.org_id,p.service_id)
+    WHERE s.id='00000000-0000-4000-8000-0000000000e2'
+)
+UPDATE codename.applications a SET spec=d.spec,spec_digest=sha256(convert_to(d.spec::text,'UTF8'))
+FROM declared d WHERE a.id=d.id;
 INSERT INTO codename.servers (org_id,id,name,roles,network_provider)
 VALUES ('00000000-0000-4000-8000-00000000000a','00000000-0000-4000-8000-0000000002a4','srv-other','{workload}','byo');
 INSERT INTO codename.volume_claims (org_id,project_id,environment_id,id,name,server_id,size_bytes)
@@ -99,6 +112,9 @@ VALUES ('00000000-0000-4000-8000-00000000000a','00000000-0000-4000-8000-00000000
 	}
 
 	for _, deny := range []struct{ name, sql, restore string }{
+		{"mount missing from the current service specification",
+			`UPDATE codename.services SET spec=spec-'volumes' WHERE id='00000000-0000-4000-8000-0000000000e2'`,
+			`UPDATE codename.services SET spec=spec || '{"volumes":[{"claimRef":"00000000-0000-4000-8000-0000000003c1","mountPath":"/data"}]}'::jsonb WHERE id='00000000-0000-4000-8000-0000000000e2'`},
 		{"claim on another server",
 			`UPDATE codename.volume_claims SET server_id='00000000-0000-4000-8000-0000000002a4' WHERE id='00000000-0000-4000-8000-0000000003c1'`,
 			`UPDATE codename.volume_claims SET server_id='00000000-0000-4000-8000-0000000000a4' WHERE id='00000000-0000-4000-8000-0000000003c1'`},
