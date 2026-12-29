@@ -208,6 +208,7 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 	}
 	state.addContexts(ctx, root)
 	root.AddCommand(state.setupCommand(ctx, installedSetupHost))
+	root.AddCommand(state.firstRunCommand(ctx))
 	state.addHumanCommands(ctx, root)
 	state.addAppCreate(ctx, root, groups["spec apply"])
 	state.addPlacementApply(ctx, root, groups["spec apply"])
