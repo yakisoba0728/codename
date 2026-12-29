@@ -89,10 +89,7 @@ func (tx *tenantTx) validatePreviewGroup(ctx context.Context, doc plans.Specific
 		return errcode.AUTH002
 	}
 	var s previewSettings
-	if json.Unmarshal(doc.Spec, &s) != nil || s.MaxActive < 1 || s.MaxActive > 100 || s.TTLSeconds < 3600 || s.TTLSeconds > 2592000 {
-		return errcode.REQ006
-	}
-	if !ports.ValidPreviewRuntimeKeys(s.RuntimeKeys) || (s.Enabled && !s.AutoDeploy && len(s.RuntimeKeys) != 0) {
+	if json.Unmarshal(doc.Spec, &s) != nil || !s.validLimits() {
 		return errcode.REQ006
 	}
 	if current.Generation != 0 {
@@ -118,6 +115,11 @@ func (tx *tenantTx) validatePreviewGroup(ctx context.Context, doc plans.Specific
 		return errcode.REQ006
 	}
 	return tx.validatePreviewTemplate(ctx, doc.Name, s)
+}
+
+func (s previewSettings) validLimits() bool {
+	return s.MaxActive >= 1 && s.MaxActive <= 100 && s.TTLSeconds >= 3600 && s.TTLSeconds <= 2592000 &&
+		ports.ValidPreviewRuntimeKeys(s.RuntimeKeys) && (!s.Enabled || s.AutoDeploy || len(s.RuntimeKeys) == 0)
 }
 
 func (s previewSettings) sameInputs(other previewSettings) bool {

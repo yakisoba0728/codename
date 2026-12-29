@@ -220,11 +220,8 @@ func (db *tenantTx) deploymentSnapshot(ctx context.Context, app, revision work.I
 	if len(targets) == 0 || len(targets) > 500 {
 		return deploy.Snapshot{}, errcode.RUN002
 	}
-	// A system stop only observes the active revision it will remove. It
-	// neither consumes credentials nor authorizes a replacement.
 	active := placements[0].ActiveRevisionID
-	retiring := scale != nil && *scale == 0 && active.Valid && active.Bytes == revision &&
-		db.session.scope.Subject().Kind() == model.SubjectSystem
+	retiring := db.observingSystemStop(scale, active, revision)
 	current, desired, artifacts, err := db.deployVectors(ctx, org, application, revision, active, lock.Generation, source, retiring)
 	if err != nil {
 		return deploy.Snapshot{}, err
@@ -256,6 +253,13 @@ func (db *tenantTx) deploymentSnapshot(ctx context.Context, app, revision work.I
 	}
 	db.deploymentIntent = deploymentIntent{Revision: revision, Placements: selected, Source: source, Pull: pull}
 	return deploy.Snapshot{Generation: work.Generation(lock.Generation), Base: current, Desired: desired, Steps: steps}, nil
+}
+
+// A system stop only observes the active revision it will remove. It
+// neither consumes credentials nor authorizes a replacement.
+func (db *tenantTx) observingSystemStop(scale *int32, active pgtype.UUID, revision work.ID) bool {
+	return scale != nil && *scale == 0 && active.Valid && active.Bytes == revision &&
+		db.session.scope.Subject().Kind() == model.SubjectSystem
 }
 
 // A paused placement has no active revision to replace. Only the lifecycle
