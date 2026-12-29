@@ -92,36 +92,33 @@ func runMemberAccount(ctx context.Context, args []string, stdout, stderr io.Writ
 // Never interpret shell expressions or accept an alternate directory, DSN,
 // installer key, preselected user ID, MFA seed or password hash.
 func memberInstallation(peers, api []byte, uid int) (work.ID, error) {
-	expected := map[string]string{"CODENAME_API_UID": strconv.Itoa(uid), "CODENAME_DATABASE_DSN_FILE": memberAccountDSN,
-		"CODENAME_IDENTITY_KEY_FILE": memberAccountKey, "CODENAME_INSTALLATION_ID": ""}
-	seen := make(map[string]bool, len(expected))
-	var installation work.ID
-	for i, data := range [][]byte{peers, api} {
-		for line := range strings.SplitSeq(string(data), "\n") {
-			key, value, ok := strings.Cut(line, "=")
-			want, known := expected[key]
-			if !known {
-				continue
-			}
-			if !ok || seen[key] || (i == 0) != (key == "CODENAME_API_UID") {
-				return work.ID{}, errAPIConfiguration
-			}
-			if key == "CODENAME_INSTALLATION_ID" {
-				id, err := work.ParseID(value)
-				if err != nil || id == (work.ID{}) {
-					return work.ID{}, errAPIConfiguration
-				}
-				installation = id
-			} else if value != want {
-				return work.ID{}, errAPIConfiguration
-			}
-			seen[key] = true
-		}
+	role := memberSetting(peers, "CODENAME_API_UID")
+	if uid <= 0 || role != strconv.Itoa(uid) || memberSetting(api, "CODENAME_API_UID") != "" ||
+		memberSetting(api, "CODENAME_DATABASE_DSN_FILE") != memberAccountDSN ||
+		memberSetting(api, "CODENAME_IDENTITY_KEY_FILE") != memberAccountKey {
+		return work.ID{}, errAPIConfiguration
 	}
-	if len(expected) != len(seen) || uid <= 0 {
+	installation, err := work.ParseID(memberSetting(api, "CODENAME_INSTALLATION_ID"))
+	if err != nil || installation == (work.ID{}) {
 		return work.ID{}, errAPIConfiguration
 	}
 	return installation, nil
+}
+
+func memberSetting(data []byte, key string) string {
+	var value string
+	var found bool
+	for line := range strings.SplitSeq(string(data), "\n") {
+		name, raw, ok := strings.Cut(line, "=")
+		if name != key {
+			continue
+		}
+		if !ok || found {
+			return ""
+		}
+		value, found = raw, true
+	}
+	return value
 }
 
 func configuredMemberInstallation(uid int) (work.ID, error) {

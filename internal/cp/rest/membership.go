@@ -47,52 +47,43 @@ func invitationView(row ports.MemberInvitation) server.MemberInvitation {
 	return invitation
 }
 
-func (s *strictServer) listMember(ctx context.Context, req server.ListMemberRequestObject) (server.ListMemberResponseObject, error) {
-	directory, scope, err := s.membershipDirectory(ctx, req.OrgId)
+func membershipPage[Row, View any](ctx context.Context, s *strictServer, org server.UID, action string, size *int, token *string,
+	list func(ports.MembershipDirectory, context.Context, model.TenantScope, work.ID, int32) ([]Row, error),
+	id func(Row) work.ID, view func(Row) View) ([]View, *string, error) {
+	directory, scope, err := s.membershipDirectory(ctx, org)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	page, err := s.page(ctx, "listMember", scope.Ref(), req.Params.PageSize, req.Params.PageToken)
+	page, err := s.page(ctx, action, scope.Ref(), size, token)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	rows, err := directory.Members(ctx, scope, page.after.ID, page.limit+1)
+	rows, err := list(directory, ctx, scope, page.after.ID, page.limit+1)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	result := server.ListMember200JSONResponse{Items: make([]server.Membership, 0, len(rows))}
+	var next *string
 	if len(rows) > int(page.limit) {
 		rows = rows[:page.limit]
-		result.NextPageToken = s.nextPage(page, pagePosition{ID: rows[page.limit-1].User})
+		next = s.nextPage(page, pagePosition{ID: id(rows[page.limit-1])})
 	}
-	for _, row := range rows {
-		result.Items = append(result.Items, memberView(row))
+	items := make([]View, len(rows))
+	for i, row := range rows {
+		items[i] = view(row)
 	}
-	return result, nil
+	return items, next, nil
+}
+
+func (s *strictServer) listMember(ctx context.Context, req server.ListMemberRequestObject) (server.ListMemberResponseObject, error) {
+	rows, next, err := membershipPage(ctx, s, req.OrgId, "listMember", req.Params.PageSize, req.Params.PageToken,
+		ports.MembershipDirectory.Members, func(m ports.Member) work.ID { return m.User }, memberView)
+	return server.ListMember200JSONResponse{Items: rows, NextPageToken: next}, err
 }
 
 func (s *strictServer) listMemberInvitation(ctx context.Context, req server.ListMemberInvitationRequestObject) (server.ListMemberInvitationResponseObject, error) {
-	directory, scope, err := s.membershipDirectory(ctx, req.OrgId)
-	if err != nil {
-		return nil, err
-	}
-	page, err := s.page(ctx, "listMemberInvitation", scope.Ref(), req.Params.PageSize, req.Params.PageToken)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := directory.Invitations(ctx, scope, page.after.ID, page.limit+1)
-	if err != nil {
-		return nil, err
-	}
-	result := server.ListMemberInvitation200JSONResponse{Items: make([]server.MemberInvitation, 0, len(rows))}
-	if len(rows) > int(page.limit) {
-		rows = rows[:page.limit]
-		result.NextPageToken = s.nextPage(page, pagePosition{ID: rows[page.limit-1].ID})
-	}
-	for _, row := range rows {
-		result.Items = append(result.Items, invitationView(row))
-	}
-	return result, nil
+	rows, next, err := membershipPage(ctx, s, req.OrgId, "listMemberInvitation", req.Params.PageSize, req.Params.PageToken,
+		ports.MembershipDirectory.Invitations, func(v ports.MemberInvitation) work.ID { return v.ID }, invitationView)
+	return server.ListMemberInvitation200JSONResponse{Items: rows, NextPageToken: next}, err
 }
 
 func (s *strictServer) changeMembership(ctx context.Context, org server.UID, action model.Action, body any, proof string, c ports.MembershipChange) (ports.MembershipDecision, error) {
@@ -185,6 +176,9 @@ func (s *strictServer) revokeMemberInvitation(ctx context.Context, req server.Re
 func (s *strictServer) revokeMember(ctx context.Context, req server.RevokeMemberRequestObject) (server.RevokeMemberResponseObject, error) {
 	if req.Body == nil {
 		return nil, errcode.REQ006
+	}
+	if work.ID(req.UserId) == work.ID(Principal(ctx).ID()) {
+		return nil, errcode.AUTH002
 	}
 	result, err := s.changeMembership(ctx, req.OrgId, "revokeMember", req.Body, req.Params.CodenameStepUp, ports.MembershipChange{
 		User: work.ID(req.UserId), BaseGeneration: int64(req.Body.BaseGeneration), IdempotencyKey: req.Params.IdempotencyKey,

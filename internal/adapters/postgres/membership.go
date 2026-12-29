@@ -25,7 +25,7 @@ func validMembershipChange(c ports.MembershipChange) bool {
 		return false
 	}
 	invitation := c.Invitation != (work.ID{}) && c.Project != (work.ID{}) && c.TokenMAC != (work.Digest{})
-	switch c.Intent.Action {
+	switch string(c.Intent.Action) {
 	case "createMemberInvitation":
 		return invitation && c.User != actor && target == c.User
 	case "acceptMemberInvitation":
@@ -92,7 +92,7 @@ func (s *IdentityStore) ChangeMembership(ctx context.Context, c ports.Membership
 // Revocations can replay immutable tombstone metadata. Issuance cannot
 // re-disclose a credential and acceptance closes the original session.
 func (tx *tenantTx) membershipReplay(ctx context.Context, action model.Action, id work.ID) (ports.MembershipDecision, error) {
-	switch action {
+	switch string(action) {
 	case "revokeMember":
 		row, err := tx.queries.ReadRevokedProjectMember(ctx, sqlgen.ReadRevokedProjectMemberParams{OrgID: tx.org(), UserID: postgresID(id)})
 		if err != nil {
@@ -136,7 +136,7 @@ func (tx *tenantTx) lockMembershipAdmin(ctx context.Context, user pgtype.UUID) e
 }
 
 func (tx *tenantTx) applyMembership(ctx context.Context, c ports.MembershipChange, boundary sqlgen.LockMembershipBoundaryRow) (result ports.MembershipDecision, err error) {
-	switch c.Intent.Action {
+	switch string(c.Intent.Action) {
 	case "createMemberInvitation":
 		result.Invitation, err = tx.issueInvitation(ctx, c, boundary)
 	case "acceptMemberInvitation":

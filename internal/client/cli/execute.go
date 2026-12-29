@@ -283,10 +283,14 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 		return err
 	}
 	err := s.invokeWithProof(ctx, cmd, op, api, link, input, guard)
-	if op.ID == "logout" || op.ID == "acceptMemberInvitation" && err == nil {
+	if endsSession(op.ID, err) {
 		return errors.Join(err, s.clearSavedSession(ctx, saved))
 	}
 	return err
+}
+
+func endsSession(action string, err error) bool {
+	return action == "logout" || action == "acceptMemberInvitation" && err == nil
 }
 
 func (input *request) preparePlan(ctx context.Context, api client.ClientInterface, guard protector) error {
@@ -543,7 +547,7 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 		return err
 	}
 	raw := cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin")
-	if op.form != nil && (op.form.active() || !raw && (slices.Contains(op.paths, "app-id") || op.ID == "planBackupVerify")) {
+	if usesPlanForm(op, raw) {
 		if raw {
 			return usageIssue(cmd)
 		}
@@ -568,6 +572,10 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 		return nil
 	}
 	return readJSONOperationBody(cmd, op, input)
+}
+
+func usesPlanForm(op operation, raw bool) bool {
+	return op.form != nil && (op.form.active() || !raw && (slices.Contains(op.paths, "app-id") || op.ID == "planBackupVerify"))
 }
 
 func readJSONOperationBody(cmd *cobra.Command, op operation, input *request) error {

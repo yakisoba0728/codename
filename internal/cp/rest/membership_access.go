@@ -12,7 +12,7 @@ import (
 )
 
 func membershipAction(action model.Action) bool {
-	switch action {
+	switch string(action) {
 	case "createMemberInvitation", "acceptMemberInvitation", "revokeMemberInvitation", "revokeMember":
 		return true
 	default:
