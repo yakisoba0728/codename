@@ -418,11 +418,7 @@ type emergencyFixture struct {
 func openEmergencyFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, dsn string) emergencyFixture {
 	t.Helper()
 	installBackupSchema(t, ctx, admin)
-	applyRecoveryMigration(t, ctx, admin, "identity_generations")
-	installRecoveryTargetsSchema(t, ctx, admin)
-	for _, migration := range []string{"checkpoint_credential_generation", "recovery_emergency_revocation", "recovery_revocations_write_once"} {
-		applyRecoveryMigration(t, ctx, admin, migration)
-	}
+	applyLaterMigrations(t, ctx, admin)
 	seedRecoveryTargets(t, ctx, admin)
 	f := emergencyFixture{
 		recoveryDSN: targetRoleDSN(t, ctx, admin, dsn, postgres.Recovery),

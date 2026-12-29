@@ -4968,6 +4968,11 @@ CREATE TRIGGER enqueue_held_notifications AFTER INSERT OR UPDATE OF phase ON ope
     FOR EACH ROW WHEN (current_user <> 'codename_recovery' AND NEW.phase = 'Held' AND NEW.finished_at IS NULL)
     EXECUTE FUNCTION enqueue_held_notifications();
 
+-- 0188 · Only the preview triggers need these functions. The read-only
+-- backup role must not inherit EXECUTE on any application routine.
+REVOKE EXECUTE ON FUNCTION codename.revoke_previous_preview(),
+    codename.record_preview_revocation(), codename.withdraw_preview_access() FROM PUBLIC;
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;

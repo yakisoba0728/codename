@@ -322,6 +322,14 @@ BEGIN;
 SET LOCAL ROLE codename_signer;
 SELECT set_config('app.org_id','00000000-0000-4000-8000-00000000000a',true);
 SELECT set_config('app.subject_id','00000000-0000-4000-8000-0000000000a1',true);
+-- Session reads require the installation's current login generation.
+DO $unbound_signer$
+BEGIN
+    IF EXISTS (SELECT FROM codename.human_sessions)
+    THEN RAISE EXCEPTION '설치 범위가 없는 signer의 세션 조회'; END IF;
+END
+$unbound_signer$;
+SELECT set_config('app.installation_id','00000000-0000-4000-8000-000000000001',true);
 DO $signer$
 BEGIN
     IF NOT EXISTS (SELECT FROM codename.agent_progress_checkpoints WHERE counter=7)
