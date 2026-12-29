@@ -192,7 +192,7 @@ func reviewSpecification(ctx context.Context, tx *tenantTx, request plans.Specif
 	for _, doc := range request.Documents {
 		keys = append(keys, doc.Key())
 	}
-	if duplicateScopeEntries(keys) || !uniqueSpecClaims(request.Documents) {
+	if duplicateScopeEntries(keys) || !uniqueSpecClaims(request.Documents) || !uniqueDatabaseClients(request.Documents) {
 		return nil, nil, errcode.REQ006
 	}
 	rows, err := readEnvironmentDeclarations(ctx, tx, keys)
@@ -321,6 +321,9 @@ func validateSpecApplication(ctx context.Context, tx *tenantTx, doc plans.Specif
 		if err := tx.reviewSpecificationPlacement(ctx, placement, doc.Name, raw.Services[placement.Service]); err != nil {
 			return err
 		}
+	}
+	if err := tx.reviewDatabaseClient(ctx, doc.Name, row.ID, app, raw.Services); err != nil {
+		return err
 	}
 	if err := tx.reviewVolumeBindings(ctx, doc, row, app); err != nil {
 		return err

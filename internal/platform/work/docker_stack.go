@@ -18,6 +18,7 @@ type PublicVariable struct {
 }
 
 type DockerStack struct {
+	Database               string `json:",omitempty"`
 	Project, Service       string
 	CPUMillis, MemoryBytes uint64
 	Environment            []PublicVariable
@@ -28,7 +29,7 @@ type DockerStack struct {
 func (s DockerStack) Networked() bool { return s.Project != "" || s.Service != "" }
 
 func (s DockerStack) Empty() bool {
-	return s.Project == "" && s.Service == "" && s.CPUMillis == 0 && s.MemoryBytes == 0 && len(s.Environment) == 0
+	return s.Database == "" && s.Project == "" && s.Service == "" && s.CPUMillis == 0 && s.MemoryBytes == 0 && len(s.Environment) == 0
 }
 
 func (s DockerStack) ApplicationName() string { return s.Project + "-" + s.Service }
@@ -36,6 +37,9 @@ func (s DockerStack) ApplicationName() string { return s.Project + "-" + s.Servi
 func (s DockerStack) Valid(refs []RuntimeSecret) bool {
 	if s.Empty() {
 		return true
+	}
+	if s.Database != "" && !s.validDatabaseClient() {
+		return false
 	}
 	if s.Networked() && (!stackLabel(s.Project) || !stackLabel(s.Service) || len(s.ApplicationName()) > 63) {
 		return false
@@ -46,7 +50,7 @@ func (s DockerStack) Valid(refs []RuntimeSecret) bool {
 	}
 	reserved := map[string]bool{ComposeProjectKey: true}
 	for _, ref := range refs {
-		if ref.Key == ComposeProjectKey || s.Networked() && ref.Compat {
+		if ref.Key == ComposeProjectKey || ref.Key == DatabaseApplicationKey || (s.Networked() || s.Database != "") && ref.Compat {
 			return false
 		}
 		reserved[ref.Key], reserved[ref.Key+"_FILE"] = true, true

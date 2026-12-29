@@ -20,7 +20,12 @@ func TestDatabaseWriterRecoveryRequiresOriginalSecretAndImage(t *testing.T) {
 	in.Docker.Secrets = []work.RuntimeSecret{{Key: managedpg.PasswordEnv, Version: work.ID{14}}}
 	in.Docker.Tmpfs = managedpg.ScratchPaths()
 	in.Docker.Volumes = []runtime.DockerVolume{{ClaimID: work.ID{15}, PinnedTargetID: in.Target.TargetID, MountPath: managedpg.MountPath}}
+	in.Docker.SecretScope.Project = work.ID{17}
 	original := healthyContainer(t, in)
+	original.Config.Healthcheck = databaseHealth()
+	for _, endpoint := range original.NetworkSettings.Networks {
+		endpoint.Aliases = []string{work.DatabaseHost(in.ApplicationID.String())}
+	}
 	in.RestartOrdinal++
 	if !recoverableWriter(original, in, "current", "network-id", "image-id") {
 		t.Fatal("matching original writer rejected")

@@ -24,7 +24,7 @@ const (
 	Port       = 5432
 	// MountPath is the image's declared volume; PostgreSQL 18 keeps PGDATA in a versioned subdirectory.
 	MountPath   = "/var/lib/postgresql"
-	PasswordEnv = "POSTGRES_PASSWORD"
+	PasswordEnv = work.DatabasePasswordKey
 	// Role is the image's default login role and database. Signed Docker work
 	// carries no plain environment entries, so the rendering keeps the defaults.
 	Role = "postgres"

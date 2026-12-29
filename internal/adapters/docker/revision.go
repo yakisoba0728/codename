@@ -196,7 +196,7 @@ func (e *Executor) startRevision(ctx context.Context, input runtime.ResolvedPlac
 	if !runningWorkload(observed.State) || !matchesContainer(observed, input, netID, imageID) {
 		return unknown(ctx)
 	}
-	if e.uplink != nil {
+	if e.uplink != nil && !runtime.ManagedPostgreSQL(input) {
 		if err := e.ensureUplink(ctx, input, observed, netID); err != nil {
 			return err
 		}
@@ -247,6 +247,9 @@ func (e *Executor) probeRevision(ctx context.Context, item container.InspectResp
 	if ctx.Err() != nil {
 		return false
 	}
+	if item.Config != nil && item.Config.Labels[dbServerLabel] != "" {
+		return databaseHealthy(item)
+	}
 	// Neither the legacy callback nor the image HEALTHCHECK knows the signed path.
 	if health.Path != "" {
 		if !replica.Running || !runtime.ValidDockerHTTPReadiness(health, replica.Port) {
@@ -290,7 +293,7 @@ func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPl
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 	defer cancel()
 	var uplinkErr error
-	if e.uplink != nil {
+	if e.uplink != nil && !runtime.ManagedPostgreSQL(input) {
 		uplinkErr = e.retireUplink(ctx, input, 0)
 	}
 	// Removing the candidate also fences a delayed Start by its old container ID.
@@ -342,7 +345,7 @@ func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, 
 	}
 	port, _ := network.PortFrom(input.Docker.Port, network.TCP)
 	labels := containerLabels(input)
-	if e.uplink != nil {
+	if e.uplink != nil && !runtime.ManagedPostgreSQL(input) {
 		labels[uplinkEnabledLabel] = "true"
 	}
 	var portBindings network.PortMap
@@ -364,6 +367,7 @@ func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, 
 			netID: {NetworkID: netID},
 		}},
 	}
+	configureDatabase(input, netID, &options)
 	if err := configureStack(input.Docker.Stack, netID, &options); err != nil {
 		return container.InspectResponse{}, err
 	}
@@ -421,7 +425,7 @@ func matchesContainer(item container.InspectResponse, input runtime.ResolvedPlac
 		return false
 	}
 	for _, endpoint := range item.NetworkSettings.Networks {
-		return endpoint != nil && endpoint.NetworkID == netID && (!input.Docker.Stack.Networked() || slices.Contains(endpoint.Aliases, input.Docker.Stack.Service))
+		return endpoint != nil && endpoint.NetworkID == netID && matchesDatabaseContainer(item, input, endpoint.Aliases) && (!input.Docker.Stack.Networked() || slices.Contains(endpoint.Aliases, input.Docker.Stack.Service))
 	}
 	return false
 }
@@ -496,7 +500,7 @@ func (e *Executor) retire(ctx context.Context, input runtime.ResolvedPlacement) 
 		return err
 	}
 	grace := input.Docker.DrainTimeout
-	if e.uplink != nil || (item.Config != nil && item.Config.Labels[uplinkEnabledLabel] == "true") {
+	if (e.uplink != nil && (item.Config == nil || item.Config.Labels[dbServerLabel] == "")) || (item.Config != nil && item.Config.Labels[uplinkEnabledLabel] == "true") {
 		if err := e.retireUplink(ctx, input, grace); err != nil {
 			return err
 		}

@@ -77,6 +77,11 @@ func AllowsDockerStack(envelope *SignedEnvelope, capabilities []string) bool {
 	if envelope.GetTargetKind() != ServerTarget || !hasDockerSettings(revision) {
 		return true
 	}
+	for _, entry := range revision.GetSettings().GetEnvironment() {
+		if entry.GetKey() == work.DatabaseApplicationKey && !slices.Contains(capabilities, DockerDatabaseClientCapability) {
+			return false
+		}
+	}
 	return slices.Contains(capabilities, DockerSettingsCapability) &&
 		(revision.GetEnvironmentNetwork() == nil || slices.Contains(capabilities, DockerStackCapability)) &&
 		(len(revision.GetVolumes()) == 0 || slices.Contains(capabilities, DockerVolumeCapability))

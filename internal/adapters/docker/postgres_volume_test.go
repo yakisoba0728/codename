@@ -24,6 +24,7 @@ func postgresPlacement(t *testing.T) runtime.ResolvedPlacement {
 		t.Fatal(err)
 	}
 	spec := input.Docker
+	spec.SecretScope = runtime.DockerSecretScope{Project: work.ID{22}, Trust: 1, Enrollment: 1}
 	spec.Port = managedpg.Port
 	spec.Tmpfs = managedpg.ScratchPaths()
 	spec.Volumes = []runtime.DockerVolume{{ClaimID: sourceClaim, MountPath: managedpg.MountPath, PinnedTargetID: input.Target.TargetID}}

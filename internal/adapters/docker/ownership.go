@@ -59,6 +59,7 @@ func volumeLabels(input runtime.ResolvedPlacement, claim work.ID) map[string]str
 
 func containerLabels(input runtime.ResolvedPlacement) map[string]string {
 	labels := resourceLabels(input)
+	addDatabaseLabels(input, labels)
 	if stack := input.Docker.Stack; stack.Networked() {
 		labels[stackLabel], labels[aliasLabel] = stack.Project, stack.Service
 	}
@@ -115,6 +116,9 @@ func labelFilters(labels map[string]string) client.Filters {
 }
 
 func networkName(input runtime.ResolvedPlacement) string {
+	if db := databaseApplication(input); db != "" {
+		return "cn-pg-" + input.Docker.EnvironmentID.String() + "-" + db
+	}
 	if project := input.Docker.Stack.Project; project != "" {
 		return "cn-stack-" + input.Docker.EnvironmentID.String() + "-" + project
 	}
@@ -125,6 +129,11 @@ func networkName(input runtime.ResolvedPlacement) string {
 // environment and target. Containers and volumes retain application ownership.
 func networkScope(input runtime.ResolvedPlacement) map[string]string {
 	labels := scope(input)
+	if db := databaseApplication(input); db != "" {
+		labels[appLabel] = db
+		labels[dbApplicationLabel] = db
+		return labels
+	}
 	if project := input.Docker.Stack.Project; project != "" {
 		delete(labels, appLabel)
 		labels[stackLabel] = project

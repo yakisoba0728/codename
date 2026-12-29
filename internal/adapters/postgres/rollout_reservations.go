@@ -176,7 +176,7 @@ ORDER BY placement.id`, db.org(), row.ReleaseID, operation)
 		var application, service string
 		err := record.Scan(&p, &pin, &item.replicas, &item.supported, &checks, &application, &service, &serviceSpec)
 		stack, valid := work.DockerStackSpec(application, service, serviceSpec)
-		if !valid || stack.Networked() && (!pin.Valid || item.replicas != 1) {
+		if !valid || (stack.Networked() || stack.Database != "") && (!pin.Valid || item.replicas != 1) {
 			item.supported = false
 		}
 		if _, checkErr := revisionHTTPReadiness(checks); checkErr != nil {

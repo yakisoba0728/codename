@@ -46,7 +46,13 @@ func validNetwork(item network.Inspect, input runtime.ResolvedPlacement) bool {
 
 func (e *Executor) ensureNetwork(ctx context.Context, input runtime.ResolvedPlacement, networkID string) (string, error) {
 	if networkID != "" {
+		if err := e.checkDatabasePeers(ctx, input, networkID); err != nil {
+			return "", err
+		}
 		return networkID, nil
+	}
+	if input.Docker.Stack.Database != "" {
+		return "", conflict()
 	}
 	created, err := e.engine.NetworkCreate(ctx, networkName(input), client.NetworkCreateOptions{
 		Driver: "bridge", Scope: "local", Internal: true, EnableIPv6: new(false),
@@ -66,6 +72,9 @@ func (e *Executor) ensureNetwork(ctx context.Context, input runtime.ResolvedPlac
 }
 
 func (e *Executor) removeNetwork(ctx context.Context, input runtime.ResolvedPlacement) error {
+	if db := databaseApplication(input); db != "" && db != input.ApplicationID.String() {
+		return nil
+	}
 	item, err := e.inspectNetwork(ctx, input)
 	if err != nil || item.ID == "" {
 		return err

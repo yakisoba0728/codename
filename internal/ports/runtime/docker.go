@@ -154,7 +154,7 @@ func validDockerWorkload(input ResolvedPlacement) bool {
 }
 
 func validDockerStack(spec *DockerPlacement) bool {
-	return spec.Stack.Empty() || (spec.Stack.Valid(spec.Secrets) && spec.Slot != 0 && (!spec.Stack.Networked() || spec.Slot == 1) && spec.PlacementID != (ID{}) &&
+	return spec.Stack.Empty() || (spec.Stack.ValidRuntime(spec.Secrets) && spec.Slot != 0 && (!(spec.Stack.Networked() || spec.Stack.Database != "") || spec.Slot == 1) && spec.PlacementID != (ID{}) &&
 		spec.FixedPort == 0 && len(spec.Tmpfs) == 0 && (len(spec.Volumes) == 0 || len(spec.Secrets) == 0))
 }
 
@@ -179,7 +179,7 @@ func validDockerSecrets(input ResolvedPlacement) bool {
 // ManagedPostgreSQL is the sole exclusive writer that may receive a secret.
 func ManagedPostgreSQL(input ResolvedPlacement) bool {
 	spec := input.Docker
-	return spec != nil && len(spec.Volumes) == 1 && spec.FixedPort == 0 && spec.Slot == 1 &&
+	return spec != nil && spec.Stack.Empty() && len(spec.Volumes) == 1 && spec.FixedPort == 0 && spec.Slot == 1 &&
 		spec.PlacementID != (ID{}) && spec.Readiness == (BackendHealth{}) &&
 		slices.Equal(spec.Tmpfs, managedpg.ScratchPaths()) &&
 		managedpg.RuntimeProfile(spec.Repository, input.ImageDigest, uint32(spec.Port), spec.Availability, spec.Volumes[0].MountPath, spec.Secrets)

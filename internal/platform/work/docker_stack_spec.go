@@ -30,6 +30,12 @@ func DockerStackSpec(application, service string, raw json.RawMessage) (DockerSt
 			return DockerStack{}, false
 		}
 	}
+	if rawID, ok := spec.Env[DatabaseApplicationKey]; ok {
+		if json.Unmarshal(rawID, &stack.Database) != nil || !ValidDatabaseApplication(stack.Database) ||
+			spec.SecretDelivery[DatabasePasswordKey] != "file" || len(spec.Env[DatabasePasswordKey]) == 0 || spec.Env[DatabasePasswordKey][0] != '{' {
+			return DockerStack{}, false
+		}
+	}
 	if !spec.readLimits(&stack) || !spec.readEnvironment(&stack) || !stack.Valid(nil) {
 		return DockerStack{}, false
 	}
@@ -77,11 +83,11 @@ func (spec dockerServiceSettings) readLimits(stack *DockerStack) bool {
 func (spec dockerServiceSettings) readEnvironment(stack *DockerStack) bool {
 	fields := make(map[string]string)
 	for key, value := range spec.Env {
-		if key == ComposeProjectKey {
+		if key == ComposeProjectKey || key == DatabaseApplicationKey {
 			continue
 		}
 		if len(value) > 0 && value[0] == '{' {
-			if !ValidRuntimeSecretKey(key) || stack.Networked() && spec.SecretDelivery[key] != "file" {
+			if !ValidRuntimeSecretKey(key) || (stack.Networked() || stack.Database != "") && spec.SecretDelivery[key] != "file" {
 				return false
 			}
 			if _, collision := spec.Env[key+"_FILE"]; collision {

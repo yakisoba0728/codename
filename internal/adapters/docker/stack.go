@@ -50,6 +50,13 @@ func matchesStack(item container.InspectResponse, stack work.DockerStack) bool {
 // Retirement and observation are based on the owned instance, which may
 // have been created by a previous revision of the application.
 func recoverStackNetwork(spec *runtime.DockerPlacement, labels map[string]string) bool {
+	if db := labels[dbApplicationLabel]; db != "" {
+		if !work.ValidDatabaseApplication(db) || labels[stackLabel] != "" || labels[aliasLabel] != "" {
+			return false
+		}
+		spec.Stack = work.DockerStack{Database: db}
+		return true
+	}
 	stack := work.DockerStack{Project: labels[stackLabel], Service: labels[aliasLabel]}
 	if !stack.Valid(nil) {
 		return false
