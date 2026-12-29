@@ -2,7 +2,9 @@
 """Install a signed Codename candidate on one Ubuntu host. No package imports."""
 
 import argparse
+import contextlib
 import fcntl
+import gzip
 import grp
 import hashlib
 import http.client
@@ -18,9 +20,11 @@ import socket
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import uuid
+import zlib
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -40,9 +44,16 @@ TARGETS = {
     "goose": Path("/usr/local/libexec/codename/goose"),
 }
 STATE = Path("/var/lib/codename-install")
+NODE_STATE = Path("/var/lib/codename-node-install")
 CONFIG = Path("/etc/codename")
 LOCK = Path("/run/codename-candidate.lock")
 DOCKER = Path("/usr/bin/docker")
+AGENT = Path("/usr/local/bin/codename-agent")
+DOCKER_VERSION = "29.10.1"
+DOCKER_SHA = "061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962"
+ENGINE_DIR = Path("/usr/local/libexec/codename/docker")
+ENGINE_UNIT = Path("/etc/systemd/system/codename-docker.service")
+ENGINE_SOCKET = Path("/run/docker.sock")
 MIB = 1024 * 1024
 RESUME = {
     "configured": "Retry database preparation with the existing configuration and credentials.",
@@ -87,25 +98,57 @@ def valid_id(value):
 
 
 def parse_args(argv):
-    parser = Parser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--bundle", required=True, type=absolute, help="absolute path to the candidate directory")
+    parser = Parser(description=__doc__, allow_abbrev=False,
+                    epilog="For the separate CI public key review run install.py trust --help.")
+    package = parser.add_mutually_exclusive_group(required=True)
+    package.add_argument("--bundle", type=absolute, help="absolute path to the candidate directory")
+    package.add_argument("--archive", type=absolute, help="candidate-linux-amd64.tar.gz, verified in private staging")
     parser.add_argument("--source", required=True, help="independently expected 40-character commit SHA")
-    parser.add_argument("--cosign", type=absolute, default=Path("/usr/local/bin/cosign"))
+    verifier = parser.add_mutually_exclusive_group()
+    verifier.add_argument("--cosign", type=absolute, default=Path("/usr/local/bin/cosign"))
+    verifier.add_argument("--fetch-cosign", action="store_true", help="download and pin cosign for this run only")
     trust = parser.add_mutually_exclusive_group(required=True)
     trust.add_argument("--local-key", type=absolute, help="independently trusted public key for local tests only")
     trust.add_argument("--version", help="expected official v0.1.X-rc.N, verified with the release workflow identity")
     database = parser.add_mutually_exclusive_group(required=True)
     database.add_argument("--bundled", action="store_true", help="start dedicated PostgreSQL 18.7 using local Docker")
     database.add_argument("--database-admin-dsn-file", type=absolute, help="root-owned 0400 URL file for external PostgreSQL 18")
+    database.add_argument("--resume", action="store_true", help="recover the database, isolation, IP and UUID from a previous apply")
+    database.add_argument("--verify-only", action="store_true", help="verify the signed package without host or database checks")
+    database.add_argument("--node-only", action="store_true", help="prepare Docker and the verified agent on a workload host")
+    engine = parser.add_mutually_exclusive_group()
+    engine.add_argument("--docker-archive", type=absolute, help="provision pinned Docker 29.10.1 from an independent local archive")
+    engine.add_argument("--fetch-docker", action="store_true", help="download and provision pinned Docker on a fresh host")
+    parser.add_argument("--node-user", help="dedicated user with a private primary group for a new workload engine (root-equivalent)")
     parser.add_argument("--postgres-port", type=int, help="loopback TCP port for --bundled (default 15432)")
     parser.add_argument("--installation", help="nonzero lowercase UUID, generated on first apply if omitted")
-    parser.add_argument("--isolation", choices=["standard", "evaluation"], default="standard")
-    parser.add_argument("--gateway-ip", default="127.0.0.1")
+    parser.add_argument("--isolation", choices=["standard", "evaluation"])
+    parser.add_argument("--gateway-ip")
+    parser.add_argument("--first-admin", metavar="ACCOUNT", help="continue in the installed local setup terminal after apply")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="verify inputs and show the plan without applying it (default)")
     mode.add_argument("--apply", action="store_true", help="apply after showing the plan and asking for confirmation")
     parser.add_argument("--yes", action="store_true", help="confirm --apply without a terminal")
     args = parser.parse_args(argv)
+    managed = bool(args.docker_archive or args.fetch_docker)
+    if ((args.verify_only or args.node_only or args.resume) and any(v is not None for v in
+            (args.installation, args.isolation, args.gateway_ip, args.postgres_port))
+            or args.verify_only and args.apply
+            or managed and not (args.bundled or args.resume or args.node_only)
+            or (args.node_user is not None) != (managed and args.node_only)
+            or args.node_user is not None and (args.yes or not re.fullmatch("[a-z_][a-z0-9_-]{0,30}", args.node_user))
+            or args.first_admin is not None and (args.verify_only or args.node_only or args.yes
+                or not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9._@+-]{0,253}", args.first_admin))):
+        parser.error("conflicting mode")
+    args.gateway_ip = args.gateway_ip if args.gateway_ip is not None else "127.0.0.1"
+    args.isolation = args.isolation or "standard"
+    validate_options(args, parser.error)
+    if args.local_key:
+        args.version = "local-" + args.source
+    return args
+
+
+def validate_options(args, invalid):
     try:
         if args.installation is not None and not valid_id(args.installation):
             raise ValueError
@@ -113,20 +156,18 @@ def parse_args(argv):
         if not any(address in ipaddress.ip_network(net) for net in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
             raise ValueError
     except ValueError:
-        parser.error("invalid installation or gateway")
+        invalid("invalid installation or gateway")
     if (not re.fullmatch("[0-9a-f]{40}", args.source)
-            or (args.version is not None and not re.fullmatch(r"v0\.1\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)", args.version))
+            or (not args.local_key and not re.fullmatch(r"v0\.1\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)", args.version))
             or (args.yes and not args.apply)
             or (args.postgres_port is not None and (not args.bundled or not 1024 <= args.postgres_port <= 65535))):
-        parser.error("invalid candidate or installation mode")
+        invalid("invalid candidate or installation mode")
     if args.bundled:
         args.postgres_port = args.postgres_port or 15432
         args.database_admin_dsn_file = STATE / "admin.dsn"
-    elif any(args.database_admin_dsn_file.is_relative_to(base) for base in (CONFIG, STATE, args.bundle)):
-        parser.error("keep administrator credentials outside the installation")
-    if args.local_key:
-        args.version = "local-" + args.source
-    return args
+    elif args.database_admin_dsn_file and any(args.database_admin_dsn_file.is_relative_to(base)
+                                               for base in (CONFIG, STATE, args.bundle or args.archive)):
+        invalid("keep administrator credentials outside the installation")
 
 
 def run(command, failure, *, timeout=60, allow_failure=False, hints=()):
@@ -177,6 +218,149 @@ def parents(path):
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def resume_options(args):
+    # Only restore non-secret choices. The package, expected source and trust
+    # anchor must be supplied independently again, even on a running host.
+    parents(STATE)
+    check(exists(STATE), "No saved installation. Review the first installation plan without --resume.")
+    trusted(STATE, directory=True, mode=0o700)
+    saved = installation_record(STATE / "selection.json")
+    problem = "Restore the original selection.json before resuming."
+    options = saved.get("options")
+    check(isinstance(options, dict) and valid_id(options.get("ID"))
+          and options.get("Isolation") in ("standard", "evaluation")
+          and isinstance(options.get("GatewayIP"), str)
+          and isinstance(options.get("AdminFile"), str), problem)
+    args.installation, args.isolation = options["ID"], options["Isolation"]
+    args.gateway_ip, args.postgres_port = options["GatewayIP"], saved.get("port")
+    args.bundled = args.postgres_port is not None
+    check(not args.bundled or type(args.postgres_port) is int, problem)
+    check(not args.docker_archive or args.bundled, "External database installations never provision Docker.")
+    try:
+        args.database_admin_dsn_file = absolute(options["AdminFile"])
+    except ValueError:
+        raise Failure(problem) from None
+    validate_options(args, lambda _: check(False, problem))
+
+
+class PackageMember(tarfile.TarInfo):
+    # Reject sparse data and oversized extension records *before* tarfile
+    # decodes them. The release tar needs only regular files and directories.
+    @classmethod
+    def frombuf(cls, buf, encoding, errors):
+        member = super().frombuf(buf, encoding, errors)
+        check(member.type in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE)
+              or member.type in (tarfile.XHDTYPE, tarfile.GNUTYPE_LONGNAME) and 0 < member.size <= 4096,
+              "Unsupported candidate archive entry.")
+        return member
+
+
+def unpack(archive, directory):
+    """Create only private files beneath a new directory, ignoring archived owners and permissions."""
+    parents(archive)
+    problem = "Use an intact candidate .tar.gz with ordinary files and directories only."
+    check(exists(archive) and 0 < trusted(archive).st_size <= 2048 * MIB, problem)
+    seen = set()
+    try:
+        with gzip.open(archive, "rb") as stream, tarfile.open(fileobj=stream, mode="r|", tarinfo=PackageMember) as package:
+            for member in package:
+                name = member.name.removeprefix("./")
+                check(name and name not in seen and len(seen) < 16384 and name.isprintable()
+                      and "\\" not in name and len(name.encode()) <= 512 and member.offset_data <= 2048 * MIB
+                      and not member.sparse and 0 <= member.size <= 512 * MIB, problem)
+                seen.add(name)
+                if name == "." and member.isdir():
+                    continue
+                parts = name.split("/")
+                check(len(parts) <= 24 and all(part not in ("", ".", "..") for part in parts), problem)
+                target = directory.joinpath(*parts)
+                if member.isdir():
+                    check(member.size == 0, problem)
+                    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    continue
+                check(member.isreg() and member.offset_data + member.size <= 2048 * MIB, problem)
+                check_space(directory, member.size)
+                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with package.extractfile(member) as source, target.open("xb") as dest:
+                    shutil.copyfileobj(source, dest, length=MIB)
+                    check(dest.tell() == member.size, problem)
+                target.chmod(0o700 if member.mode & 0o111 else 0o600)
+            # Read through the gzip trailer so truncation and CRC errors fail
+            # before even the signature verifier is invoked.
+            while stream.read(MIB):
+                check(stream.tell() <= 2048 * MIB, problem)
+    except (OSError, ValueError, EOFError, tarfile.TarError, RecursionError, zlib.error):
+        raise Failure(problem) from None
+
+
+def fetch_pinned(path, url, hosts, expected, problem):
+    # No mirror, package-provided URL, proxy configuration or caller headers.
+    # A GitHub asset may redirect to its HTTPS release CDN.
+    try:
+        for _ in range(3):
+            dest = urlsplit(url)
+            check(dest.scheme == "https" and dest.netloc in hosts
+                  and dest.path.startswith("/") and not dest.fragment, problem)
+            conn = http.client.HTTPSConnection(dest.netloc, timeout=30)
+            try:
+                conn.request("GET", dest.path + ("?" + dest.query if dest.query else ""))
+                response = conn.getresponse()
+                if response.status in (301, 302, 303, 307, 308):
+                    url = response.getheader("Location") or ""
+                    continue
+                check(response.status == 200, problem)
+                with path.open("xb") as output:
+                    while chunk := response.read(MIB):
+                        check(output.tell() + len(chunk) <= 256 * MIB, problem)
+                        output.write(chunk)
+                check(digest(path) == expected, "Downloaded file differs from the pinned SHA-256.")
+                return
+            finally:
+                conn.close()
+    except (OSError, ValueError, http.client.HTTPException):
+        raise Failure(problem) from None
+    raise Failure(problem)
+
+
+def fetch_cosign(path):
+    fetch_pinned(path, "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64",
+                 ("github.com", "release-assets.githubusercontent.com"), COSIGN_SHA,
+                 "Could not fetch pinned cosign. Supply the verified binary using --cosign instead.")
+    path.chmod(0o500)
+
+
+@contextlib.contextmanager
+def staged_inputs(args):
+    if not (args.archive or args.fetch_cosign or args.docker_archive or args.fetch_docker):
+        yield
+        return
+    parents(STATE)
+    with tempfile.TemporaryDirectory(dir=STATE.parent, prefix=".codename-package-") as temp:
+        stage = Path(temp)
+        if args.archive:
+            args.bundle = stage / "candidate"
+            args.bundle.mkdir(mode=0o700)
+            unpack(args.archive, args.bundle)
+        if args.fetch_cosign:
+            args.cosign = stage / "cosign"
+            fetch_cosign(args.cosign)
+        if args.fetch_docker:
+            args.docker_archive = stage / "docker.tgz"
+            fetch_pinned(args.docker_archive,
+                         f"https://download.docker.com/linux/static/stable/x86_64/docker-{DOCKER_VERSION}.tgz",
+                         ("download.docker.com",), DOCKER_SHA,
+                         "Could not fetch pinned Docker. Supply the verified archive using --docker-archive instead.")
+        if args.docker_archive:
+            args.engine = stage / "engine"
+            args.engine.mkdir(mode=0o700)
+            check(not args.docker_archive.is_relative_to(args.bundle), "Supply the pinned Docker archive separately.")
+            parents(args.docker_archive)
+            check(exists(args.docker_archive) and trusted(args.docker_archive).st_size <= 256 * MIB
+                  and digest(args.docker_archive) == DOCKER_SHA, "Expected pinned docker-29.10.1.tgz for Linux x86_64.")
+            unpack(args.docker_archive, args.engine)
+        yield
 
 
 def inventory(bundle):
@@ -237,6 +421,10 @@ def verify(args):
     check("versions.lock" in hashes and hashes["versions.lock"] == hashes.get("tools/versions.lock"),
           "Inconsistent candidate tool locks.")
     locks = files["versions.lock"].read_text().splitlines()
+    if args.docker_archive:
+        check([row for row in locks if row.startswith("reference|docker|")] == ["reference|docker|" + DOCKER_VERSION]
+              and [row for row in locks if row.startswith("runner-download|docker-x86_64|")] ==
+              ["runner-download|docker-x86_64||" + DOCKER_SHA], "Candidate and installer Docker pins differ.")
     for prefix, value in (("tool|goose|", "github.com/pressly/goose/v3/cmd/goose|v3.30.2"),
                           ("tool|cosign|", "github.com/sigstore/cosign/v3/cmd/cosign|v3.1.6"),
                           ("reference|postgres|", "18.7"), ("image|postgres|", POSTGRES + "|" + PG_DIGEST)):
@@ -300,7 +488,7 @@ def sync_directory(directory):
         os.close(fd)
 
 
-def publish(path, *, data=None, source=None, sha=None):
+def publish(path, *, data=None, source=None, sha=None, mode=None):
     # Publish an anonymous inode with linkat. A crash cannot leave a second
     # link to credentials or an executable, and an occupied name always wins.
     directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -315,7 +503,7 @@ def publish(path, *, data=None, source=None, sha=None):
                 staged.seek(0)
                 check(hashlib.file_digest(staged, "sha256").hexdigest() == sha, "Binary changed after verification.")
             staged.flush()
-            os.fchmod(fd, 0o400 if source is None else 0o755)
+            os.fchmod(fd, mode or (0o400 if source is None else 0o755))
             os.fsync(fd)
             os.link(f"/proc/self/fd/{fd}", path.name, dst_dir_fd=directory, follow_symlinks=True)
         os.fsync(directory)
@@ -332,6 +520,7 @@ def select(args):
         check(isinstance(previous.get("options"), dict) and valid_id(previous["options"].get("ID"))
               and isinstance(previous.get("owner"), str) and re.fullmatch("[a-f0-9]{32}", previous["owner"]),
               "Restore the original selection.json installation record before retrying.")
+    check(not args.resume or previous, "Installation disappeared. Refusing to start a new one during --resume.")
     if not args.installation:
         args.installation = previous["options"]["ID"] if previous else str(uuid.uuid4())
     options = {"ID": args.installation, "Isolation": args.isolation, "GatewayIP": args.gateway_ip,
@@ -340,6 +529,10 @@ def select(args):
                  "trust": digest(args.local_key) if args.local_key else IDENTITY,
                  "port": args.postgres_port, "version": args.version,
                  "owner": previous["owner"] if previous else secrets.token_hex(16)}
+    if args.docker_archive:
+        selection["docker"] = DOCKER_SHA
+    elif previous and previous.get("docker"):
+        raise Failure("Resume with the original pinned --docker-archive as well as the signed candidate.")
     check(previous is None or selection == previous, "Resume with the original signed package and installation options.")
     phase = ""
     if exists(CONFIG):
@@ -386,7 +579,7 @@ def prepare_state(selection):
 
 
 def check_destination(name, expected, required=False):
-    path = TARGETS[name]
+    path = AGENT if name == "codename-agent" else TARGETS[name]
     parents(path)
     if exists(path):
         trusted(path, mode=0o755)
@@ -397,7 +590,8 @@ def check_destination(name, expected, required=False):
 
 
 def install_binaries(args, verified):
-    for name, path in TARGETS.items():
+    targets = {"codename-agent": AGENT} if args.node_only else TARGETS
+    for name, path in targets.items():
         if check_destination(name, verified[name]):
             continue
         for parent in reversed(path.parents):
@@ -479,7 +673,7 @@ def check_host(args, verified, phase):
     for name in ("systemctl", "systemd-sysusers", "systemd-tmpfiles", "ss", "df"):
         path = Path("/usr/bin") / name
         parents(path)
-        check(trusted(path).st_mode & 0o111, f"Install the required {path}.")
+        check(exists(path) and trusted(path).st_mode & 0o111, f"Install the required {path}.")
     minimum = 900 if args.isolation == "evaluation" else 1800
     memory = re.search(r"^MemTotal:\s+([0-9]+) kB$", Path("/proc/meminfo").read_text(), re.MULTILINE)
     check(memory and int(memory[1]) >= minimum * 1024, f"At least {minimum} MiB MemTotal is required.")
@@ -518,10 +712,24 @@ def check_host(args, verified, phase):
         external_host(args.database_admin_dsn_file)
 
 
-def docker(*args, timeout=30, optional=False):
-    return run([DOCKER, "--host=unix:///run/docker.sock", "--config", STATE / "docker", *args],
+def docker(*args, timeout=30, optional=False, executable=None, state=None):
+    return run([executable or DOCKER, "--host=unix:///run/docker.sock", "--config", (state or STATE) / "docker", *args],
                f"Local Docker {args[0]} {args[1]} failed. Check the engine and retry with the same options.",
                timeout=timeout, allow_failure=optional)
+
+
+def docker_host(executable, *, state=None, group_id=None):
+    parents(executable)
+    check(exists(executable) and trusted(executable).st_mode & 0o111,
+          "Install Docker Engine and its CLI or select --fetch-docker or --docker-archive on a fresh host.")
+    check(exists(ENGINE_SOCKET), "Start the local Docker Engine and check /run/docker.sock.")
+    sock = ENGINE_SOCKET.lstat()
+    check(stat.S_ISSOCK(sock.st_mode) and sock.st_uid == 0, "Use the local root-owned Docker socket.")
+    if group_id is not None:
+        check(sock.st_gid == group_id and stat.S_IMODE(sock.st_mode) == 0o660,
+              "Check access to the managed Docker socket. Expected 0660 with the original group.")
+    check(docker("version", "--format", "{{.Server.Os}}/{{.Server.Arch}}", executable=executable, state=state) == "linux/amd64",
+          "Use a local Linux amd64 Docker Engine.")
 
 
 def check_registry():
@@ -537,10 +745,179 @@ def check_registry():
         conn.close()
 
 
+def node_engine_owner(name):
+    # Socket access confers host-level privileges. Never create an account,
+    # add users to a group, or make an existing shared group a Docker group.
+    problem = "Use a dedicated, non-root node user with its own unshared primary group of the same name."
+    try:
+        account = pwd.getpwnam(name)
+        group = grp.getgrgid(account.pw_gid)
+    except KeyError:
+        raise Failure(problem) from None
+    check(account.pw_name == group.gr_name == name and account.pw_uid > 0 and account.pw_gid == group.gr_gid > 0
+          and set(group.gr_mem) <= {name} and all(row.pw_name == name for row in pwd.getpwall()
+                                                if row.pw_gid == account.pw_gid or row.pw_uid == account.pw_uid),
+          problem)
+    return {"user": name, "uid": account.pw_uid, "gid": account.pw_gid}
+
+
+class BundledEngine:
+    """Opt-in static engine for a dedicated, initially empty host."""
+
+    def __init__(self, args):
+        self.node = args.node_only
+        self.state = NODE_STATE if self.node else STATE
+        self.group = args.node_user if self.node else "root"
+        self.group_id = 0
+        if self.node:
+            self.selection = {"manifest": digest(args.bundle / "SHA256SUMS"), "version": args.version,
+                              "trust": digest(args.local_key) if args.local_key else IDENTITY, "docker": DOCKER_SHA,
+                              **node_engine_owner(self.group)}
+            self.group_id = self.selection["gid"]
+        self.source = args.engine / "docker"
+        self.files = inventory(self.source)
+        required = {"docker", "dockerd", "docker-proxy", "docker-init", "containerd", "containerd-shim-runc-v2", "runc"}
+        check(required <= self.files.keys() and all(re.fullmatch("[a-z0-9-]+", name)
+              and os.access(path, os.X_OK) for name, path in self.files.items()), "Incomplete pinned Docker archive.")
+        self.hashes = {name: digest(path) for name, path in self.files.items()}
+        self.unit = f"""[Unit]
+Description=Codename dedicated Docker Engine {DOCKER_VERSION}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+Environment=PATH={ENGINE_DIR}:/usr/sbin:/usr/bin
+ExecStart={ENGINE_DIR}/dockerd --group={self.group} --host=unix://{ENGINE_SOCKET} --data-root={self.state}/engine-data --exec-root=/run/codename-docker --pidfile=/run/codename-docker.pid
+Delegate=yes
+KillMode=process
+Restart=on-failure
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target
+""".encode()
+
+    @staticmethod
+    def systemctl(*args, optional=False):
+        return run(["/usr/bin/systemctl", *args], "Check codename-docker.service and its journal before resuming.",
+                   timeout=120, allow_failure=optional)
+
+    def check_unit(self):
+        unit = ENGINE_UNIT.name
+        check(self.systemctl("show", "--property=FragmentPath", "--value", unit) == str(ENGINE_UNIT)
+              and self.systemctl("show", "--property=DropInPaths", "--value", unit) == ""
+              and self.systemctl("show", "--property=NeedDaemonReload", "--value", unit) == "no",
+              "Unexpected Docker service configuration. Restore the original unit and check overrides.")
+
+    def check_installed_files(self):
+        if exists(ENGINE_DIR):
+            trusted(ENGINE_DIR, directory=True, mode=0o755)
+            check({path.name for path in ENGINE_DIR.iterdir()} <= self.files.keys(), "Unexpected Docker engine file.")
+        for name, sha in self.hashes.items():
+            path = ENGINE_DIR / name
+            if exists(path):
+                trusted(path, mode=0o755)
+                check(digest(path) == sha, "A managed Docker binary differs. Restore the pinned executable.")
+            else:
+                check(not exists(ENGINE_UNIT), "Restore the missing managed Docker binary.")
+        if exists(ENGINE_UNIT):
+            trusted(ENGINE_UNIT, mode=0o644)
+            check(ENGINE_UNIT.read_bytes() == self.unit, "Restore the original codename-docker.service.")
+
+    def check_node_selection(self):
+        parents(self.state)
+        check(not exists(STATE) and not exists(CONFIG / "control-plane-install.json"),
+              "Use a separate workload host for a managed node engine.")
+        owner = node_engine_owner(self.group)
+        check(all(self.selection[k] == v for k, v in owner.items()), "Node account changed. Review the plan again.")
+        if exists(self.state):
+            trusted(self.state, directory=True, mode=0o700)
+            check(installation_record(self.state / "selection.json") == self.selection,
+                  "Restore the original node user, signed package, trust anchor and engine selection.")
+
+    def prepare_node(self):
+        self.check_node_selection()
+        if not exists(self.state):
+            with tempfile.TemporaryDirectory(dir=self.state.parent, prefix=".codename-node-") as tmp:
+                stage = Path(tmp)
+                publish(stage / "selection.json", data=json.dumps(self.selection, sort_keys=True).encode())
+                check(not exists(self.state), "Node installation appeared during staging. Review the new plan.")
+                stage.rename(self.state)
+                sync_directory(self.state.parent)
+        for parent in reversed(ENGINE_DIR.parents):
+            if not exists(parent):
+                parent.mkdir(mode=0o755)
+                parent.chmod(0o755)
+        parents(ENGINE_DIR)
+
+    def inspect(self, phase):
+        parents(ENGINE_DIR)
+        parents(ENGINE_UNIT)
+        if self.node:
+            self.check_node_selection()
+        else:
+            check(not exists(NODE_STATE), "Use a separate host for a managed control-plane engine.")
+        conflict = "Existing Docker installation. Use its engine without Docker provisioning options or select a fresh host."
+        check(not any(exists(path) for path in (DOCKER, Path("/usr/bin/dockerd"), Path("/usr/local/bin/docker"),
+              Path("/usr/local/bin/dockerd"), Path("/snap/bin/docker"), Path("/var/snap/docker"),
+              Path("/var/lib/docker"), Path("/etc/docker/daemon.json"), Path("/run/containerd/containerd.sock"))), conflict)
+        if exists(Path("/etc/docker")):
+            check(exists(ENGINE_UNIT), conflict)
+            trusted(Path("/etc/docker"), directory=True)
+        check(self.systemctl("show", "--property=LoadState", "--value", "docker.service", "docker.socket").split()
+              == ["not-found", "not-found"], conflict)
+        if not exists(self.state):
+            check(not exists(ENGINE_DIR) and not exists(ENGINE_UNIT) and not exists(Path("/run/codename-docker"))
+                  and not exists(Path("/run/codename-docker.pid")), conflict)
+        self.check_installed_files()
+        if not exists(ENGINE_UNIT):
+            check(self.systemctl("show", "--property=LoadState", "--value", ENGINE_UNIT.name) == "not-found", conflict)
+        elif self.systemctl("is-active", ENGINE_UNIT.name, optional=True) == "active":
+            self.check_unit()
+            pid = self.systemctl("show", "--property=MainPID", "--value", ENGINE_UNIT.name)
+            check(re.fullmatch("[1-9][0-9]*", pid) and (Path("/proc") / pid / "exe").samefile(ENGINE_DIR / "dockerd"),
+                  "Unexpected Docker service process.")
+            docker_host(ENGINE_DIR / "docker", state=self.state, group_id=self.group_id)
+            check(docker("version", "--format", "{{.Server.Version}}", executable=ENGINE_DIR / "docker",
+                         state=self.state) == DOCKER_VERSION,
+                  "Unexpected Docker server version.")
+            return True
+        check(not phase and not exists(self.state / "engine-ready"),
+              "The recorded Docker engine is stopped. Check codename-docker.service before restarting it manually.")
+        check(not exists(ENGINE_SOCKET), conflict)
+        check(Path("/usr/sbin/iptables").is_file(), "Install the Ubuntu iptables package before provisioning Docker.")
+        check_space(next(path for path in ENGINE_DIR.parents if exists(path)), sum(p.stat().st_size for p in self.files.values()))
+        check_space(self.state.parent, 1536 * MIB)
+        return False
+
+    def ensure(self, phase):
+        if not self.inspect(phase):
+            # The installation record and parent directories now exist. Complete
+            # any interrupted publication, never replacing a binary or unit.
+            if not exists(ENGINE_DIR):
+                ENGINE_DIR.mkdir(mode=0o755)
+                ENGINE_DIR.chmod(0o755)
+            for name, path in self.files.items():
+                if not exists(ENGINE_DIR / name):
+                    publish(ENGINE_DIR / name, source=path, sha=self.hashes[name])
+            if not exists(ENGINE_UNIT):
+                publish(ENGINE_UNIT, data=self.unit, mode=0o644)
+            self.check_installed_files()
+            self.systemctl("daemon-reload")
+            self.check_unit()
+            self.systemctl("enable", "--now", ENGINE_UNIT.name)
+            check(self.inspect(phase), "Docker startup did not complete. Check codename-docker.service.")
+        check(self.systemctl("is-enabled", ENGINE_UNIT.name) == "enabled", "Check Docker startup at boot.")
+        if not exists(self.state / "engine-ready"):
+            publish(self.state / "engine-ready", data=b"ok\n")
+
+
 class Postgres:
     """Manage only this installation's private bridge, container and data bind."""
 
     def __init__(self, selection):
+        self.executable = ENGINE_DIR / "docker" if selection.get("docker") else DOCKER
         self.name = "codename-pg-" + selection["options"]["ID"]
         self.port = selection["port"]
         self.owner = selection["owner"]
@@ -555,13 +932,16 @@ class Postgres:
         self.command = ["postgres", "-c", "log_min_error_statement=panic"]
         self.image_ref = IMAGE
 
+    def docker(self, *args, **kwargs):
+        return docker(*args, executable=self.executable, **kwargs)
+
     def image_id(self):
         self.image_ref = IMAGE
-        image = docker("image", "inspect", IMAGE, "--format", "{{.Os}}/{{.Architecture}} {{.Id}}", optional=True)
+        image = self.docker("image", "inspect", IMAGE, "--format", "{{.Os}}/{{.Architecture}} {{.Id}}", optional=True)
         if image is None:
             # A Docker containerd archive loaded offline can have no repository
             # name. Only an exact index ID is equivalent to the release pin.
-            image = docker("image", "inspect", PG_DIGEST, "--format", "{{.Os}}/{{.Architecture}} {{.Id}}",
+            image = self.docker("image", "inspect", PG_DIGEST, "--format", "{{.Os}}/{{.Architecture}} {{.Id}}",
                            optional=True)
             if image is None:
                 return None
@@ -575,7 +955,7 @@ class Postgres:
         # listing lets us create a name. Save full IDs before starting anything.
         options = ["--all"] if kind == "container" else []
         field = "{{.Names}}" if kind == "container" else "{{.Name}}"
-        listing = docker(kind, "ls", *options, "--filter", "name=" + self.name, "--format", field)
+        listing = self.docker(kind, "ls", *options, "--filter", "name=" + self.name, "--format", field)
         record = STATE / (kind + ".id")
         saved = private(record).decode() if exists(record) else None
         if self.name not in listing.splitlines():
@@ -583,7 +963,7 @@ class Postgres:
             return None
         error = f"Conflicting Docker {kind}. No existing resource will be changed."
         check(exists(STATE), error)
-        info = json.loads(docker(kind, "inspect", self.name))[0]
+        info = json.loads(self.docker(kind, "inspect", self.name))[0]
         labels = info["Config"]["Labels"] if kind == "container" else info["Labels"]
         check(labels == self.labels and re.fullmatch("[0-9a-f]{64}", info["Id"])
               and (saved is None or saved == info["Id"]), error)
@@ -608,13 +988,7 @@ class Postgres:
         return info
 
     def inspect(self, phase):
-        parents(DOCKER)
-        check(exists(DOCKER) and trusted(DOCKER).st_mode & 0o111, "Install Docker Engine and its CLI for --bundled.")
-        check(exists(Path("/run/docker.sock")), "Start the local Docker Engine for --bundled.")
-        sock = Path("/run/docker.sock").lstat()
-        check(stat.S_ISSOCK(sock.st_mode) and sock.st_uid == 0, "Use the local root-owned Docker socket.")
-        check(docker("version", "--format", "{{.Server.Os}}/{{.Server.Arch}}") == "linux/amd64",
-              "Use a local Linux amd64 Docker Engine.")
+        docker_host(self.executable)
         network = self.resource("network")
         container = self.resource("container")
         if network:
@@ -643,7 +1017,7 @@ class Postgres:
         image = self.image_id()
         if not image:
             check(not container, "Restore the original pinned PostgreSQL image.")
-            check_space(absolute(docker("info", "--format", "{{.DockerRootDir}}")), 1024 * MIB)
+            check_space(absolute(self.docker("info", "--format", "{{.DockerRootDir}}")), 1024 * MIB)
             check_registry()
         elif container:
             check(image == container["Image"], "PostgreSQL container image differs from the release pin.")
@@ -652,11 +1026,11 @@ class Postgres:
     def ensure(self, phase):
         network, container, image = self.inspect(phase)
         if not image:
-            docker("image", "pull", "--platform=linux/amd64", IMAGE, timeout=600)
+            self.docker("image", "pull", "--platform=linux/amd64", IMAGE, timeout=600)
             image = self.image_id()
             check(image, "Check the pinned PostgreSQL image after pulling.")
         if not network:
-            docker("network", "create", "--driver", "bridge", *self.label_args, self.name)
+            self.docker("network", "create", "--driver", "bridge", *self.label_args, self.name)
             network = self.resource("network")
         if not exists(STATE / "network.id"):
             publish(STATE / "network.id", data=network["Id"].encode())
@@ -665,7 +1039,7 @@ class Postgres:
             for target, (source, writable) in self.mounts.items():
                 mounts.extend(["--mount", f"type=bind,src={source},dst={target}" + ("" if writable else ",readonly")])
             environment = [item for entry in self.environment for item in ("--env", entry)]
-            docker("container", "create", "--pull=never", "--name", self.name, *self.label_args,
+            self.docker("container", "create", "--pull=never", "--name", self.name, *self.label_args,
                    "--network", self.name, "--restart", "unless-stopped",
                    "--publish", f"127.0.0.1:{self.port}:5432", *mounts, *environment, self.image_ref, *self.command)
             container = self.resource("container")
@@ -674,15 +1048,15 @@ class Postgres:
         if not exists(STATE / "container.id"):
             publish(STATE / "container.id", data=cid.encode())
         if container["State"]["Status"] == "created":
-            docker("container", "start", cid)
+            self.docker("container", "start", cid)
         # The image's temporary init server listens only on a Unix socket.
         # Wait for the final TCP server before asking the CP to authenticate.
         deadline = time.monotonic() + 90
-        while docker("container", "exec", cid, "pg_isready", "-h", "127.0.0.1", "-U", "postgres",
+        while self.docker("container", "exec", cid, "pg_isready", "-h", "127.0.0.1", "-U", "postgres",
                      "-d", "codename", "-q", optional=True) is None:
             check(time.monotonic() < deadline, "Database did not become ready. Check the dedicated container.")
             time.sleep(1)
-        version = docker("container", "exec", cid, "psql", "-XAtw", "-U", "postgres", "-d", "codename",
+        version = self.docker("container", "exec", cid, "psql", "-XAtw", "-U", "postgres", "-d", "codename",
                          "-c", "SHOW server_version_num")
         check(version == "180007", "Bundled PostgreSQL must be 18.7.")
         self.resource("container")
@@ -717,16 +1091,177 @@ def control_plane(args, action):
 def confirm(args):
     if not args.yes:
         check(sys.stdin.isatty(), "Interactive confirmation requires a terminal. Use --apply --yes for automation.")
+        if args.first_admin or args.node_user:
+            check(sys.stdout.isatty() and sys.stderr.isatty(), "Use a terminal for --first-admin or --node-user.")
         check(input("Type install to apply this plan: ") == "install", "Plan declined. No changes applied.")
+
+
+@contextlib.contextmanager
+def install_lock():
+    flags = os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(LOCK, flags, 0o600), "rb") as handle:
+        trusted(LOCK, mode=0o600)
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Failure("Another candidate installation is in progress.") from None
+        yield
+
+
+def install_agent(args, verified):
+    engine = BundledEngine(args) if args.docker_archive else None
+
+    def inspect():
+        if not check_destination("codename-agent", verified["codename-agent"]):
+            parent = next(p for p in AGENT.parents if exists(p))
+            check_space(parent, (args.bundle / "linux-amd64/codename-agent").stat().st_size)
+        if engine:
+            if not engine.inspect(""):
+                return None
+            executable = ENGINE_DIR / "docker"
+        else:
+            check(not exists(NODE_STATE), "Use the original node user and pinned Docker option to resume.")
+            executable = DOCKER
+            docker_host(executable, state=NODE_STATE)
+        version = docker("version", "--format", "{{.Server.APIVersion}}", executable=executable, state=NODE_STATE)
+        check(re.fullmatch("[0-9]{1,3}[.][0-9]{1,3}", version)
+              and tuple(map(int, version.split("."))) >= (1, 57), "Workload nodes require Docker Engine API 1.57 or later.")
+        return version
+
+    version = inspect()
+    if engine:
+        print(f"Use pinned Docker {DOCKER_VERSION} in {ENGINE_DIR} with {ENGINE_UNIT.name}.")
+        print(f"Socket group {engine.group} (GID {engine.group_id}) grants root-equivalent access to this node.")
+        if not version:
+            print("Enable and start the daemon. Docker manages host networking and firewall rules.")
+    if version:
+        print("Local Linux amd64 Docker API", version)
+    print(f"Install or keep {AGENT}. Enrollment, credentials and database settings are unchanged.")
+    if not args.apply:
+        print("Plan only. No installation changes made.")
+        return
+    confirm(args)
+    with install_lock():
+        check(inspect() == version, "Docker changed. Review the node plan again.")
+        if engine:
+            engine.prepare_node()
+            engine.ensure("")
+            check(inspect(), "Check Docker readiness before installing the agent.")
+        install_binaries(args, verified)
+    print("Continue as the dedicated run account with codename-agent install. See docs/node-install.md.")
+
+
+def setup_admin(args, verified):
+    check_destination("codename", verified["codename"], required=True)
+    check_destination("codename-server", verified["codename-server"], required=True)
+    # Only the installed setup CLI sees the terminal. Its local socket, no-echo
+    # prompts, pending account check and private recovery output still apply.
+    print("Continuing with local first administrator setup.", flush=True)
+    locale = "ko" if os.getenv("LANG", "").startswith("ko") else "en"
+    result = subprocess.run([TARGETS["codename"], "setup", "--account", args.first_admin, "--lang", locale],
+                            cwd="/", env={"PATH": "/usr/bin:/usr/sbin", "HOME": "/root", "LC_ALL": "C",
+                                          "GOMAXPROCS": "3"}, check=False)
+    check(result.returncode == 0, "Installation succeeded. Check sudo /usr/local/bin/codename setup --status "
+          "and resume registration on this host. Do not reinstall or replace the setup token.")
+    print("Secure both recovery files offline. Continue as a regular user with an unlocked keyring.")
+    print("codename first-run --local --context team --account " + args.first_admin)
+
+
+def trust_args(argv):
+    parser = Parser(prog="install.py trust", allow_abbrev=False,
+                    description="Review a separately verified CI public key on the installed control plane.")
+    parser.add_argument("--trust-file", type=absolute, required=True, help="absolute path to a root-owned 0600 trust.json")
+    parser.add_argument("--sha256", required=True, help="independently verified CI trustFileSha256, 64 lowercase hex digits")
+    parser.add_argument("--apply", action="store_true", help="ask for confirmation before adding the binding")
+    parser.add_argument("--restart", action="store_true", help="include restarting worker and API, including on a retry")
+    args = parser.parse_args(argv)
+    if not re.fullmatch("[0-9a-f]{64}", args.sha256) or args.trust_file.is_relative_to(CONFIG):
+        parser.error("invalid trust inputs")
+    return args
+
+
+def trust_plan(args):
+    # The installed server validates the binding, ownership, immutable
+    # installation and service configuration. Only relay its public fields.
+    parents(CONFIG)
+    trusted(CONFIG, directory=True, mode=0o755)
+    record = installation_record(CONFIG / "control-plane-install.json")
+    options = record.get("Options")
+    check(record.get("Phase") == "running" and isinstance(options, dict) and valid_id(options.get("ID")),
+          "Finish the original control-plane installation before registering OCI trust.")
+    for name in ("codename-server", "codename"):
+        parents(TARGETS[name])
+        trusted(TARGETS[name], mode=0o755)
+    parents(args.trust_file)
+    check(exists(args.trust_file) and 0 < trusted(args.trust_file, mode=0o600).st_size <= 65536
+          and digest(args.trust_file) == args.sha256, "Check the 0600 trust file and its independent CI SHA-256.")
+    command = [TARGETS["codename-server"], "install", "oci-trust", "--installation", options["ID"],
+               "--trust-file", args.trust_file, "--sha256", args.sha256]
+    report = run(command, "Cannot verify this binding. Check the installed roles, existing keys and CI trust file.")
+    match = re.fullmatch(r"installation ([0-9a-f-]+)\norganization ([0-9a-f-]+) registry ([0-9a-f-]+) generation ([1-9][0-9]*)"
+                         r"\nEd25519 public key SHA-256 ([a-f0-9]{64})\n"
+                         r"(dry-run: would add binding|unchanged: binding already installed) for api and worker", report)
+    check(match and match[1] == options["ID"] and valid_id(match[2]) and valid_id(match[3]),
+          "Unexpected OCI trust plan. Check the installed version.")
+    return command, report
+
+
+def register_trust(args):
+    command, report = trust_plan(args)
+    print(report)
+    if args.restart:
+        print("Restart worker and API in order, even if this binding already exists. Pause submissions first.")
+    if not args.apply:
+        print("Review only. Compare the IDs, generation and public key fingerprint with CI and the registry.")
+        return
+    check(sys.stdin.isatty() and sys.stdout.isatty(), "Use a terminal to confirm OCI trust.")
+    check(input("After independent verification type trust to apply this plan: ") == "trust",
+          "Trust plan declined. No changes applied.")
+    with install_lock():
+        check(trust_plan(args) == (command, report), "The trust plan changed. Review it again.")
+        run([*command, "--apply"], "Trust publication incomplete. Do not restart. Check storage and retry with the same inputs.")
+        final, confirmation = trust_plan(args)
+        check(final == command and confirmation.splitlines()[:3] == report.splitlines()[:3]
+              and confirmation.splitlines()[-1].startswith("unchanged:"), "Cannot confirm the installed key. Do not restart.")
+        print("Verified the installed API and worker binding.", flush=True)
+        if not args.restart:
+            print("Restart worker and API before submission if the new binding has not been loaded.")
+            return
+        for role in ("worker", "api"):
+            unit = f"codename-server@{role}.service"
+            problem = f"Check {unit} and its journal. Pause submissions and retry trust with --apply --restart."
+            print("Restarting", unit, flush=True)
+            run(["/usr/bin/systemctl", "restart", unit], problem, timeout=120)
+            check(run(["/usr/bin/systemctl", "is-active", unit], problem) == "active", problem)
+        problem = "Trust files are installed. Check local API readiness and first administrator setup before submitting."
+        for attempt in range(10):
+            state = run([TARGETS["codename"], "setup", "--status", "-o", "json"], problem,
+                        allow_failure=True, timeout=35)
+            progress = json.loads(state) if state else None
+            if isinstance(progress, dict) and progress.get("phase") == "Ready" and progress.get("next") == "done":
+                print("Local API ready. Continue with codename first-run hello.")
+                return
+            if attempt < 9:
+                time.sleep(1)
+        raise Failure(problem)
 
 
 def install(args):
     verified = verify(args)
+    print(f"Verified {args.version} from {args.source} ({'local test key' if args.local_key else 'release workflow'}).")
+    if args.verify_only:
+        print("Signed inventory SHA-256", digest(args.bundle / "SHA256SUMS"))
+        print("Verification only. No host, Docker or database changes.")
+        return
+    if args.node_only:
+        return install_agent(args, verified)
+    if args.resume:
+        resume_options(args)
     had_state = exists(STATE)
     generated_id = not had_state and not args.installation
     selection, phase = select(args)
     database = Postgres(selection) if args.bundled else None
-    print(f"Verified {args.version} from {args.source} ({'local test key' if args.local_key else 'release workflow'}).")
+    engine = BundledEngine(args) if args.docker_archive else None
     plan = control_plane(args, "plan")
     if phase:
         print(f"Installation {args.installation} at phase {phase}. {RESUME[phase]}")
@@ -740,34 +1275,42 @@ def install(args):
         print("Warning: evaluation is for one trusted team. At 1 GiB use prebuilt images only.")
     check_host(args, verified, phase)
     if database:
-        network, container, image = database.inspect(phase)
+        if engine and not engine.inspect(phase):
+            check(database.port not in (7400, 7443, 7444), "Conflicting PostgreSQL port.")
+            port_available("127.0.0.1", database.port)
+            check_registry()
+            print(f"Install Docker {DOCKER_VERSION} in {ENGINE_DIR}. Enable and start {ENGINE_UNIT.name}.")
+            print("The root-only Docker daemon manages host networking and firewall rules. Check resources after startup.")
+            network, container, image = None, None, None
+        else:
+            network, container, image = database.inspect(phase)
         print("Use cached" if image else "Pull", IMAGE)
         print("Reuse" if network else "Create", "dedicated Docker network", database.name)
         action = "Create and start" if not container else "Start" if container["State"]["Status"] == "created" else "Reuse"
         print(f"{action} container {database.name}, 127.0.0.1:{database.port}, {STATE}/data.")
     else:
         print("Use external PostgreSQL 18. Docker will not be accessed.")
+    if args.first_admin:
+        print("After readiness, start local first administrator setup for", args.first_admin)
     if not args.apply:
         print("Plan only. No installation changes made. Server preflight and readiness checks run with --apply.")
         if generated_id:
             print(f"To keep this plan's UUID, pass --installation {args.installation} on first apply.")
         return
     confirm(args)
-    flags = os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(LOCK, flags, 0o600), "rb") as handle:
-        trusted(LOCK, mode=0o600)
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise Failure("Another candidate installation is in progress.") from None
+    with install_lock():
         check(exists(STATE) == had_state, "Installation changed. Review the new plan.")
         if had_state:
             check(select(args) == (selection, phase), "Installation changed. Review the new plan.")
         else:
             check(not phase and not exists(CONFIG), "Installation appeared. Review the new plan.")
         check_host(args, verified, phase)
+        if engine:
+            engine.inspect(phase)
         prepare_state(selection)
         install_binaries(args, verified)
+        if engine:
+            engine.ensure(phase)
         if database:
             print("Preparing the dedicated PostgreSQL container.", flush=True)
             database.ensure(phase)
@@ -781,19 +1324,27 @@ def install(args):
             publish(STATE / "applied", data=b"ok\n")
     print(f"Control plane ready for {args.installation} at https://127.0.0.1:7400")
     print("Management CA: /etc/codename/management-ca.pem")
-    if exists(CONFIG / "setup-token"):
-        print("Continue with docs/first-admin.md using /etc/codename/setup-token.")
+    if args.first_admin:
+        setup_admin(args, verified)
+    elif exists(CONFIG / "setup-token"):
+        print("Continue on this host with sudo /usr/local/bin/codename setup --status. See docs/first-admin.md.")
     if exists(CONFIG / "recovery-master.age"):
         print("Keep /etc/codename/recovery-master.age safe offline.")
 
 
 def main(argv):
-    args = parse_args(argv)
+    trust = argv[:1] == ["trust"]
+    args = trust_args(argv[1:]) if trust else parse_args(argv)
     os.umask(0o077)
     try:
         check(os.getuid() == os.geteuid() == 0, "Run the trusted installer as root.")
-        check_platform()
-        install(args)
+        if trust or not args.verify_only:
+            check_platform()
+        if trust:
+            register_trust(args)
+        else:
+            with staged_inputs(args):
+                install(args)
     except Failure as error:
         print(error, file=sys.stderr)
         return 1
@@ -803,7 +1354,8 @@ def main(argv):
               file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("Interrupted. Resume with the same signed package and options.", file=sys.stderr)
+        print("Interrupted. Check the installed binding and services before resuming." if trust else
+              "Interrupted. Resume with the same signed package and options.", file=sys.stderr)
         return 130
     return 0
 
