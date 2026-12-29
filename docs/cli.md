@@ -253,6 +253,9 @@ E-RES-001 존재하지 않거나 숨겨진 자원
 
 ## 사람 세션과 동작별 MFA
 
+조직 관리자는 `member invite`로 조회할 프로젝트를 하나 지정하고 수신자는 `member accept`로 수락한다.
+계정 등록, 비공개 코드 전달, 목록 확인과 회수는 [프로젝트 읽기 회원 초대와 회수](project-members.md)를 따른다.
+
 - `auth login --from-stdin`은 `account`, `password`, `totp`를 담은 JSON을 읽는다. 로그인 세션은 선택한 컨텍스트의 키링에 보관한다.
 - `approval approve`와 `approval deny`에는 검토한 계획의 `--plan-digest "$DIGEST"` 또는 큰따옴표를 포함한 `--if-match`를 넘긴다. CLI는 승인 ID와 계획 digest에 결속한 MFA를 요청한다.
 - `token create`와 `token revoke`는 보낼 JSON 본문의 digest에 MFA를 결속한다. 발급한 토큰은 `--credential-file`로 새 비공개 파일에 저장한다.

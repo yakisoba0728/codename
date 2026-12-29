@@ -203,6 +203,9 @@ Request 00000000-0000-4000-8000-000000000005
 
 ## Human sessions and per-action MFA
 
+An administrator selects one project with `member invite`. The recipient uses `member accept`.
+See [Invite and remove a project reader](project-members.md) for account registration, private handoff, lists and revocation.
+
 - `auth login --from-stdin` reads JSON containing `account`, `password` and `totp`. The login session is kept in the keyring of the selected context.
 - For `approval approve` and `approval deny`, pass the reviewed value using `--plan-digest "$DIGEST"` or a quoted `--if-match`. The CLI requests MFA bound to the approval ID and the plan digest.
 - `token create` and `token revoke` bind the MFA to the digest of the JSON body to be sent. Save the issued token to a new private file with `--credential-file`.

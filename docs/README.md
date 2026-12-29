@@ -87,6 +87,7 @@ English: [docs/en](en/README.md)
 | [노드 설치](node-install.md) | 등록 토큰, 에이전트 설치, 지문 승인, 재접속 |
 | [Docker HTTPS 에지 설치](edge-install.md) | Traefik 준비, 워크로드와 에지 각각의 등록 설정, 배치 그룹과 앱 응답 확인 |
 | [첫 앱 배포](first-deployment.md) | 선언, 이미지 등록, 배포, 확인, 롤백 |
+| [프로젝트 읽기 회원](project-members.md) | 무권한 계정 등록, 일회용 초대, 수락, 조회와 회수 |
 | [사설 접속과 터널 선택](private-networking.md) | 공인 IP 없이 쓰는 접속 프로필, 노출 범위, 보안 trade-off |
 | [Cloudflare Tunnel](cloudflare-tunnel.md) | 최소 권한 토큰, 터널·라우트·DNS, 토큰 회전, 문제 해결 |
 | [Tailscale](tailscale.md) | tailnet 가입, ACL, 관리 접속, 문제 해결 |

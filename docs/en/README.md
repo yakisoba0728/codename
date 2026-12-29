@@ -14,6 +14,7 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 | [Administrator passkeys](passkeys.md) | Register and revoke keys, verify individual actions and recover after device loss |
 | [Node installation](node-install.md) | Install and register a node agent |
 | [First deployment](first-deployment.md) | Deploy the first application |
+| [Project readers](project-members.md) | Register an account, issue and accept a one-time invitation, review and revoke access |
 | [Hello example](hello.md) | Verify two releases over HTTPS and roll back to the original revision |
 | [OCI approval](oci-approval.md) | Sign the reviewed image digest and attach the approval in CI |
 | [OCI public key registration](oci-trust-install.md) | Verify the independent key binding and reload the worker and API |
