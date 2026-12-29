@@ -36,6 +36,8 @@ func Run(ctx context.Context, args []string, output io.Writer) int {
 			return runEnrollment(ctx, args[1:], os.Stdin, output)
 		case "install", "status", "uninstall":
 			return runNodeCommand(ctx, args, os.Stdin, output)
+		case "backup":
+			return runNodeBackup(ctx, args[1:], output)
 		case "upgrade":
 			return runAgentUpgrade(ctx, args[1:], output)
 		case "runtime-probe":
@@ -74,6 +76,7 @@ func runAgent(ctx context.Context, args []string, output io.Writer) int {
 	if errors.Is(err, flag.ErrHelp) {
 		_, _ = fmt.Fprintln(output, usage)
 		_, _ = fmt.Fprintln(output, nodeUsage)
+		_, _ = fmt.Fprintln(output, backupUsage)
 		_, _ = fmt.Fprintln(output, enrollUsage)
 		return 0
 	} else if err != nil {
