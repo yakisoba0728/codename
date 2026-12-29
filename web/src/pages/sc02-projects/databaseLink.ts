@@ -4,7 +4,7 @@ import type { Application, Schemas } from "@/api/types";
 import type { EnvPath } from "@/components/ResourceFields";
 import { isResourceName } from "@/lib/cli";
 import { publicKey, publicValue } from "../sc03-app/serviceSettings";
-import { activePassword, databaseProfile, inEnvironment, type Database } from "./dataService";
+import { activeRuntimeSecret, databaseProfile, inEnvironment, type Database } from "./dataService";
 
 const marker = "CODENAME_POSTGRESQL_APPLICATION";
 const passwordKey = "POSTGRES_PASSWORD";
@@ -108,6 +108,6 @@ export async function prepareConnection(client: ApiClient, path: EnvPath, app: A
     db.group === attach.db.group && db.claim === attach.db.claim);
   const secret = await client.get("/api/v1/organizations/{orgId}/secret-refs/{secretRefId}",
     { path: { orgId: path.orgId, secretRefId: db.password }, signal });
-  assertResponse(activePassword(secret, path) && secret.metadata.uid === db.password);
+  assertResponse(activeRuntimeSecret(secret, path) && secret.metadata.uid === db.password);
   return connectionPlan(path, current, databaseId, { db, database: attach.database });
 }

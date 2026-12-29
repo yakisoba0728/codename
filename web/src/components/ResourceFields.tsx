@@ -19,7 +19,8 @@ type ResourceProps<T extends Named> = {
   scope: string;
   load: Load<T>;
   accepts: (item: T) => boolean;
-  children?: (item: T) => ReactNode;
+  /** The second argument contains the same eligible page set as the selector. */
+  children?: (item: T, choices: readonly T[]) => ReactNode;
   optional?: boolean;
   initial?: string;
   describe?: (item: T) => string;
@@ -58,7 +59,7 @@ function Picker<T extends Named>({ scope, name, label, load, accepts, optional, 
           </option>
         ))}
       </SelectField>
-      {current && children ? <Fragment key={current.metadata.uid}>{children(current)}</Fragment> : null}
+      {current && children ? <Fragment key={current.metadata.uid}>{children(current, items)}</Fragment> : null}
     </>
   );
 }

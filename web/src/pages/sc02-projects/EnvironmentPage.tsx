@@ -13,6 +13,7 @@ import { Ident } from "@/components/Ident";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
 import { EnvironmentDeclarations } from "./EnvironmentDeclarations";
+import { TemplateSetup } from "./TemplateSetup";
 import { DataServices } from "./DataServices";
 import { EnvironmentActions } from "./EnvironmentActions";
 import { PartialNote } from "@/components/PartialNote";
@@ -83,6 +84,7 @@ export function EnvironmentPage({ params, query }: PageProps<"environment">) {
               data.environment.metadata.project === project && data.environment.metadata.uid === env ? (
                 <>
                   <DataServices apps={data.apps} key={"data-" + env} path={{ orgId: org, projectId: project, environmentId: env }} />
+                  <TemplateSetup key={"templates-" + env} path={{ orgId: org, projectId: project, environmentId: env }} />
                   <EnvironmentDeclarations key={"spec-" + env} path={{ orgId: org, projectId: project, environmentId: env }} />
                 </>
               ) : null}

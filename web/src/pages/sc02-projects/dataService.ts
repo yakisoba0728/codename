@@ -28,7 +28,7 @@ export function validClaim(claim: Claim, path: EnvPath) {
     claim.status.phase !== "Decommissioned" && volumeBytes(claim.spec.size) > 0n;
 }
 
-export function activePassword(secret: SecretRef, path: EnvPath) {
+export function activeRuntimeSecret(secret: SecretRef, path: EnvPath) {
   return inEnvironment(secret, path) && usableSecretVersion(secret)?.purpose === "runtime";
 }
 

@@ -15,7 +15,7 @@ import { TextLink } from "@/components/TextLink";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import {
-  activePassword, type Claim, mirrorImage, passwordKey, postgresImage, postgresNameLimit, postgresPlan, validClaim, volumeBytes, volumePlan,
+  activeRuntimeSecret, type Claim, mirrorImage, passwordKey, postgresImage, postgresNameLimit, postgresPlan, validClaim, volumeBytes, volumePlan,
 } from "./dataService";
 import { loadRegistries, registryPath, selectableGroup } from "./launch";
 
@@ -159,7 +159,7 @@ export function PostgresAction({ path, claim }: Scope & { claim: Claim }) {
         const secret = await client.get("/api/v1/organizations/{orgId}/secret-refs/{secretRefId}", {
           path: { orgId: path.orgId, secretRefId: input.get("password") }, signal: options.signal,
         });
-        assertResponse(activePassword(secret, path) && secret.metadata.uid === input.get("password") &&
+        assertResponse(activeRuntimeSecret(secret, path) && secret.metadata.uid === input.get("password") &&
           secret.status.versionRef === input.get("passwordVersion") && secret.metadata.generation === input.number("passwordGeneration"));
         let image = postgresImage;
         if (input.checked("useMirror")) {
@@ -187,7 +187,7 @@ export function PostgresAction({ path, claim }: Scope & { claim: Claim }) {
         load={(client, pageToken, signal) => client.get("/api/v1/organizations/{orgId}/secret-refs", {
           path: { orgId: path.orgId }, query: { pageSize: 100, pageToken }, signal,
         })}
-        accepts={(secret) => activePassword(secret, path)}
+        accepts={(secret) => activeRuntimeSecret(secret, path)}
         describe={(secret) => secret.spec.key + " · v" + secret.status.version}>
         {(secret) => (
           <>
