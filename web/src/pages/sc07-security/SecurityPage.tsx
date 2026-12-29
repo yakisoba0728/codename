@@ -28,6 +28,7 @@ import type { TokenMetadata } from "@/api/types";
 import { isUuid, securityCli } from "@/lib/cli";
 import { OrganizationAI, RevokeToken } from "./SecurityActions";
 import { PasskeysSection } from "./PasskeysSection";
+import { OIDCSection } from "./OIDCSection";
 import { useExpiryClock } from "@/hooks/useExpiryClock";
 
 export function SecurityPage({ params }: PageProps<"security">) {
@@ -65,6 +66,7 @@ export function SecurityPage({ params }: PageProps<"security">) {
         <>
           <AccessSection access={data} />
           <PasskeysSection access={data} />
+          <OIDCSection access={data} />
         </>
       )}</AsyncContent>
       <AsyncContent state={organization}>{(data) =>

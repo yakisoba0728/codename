@@ -3,8 +3,9 @@
 import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/errors";
 import { collectPages, type Collected } from "../api/paging";
-import type { AccessStatus, LoginInput, MFAChallenge, MFAInput, Organization, SessionIssued, SessionStatus } from "../api/types";
+import type { AccessStatus, LoginInput, MFAChallenge, MFAInput, Organization, Schemas, SessionIssued, SessionStatus } from "../api/types";
 import type { Session } from "../session/types";
+import { takeOIDCReturn } from "../session/oidc";
 
 /** Everything the shell needs once a session is confirmed. */
 export interface SignedIn {
@@ -23,6 +24,8 @@ export function isUnauthorized(error: unknown): boolean {
  */
 export async function loadSignedIn(client: ApiClient, session: Session, signal: AbortSignal): Promise<SignedIn> {
   const status = await client.get("/api/v1/auth/session", { signal });
+  // A callback never switches an already authenticated user.
+  takeOIDCReturn();
   session.confirm(status);
   const [access, orgs] = await Promise.all([
     client.get("/api/v1/access", { signal }),
@@ -33,6 +36,13 @@ export async function loadSignedIn(client: ApiClient, session: Session, signal: 
 
 export function startLogin(client: ApiClient, input: LoginInput): Promise<MFAChallenge> {
   return client.post("/api/v1/auth/login", { body: input });
+}
+
+export async function finishOIDCLogin(client: ApiClient, session: Session, input: Schemas["OIDCVerifyInput"]): Promise<void> {
+  if (session.kind !== "cookie") throw new ApiError("protocol", 0, "OIDC requires a web session");
+  const reply = await client.post("/api/v1/auth/oidc/verify", { body: input });
+  if (!reply?.csrfToken || reply.sessionToken) throw new ApiError("protocol", 200, "Invalid web session");
+  session.accept(reply);
 }
 
 /**

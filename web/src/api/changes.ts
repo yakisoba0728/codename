@@ -58,7 +58,7 @@ export async function actionDigest(body: Record<string, string | number | undefi
 export async function proveAction(client: ApiClient, body: Schemas["StepUpIntent"], factor: ActionFactor, signal: AbortSignal) {
   assertIntent(validFactor(factor) && body.method === undefined);
   if (factor === passkeyFactor) {
-    assertIntent(body.operation !== "finishPasskeyRegistration" && body.operation !== "revokePasskey");
+    assertIntent(body.operation !== "finishPasskeyRegistration" && body.operation !== "revokePasskey" && body.operation !== "configureOIDC");
   }
   signal.throwIfAborted();
   const challenge = await client.post("/api/v1/auth/step-up/challenge", {

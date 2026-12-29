@@ -5,8 +5,16 @@ import { useI18n } from "@/i18n/I18nProvider";
 
 /** Instance-wide alerts go in a banner under the top bar (final/05 §8.2). */
 export function InstanceAlerts({ access }: { access: AccessStatus }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const alerts: string[] = [];
+  if (access.latestEmergencyAt) {
+    const at = Date.parse(access.latestEmergencyAt);
+    if (Number.isFinite(at) && at + 24 * 60 * 60_000 > Date.now()) {
+      const time = new Date(at).toLocaleString(locale);
+      alerts.push(locale === "ko" ? `비상 관리자 계정으로 로그인했습니다(${time}). 본인의 활동인지 확인하세요.` :
+        `Emergency administrator sign-in at ${time}. Check that you recognize this activity.`);
+    }
+  }
   if (access.writeLockReason) alerts.push(t("alert.writeLock", { reason: access.writeLockReason }));
   if (access.recovery) alerts.push(t("alert.recovery", { cause: access.recovery.cause, stage: access.recovery.stage }));
   if (access.isolationProfile === "evaluation") alerts.push(t("alert.evaluation"));
