@@ -24,6 +24,9 @@ type NotificationResult struct {
 	Outcome     runtime.Outcome
 	Retry       bool
 	FailureCode string
+	// Provider guidance may only extend the existing backoff. The original
+	// attempt budget, durable claim and channel generation still apply.
+	RetryAfterSeconds int32
 }
 
 type NotificationTarget struct {
@@ -191,6 +194,7 @@ func notificationSettlement(delivery OperationNotification, result NotificationR
 		if delivery.Attempt == 2 {
 			params.DelaySeconds = 60
 		}
+		params.DelaySeconds = max(params.DelaySeconds, result.RetryAfterSeconds)
 	}
 	return params
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
+	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 )
@@ -75,6 +76,7 @@ func (n NotificationTests) deliver(ctx context.Context, lease ports.LeaseFence, 
 	}
 	result := sendNotification(ctx, n.Egress, delivery.NotificationTarget, event, open)
 	result.Retry = false
+	result.RetryAfterSeconds = 0
 	return result
 }
 
@@ -115,30 +117,26 @@ func sendNotification(ctx context.Context, egress ports.Egress, target postgres.
 	if err != nil || egress == nil {
 		return postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "destination"}
 	}
-	payload, err := json.Marshal(event)
+	discord, err := validate.NotificationDiscordChannel(target.Endpoint)
+	if err != nil {
+		return postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "destination"}
+	}
+	result := postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "credential"}
+	if discord != "" && (target.Credential.VersionID == (ports.ID{}) || target.Credential.SecretID == (ports.ID{}) ||
+		target.Credential.Purpose != "notification") {
+		return result
+	}
+	request, err := notificationRequest(target.Endpoint, discord, event)
 	if err != nil {
 		return postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "invalid-request"}
 	}
-	request := ports.BoundedRequest{
-		Method: "POST", URL: target.Endpoint, Body: payload,
-		Header: map[string][]string{"Content-Type": {"application/cloudevents+json"}},
-	}
-	result := postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "credential"}
 	sent := false
 	send := func() {
 		if sent {
 			return
 		}
 		sent = true
-		if ctx.Err() != nil {
-			result.FailureCode = "result-unknown"
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				result.FailureCode = "timeout"
-			}
-			return
-		}
-		response, err := egress.Do(ctx, destination, request)
-		result = notificationResponseResult(response.Status, err)
+		result = postNotification(ctx, egress, destination, request, discord)
 	}
 	if target.Credential.VersionID == (ports.ID{}) {
 		send()
@@ -149,16 +147,57 @@ func sendNotification(ctx context.Context, egress ports.Egress, target postgres.
 	}
 	_ = open(func(credential secretvalue.Value) error {
 		return credential.Reveal(func(raw []byte) error {
-			if len(raw) == 0 || strings.ContainsAny(string(raw), "\r\n\x00") {
+			authorization, err := notificationAuthorization(raw, discord)
+			if err != nil {
 				return ports.ErrDestination
 			}
-			request.Header["Authorization"] = []string{"Bearer " + string(raw)}
+			request.Header["Authorization"] = []string{authorization}
 			defer delete(request.Header, "Authorization")
 			send()
 			return nil
 		})
 	})
 	return result
+}
+
+func notificationRequest(endpoint, discord string, event observability.CloudEvent) (ports.BoundedRequest, error) {
+	if discord != "" {
+		return discordRequest(discord, event)
+	}
+	payload, err := json.Marshal(event)
+	return ports.BoundedRequest{
+		Method: "POST", URL: endpoint, Body: payload,
+		Header: map[string][]string{"Content-Type": {"application/cloudevents+json"}},
+	}, err
+}
+
+func notificationAuthorization(raw []byte, discord string) (string, error) {
+	if discord != "" {
+		if !validDiscordToken(raw) {
+			return "", ports.ErrDestination
+		}
+		return "Bot " + string(raw), nil
+	}
+	if len(raw) == 0 || strings.ContainsAny(string(raw), "\r\n\x00") {
+		return "", ports.ErrDestination
+	}
+	return "Bearer " + string(raw), nil
+}
+
+func postNotification(ctx context.Context, egress ports.Egress, destination ports.ApprovedDestination,
+	request ports.BoundedRequest, discord string) postgres.NotificationResult {
+	if ctx.Err() != nil {
+		code := "result-unknown"
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			code = "timeout"
+		}
+		return postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: code}
+	}
+	response, err := egress.Do(ctx, destination, request)
+	if discord != "" {
+		return discordResult(response, err, discord)
+	}
+	return notificationResponseResult(response.Status, err)
 }
 
 func notificationResponseResult(status int, err error) postgres.NotificationResult {

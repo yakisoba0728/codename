@@ -17,6 +17,7 @@ import (
 	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
+	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/codename-dev/codename/internal/ports/runtime"
@@ -44,6 +45,7 @@ type configurationSubject struct {
 	id                                        work.ID
 	generation                                int64
 	kind, name, providerType, externalAccount string
+	notificationReview                        string
 }
 
 type notificationConfiguration struct {
@@ -178,30 +180,58 @@ func (s EdgeConfiguration) Evaluate(ctx context.Context, tx ports.TenantTx, acti
 	}
 	db.configurationReview = &configurationReview{
 		expected: work.Generation(expected), subjectKind: subject.kind,
-		differences: []ports.PlanDifferenceRecord{{Component: subject.kind + "/" + subject.name, Change: change}},
+		differences: []ports.PlanDifferenceRecord{{Component: subject.kind + "/" + subject.name, Change: change, After: subject.notificationReview}},
 	}
 	resource.Resource.Generation = work.Generation(unsignedCounter(subject.generation))
 	return PlanEvaluation{Resource: resource, SubjectName: subject.name, Risk: model.RiskSensitive,
 		Changes: []plans.ChangeUnit{{Target: subject.id, Transition: action}}}, nil
 }
 
-func evaluateNotification(ctx context.Context, tx *tenantTx, req notificationConfiguration) (configurationSubject, error) {
-	_, err := ports.ApproveDestination(req.Endpoint)
-	if err != nil ||
+func (req notificationConfiguration) review() (string, error) {
+	if _, err := ports.ApproveDestination(req.Endpoint); err != nil ||
 		len(req.EventTypes) == 0 || len(req.EventTypes) > 32 || duplicateScopeEntries(req.EventTypes) {
-		return configurationSubject{}, errcode.REQ006
+		return "", errcode.REQ006
+	}
+	channel, err := validate.NotificationDiscordChannel(req.Endpoint)
+	if err != nil || (channel != "" && (req.CredentialRef == nil || *req.CredentialRef == (work.ID{}))) {
+		return "", errcode.REQ006
 	}
 	for _, event := range req.EventTypes {
-		if !strings.HasPrefix(event, "example.codename.") {
-			return configurationSubject{}, errcode.REQ006
+		_, _, supported := validate.OperationSubscription(event)
+		if !strings.HasPrefix(event, "example.codename.") || (channel != "" && !supported) {
+			return "", errcode.REQ006
 		}
+	}
+	if channel == "" {
+		return "", nil
+	}
+	// Make the external recipient and subscriptions reviewable. Never copy
+	// the raw endpoint, credential or unknown event strings into the diff.
+	enabled := req.Enabled
+	if enabled == nil && req.BaseGeneration == 0 {
+		enabled = new(true)
+	}
+	preview, err := json.Marshal(struct {
+		DiscordChannel string   `json:"discordChannelId"`
+		Events         []string `json:"eventTypes"`
+		Enabled        *bool    `json:"enabled,omitempty"`
+	}{channel, req.EventTypes, enabled})
+	return string(preview), err
+}
+
+func evaluateNotification(ctx context.Context, tx *tenantTx, req notificationConfiguration) (configurationSubject, error) {
+	review, err := req.review()
+	if err != nil {
+		return configurationSubject{}, err
 	}
 	if req.CredentialRef != nil {
 		if err := configurationCredential(ctx, tx, *req.CredentialRef, "notification"); err != nil {
 			return configurationSubject{}, err
 		}
 	}
-	return edgeConfigurationSubject(ctx, tx, "planNotificationSet", req.Name)
+	subject, err := edgeConfigurationSubject(ctx, tx, "planNotificationSet", req.Name)
+	subject.notificationReview = review
+	return subject, err
 }
 
 func evaluateProviderAccount(ctx context.Context, tx *tenantTx, req providerConfiguration) (configurationSubject, error) {
