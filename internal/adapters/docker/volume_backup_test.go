@@ -95,6 +95,40 @@ func volumeRequest() VolumeRequest {
 	return VolumeRequest{Placement: testPlacement(), Claim: sourceClaim, Image: "sha256:feed"}
 }
 
+func writerState(running bool) exchange {
+	state := `{"Status":"exited","Running":false}`
+	if running {
+		state = `{"Status":"running","Running":true}`
+	}
+	return get("/containers/w1/json", `{"Id":"w1","Config":{},"State":`+state+`}`)
+}
+
+func TestVolumeSnapshotRecoversUncertainStopAndChecksRunningState(t *testing.T) {
+	for _, tc := range []struct {
+		startStatus int
+		running     bool
+	}{
+		{http.StatusInternalServerError, true},
+		{http.StatusNoContent, false},
+	} {
+		executor := fakeExecutor(t,
+			volumeListing(t, volumeJSON(testPlacement(), sourceClaim)), writerList(t, testPlacement()),
+			call(http.MethodPost, "/containers/w1/stop", http.StatusInternalServerError),
+			call(http.MethodPost, "/containers/w1/start", tc.startStatus), writerState(tc.running))
+		snapshot, err := executor.VolumeSnapshot(volumeRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var data bytes.Buffer
+		if _, err := snapshot.DumpVolume(t.Context(), &data); err == nil || data.Len() != 0 {
+			t.Fatal("copied an uncertain writer")
+		}
+		if errors.Is(snapshot.Held(), ErrWritersHeld) == tc.running {
+			t.Fatal("reported the start response instead of the observed writer state")
+		}
+	}
+}
+
 func TestVolumeSnapshotStopsWritersCopiesAndRestarts(t *testing.T) {
 	input := testPlacement()
 	archive := volumeTar(t, sampleVolume()...)
@@ -106,6 +140,7 @@ func TestVolumeSnapshotStopsWritersCopiesAndRestarts(t *testing.T) {
 		archiveOut(t, "helper", archive),
 		call(http.MethodDelete, "/containers/helper", http.StatusNoContent),
 		call(http.MethodPost, "/containers/w1/start", http.StatusNoContent),
+		writerState(true),
 	)
 	snapshot, err := executor.VolumeSnapshot(volumeRequest())
 	if err != nil {
@@ -133,6 +168,7 @@ func TestVolumeSnapshotHoldsWhenRestartFails(t *testing.T) {
 		archiveOut(t, "helper", archive),
 		call(http.MethodDelete, "/containers/helper", http.StatusNoContent),
 		call(http.MethodPost, "/containers/w1/start", http.StatusInternalServerError),
+		writerState(false),
 	)
 	snapshot, err := executor.VolumeSnapshot(volumeRequest())
 	if err != nil {
@@ -181,6 +217,7 @@ func TestVolumeSnapshotRefusesForeignWritersAndRestartsAfterCopyFailure(t *testi
 		archiveOut(t, "helper", []byte("corrupt")),
 		call(http.MethodDelete, "/containers/helper", http.StatusNoContent),
 		call(http.MethodPost, "/containers/w1/start", http.StatusNoContent),
+		writerState(true),
 	)
 	snapshot, err = executor.VolumeSnapshot(volumeRequest())
 	if err != nil {

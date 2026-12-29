@@ -241,7 +241,9 @@ func (e *Executor) stopWriters(ctx context.Context, input runtime.ResolvedPlacem
 	}
 	for index, id := range running {
 		if _, err := e.engine.ContainerStop(ctx, id, client.ContainerStopOptions{}); err != nil {
-			return nil, errors.Join(unknown(ctx), e.startWriters(ctx, running[:index]))
+			// The daemon may have stopped this container before its response
+			// was lost. Include it in recovery, and never copy on uncertainty.
+			return running[:index+1], unknown(ctx)
 		}
 	}
 	return running, nil
@@ -252,7 +254,11 @@ func (e *Executor) startWriters(ctx context.Context, ids []string) error {
 	defer cancel()
 	var held error
 	for _, id := range ids {
-		if _, err := e.engine.ContainerStart(restart, id, client.ContainerStartOptions{}); err != nil {
+		// A start can reply before the writer exits, or lose the reply after
+		// starting successfully. Check the original container in either case.
+		_, _ = e.engine.ContainerStart(restart, id, client.ContainerStartOptions{})
+		item, err := e.inspectContainer(restart, id)
+		if err != nil || item.ID != id || !runningWorkload(item.State) {
 			held = ErrWritersHeld
 		}
 	}
