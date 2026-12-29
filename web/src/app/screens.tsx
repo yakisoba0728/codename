@@ -58,11 +58,13 @@ const TunnelsPage = screen(async () => (await settings()).TunnelsPage);
 const TunnelPage = screen(async () => (await settings()).TunnelPage);
 const BackupsPage = screen(async () => (await settings()).BackupsPage);
 const SecurityPage = screen(async () => (await settings()).SecurityPage);
+const MembersPage = screen(async () => (await import("./views/members")).MembersPage);
+export const SharedProjects = screen(async () => (await import("./views/members")).SharedProjects);
 const AuditPage = screen(async () => (await settings()).AuditPage);
 const SecretsPage = screen(async () => (await settings()).SecretsPage);
 const NotificationsPage = screen(async () => (await settings()).NotificationsPage);
 
-export type NavKey = "overview" | "projects" | "infrastructure" | "tunnels" | "operations" | "approvals" | "security" | "audit" | "secrets" | "notifications" | "backups" | "setup";
+export type NavKey = "overview" | "projects" | "infrastructure" | "tunnels" | "operations" | "approvals" | "security" | "members" | "audit" | "secrets" | "notifications" | "backups" | "setup";
 
 export interface ScreenDef<N extends RouteName> {
   /** Screen ID in docs/design/05-ux.md §9, or null for pages outside that list. */
@@ -102,6 +104,7 @@ export const SCREENS: { readonly [N in RouteName]: ScreenDef<N> } = {
   tunnel: { screen: "SC-12", title: "screen.tunnel", nav: "tunnels", page: TunnelPage },
   backups: { screen: "SC-13", title: "screen.backups", nav: "backups", page: BackupsPage },
   security: { screen: "SC-07", title: "screen.security", nav: "security", page: SecurityPage },
+  members: { screen: "SC-07", title: "screen.members", nav: "members", page: MembersPage },
   audit: { screen: "SC-07", title: "screen.audit", nav: "audit", page: AuditPage },
   secrets: { screen: null, title: "screen.secrets", nav: "secrets", page: SecretsPage },
   notifications: { screen: null, title: "screen.notifications", nav: "notifications", page: NotificationsPage },

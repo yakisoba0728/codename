@@ -14,6 +14,7 @@ import {
   ScrollText,
   Server,
   ShieldCheck,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import type { MessageKey } from "../i18n/messages";
@@ -72,6 +73,7 @@ export function navGroups(orgId: string | undefined): NavGroup[] {
       heading: "nav.settings",
       items: [
         { key: "security", label: "screen.security", icon: ShieldCheck, to: inOrg((org) => ({ name: "security", params: { org } })) },
+        { key: "members", label: "screen.members", icon: Users, to: inOrg((org) => ({ name: "members", params: { org } })) },
         { key: "audit", label: "screen.audit", icon: ScrollText, to: inOrg((org) => ({ name: "audit", params: { org } })) },
         { key: "secrets", label: "screen.secrets", icon: KeyRound, to: inOrg((org) => ({ name: "secrets", params: { org } })) },
         { key: "notifications", label: "screen.notifications", icon: BellRing, to: inOrg((org) => ({ name: "notifications", params: { org } })) },

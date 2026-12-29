@@ -31,6 +31,12 @@ func TestProjectReaderMembership(t *testing.T) {
 	testAPIProcessWith(t, ctx, admin, root, dsns, false, func(f *apiFixture, installation, other work.ID, key []byte) {
 		h := newHierarchyFixture(t, f, admin, installation, other, dsns["api"], key)
 		a := h.unprivilegedAccount(t, installation, key)
+		var initial server.OrganizationPage
+		h.call(t, false, "GET", "/api/v1/access", a.token, nil, 200, nil)
+		h.call(t, false, "GET", "/api/v1/organizations", a.token, nil, 200, &initial)
+		if len(initial.Items) != 0 {
+			t.Fatal("account without a membership can see an organization")
+		}
 		project, env, app := h.seedScopedApplication(t, h.orgID())
 		second := newFixtureID(t)
 		_, err := admin.Exec(ctx, "INSERT INTO codename.projects(org_id,id,name) VALUES ($1,$2,'second')", h.orgID(), second)
@@ -149,6 +155,15 @@ func (h *hierarchyFixture) acceptReadInvitation(t *testing.T, a *planApprover, i
 
 func (h *hierarchyFixture) checkReaderGrant(t *testing.T, a *planApprover, project, env, app, other work.ID) {
 	t.Helper()
+	var visible server.OrganizationPage
+	h.call(t, false, "GET", "/api/v1/organizations", a.token, nil, 200, &visible)
+	if len(visible.Items) != 1 || visible.Items[0].Metadata.Uid != server.UID(h.orgID()) {
+		t.Fatal("reader organization was not isolated")
+	}
+	status := visible.Items[0].Status
+	if status.MembershipRole == nil || *status.MembershipRole != "member" || status.ReadProjectRef == nil || work.ID(*status.ReadProjectRef) != project {
+		t.Fatal("organization list did not identify the project-only session")
+	}
 	var projects server.ProjectPage
 	h.call(t, false, "GET", h.org+"/projects", a.token, nil, 200, &projects)
 	if len(projects.Items) != 1 || projects.Items[0].Metadata.Uid != server.UID(project) {
@@ -156,7 +171,7 @@ func (h *hierarchyFixture) checkReaderGrant(t *testing.T, a *planApprover, proje
 	}
 	projectPath := h.org + "/projects/" + project.String()
 	environment := projectPath + "/environments/" + env.String()
-	for _, path := range []string{"/api/v1/organizations", h.org, projectPath, projectPath + "/environments", environment, environment + "/applications", environment + "/applications/" + app.String()} {
+	for _, path := range []string{"/api/v1/access", h.org, projectPath, projectPath + "/environments", environment, environment + "/applications", environment + "/applications/" + app.String()} {
 		h.call(t, false, "GET", path, a.token, nil, 200, nil)
 	}
 	for _, path := range []string{h.org + "/projects/" + other.String(), h.org + "/projects/" + other.String() + "/environments",
