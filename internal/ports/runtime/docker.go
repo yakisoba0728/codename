@@ -3,7 +3,6 @@ package runtime
 import (
 	"crypto/sha256"
 	"net/netip"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +25,7 @@ const (
 const (
 	WorkloadUID        = 10000
 	WorkloadGID        = 10000
-	WorkloadEntrypoint = "/usr/local/bin/codename-entrypoint"
+	WorkloadEntrypoint = validate.WorkloadEntrypoint
 	WorkloadSecretDir  = "/run/secrets"
 )
 
@@ -223,24 +222,9 @@ func ValidDockerTmpfs(input ResolvedPlacement) bool {
 	return true
 }
 
-// ValidMountPath applies the D-025 container-side mount rules shared by native specs and Compose.
-func ValidMountPath(value string) bool {
-	if !strings.HasPrefix(value, "/") || value == "/" || path.Clean(value) != value ||
-		validate.Text(value, 128) != nil || strings.Contains(value, "\\") {
-		return false
-	}
-	for _, denied := range []string{"/proc", "/sys", "/dev", "/run/secrets", WorkloadEntrypoint} {
-		if MountPathsOverlap(denied, value) {
-			return false
-		}
-	}
-	return true
-}
-
-// MountPathsOverlap reports whether two mount paths are equal or one lies under the other.
-func MountPathsOverlap(a, b string) bool {
-	return a == b || strings.HasPrefix(b, a+"/") || strings.HasPrefix(a, b+"/")
-}
+// ValidMountPath and MountPathsOverlap apply the same rules as Compose.
+func ValidMountPath(value string) bool   { return validate.ValidMountPath(value) }
+func MountPathsOverlap(a, b string) bool { return validate.MountPathsOverlap(a, b) }
 
 func cloneDockerPlacement(input ResolvedPlacement) ResolvedPlacement {
 	if input.Docker != nil {

@@ -267,6 +267,8 @@ components:
     in:
     - internal/domain/compose
     - internal/domain/compose/**
+  compose-input:
+    in: internal/platform/compose
   domain-providers:
     in:
     - internal/domain/providers
@@ -615,6 +617,7 @@ deps:
     - yaml
   cli:
     mayDependOn:
+    - compose-input
     - request-proof
     - rest-client
     - gen-client
@@ -1045,7 +1048,8 @@ deps:
   domain-compose:
     mayDependOn:
     - domain-compose
-    - runtime-ports
+    - compose-input
+  compose-input:
     canUse:
     - yaml
   domain-providers:

@@ -12,7 +12,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/codename-dev/codename/internal/platform/validate"
-	"github.com/codename-dev/codename/internal/ports/runtime"
 )
 
 const (
@@ -266,13 +265,13 @@ func (p *parser) mounts(node *yaml.Node, path string) []Mount {
 		if !ok {
 			continue
 		}
-		if !runtime.ValidMountPath(mount.Target) {
+		if !validate.ValidMountPath(mount.Target) {
 			p.problems.reject(item.path, RuleMountPath)
 			continue
 		}
 		overlaps := false
 		for _, prior := range mounts {
-			overlaps = overlaps || runtime.MountPathsOverlap(prior.Target, mount.Target)
+			overlaps = overlaps || validate.MountPathsOverlap(prior.Target, mount.Target)
 		}
 		if overlaps {
 			p.problems.reject(item.path, RuleMountPath)
