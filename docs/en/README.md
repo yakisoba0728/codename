@@ -14,6 +14,7 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 | [Administrator passkeys](passkeys.md) | Register and revoke keys, verify individual actions and recover after device loss |
 | [OIDC sign-in](oidc.md) | Register a provider, map existing accounts, restrict password sign-in and retain emergency access |
 | [Node installation](node-install.md) | Install and register a node agent |
+| [Server status and resource history](fleet-observability.md) | Inspect recent CPU, memory, disk and network readings, gaps and session changes |
 | [First deployment](first-deployment.md) | Deploy the first application |
 | [Web console](web-console.md) | Manage infrastructure, review changes and recover deployments |
 | [PostgreSQL and Compose](data-workloads.md) | Configure a private database, deploy a service group and restore data |

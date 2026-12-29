@@ -117,7 +117,7 @@ On success it prints only the management address and file paths, not the content
 - Give management clients `/etc/codename/management-ca.pem` as the CA to trust. The node-facing `/etc/codename/ca.pem` is separate. The job-signing key ID is `work-initial` and the public key is `/etc/codename/work.pub`.
 - `/etc/codename/recovery-master.age` is a root-owned `0400` copy of the recovery master key. Move it to a safe offline location and confirm it is stored. Once the initial database preparation is complete, also keep the administrator DSN separate from the runtime. The setup token and the master key copy are not regenerated when the installation is re-run.
 
-When the initial setup is finished, check the files of the four roles with [local diagnostics](../local-diagnostics.md) (Korean) and continue with [node installation](node-install.md). After a registration is approved, check the connection and the sample time in [server status](../fleet-observability.md) (Korean).
+When the initial setup is finished, check the files of the four roles with [local diagnostics](../local-diagnostics.md) (Korean) and continue with [node installation](node-install.md). After a registration is approved, check the connection and the sample time in [server status](fleet-observability.md).
 
 ## Re-running after an interruption
 

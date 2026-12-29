@@ -189,7 +189,7 @@ exec codename-agent --gateway "$CODENAME_GATEWAY"
 
 The Docker environment gets `CODENAME_GATEWAY`, `STATE_DIRECTORY`, `CODENAME_AGENT_SESSION_CONFIG` and `CODENAME_AGENT_RUNTIME_CONFIG_JSON`. After a restart it uses the same state directory and `journal.db`. When the operational connection drops, the existing workload session reconnects. If the process exits, start it again with the same environment. Set `AGENT_ID` on the management host to the `agentId` in the installed node’s `status --json` output. Check the state observed by the CP with `codename agent show --org-id "$CODENAME_ORG" --agent-id "$AGENT_ID" -o json`.
 
-In a separate management shell, check the connection and [latest resource sample](../fleet-observability.md) (Korean) on the second server.
+In a separate management shell, check the connection and [latest resource sample and recent history](fleet-observability.md) on the second server.
 
 ```sh
 codename server list --org-id "$CODENAME_ORG" -o json
