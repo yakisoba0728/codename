@@ -11,6 +11,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { cli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { Link } from "@/router/Link";
+import { FirstDeploymentGuide } from "./FirstDeploymentGuide";
 
 const NEXT = ["begin", "verify", "renew", "done"] as const;
 type SetupStep = (typeof NEXT)[number];
@@ -82,6 +83,7 @@ export function SetupGuidePage(_props: PageProps<"setup">) {
         </dl>
         <p className="text-sm leading-relaxed">{t("setup.stepPrivate")}</p>
       </Section>
+      {step === "done" ? <FirstDeploymentGuide /> : null}
       <Alert role="note" className="border-info/30 bg-info/5 [&>svg]:text-info">
         <Info />
         <AlertDescription>{t("setup.afterLogin")}</AlertDescription>
