@@ -15,9 +15,7 @@ interface Props {
 }
 
 /**
- * A one-line hint about what to do next, with the command (final/05 §1). The
- * web UI is read-only, so the action is always a command to copy. A long
- * command moves under the text and wraps there.
+ * A hint with a copyable CLI command. Long commands wrap below the hint.
  */
 export function NextStep({ children, command, example, icon: Icon = SquareTerminal }: Props) {
   return (

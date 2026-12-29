@@ -300,7 +300,7 @@ function JsonBody({ children }: { children: string }) {
   );
 }
 
-/** The write-only flows as CLI commands (the web UI is read-only). */
+/** CLI instructions for write-only inputs. */
 function ChangeSteps({ org, hasReferences }: { org: string; hasReferences: boolean }) {
   const { t, locale } = useI18n();
   const copy = secretMessages[locale];

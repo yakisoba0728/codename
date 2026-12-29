@@ -212,7 +212,7 @@ export function clusterExclusionReasons(cluster: Cluster): ExclusionReason[] {
 }
 
 // ---------------------------------------------------------------------------
-// Next steps (CLI commands; the web UI is read-only)
+// Next steps for CLI users
 
 export interface NextCommand {
   /** Message key suffix: what the command is for. */
