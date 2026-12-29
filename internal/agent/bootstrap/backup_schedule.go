@@ -29,7 +29,7 @@ var (
 
 type scheduleCommand struct {
 	action, dir, at, credential, skip string
-	local                             bool
+	local, pending                    bool
 	create                            backupCommand
 }
 
@@ -71,6 +71,7 @@ func parseSchedule(args []string) (scheduleCommand, error) {
 	case "run":
 		fs.StringVar(&s.skip, "skip-incomplete", "", "")
 	case "status":
+		fs.BoolVar(&s.pending, "pending", false, "")
 	default:
 		return s, errUsage
 	}
@@ -182,7 +183,7 @@ func (s scheduleCommand) execute(ctx context.Context, output io.Writer, runtime 
 	}
 	defer job.keys.destroy()
 	if s.action == "status" {
-		return job.report(output, "", nil)
+		return job.writeReport(output, "", nil, s.pending)
 	}
 	return job.run(ctx, output, s.skip)
 }

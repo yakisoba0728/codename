@@ -21,7 +21,7 @@ const backupUsage = `usage: codename-agent backup init --key-dir DIR --recovery-
        codename-agent backup create --state-dir NODE --directory STORE --key-dir DIR --kind postgresql|volume --environment-id UUID --application-id UUID --claim-id UUID [--database postgres] [--if-due] (--dry-run | --confirm-plan SHA256)
        codename-agent backup schedule --job-dir JOB --at HH:MM (--local-only | --credential-file S3_JSON) --state-dir NODE --directory STORE --key-dir DIR --kind postgresql|volume --environment-id UUID --application-id UUID --claim-id UUID [--database postgres] (--dry-run | --confirm-plan SHA256)
        codename-agent backup run --job-dir JOB [--skip-incomplete YYYY-MM-DD]
-       codename-agent backup status --job-dir JOB
+       codename-agent backup status --job-dir JOB [--pending]
        codename-agent backup verify --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE --id ARCHIVE
        codename-agent backup prepare-upload --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE --id ARCHIVE
        codename-agent backup list --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE

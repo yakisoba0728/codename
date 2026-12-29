@@ -129,16 +129,17 @@ func (f *scheduleFixture) transfer(ctx context.Context, p schedulePlan, id strin
 }
 
 type scheduleAnswer struct {
-	ID         string           `json:"jobId"`
-	Plan       schedulePlan     `json:"schedule"`
-	Confirm    string           `json:"confirmPlan"`
-	Phase      string           `json:"phase"`
-	Result     string           `json:"result"`
-	Pending    int              `json:"pendingCount"`
-	Captured   *scheduleArchive `json:"lastCapture"`
-	Success    *scheduleSuccess `json:"lastSuccess"`
-	Incomplete string           `json:"incompleteId"`
-	Skipped    string           `json:"skippedDay"`
+	ID         string            `json:"jobId"`
+	Plan       schedulePlan      `json:"schedule"`
+	Confirm    string            `json:"confirmPlan"`
+	Phase      string            `json:"phase"`
+	Result     string            `json:"result"`
+	Pending    int               `json:"pendingCount"`
+	Queue      []scheduleArchive `json:"pending"`
+	Captured   *scheduleArchive  `json:"lastCapture"`
+	Success    *scheduleSuccess  `json:"lastSuccess"`
+	Incomplete string            `json:"incompleteId"`
+	Skipped    string            `json:"skippedDay"`
 }
 
 func (f *scheduleFixture) call(success bool, args ...string) scheduleAnswer {
@@ -296,6 +297,31 @@ func TestScheduleRejectsConcurrentRunsAndPlanChanges(t *testing.T) {
 	f.run(false)
 	if f.owner.writes != 0 || len(f.uploads) != 0 {
 		t.Fatal("unapproved capture or transfer")
+	}
+}
+
+func TestScheduleListsSignedPendingCapturesAfterWriterChanges(t *testing.T) {
+	f := newScheduleFixture(t, "postgresql")
+	f.approve(true)
+	f.outage = true
+	first := f.run(false)
+	f.now = f.now.Add(24 * time.Hour)
+	second := f.run(false)
+	f.owner.op.state.session.TrustGeneration++
+	stale := f.run(false)
+	if stale.Phase != "review-required" || stale.Pending != 2 || stale.Queue != nil || second.Queue != nil {
+		t.Fatal("a stale writer lost its queue or printed the entire backlog to the journal")
+	}
+	if err := os.Remove(filepath.Join(f.owner.op.cmd.keyDir, backupSeedFile)); err != nil {
+		t.Fatal(err)
+	}
+	list := f.call(true, "status", "--job-dir", f.job, "--pending")
+	if len(list.Queue) != 2 || list.Queue[0].ID != first.Captured.ID || list.Queue[1].ID != second.Captured.ID {
+		t.Fatal("operator cannot identify every pending archive on the retired job")
+	}
+	f.run(false, "--pending")
+	if f.owner.writes != 2 || len(f.uploads) != 3 {
+		t.Fatal("listing the backlog caused a capture or transfer")
 	}
 }
 

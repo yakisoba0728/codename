@@ -166,9 +166,15 @@ func (j *scheduledBackup) save(first bool) error {
 	return nil
 }
 
-// Exclude host paths, the database name, addresses, CLI output and raw errors
-// from both the status response and the systemd journal.
 func (j *scheduledBackup) report(output io.Writer, result string, problem error) error {
+	return j.writeReport(output, result, problem, false)
+}
+
+// Exclude host paths, the database name, addresses, CLI output and raw errors
+// from both the status response and the systemd journal. A retired job may
+// have several archives to transfer by hand. Only an explicit status request
+// prints that list, after verification of the signed job.
+func (j *scheduledBackup) writeReport(output io.Writer, result string, problem error, pending bool) error {
 	r := j.record
 	status := map[string]any{"jobId": r.ID, "phase": r.Phase, "atUTC": r.Plan.At, "kind": r.Plan.Capture.Kind,
 		"agentId": r.Plan.Capture.Agent, "claimId": r.Plan.Capture.Applied.Claim, "generation": r.Plan.Capture.Applied.Generation,
@@ -184,6 +190,9 @@ func (j *scheduledBackup) report(output io.Writer, result string, problem error)
 	}
 	if len(r.Pending) != 0 {
 		status["oldestPending"] = r.Pending[0]
+	}
+	if pending {
+		status["pending"] = append([]scheduleArchive{}, r.Pending...)
 	}
 	if !r.Active.IsZero() {
 		status["captureStartedAt"], status["incompleteId"] = r.Active, r.IncompleteID
