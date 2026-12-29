@@ -29,3 +29,15 @@
 ## 자료 7
 
 [HTTP 재시도 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
+## Discord Create Message
+
+[Discord 메시지 전송, 채널 권한과 nonce 중복 검사 · Create Message](https://docs.discord.com/developers/resources/message#create-message)
+
+## Discord Bot authentication
+
+[Discord Bot 인증과 API 버전 · HTTP API reference](https://docs.discord.com/developers/reference#authentication)
+
+## Discord rate limits
+
+[Discord 요청 한도와 재시도 시간 · Exceeding a rate limit](https://docs.discord.com/developers/topics/rate-limits#exceeding-a-rate-limit)
