@@ -1,9 +1,11 @@
 import { Database, HardDrive, KeyRound, Maximize2 } from "lucide-react";
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { assertResponse, validId } from "@/api/changes";
+import type { EnvironmentView } from "./environment";
+import { DatabaseConnections } from "./DatabaseConnections";
 import { collectPages } from "@/api/paging";
 import { useAppContext } from "@/app/AppContext";
-import { TextField } from "@/components/ActionFields";
+import { CheckField, SelectField, TextField } from "@/components/ActionFields";
 import { AsyncContent } from "@/components/AsyncContent";
 import { Ident } from "@/components/Ident";
 import { NameField, PlanDialog } from "@/components/PlanDialog";
@@ -13,9 +15,9 @@ import { TextLink } from "@/components/TextLink";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import {
-  activePassword, type Claim, passwordKey, postgresImage, postgresNameLimit, postgresPlan, validClaim, volumeBytes, volumePlan,
+  activePassword, type Claim, mirrorImage, passwordKey, postgresImage, postgresNameLimit, postgresPlan, validClaim, volumeBytes, volumePlan,
 } from "./dataService";
-import { selectableGroup } from "./launch";
+import { loadRegistries, registryPath, selectableGroup } from "./launch";
 
 type Scope = { path: EnvPath };
 
@@ -102,6 +104,42 @@ export function PasswordAction({ path }: Scope) {
   );
 }
 
+function MirrorChoice({ orgId }: { orgId: string }) {
+  const ko = useI18n().locale === "ko";
+  const [enabled, setEnabled] = useState(false);
+  return (
+    <>
+      <CheckField name="useMirror" label={ko ? "등록한 저장소에서 같은 이미지 사용" : "Use a registered mirror of this image"}
+        checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+      {enabled ? <MirrorSelect orgId={orgId} /> : <p className="break-all font-mono text-xs">{postgresImage}</p>}
+    </>
+  );
+}
+
+function MirrorSelect({ orgId }: { orgId: string }) {
+  const ko = useI18n().locale === "ko";
+  const { client } = useAppContext();
+  const [selected, setSelected] = useState("");
+  const choices = useApi((signal) => loadRegistries(client, orgId, signal), [client, orgId]);
+  const options = choices.status === "ready" ? choices.data.items.filter((row) => mirrorImage(registryPath(row))) : [];
+  const current = options.find((row) => registryPath(row) === selected);
+  return (
+    <>
+      <SelectField name="mirror" required label={ko ? "PostgreSQL 미러" : "PostgreSQL mirror"}
+        value={current ? selected : ""} onChange={(e) => setSelected(e.target.value)}
+        hint={ko ? "카탈로그와 같은 다이제스트를 복제한 저장소를 선택하세요. 별도의 아티팩트 승인이 필요합니다." :
+          "Choose the repository containing the catalog digest. Artifact approval is still required."}>
+        <option value="">{choices.status === "loading" ? (ko ? "불러오는 중…" : "Loading…") :
+          options.length ? (ko ? "저장소 선택" : "Choose a repository") : (ko ? "사용 가능한 저장소 없음" : "No eligible repositories")}</option>
+        {options.map((row) => <option key={row.uid} value={registryPath(row)}>{registryPath(row)}</option>)}
+      </SelectField>
+      {current ? <p className="break-all font-mono text-xs">{mirrorImage(selected)}</p> : null}
+      {choices.status === "error" || (choices.status === "ready" && !choices.data.complete) ?
+        <RefreshButton onClick={choices.reload} /> : null}
+    </>
+  );
+}
+
 export function PostgresAction({ path, claim }: Scope & { claim: Claim }) {
   const ko = useI18n().locale === "ko";
   if (!validClaim(claim, path)) return null;
@@ -118,13 +156,22 @@ export function PostgresAction({ path, claim }: Scope & { claim: Claim }) {
         assertResponse(validClaim(current, path) && current.metadata.uid === claim.metadata.uid &&
           current.metadata.generation === claim.metadata.generation && current.spec.serverRef === claim.spec.serverRef &&
           current.spec.size === claim.spec.size && validId(input.get("group")) && validId(input.get("password")));
+        let image = postgresImage;
+        if (input.checked("useMirror")) {
+          const repo = input.get("mirror");
+          const mirrored = mirrorImage(repo);
+          assertResponse(Boolean(mirrored));
+          const list = await loadRegistries(client, path.orgId, options.signal);
+          assertResponse(mirrored !== undefined && list.items.some((row) => registryPath(row) === repo));
+          image = mirrored;
+        }
         options.signal.throwIfAborted();
         return client.post("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/spec/plan", {
-          path, body: postgresPlan(input.get("name"), current, input.get("group"), input.get("password")), ...options,
+          path, body: postgresPlan(input.get("name"), current, input.get("group"), input.get("password"), image), ...options,
         });
       }}>
       <NameField label={ko ? "데이터베이스 앱 이름" : "Database app name"} placeholder="store" maxLength={postgresNameLimit} />
-      <p className="break-all font-mono text-xs">{postgresImage}</p>
+      <MirrorChoice orgId={path.orgId} />
       <ResourceField name="group" scope={claim.metadata.uid} label={ko ? "이 서버를 포함하는 Docker 그룹" : "Docker group containing this host"}
         load={(client, pageToken, signal) => client.get("/api/v1/organizations/{orgId}/placement-groups", {
           path: { orgId: path.orgId }, query: { pageSize: 100, pageToken }, signal,
@@ -189,7 +236,7 @@ function VolumeList({ path }: Scope) {
   );
 }
 
-export function DataServices({ path }: Scope) {
+export function DataServices({ path, apps }: Scope & { apps: EnvironmentView["apps"] }) {
   const ko = useI18n().locale === "ko";
   const [open, setOpen] = useState(false);
   return (
@@ -200,6 +247,7 @@ export function DataServices({ path }: Scope) {
           <p className="text-sm text-muted-foreground">{ko ?
             "볼륨과 비밀번호 계획을 각각 적용한 뒤 미사용 볼륨에서 PostgreSQL 18을 만드세요. 앱 데이터 백업은 노드에서 별도로 설정합니다." :
             "Apply the volume and password plans separately, then create PostgreSQL 18 on an unused volume. Configure application data backups on the node."}</p>
+          <DatabaseConnections path={path} apps={apps.items} complete={apps.complete} />
           <VolumeList path={path} />
         </div>
       ) : null}

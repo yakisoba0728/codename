@@ -1,5 +1,6 @@
 import { validId } from "@/api/changes";
-import type { Schemas, SecretRef } from "@/api/types";
+import type { Schemas, SecretRef, Application } from "@/api/types";
+import { isRepository, isResourceName } from "@/lib/cli";
 import type { EnvPath } from "@/components/ResourceFields";
 
 declare const __CODENAME_POSTGRES_18__: string;
@@ -16,7 +17,7 @@ export function volumeBytes(size: string) {
   return bytes <= (1n << 63n) - 1n ? bytes : 0n;
 }
 
-function inEnvironment({ metadata }: Claim | SecretRef, path: EnvPath) {
+export function inEnvironment({ metadata }: Claim | SecretRef | Application, path: EnvPath) {
   return metadata.org === path.orgId && metadata.project === path.projectId && metadata.environment === path.environmentId &&
     validId(metadata.uid) && Number.isSafeInteger(metadata.generation) && metadata.generation > 0;
 }
@@ -46,27 +47,70 @@ export function volumePlan(name: string, size: string, serverRef: string, genera
 }
 
 /** Exact managedpg.Render wire shape. The backend rejects non-catalog variants. */
-export function postgresPlan(name: string, claim: Claim, groupRef: string, password: string): Schemas["SpecPlan"] {
+export function postgresPlan(name: string, claim: Claim, groupRef: string, password: string, image = postgresImage): Schemas["SpecPlan"] {
   return {
     documents: [{
       apiVersion: "codename.example/v1alpha1", kind: "Application", metadata: { name },
-      spec: {
-        source: { image: postgresImage },
-        services: {
-          postgresql: {
-            type: "worker", availability: "stateful", image: postgresImage,
-            ports: [{ name: "postgresql", port: 5432, protocol: "tcp" }],
-            env: { POSTGRES_PASSWORD: { secretRef: password } },
-            secretDelivery: { POSTGRES_PASSWORD: "file" },
-            volumes: [{ claimRef: claim.metadata.uid, mountPath: "/var/lib/postgresql" }],
-          },
-        },
-        placements: [{
-          name: "primary", service: "postgresql", groupRef, replicas: 1,
-          scheduling: { serverRef: claim.spec.serverRef },
-        }],
-      },
+      spec: postgresSpec(claim.metadata.uid, claim.spec.serverRef, groupRef, password, image),
     }],
     baseGenerations: { ["Application/" + name]: 0 },
   };
 }
+
+function postgresSpec(claimRef: string, serverRef: string, groupRef: string, password: string, image: string): Application["spec"] {
+  return {
+    source: { image },
+    services: {
+      postgresql: {
+        type: "worker", availability: "stateful", image,
+        ports: [{ name: "postgresql", port: 5432, protocol: "tcp" }],
+        env: { POSTGRES_PASSWORD: { secretRef: password } },
+        secretDelivery: { POSTGRES_PASSWORD: "file" },
+        volumes: [{ claimRef, mountPath: "/var/lib/postgresql" }],
+      },
+    },
+    placements: [{
+      name: "primary", service: "postgresql", groupRef, replicas: 1,
+      scheduling: { serverRef },
+    }],
+  };
+}
+
+const postgresDigest = postgresImage.slice(postgresImage.lastIndexOf("@sha256:"));
+
+export function mirrorImage(repository: string) {
+  if (!isRepository(repository) || repository.startsWith("docker.io/library/")) return undefined;
+  return repository + postgresDigest;
+}
+
+export function catalogImage(image: string) {
+  if (image === postgresImage) return true;
+  return image.endsWith(postgresDigest) && image === mirrorImage(image.slice(0, -postgresDigest.length));
+}
+
+function exactShape(value: unknown, reference: unknown): boolean {
+  if (value === reference) return true;
+  if (!value || !reference || typeof value !== "object" || typeof reference !== "object" ||
+    Array.isArray(value) !== Array.isArray(reference) || Object.keys(value).length !== Object.keys(reference).length) return false;
+  return Object.entries(reference).every(([key, expected]) =>
+    Object.hasOwn(value, key) && exactShape((value as Record<string, unknown>)[key], expected));
+}
+
+export function databaseProfile(app: Application, path: EnvPath) {
+  const { metadata, spec } = app;
+  if (app.kind !== "Application" || !inEnvironment(app, path) || metadata.name.length > postgresNameLimit ||
+    !isResourceName(metadata.name)) return undefined;
+  const svc = spec.services.postgresql;
+  const password = svc?.env?.POSTGRES_PASSWORD;
+  const claim = svc?.volumes?.[0]?.claimRef;
+  const placement = spec.placements[0];
+  const server = placement?.scheduling?.serverRef;
+  const group = placement?.groupRef;
+  const image = svc?.image;
+  if (!image || !catalogImage(image) || !validId(server) || !validId(group) || !validId(claim) ||
+    !password || typeof password === "string" || !validId(password.secretRef) ||
+    !exactShape(spec, postgresSpec(claim, server, group, password.secretRef, image))) return undefined;
+  return { app, server, group, claim, password: password.secretRef, host: "db-" + metadata.uid };
+}
+
+export type Database = NonNullable<ReturnType<typeof databaseProfile>>;

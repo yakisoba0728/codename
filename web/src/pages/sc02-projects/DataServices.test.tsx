@@ -4,7 +4,7 @@ import {
   APP_ID, changePlan, ENV_ID, ENV_PATH, GROUP_ID, ORG_ID, placementGroup, PROJECT_ID, secretRef, SERVER_ID, server, TARGET_ID,
 } from "../../../test/fixtures";
 import { closePlan, enter, openPlan, select } from "../../../test/plan";
-import { renderPage, submit } from "../../../test/render";
+import { click, renderPage, submit } from "../../../test/render";
 import { PasswordAction, PostgresAction, VolumeAction } from "./DataServices";
 import { type Claim, postgresImage, volumeBytes } from "./dataService";
 
@@ -78,11 +78,17 @@ describe("data service plans", () => {
     await closePlan(form);
   });
 
-  it.each([false, true])("rechecks the volume and submits only the exact catalog profile, stale=%s", async (stale) => {
+  it.each(["catalog", "stale", "mirror", "removed"])("rechecks the volume and pinned image before submission, case=%s", async (mode) => {
+    const stale = mode === "stale";
+    const mirror = mode === "mirror" || mode === "removed";
+    const repo = "registry.example.test/team/postgres";
+    const registry = { uid: GROUP_ID, name: "pg", origin: "https://registry.example.test", repository: "team/postgres", generation: 3 };
+    let calls = 0;
     const group = placementGroup(GROUP_ID, "docker");
     const secret = secretRef(APP_ID, "database", "PG_STORE_PASSWORD", { purpose: "runtime", version: 1 },
       { project: PROJECT_ID, environment: ENV_ID });
     const page = await renderPage(<PostgresAction path={path} claim={claim} />, { routes: {
+      ["GET " + org + "/registries"]: () => json({ items: ++calls > 1 && mode === "removed" ? [] : [registry] }),
       ["GET " + org + "/secret-refs"]: json({ items: [
         secret, { ...secret, metadata: { ...secret.metadata, environment: APP_ID, uid: PROJECT_ID } },
       ] }),
@@ -95,15 +101,20 @@ describe("data service plans", () => {
     await select(form, "group", GROUP_ID);
     expect(form.querySelectorAll("select[name=password] option")).toHaveLength(2);
     await select(form, "password", APP_ID);
+    if (mirror) {
+      await click(form.querySelector("input[name=useMirror]")!);
+      await select(form, "mirror", repo);
+    }
     await submit(form);
-    if (stale) {
+    if (stale || mode === "removed") {
       expect(page.calls.some((call) => call.method === "POST")).toBe(false);
       await closePlan(form);
       return;
     }
     expect(postgresImage).toMatch(/^docker\.io\/library\/postgres:18\.[0-9]+@sha256:[a-f0-9]{64}$/);
+    const image = mirror ? repo + postgresImage.slice(postgresImage.indexOf("@")) : postgresImage;
     expect(page.calls.at(-1)?.body).toEqual({ baseGenerations: { "Application/store": 0 },
       documents: [{ apiVersion: "codename.example/v1alpha1", kind: "Application", metadata: { name: "store" },
-        spec: JSON.parse(__CODENAME_POSTGRES_TEST_PROFILE__.replaceAll("catalog-image", postgresImage)) }] });
+        spec: JSON.parse(__CODENAME_POSTGRES_TEST_PROFILE__.replaceAll("catalog-image", image)) }] });
   });
 });

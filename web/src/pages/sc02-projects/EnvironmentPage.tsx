@@ -82,7 +82,7 @@ export function EnvironmentPage({ params, query }: PageProps<"environment">) {
             {data.environment.status.phase !== "Decommissioned" && data.environment.metadata.org === org &&
               data.environment.metadata.project === project && data.environment.metadata.uid === env ? (
                 <>
-                  <DataServices key={"data-" + env} path={{ orgId: org, projectId: project, environmentId: env }} />
+                  <DataServices apps={data.apps} key={"data-" + env} path={{ orgId: org, projectId: project, environmentId: env }} />
                   <EnvironmentDeclarations key={"spec-" + env} path={{ orgId: org, projectId: project, environmentId: env }} />
                 </>
               ) : null}
