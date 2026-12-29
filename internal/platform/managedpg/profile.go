@@ -3,6 +3,7 @@
 package managedpg
 
 import (
+	_ "embed"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -45,10 +46,15 @@ type Release struct {
 	Image   string `json:"image"`
 }
 
-// The pin matches the bundled control-plane PostgreSQL image (blueprint §11).
+// The console and the Go renderer share this image pin. Updating the catalog
+// changes both declarations together.
+//
+//go:embed postgres18.txt
+var postgres18 string
+
 var catalog = []Release{{
 	Version: "18",
-	Image:   "docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+	Image:   strings.TrimSpace(postgres18),
 }}
 
 func Catalog() []Release { return slices.Clone(catalog) }

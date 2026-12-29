@@ -12,6 +12,7 @@ import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
+import { DataServices } from "./DataServices";
 import { EnvironmentActions } from "./EnvironmentActions";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
@@ -77,6 +78,10 @@ export function EnvironmentPage({ params, query }: PageProps<"environment">) {
           <>
             <EnvironmentInfo org={org} view={data} />
             <EnvironmentActions path={{ orgId: org, projectId: project, environmentId: env }} environment={data.environment} />
+            {data.environment.status.phase !== "Decommissioned" && data.environment.metadata.org === org &&
+              data.environment.metadata.project === project && data.environment.metadata.uid === env ? (
+                <DataServices key={"data-" + env} path={{ orgId: org, projectId: project, environmentId: env }} />
+              ) : null}
             {data.apps.items.length ? <AppsSection path={params} view={data} retry={view.reload} /> : null}
             <ConditionsSection
               conditions={data.environment.status.conditions}

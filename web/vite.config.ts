@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { catalog } from "./catalog";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin, type PluginOption, type UserConfig } from "vite";
 
@@ -151,6 +152,7 @@ async function devMock(command: string, mode: string): Promise<PluginOption[]> {
 
 export default defineConfig(async ({ command, mode }): Promise<UserConfig> => ({
   base: "/",
+  define: catalog,
   // shadcn/ui imports project files as @/…
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // React's automatic JSX runtime through Vite's built-in esbuild transform;

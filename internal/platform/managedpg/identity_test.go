@@ -2,6 +2,7 @@ package managedpg
 
 import (
 	"bytes"
+	"os"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/platform/work"
@@ -35,5 +36,22 @@ func TestOnlyAnExactProfileIsManaged(t *testing.T) {
 	digest[0] ^= 1
 	if CatalogImage(repo, digest) {
 		t.Fatal("catalog digest not bound")
+	}
+}
+
+// The UI test submits this same document. Inspect rejects unknown fields,
+// including optional API defaults the CLI never emits.
+func TestConsoleProfile(t *testing.T) {
+	raw, err := os.ReadFile("testdata/console.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, ok := Lookup("18")
+	if !ok {
+		t.Fatal("missing PostgreSQL 18 release")
+	}
+	raw = bytes.ReplaceAll(raw, []byte("catalog-image"), []byte(release.Image))
+	if instance, valid := Inspect("store", raw); !valid || instance.Release != release {
+		t.Fatal("the console declaration must match the CLI catalog")
 	}
 }

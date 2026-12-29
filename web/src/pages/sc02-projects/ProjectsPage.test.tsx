@@ -43,7 +43,7 @@ describe("SC-02 projects", () => {
     expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe(`#/orgs/${ORG_ID}/projects/p1/envs/e1`);
     // a project without environments points at the CLI
     expect(text).toContain("codename env create");
-    expect(rendered.container.querySelector("summary")?.textContent).toBe("env.json 예시");
+    expect(Array.from(rendered.container.querySelectorAll("summary"), (s) => s.textContent)).toContain("env.json 예시");
     expect(rendered.container.querySelectorAll("table")).toHaveLength(1);
   });
 
@@ -66,7 +66,7 @@ describe("SC-02 projects", () => {
     const rendered = await renderPage(page(), { routes: { [PROJECTS]: json({ items: [] }) } });
     expect(rendered.text()).toContain("프로젝트가 없습니다");
     expect(rendered.text()).toContain("codename project create");
-    expect(rendered.container.querySelector("summary")?.textContent).toBe("project.json 예시");
+    expect(Array.from(rendered.container.querySelectorAll("summary"), (s) => s.textContent)).toContain("project.json 예시");
     expect(rendered.container.querySelector("pre")?.textContent).toContain('"baseGeneration": 0');
     expect(rendered.container.querySelector("table")).toBeNull();
   });
