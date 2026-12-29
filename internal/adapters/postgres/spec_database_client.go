@@ -13,6 +13,7 @@ import (
 // A rollback or a restart may select a revision older than the application.
 // Never let it rejoin a bridge that the current declaration has left. Both
 // the worker and the signer check live membership before authorizing work.
+// Use the placement scope shared by the rollout, signer and scale queries.
 const dockerRevisionNetwork = `
   (NOT coalesce(revision.immutable_spec->'services'->service.name::text->'env' ? 'CODENAME_COMPOSE_PROJECT',false)
    OR (placement.server_pin IS NOT NULL AND placement.desired_replicas=1
@@ -25,8 +26,8 @@ const dockerRevisionNetwork = `
        AND service.spec->'secretDelivery'->>'POSTGRES_PASSWORD'='file'
        AND EXISTS (
            SELECT FROM applications db
-           WHERE (db.org_id,db.project_id,db.environment_id)=(application.org_id,application.project_id,application.environment_id)
-             AND db.id<>application.id AND db.archived_at IS NULL
+           WHERE (db.org_id,db.project_id,db.environment_id)=(placement.org_id,placement.project_id,placement.environment_id)
+             AND db.id<>placement.application_id AND db.archived_at IS NULL
              AND db.id::text=service.spec->'env'->>'CODENAME_POSTGRESQL_APPLICATION'
              AND db.spec->'services'->'postgresql'->'env'->'POSTGRES_PASSWORD'=service.spec->'env'->'POSTGRES_PASSWORD'
              AND db.spec->'placements'->0->>'groupRef'=placement.group_id::text
