@@ -62,6 +62,20 @@ func offlineTemplate(t *testing.T, now time.Time, args ...string) (int, string, 
 	return exit, out.String(), notes.String()
 }
 
+func TestTemplateDeploymentGuidance(t *testing.T) {
+	for _, tc := range []struct{ app, en, ko string }{
+		{"umami", "private app network", "앱 내부망"},
+		{"uptime-kuma", "Existing ownership", "기존 볼륨의 소유권"},
+	} {
+		for lang, want := range map[string]string{"en": tc.en, "ko": tc.ko} {
+			exit, out, _ := offlineTemplate(t, templateNow, "template", "show", tc.app, "--lang", lang)
+			if exit != 0 || !strings.Contains(out, want) {
+				t.Fatalf("missing %s deployment guidance for %s", lang, tc.app)
+			}
+		}
+	}
+}
+
 func TestTemplateListShowHelpAndExpiry(t *testing.T) {
 	exit, out, notes := offlineTemplate(t, templateNow, "template", "list", "-o", "json")
 	var catalog templatecatalog.Catalog
@@ -80,17 +94,6 @@ func TestTemplateListShowHelpAndExpiry(t *testing.T) {
 			exit, out, notes := offlineTemplate(t, templateNow, append(args, "--lang", tc.lang)...)
 			if exit != 0 || !strings.Contains(strings.ToLower(out+notes), tc.word) {
 				t.Fatalf("missing %s preview boundary in %v %s %s", tc.lang, args, out, notes)
-			}
-		}
-	}
-	for _, tc := range []struct{ app, en, ko string }{
-		{"umami", "private app network", "앱 내부망"},
-		{"uptime-kuma", "Existing ownership", "기존 볼륨의 소유권"},
-	} {
-		for lang, want := range map[string]string{"en": tc.en, "ko": tc.ko} {
-			exit, out, _ := offlineTemplate(t, templateNow, "template", "show", tc.app, "--lang", lang)
-			if exit != 0 || !strings.Contains(out, want) {
-				t.Fatalf("missing %s deployment guidance for %s", lang, tc.app)
 			}
 		}
 	}
