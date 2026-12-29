@@ -3,6 +3,9 @@
 package postgres_test
 
 import (
+	"github.com/codename-dev/codename/internal/model"
+	"github.com/codename-dev/codename/internal/ports"
+	"strings"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
@@ -82,4 +85,59 @@ func (b *imageBinding) checkPreviewControls(t *testing.T, app, source work.ID) {
 	settings["enabled"] = false
 	b.applySpec(t, doc)
 	read(false, 5)
+}
+
+func (b *imageBinding) checkAutomaticPreview(t *testing.T, app, source work.ID) {
+	group, _ := b.listed(t, b.orgPath+"/placement-groups", "pr-test")
+	variables, _ := b.listed(t, b.orgPath+"/projects/"+b.project.String()+"/environments", "pr-variables")
+	settings := map[string]any{"applicationRef": app.String(), "sourceRef": source.String(), "placementGroupRef": group.String(),
+		"variablesEnvironmentRef": variables.String(), "ttlSeconds": 7200, "maxActive": 3, "enabled": true, "autoDeploy": true}
+	doc := declaration("PreviewGroup", "built", settings)
+	b.applySpec(t, doc)
+	actor, err := model.NewSubject(model.SubjectID(b.installation), model.SubjectSystem)
+	require(t, err)
+	f := previewFixture{ctx: b.ctx, admin: b.admin, store: b.store, installation: b.installation, org: b.org, source: source, actor: actor}
+	head := ports.PullRequestObservation{Number: 65, Open: true, BaseRepositoryID: 34, HeadRepositoryID: 34, BaseBranch: "stable", Head: strings.Repeat("e", 40)}
+	if !f.observe(t, head).Admitted {
+		t.Fatal("preview head was not accepted")
+	}
+	for range 2 {
+		require(t, b.store.DispatchPreviewCandidates(b.ctx, b.installation, actor.ID()))
+	}
+	var detail server.Application
+	b.call(t, false, "GET", b.env+"/applications/"+app.String(), b.bearer, nil, 200, &detail)
+	g := detail.Status.PreviewGroup
+	if g == nil || len(g.Candidates) == 0 || g.Candidates[0].Number != 65 {
+		t.Fatal("missing accepted candidate")
+	}
+	row := g.Candidates[0]
+	if row.OperationRef == nil || row.EnvironmentRef == nil || row.ApplicationRef == nil {
+		var failure string
+		require(t, b.admin.QueryRow(b.ctx, "SELECT coalesce(failure_code,'none') FROM codename.preview_work WHERE org_id=$1 AND number=65", b.org).Scan(&failure))
+		t.Fatalf("no isolated operation, reason=%s", failure)
+	}
+	if work.ID(*row.ApplicationRef) == app || work.ID(*row.EnvironmentRef) == b.environment {
+		t.Fatal("preview reuses the template")
+	}
+	var count int
+	require(t, b.admin.QueryRow(b.ctx, `SELECT count(*) FROM codename.preview_instances i
+ JOIN codename.environments e ON (e.org_id,e.id)=(i.org_id,i.environment_id)
+ JOIN codename.operations o ON (o.org_id,o.subject_id,o.trigger_ref)=(i.org_id,i.application_id,i.observation_id)
+ JOIN codename.change_plans p ON (p.org_id,p.id)=(o.org_id,o.plan_id)
+ WHERE i.org_id=$1 AND i.number=65 AND i.application_id=$2 AND e.protected AND e.name LIKE 'preview-pr-65-%'
+ AND o.id=$3 AND o.authority='github-trigger' AND p.runbuild_source->'Git'->'Revision'->>'Ref'='refs/pull/65/head'
+ AND p.runbuild_source->'Git'->>'PreviewBase'='stable'`, b.org, work.ID(*row.ApplicationRef), work.ID(*row.OperationRef)).Scan(&count))
+	if count != 1 {
+		t.Fatal("preview approval not bound to its isolated application")
+	}
+	head.Open = false
+	if !f.observe(t, head).Admitted {
+		t.Fatal("close did not retire the preview")
+	}
+	require(t, b.admin.QueryRow(b.ctx, "SELECT count(*) FROM codename.preview_instances WHERE org_id=$1 AND revoked_at IS NOT NULL AND number=65", b.org).Scan(&count))
+	if count != 1 {
+		t.Fatal("retired preview could still advance")
+	}
+	settings["enabled"], settings["autoDeploy"] = false, false
+	b.applySpec(t, doc)
 }

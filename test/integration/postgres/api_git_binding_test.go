@@ -81,6 +81,7 @@ func (b *imageBinding) checkGitApplication(t *testing.T) {
 	app, generation = b.application(t, application)
 	b.requireColumns(t, app, registry.String(), source.String())
 	b.seedGitDeploymentInputs(t, source, sha)
+	t.Run("AutomaticPreview", func(t *testing.T) { b.checkAutomaticPreview(t, app, source) })
 	deploy["baseGeneration"] = generation
 	b.planned(t, release, deploy)
 
