@@ -16,6 +16,7 @@ import (
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/requestproof"
 	"github.com/codename-dev/codename/internal/platform/validate"
+	"github.com/codename-dev/codename/internal/testkit/fileaccess"
 )
 
 const (
@@ -138,7 +139,7 @@ func TestMemberCLIProtectsInvitationAndBindsFreshProof(t *testing.T) {
 	if run("accept", "--invitation-id", memberInvite) != 0 || server.requests != 2 {
 		t.Fatal("acceptance failed")
 	}
-	if err := shareInvitationFixture(file); err != nil {
+	if err := fileaccess.Share(t, file, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if run("accept", "--invitation-id", memberInvite) == 0 || len(server.intents) != 2 {

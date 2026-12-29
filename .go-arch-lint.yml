@@ -666,8 +666,6 @@ deps:
     - gen-client
     canUse:
     - crypto
-    # Windows ACLs for the private SSH configuration fixture.
-    - windows-syscalls
   agent-wire:
     mayDependOn:
     - gen-agent-types
@@ -1155,6 +1153,8 @@ deps:
     - runtime-ports
     - testkit
     canUse:
+    # Only the disposable SSH and invitation file permission fixtures.
+    - windows-syscalls
     - webauthn
     - jwt
     - testcontainers
