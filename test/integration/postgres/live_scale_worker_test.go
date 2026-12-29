@@ -58,6 +58,11 @@ type scaleNode struct {
 
 func (h *hierarchyFixture) startScaleWorker(t *testing.T, revision work.ID) *scaleWorker {
 	t.Helper()
+	return h.startRolloutWorker(t, revision, work.RuntimeDocker, work.RuntimeKubernetes)
+}
+
+func (h *hierarchyFixture) startRolloutWorker(t *testing.T, revision work.ID, kinds ...work.RuntimeKind) *scaleWorker {
+	t.Helper()
 	migrateFixtureQueue(t, h.ctx, h.admin, h.ref.InstallationID)
 	lab := &scaleWorker{hierarchyFixture: h, revision: revision, nodes: make(map[string]*scaleNode),
 		delivered: make(chan ports.SignedEnvelope, 16), failed: make(chan error, 16)}
@@ -79,7 +84,7 @@ VALUES ($1,$2,'work-signing',1,$3,now()-interval '1 minute',now()+interval '1 ho
 	require(t, err)
 	lab.ca, err = pki.New(root, key)
 	require(t, err)
-	for _, kind := range []work.RuntimeKind{work.RuntimeDocker, work.RuntimeKubernetes} {
+	for _, kind := range kinds {
 		target := work.TargetRef{Kind: kind}
 		require(t, h.admin.QueryRow(h.ctx, `SELECT a.target_id::text,a.id::text FROM codename.placements p
 JOIN codename.placement_group_targets t ON (t.org_id,t.group_id)=(p.org_id,p.group_id)
