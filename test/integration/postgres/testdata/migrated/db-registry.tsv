@@ -55,6 +55,7 @@ kubernetes_node_inventory|조직|codename_api:SELECT:*;codename_backup:SELECT:*;
 log_gaps|조직|codename_api:SELECT:*;codename_backup:SELECT:*;codename_worker:DELETE:*;codename_worker:INSERT:*;codename_worker:SELECT:*;codename_worker:UPDATE:*
 log_spool_offsets|조직|codename_backup:SELECT:*;codename_worker:INSERT:*;codename_worker:SELECT:*;codename_worker:UPDATE:*
 logs|조직|codename_api:SELECT:*;codename_backup:SELECT:*;codename_worker:DELETE:*;codename_worker:INSERT:*;codename_worker:SELECT:*;codename_worker:UPDATE:*
+member_invitations|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:accepted_at,revoked_at;codename_backup:SELECT:*
 memberships|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:revoked_at;codename_backup:SELECT:*;codename_recovery:SELECT:org_id,revoked_at,user_id;codename_recovery:UPDATE:revoked_at;codename_signer:SELECT:org_id,revoked_at,role,user_id;codename_worker:SELECT:*
 mfa_challenges|5|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*
 mfa_consumptions|5|codename_api:INSERT:*;codename_backup:SELECT:*;codename_signer:SELECT:*;codename_worker:SELECT:*
@@ -77,7 +78,7 @@ preview_groups|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:U
 preview_instances|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:retired_at,revoked_at,stop_operation_id;codename_backup:SELECT:*;codename_signer:SELECT:*
 preview_pulls|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*
 preview_work|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*
-project_grants|조직|codename_api:SELECT:*;codename_backup:SELECT:*;codename_recovery:SELECT:org_id,project_id,revoked_at,user_id;codename_recovery:UPDATE:revoked_at;codename_signer:SELECT:org_id,project_id,revoked_at,user_id;codename_worker:SELECT:*
+project_grants|조직|codename_api:INSERT:access,org_id,project_id,user_id;codename_api:SELECT:*;codename_api:UPDATE:revoked_at;codename_backup:SELECT:*;codename_recovery:SELECT:org_id,project_id,revoked_at,user_id;codename_recovery:UPDATE:revoked_at;codename_signer:SELECT:org_id,project_id,revoked_at,user_id;codename_worker:SELECT:*
 projects|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:*;codename_backup:SELECT:*;codename_worker:SELECT:*
 provider_account_revocations|조직|codename_api:INSERT:account_id,actor_id,installation_id,mfa_challenge_id,occurred_at,operation_id,org_id,plan_digest,plan_id;codename_api:SELECT:*;codename_backup:SELECT:*;codename_recovery:INSERT:account_id,installation_id,occurred_at,org_id,replay_sequence;codename_recovery:SELECT:account_id,installation_id,org_id,replay_sequence;codename_signer:SELECT:*;codename_worker:SELECT:account_id,installation_id,org_id
 provider_account_work|조직|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:outcome;codename_backup:SELECT:*;codename_worker:SELECT:*
