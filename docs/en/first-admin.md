@@ -98,6 +98,8 @@ codename status -o json
 The context retains the SSH settings and management CA, so subsequent commands can omit those two variables.
 See [CLI connection settings](cli.md#connection-settings) for context and environment precedence.
 
+If your installation uses an HTTPS management hostname, you can add an [administrator passkey](passkeys.md) after sign-in to verify your identity when approving or applying changes in the console. On the default IP-based installation, continue using TOTP.
+
 ## If you were interrupted
 
 `sudo codename setup --status -o json` leaves registration and files unchanged. If another terminal is

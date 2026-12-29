@@ -11,6 +11,7 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 | [Quickstart](quickstart.md) | Verify a signed package and use the CLI wizard through Hello deployment and rollback |
 | [Single-host control plane installation](control-plane-install.md) | Install the four roles and choose bundled or external PostgreSQL 18 |
 | [First administrator registration and resume](first-admin.md) | Set up the first administrator and MFA with the setup token |
+| [Administrator passkeys](passkeys.md) | Register and revoke keys, verify individual actions and recover after device loss |
 | [Node installation](node-install.md) | Install and register a node agent |
 | [First deployment](first-deployment.md) | Deploy the first application |
 | [Hello example](hello.md) | Verify two releases over HTTPS and roll back to the original revision |
@@ -42,7 +43,7 @@ The backend, the frontend and the design documents live in one repository. The G
 | `deploy/` | systemd units, role accounts, Helm chart, installation scripts |
 | `test/` | Integration, contract and E2E tests |
 | `scripts/`, `tools/` | Lab and release scripts, pinned development tools |
-| `web/` | Web console (v0.2, React/Vite). Read-only; changes are made through the CLI and MCP. The build output is embedded in `codename-server` and served from the management origin. The release condition (ruling web-ui-v02 R-6) is verified by browser tests. For development, see [`web/README.md`](../../web/README.md); for usage, see [`docs/web-console.md`](../web-console.md) (Korean) |
+| `web/` | The React/Vite console is embedded in `codename-server` and served from the management origin. It supports reviewed changes and [administrator passkeys](passkeys.md). See the [development guide](../../web/README.md) and [web console guide](../web-console.md) (Korean). |
 | `docs/` | Installation, operations, CLI and MCP guides |
 | `docs/en/` | English edition of the core user guides |
 | `docs/design/` | Design sources: decision log, PRD, architecture, security, implementation blueprint, design rulings (`rulings/`). Korean only |
