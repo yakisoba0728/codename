@@ -544,9 +544,7 @@ export function appChangeCommand(
       if (!/^(?:[1-9][0-9]?|100)$/.test(change.replicas)) return;
       return `codename app scale ${app} --placement-id ${change.placement} --replicas ${change.replicas} ${suffix}`;
     case "stop":
-      // The direct --replicas option requires a positive integer. ScalePlan
-      // accepts zero via JSON for an undeployed declaration.
-      return `codename app scale ${app} --dry-run --from-stdin ${environment(scope)} < scale.json`;
+      return `codename app scale ${app} --placement-id ${change.placement} --replicas 0 ${suffix}`;
     case "restart":
       return `codename app restart ${app} --placement-id ${change.placement} ${suffix}`;
     case "restartAll":

@@ -100,6 +100,12 @@ func (d productReleaseDispatch) Submit(ctx context.Context, app rollout.Applicat
 	if token.Sequence == 1 && token.Phase == releases.Prepare && notice.Step <= 2 {
 		notice.Step = 0
 	}
+	if cmd.InitialDrain && cmd.Remove && token.Phase == releases.Drain && token.Target.Kind == work.RuntimeDocker &&
+		token.Sequence > 0 && notice.Step <= 1 {
+		// A stop has no Prepare. Its first outstanding slot keeps its original
+		// position, including on a new plan after a partially applied stop.
+		notice.Step = token.Sequence - 1
+	}
 	if cmd.Reclaim && notice.Step <= 2 && token.Sequence-1 == work.DockerReclaimStepBase {
 		// The first target's first reclaim precedes its Prepare, so it is the
 		// work those first notices open.

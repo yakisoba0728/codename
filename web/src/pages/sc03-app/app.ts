@@ -102,6 +102,8 @@ export interface AppDetail {
   app: Application;
   /** Newest first, as listRelease returns them. */
   releases: Collected<Release>;
+  /** A scale cancelled or rejected before a release checkpoint was written. */
+  interruptedScale?: string;
   versions: Versions;
   assignments: Collected<Assignment> | undefined;
   /** Server UID → name (listServer); empty when the list could not be read: the screen then shows UIDs. */
@@ -111,6 +113,24 @@ export interface AppDetail {
   /** The same bounded list supplies runtime limits and the declaration editor. */
   groups: ReadonlyMap<string, Schemas["PlacementGroup"]>;
   groupsComplete: boolean;
+}
+
+// Scale operations use their operation ID for the release. A cancellation
+// before the first step can leave a pending release with a terminal operation.
+// Only this app's matching terminal record can unlock a retry in that case.
+async function interruptedScale(
+  client: ApiClient, scope: AppScope, app: Application, latest: Release | undefined, signal: AbortSignal,
+): Promise<string | undefined> {
+  if (!latest || !inEnvironment(latest, scope) || !validRef(latest.metadata.uid) || app.metadata.uid !== scope.app ||
+      app.spec.placements.length !== 1 || (latest.status.phase !== "Pending" && latest.status.phase !== "Progressing") ||
+      (app.spec.placements[0]?.replicas !== 0 && !latest.status.placements?.some((p) => !p.activeRevision && p.lastHealthyRevision))) return;
+  const operationId = latest.metadata.uid;
+  const op = await optional(client.get("/api/v1/operations/{operationId}", { path: { operationId }, signal }), signal);
+  if (op?.kind !== "Operation" || op.metadata.uid !== operationId || op.metadata.org !== scope.org ||
+      op.metadata.project !== scope.project || op.metadata.environment !== scope.env ||
+      op.spec.type !== "planAppScale" || op.spec.subjectRef.kind !== "Application" ||
+      op.spec.subjectRef.uid !== scope.app || op.status.releaseRef !== operationId) return;
+  return ["Failed", "Cancelled", "PartiallyApplied"].includes(op.status.phase) ? operationId : undefined;
 }
 
 /**
@@ -131,6 +151,7 @@ export async function loadAppDetail(client: ApiClient, scope: AppScope, signal: 
     validRef(row.spec.placementRef) && validRef(row.spec.serverRef));
   return {
     app, releases, versions, serverNames,
+    interruptedScale: await interruptedScale(client, scope, app, releases.items[0], signal),
     assignments: assignments && validAssignments ? {
       items: validAssignments, complete: assignments.complete && validAssignments.length === activeAssignments?.length,
     } : undefined,

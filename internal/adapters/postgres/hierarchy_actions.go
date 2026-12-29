@@ -153,7 +153,12 @@ func decodeHierarchyInput(action model.Action, raw json.RawMessage) (hierarchyIn
 			return input, errcode.REQ006
 		}
 	case "planAppScale":
-		if input.Placement == (work.ID{}) || input.Replicas < 0 || input.Replicas > 100 {
+		// An absent or null count must never be interpreted as a request to stop.
+		var requested struct {
+			Replicas *int32 `json:"replicas"`
+		}
+		if json.Unmarshal(raw, &requested) != nil || requested.Replicas == nil ||
+			input.Placement == (work.ID{}) || input.Replicas < 0 || input.Replicas > 100 {
 			return input, errcode.REQ006
 		}
 	}

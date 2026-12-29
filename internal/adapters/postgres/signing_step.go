@@ -49,6 +49,8 @@ type ManagedStepEvidence struct {
 	// CurrentAuthority reports that the principal and operation phase still
 	// allow a new effect. Without it only a discard may be signed.
 	CurrentAuthority bool
+	// Stop is set only by an explicit, route-free zero-count scale approval.
+	Stop bool
 	// Reclaim marks the retirement of a retained instance an earlier run left,
 	// signed as the logical Prepare it precedes.
 	Reclaim bool
@@ -57,7 +59,8 @@ type ManagedStepEvidence struct {
 // RemovedSlot reports whether the step retires a slot above the replica count
 // of a live scale-down. Only that Drain may address such a slot.
 func (e ManagedStepEvidence) RemovedSlot() bool {
-	return e.Action == "planAppScale" && e.Stage == StageDrain && e.Replicas > 0 && e.Slot > e.Replicas
+	return e.Action == "planAppScale" && e.Stage == StageDrain && e.Slot > e.Replicas &&
+		e.Slot <= maxInitialDockerReplicas && (e.Replicas > 0 || e.Stop && e.Routes == 0 && !e.HasShift && !e.Reclaim && !e.PullDelivery)
 }
 
 type SigningStepTx struct {
@@ -382,7 +385,8 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 	e.LogicalStep = work.StepNumber(unsignedStepNumber(logicalStep))
 	e.Stage, e.Routes = RolloutStage(unsignedStepNumber(stage)), unsignedStepNumber(routes)
 	e.Replicas = unsignedStepNumber(replicas)
-	if e.Slot == 0 || e.Replicas == 0 || (e.Slot > e.Replicas && !e.RemovedSlot()) {
+	e.Stop = replicas == 0 && e.Action == "planAppScale"
+	if e.Slot == 0 || replicas < 0 || (e.Slot > e.Replicas && !e.RemovedSlot()) {
 		return e, pgx.ErrNoRows
 	}
 	if e.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {

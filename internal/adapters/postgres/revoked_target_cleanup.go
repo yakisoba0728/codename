@@ -64,7 +64,8 @@ func canSettleRevokedRetirement(run *releases.Run, token releases.Token) bool {
 	if token.Phase != releases.Drain && token.Phase != releases.Retire {
 		return false
 	}
-	return run != nil && run.Current != nil && run.Current.Token == token && run.Current.Receipt == nil &&
+	// A revoked agent does not establish that a removed slot stopped.
+	return run != nil && run.Current != nil && !run.Current.Remove && run.Current.Token == token && run.Current.Receipt == nil &&
 		run.Current.Retiring.ID != (work.ID{})
 }
 

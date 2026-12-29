@@ -51,7 +51,9 @@ func (s *session) appPlanOptions(cmd *cobra.Command, f *planForm, id string) str
 		f.Bool("all", false, s.message("Restart the entire application", "앱 전체 재시작"))
 		example = "<app-id> --service web"
 	case "planAppScale":
-		f.Int("replicas", 0, s.message("Desired replica count (1–100)", "목표 복제 수 (1~100)"))
+		f.Int("replicas", 0, s.message(
+			"Desired count (0–100). Zero stops an eligible unrouted Docker app and discards container writes. A positive count resumes its last healthy revision.",
+			"목표 복제 수(0~100). 0은 경로 없는 지원 대상 Docker 앱을 중지하고 컨테이너의 변경을 버립니다. 양수로 마지막 정상 리비전을 재개합니다."))
 		example = "<app-id> --replicas 2"
 	case "planReleaseRollback":
 		f.Bool("previous", false, s.message("Recover the last healthy revision, preferring an older success when already active", "마지막 정상 리비전으로 복구, 이미 활성 상태면 이전 성공 리비전을 우선 사용"))
@@ -208,7 +210,7 @@ func (f *planForm) placementInput(id string, gen int64, placement *client.UID) (
 	}
 	replicas, _ := f.GetInt("replicas")
 	if id == "planAppScale" {
-		if !f.Changed("replicas") || replicas < 1 || replicas > 100 {
+		if !f.Changed("replicas") || replicas < 0 || replicas > 100 {
 			return nil, invalidOption("replicas")
 		}
 	} else {

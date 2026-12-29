@@ -11,7 +11,7 @@ import { PlanWarning, type PlanControls } from "./ApplicationPlanForm";
 import { ArtifactForm } from "./ArtifactForm";
 import { DeployForm } from "./DeployForm";
 import { useAppLabels } from "./labels";
-import { applicationIssue, scalableTargets, type PlanPlacement } from "./plan";
+import { applicationIssue, dockerLifecycle, scalableTargets, type PlanPlacement } from "./plan";
 import { usePlanLabels } from "./planLabels";
 import { RollbackForm } from "./RollbackForm";
 import { ArchiveForm, RestartForm, ScaleForm } from "./RuntimeForms";
@@ -33,7 +33,10 @@ export function AppPlanPanel({ detail, params, placements, reload }: Props) {
   const labels = useAppLabels();
   const copy = usePlanLabels();
   const { app, versions } = detail;
-  const [action, setAction] = useState<Action>("deploy");
+  const single = placements?.length === 1 ? placements[0] : undefined;
+  const mode = single && dockerLifecycle(detail, single);
+  const initial = mode && mode !== "stop" ? "scale" : "deploy";
+  const [action, setAction] = useState<Action>(initial);
   const [reset, setReset] = useState(0);
   const selectedButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -60,7 +63,7 @@ export function AppPlanPanel({ detail, params, placements, reload }: Props) {
     reload,
     onCancel() {
       restoreFocus.current = true;
-      setAction("deploy");
+      setAction(initial);
       setReset((n) => n + 1);
     },
     actions: (

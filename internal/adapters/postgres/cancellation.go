@@ -81,7 +81,19 @@ func (db *tenantTx) settleCancellation(ctx context.Context, key sqlgen.LockCance
 		// A snapshot can contain a Ready release while later steps are pending.
 		run := rollout.state.Run
 		evidence.Succeeded = evidence.Succeeded && run.Status == releases.Successful
-		evidence.Applied = evidence.Applied || run.Shifted > 0
+		evidence.Applied = evidence.Applied || run.Applied()
+	}
+	if rollout != nil && rollout.state.Run.Plan.Stop {
+		// A fully acknowledged stop is Reconciled with no active revision.
+		// Cancellation can race its last receipt, including after a hold.
+		evidence.Applied = evidence.Applied || rollout.state.Run.Applied()
+		evidence.Succeeded = stoppedRollout(rollout.state)
+		if evidence.Succeeded {
+			args := sqlgen.VerifyRolloutReleaseParams{OrgID: key.OrgID, ID: key.ID, ApplicationID: postgresID(rollout.app)}
+			if err := db.confirmDockerStop(ctx, args, rollout.state); err != nil {
+				return err
+			}
+		}
 	}
 	phase, reason := sqlgen.OperationPhaseCancelled, pgtype.Text{}
 	switch {

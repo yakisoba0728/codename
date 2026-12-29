@@ -31,6 +31,7 @@ type deploymentIntent struct {
 	Placements []pgtype.UUID
 	Source     *ports.DeploymentSource `json:",omitempty"`
 	Pull       registryPullApproval    `json:",omitzero"`
+	Lifecycle  *dockerLifecycle        `json:",omitempty"`
 }
 
 type storedDeployment struct {
@@ -201,7 +202,7 @@ func (db *tenantTx) deploymentSnapshot(ctx context.Context, app, revision work.I
 	selected := make([]pgtype.UUID, 0, len(placements))
 	mayLoseData := false
 	for _, placement := range placements {
-		if placement.DesiredReplicas == 0 {
+		if placement.DesiredReplicas == 0 && (scale == nil || *scale != 0) {
 			return deploy.Snapshot{}, errcode.RUN002
 		}
 		groups = append(groups, placement.GroupID)
@@ -271,7 +272,8 @@ func applyScaleReview(placements []sqlgen.ReadDeployPlacementsRow, wanted int, s
 	if scale == nil {
 		return nil
 	}
-	if len(placements) != 1 || *scale <= 0 {
+	if len(placements) != 1 || *scale < 0 || *scale == 0 &&
+		(placements[0].GRuntime != "docker" || placements[0].Availability != "replicated" || placements[0].ServerPin.Valid) {
 		return errcode.RUN002
 	}
 	placements[0].DesiredReplicas = *scale
@@ -423,7 +425,8 @@ func (s DeploymentStore) AcceptDeployment(ctx context.Context, tx ports.TenantTx
 }
 
 func sameDeploymentIntent(a, b deploymentIntent) bool {
-	if a.Revision != b.Revision || a.Pull != b.Pull || !sameDeploymentSource(a.Source, b.Source) || len(a.Placements) != len(b.Placements) {
+	if a.Revision != b.Revision || a.Pull != b.Pull || !sameDockerLifecycle(a.Lifecycle, b.Lifecycle) ||
+		!sameDeploymentSource(a.Source, b.Source) || len(a.Placements) != len(b.Placements) {
 		return false
 	}
 	for i, id := range a.Placements {
@@ -489,6 +492,10 @@ func (db *tenantTx) insertReleaseForSubject(ctx context.Context, plan model.Chan
 	}
 	if err := db.approveDockerPlacementMembers(ctx, op.ID, app, intent); err != nil {
 		return err
+	}
+	if intent.Lifecycle != nil {
+		// Stop and resume never authorize an edge change.
+		return db.checkDockerLifecycle(ctx, app, intent)
 	}
 	return db.approveDockerRouteShift(ctx, application, op.ID, intent.Placements)
 }

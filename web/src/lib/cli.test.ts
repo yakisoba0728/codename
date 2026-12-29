@@ -51,6 +51,9 @@ describe("cli commands", () => {
     expect(make({ kind: "scale", placement, replicas: "100" })).toBe(
       `codename app scale ${APP_ID} --placement-id ${placement} --replicas 100 ${suffix}`,
     );
+    expect(make({ kind: "stop", placement })).toBe(
+      `codename app scale ${APP_ID} --placement-id ${placement} --replicas 0 ${suffix}`,
+    );
     expect(make({ kind: "restart", placement })).toBe(`codename app restart ${APP_ID} --placement-id ${placement} ${suffix}`);
     expect(make({ kind: "rollback", placement, revision })).toBe(
       `codename release rollback ${APP_ID} --placement-id ${placement} --revision-id ${revision} ${suffix}`,
@@ -68,6 +71,7 @@ describe("cli commands", () => {
       expect(make({ kind: "scale", placement: APP_ID, replicas })).toBeUndefined();
     }
     expect(make({ kind: "restart", placement: APP_ID + "; echo" })).toBeUndefined();
+    expect(make({ kind: "stop", placement: "--all" })).toBeUndefined();
     expect(make({ kind: "rollback", placement: APP_ID, revision: "" })).toBeUndefined();
     expect(make({ kind: "image", digest: `sha256:${"0".repeat(64)}` })).toBeUndefined();
     expect(make({ kind: "git", commit: "main" })).toBeUndefined();

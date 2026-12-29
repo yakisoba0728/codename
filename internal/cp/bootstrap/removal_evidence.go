@@ -18,11 +18,11 @@ func (s workEvidenceStore) removing(ctx context.Context, tx *postgres.SigningSte
 	evidence postgres.ManagedStepEvidence) (retiredInstance, error) {
 	proposed, err := proposedRetirement(evidence.Input)
 	removed := retiredInstance{Revision: evidence.Revision, Ordinal: evidence.RestartOrdinal}
-	if err != nil || proposed != removed {
+	if err != nil || proposed != removed || !evidence.RemovedSlot() || !evidence.CurrentAuthority {
 		return retiredInstance{}, trust.ErrDenied
 	}
 	shifts, err := approvedRouteSet(ctx, tx, evidence)
-	if err != nil {
+	if err != nil || evidence.Stop && len(shifts) != 0 {
 		return retiredInstance{}, trust.ErrDenied
 	}
 	if len(shifts) == 0 {

@@ -310,8 +310,8 @@ func TestRetireReplayAfterConcurrentContainerAndNetworkRemoval(t *testing.T) {
 		mutate("POST", "/containers/candidate/stop", ""), inspectFixture(in, "candidate", "exited", containerLabels(in)),
 		exchange{method: "DELETE", path: "/containers/candidate", status: 404},
 		absentWrapper(in), networkList(in), inspectNetworkFixture(in, true), empty,
-		exchange{method: "DELETE", path: "/networks/network-id", status: 404},
-		engineVersion(), empty, empty, absentWrapper(in), get("/networks", "[]"))
+		exchange{method: "DELETE", path: "/networks/network-id", status: 404}, empty,
+		engineVersion(), empty, empty, absentWrapper(in), get("/networks", "[]"), empty)
 	for range 2 {
 		assertApply(t, e, in, runtime.OutcomeObserved, nil)
 	}

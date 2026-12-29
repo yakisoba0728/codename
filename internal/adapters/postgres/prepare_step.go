@@ -379,6 +379,16 @@ func (store *Store) prepareDockerStepWith(ctx context.Context, key ports.StepKey
 		if fence.WorkDigest != digest {
 			return errcode.WORK001
 		}
+		if source.Replicas == 0 {
+			// The first step of a stop is already a Drain. Persist that phase
+			// with its lease so normal signing authority still applies.
+			if !source.Lifecycle || source.Stage != StageDrain || discard {
+				return errcode.WORK001
+			}
+			if err := settleStep(ctx, q, key, sqlgen.OperationPhaseDrain, ""); err != nil {
+				return err
+			}
+		}
 		return store.insertDockerIntent(ctx, tx, fence, source, raw)
 	})
 	if err == nil && held {
@@ -457,7 +467,9 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	input.Replicas = unsignedStepNumber(replicas)
 	// Only a live scale-down's Drain addresses a slot above the replica count;
 	// approvedDockerSlot admits no other stage there.
-	if input.Slot == 0 || input.Replicas == 0 || input.Slot > input.Replicas && input.Stage != StageDrain {
+	if input.Slot == 0 || replicas < 0 || input.Slot > input.Replicas && input.Stage != StageDrain ||
+		input.Replicas == 0 && (!input.Lifecycle || input.Slot > maxInitialDockerReplicas || input.Routes != 0 ||
+			input.HasShift || input.PullDelivery || input.Reclaim) {
 		return input, errcode.WORK001
 	}
 	if input.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {

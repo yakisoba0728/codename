@@ -198,6 +198,9 @@ func (r *planRows) planPresentation(ctx context.Context, plan model.ChangePlan) 
 			live := r.stagedReview
 			live.Differences = []ports.PlanDifferenceRecord{r.hierarchyReview.difference}
 			data, err := json.Marshal([]storedDeployment{live})
+			if live.Intent.Lifecycle != nil && live.Intent.Lifecycle.Stop {
+				return data, "Application", "data", err
+			}
 			return data, "Application", "rolling", err
 		}
 		return r.hierarchyReview.presentation(plan)

@@ -44,6 +44,9 @@ type Plan struct {
 	Fence       work.ResourceFence
 	Rollback    bool
 	Restart     bool
+	// Stop is a reviewed, single-placement retirement with no kept slot.
+	Stop        bool `json:",omitzero"`
+	Resume      bool `json:",omitzero"`
 	Deployments []Deployment
 }
 
@@ -144,7 +147,10 @@ type Command struct {
 	Restart     bool
 	// Remove retires the serving instance of a removed slot. It is the only
 	// step the slot gets, and Retiring names the instance it stops.
-	Remove          bool `json:",omitzero"`
+	Remove bool `json:",omitzero"`
+	// InitialDrain lets the apply notice open a stop even when an earlier
+	// attempt retired the lowest slots and the first sequence is above one.
+	InitialDrain    bool `json:",omitzero"`
 	Ordinal         uint64
 	PreviousOrdinal uint64
 	RouteShiftIndex uint32
@@ -284,6 +290,20 @@ func (s *State) validateDeployments(plan Plan) ([]TargetProgress, error) {
 		}
 		seen[id] = true
 		state := s.Placements[id]
+		if plan.Stop || plan.Resume {
+			for other, p := range s.Placements {
+				if other != id && len(p.Targets) != 0 {
+					return nil, errcode.RES002
+				}
+			}
+		}
+		if plan.Resume && (plan.Stop || plan.Restart || plan.Rollback || len(plan.Deployments) != 1 ||
+			!s.CanResume(id, deployment.Revision, deployment.RestartOrdinal) ||
+			slices.ContainsFunc(deployment.Targets, func(t Target) bool {
+				return t.Removed || t.Ref.Kind != work.RuntimeDocker || t.Exclusive
+			})) {
+			return nil, errcode.RES002
+		}
 		if plan.Restart && !state.canRestart(deployment) {
 			return nil, errcode.RES002
 		}
@@ -306,9 +326,29 @@ func (s *State) validateDeployments(plan Plan) ([]TargetProgress, error) {
 	return progress, nil
 }
 
+// CanResume permits a fresh instance only after the matching stop, or after
+// an interrupted attempt to resume that same placement. A retry keeps the
+// ordinals of serving slots and must advance the one for missing instances.
+func (s State) CanResume(placement work.ID, revision Revision, ordinal uint64) bool {
+	run := s.Run
+	if run == nil || run.Current != nil || len(run.Plan.Deployments) != 1 || !revision.valid() ||
+		ordinal == 0 || s.Placements[placement].LastHealthy != revision {
+		return false
+	}
+	previous := run.Plan.Deployments[0]
+	if previous.PlacementID != placement || previous.Revision != revision {
+		return false
+	}
+	if run.Plan.Stop {
+		return !run.Plan.Resume && run.Status == Successful && len(s.Placements[placement].Targets) == 0
+	}
+	return run.Plan.Resume && (run.Status == PartiallyApplied || run.Status == Unsuccessful) &&
+		ordinal > previous.RestartOrdinal
+}
+
 // validateRemoved admits a scale-down: removed slots follow every kept slot,
-// each serves the revision being kept, and at least one slot stays. A removed
-// slot never belongs to a rollback or restart.
+// each serves the last healthy revision, and only an explicit stop removes
+// every slot. A removed slot never belongs to a rollback or restart.
 func validateRemoved(plan Plan, deployment Deployment, state PlacementState) error {
 	kept, removed := 0, 0
 	for _, target := range deployment.Targets {
@@ -330,7 +370,11 @@ func validateRemoved(plan Plan, deployment Deployment, state PlacementState) err
 			return errcode.RES002
 		}
 	}
-	if removed > 0 && kept == 0 {
+	if plan.Stop {
+		if len(plan.Deployments) != 1 || kept != 0 || removed == 0 || removed != len(state.Targets) {
+			return errcode.RUN002
+		}
+	} else if removed > 0 && kept == 0 {
 		return errcode.RUN002
 	}
 	return nil
@@ -436,7 +480,8 @@ func (r *Run) remainingPlan() Plan {
 
 func samePlan(a, b Plan) bool {
 	return a.OperationID == b.OperationID && a.Generation == b.Generation && a.Fence == b.Fence &&
-		a.Rollback == b.Rollback && a.Restart == b.Restart && slices.EqualFunc(a.Deployments, b.Deployments, func(a, b Deployment) bool {
-		return a.PlacementID == b.PlacementID && a.Revision == b.Revision && a.RestartOrdinal == b.RestartOrdinal && slices.Equal(a.Targets, b.Targets)
-	})
+		a.Rollback == b.Rollback && a.Restart == b.Restart && a.Stop == b.Stop && a.Resume == b.Resume &&
+		slices.EqualFunc(a.Deployments, b.Deployments, func(a, b Deployment) bool {
+			return a.PlacementID == b.PlacementID && a.Revision == b.Revision && a.RestartOrdinal == b.RestartOrdinal && slices.Equal(a.Targets, b.Targets)
+		})
 }

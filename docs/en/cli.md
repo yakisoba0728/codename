@@ -130,11 +130,11 @@ A policy change rules out `retry`. A `rollback` requires a release. Both `skip` 
 
 ### Changing the replica count of a running app
 
-`codename app scale` plans a change from the target placement's `placementRef`, the current app's `baseGeneration` and the desired total replica count `replicas`. It applies to a `replicated` service with no server pinning or volume attachment. For a running placement, specify a positive number different from the current one.
+`codename app scale` plans a change from the target placement's `placementRef`, the current app's `baseGeneration` and the desired total replica count `replicas`. It applies to a `replicated` service with no server pinning or volume attachment. Use a different positive count to scale a running placement. For zero replicas and recovery, see [Stop and resume a Docker app](../design/rulings/docker-stop-resume.md#stop-and-resume-a-docker-app).
 
 | Runtime | Supported range | Conditions to apply |
 |---|---|---|
-| Docker | Scale up to at most 32 | Keeps the existing host and needs a separate available host for each new replica. Scaling down is not supported. |
+| Docker | Scale up or down within 1 to 32 | Each new replica needs a separate ready host. A shrink retires excess slots after removing them from the routes. To retry a partial shrink, use the latest generation and the same desired count. Eligible single-placement apps without routes can also stop at zero. |
 | Kubernetes | Scale up or down within 1 to 100 | Requires one connected connector that supports replica count changes. The request is rejected if the current Revision references a secret. |
 
 Unsupported changes are rejected before the desired state is stored. After a request is accepted, run `codename operation wait` with the returned Operation ID to check the deployment result.

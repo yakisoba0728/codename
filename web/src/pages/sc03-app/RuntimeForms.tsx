@@ -14,7 +14,7 @@ import { appChangeCommand, routeScope, type AppChange } from "@/lib/cli";
 import type { AppDetail } from "./app";
 import { ApplicationPlanForm, fieldClass, fieldRow, PlanWarning, type PlanControls } from "./ApplicationPlanForm";
 import { VersionStamp } from "./parts";
-import { canRetryShrink, hasRuntimeState, type PlanPlacement } from "./plan";
+import { canRetryShrink, dockerLifecycle, hasRuntimeState, type PlanPlacement } from "./plan";
 import { usePlanLabels } from "./planLabels";
 import { selectClass } from "./ResultList";
 
@@ -23,28 +23,27 @@ interface RuntimeProps extends PlanControls {
   placements: readonly PlanPlacement[];
 }
 
-function useRoutePresence(detail: AppDetail) {
+function useRoutePresence(detail: AppDetail, enabled = !hasRuntimeState(detail)) {
   const { client } = useAppContext();
   const { org: orgId, project: projectId, environment: environmentId, uid: applicationRef } = detail.app.metadata;
-  const inUse = hasRuntimeState(detail);
   return useApi(async (signal) => {
-    if (inUse) return false;
+    if (!enabled) return false;
     const page = await client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/routes", {
       path: { orgId, projectId, environmentId }, query: { applicationRef, pageSize: 1 }, signal,
     });
     return page.items.length > 0 || !!page.nextPageToken;
-  }, [client, orgId, projectId, environmentId, applicationRef, inUse]);
+  }, [client, orgId, projectId, environmentId, applicationRef, enabled]);
 }
 
-function ActiveRevisions({ detail, placements }: Pick<RuntimeProps, "detail" | "placements">) {
+function ActiveRevisions({ detail, placements, healthy }: Pick<RuntimeProps, "detail" | "placements"> & { healthy?: boolean }) {
   const { t } = useI18n();
   return (
     <ul className="flex max-h-56 min-w-0 flex-col gap-2 overflow-y-auto text-sm">
       {placements.map(({ ref, name, state }) => (
         <li key={ref} className="flex min-w-0 flex-wrap items-baseline gap-2 [overflow-wrap:anywhere]">
           <span className="font-medium">{name}</span>
-          <span className="text-muted-foreground">{t("release.colActive")}</span>
-          <VersionStamp uid={state?.activeRevision} versions={detail.versions} />
+          <span className="text-muted-foreground">{t(healthy ? "release.colHealthy" : "release.colActive")}</span>
+          <VersionStamp uid={healthy ? state?.lastHealthyRevision : state?.activeRevision} versions={detail.versions} />
         </li>
       ))}
     </ul>
@@ -54,7 +53,6 @@ function ActiveRevisions({ detail, placements }: Pick<RuntimeProps, "detail" | "
 export function ScaleForm({ detail, placements, ...controls }: RuntimeProps) {
   const { t } = useI18n();
   const copy = usePlanLabels();
-  const routes = useRoutePresence(detail);
   const [ref, setRef] = useState(placements.length === 1 ? placements[0]?.ref ?? "" : "");
   const [count, setCount] = useState("");
   const selected = placements.find((p) => p.ref === ref);
@@ -63,23 +61,31 @@ export function ScaleForm({ detail, placements, ...controls }: RuntimeProps) {
   const single = selected && (detail.app.spec.services[selected.service]?.availability !== "replicated" ||
     !!selected.scheduling?.serverRef || !!detail.app.spec.services[selected.service]?.volumes?.length);
   const limit = single ? 1 : selected && detail.groups.get(selected.groupRef)?.spec.runtime === "docker" ? 32 : 100;
-  const min = live ? 1 : 0;
+  const mode = selected && dockerLifecycle(detail, selected);
+  const resuming = mode === "resume" || mode === "retryResume";
+  const retryStop = mode === "retryStop";
+  const routes = useRoutePresence(detail, !live || !!mode);
+  const routed = routes.status === "ready" && routes.data;
+  const min = live && (resuming || !mode) ? 1 : 0;
+  const max = retryStop ? 0 : limit;
   const replicas = Number(count);
   const retry = selected && replicas === selected.replicas && canRetryShrink(selected, detail);
+  const needsRouteCheck = !live || (!!mode && (resuming || retryStop || count === "0"));
   const reason = !placements.length ? copy.unavailableScale
-    : routes.status === "loading" ? t("app.loading")
-    : routes.status === "ready" && routes.data ? copy.scaleRouted
+    : needsRouteCheck && routes.status === "loading" ? t("app.loading")
+    : needsRouteCheck && routed ? live ? copy.stopRoute : copy.scaleRouted
+    : needsRouteCheck && live && routes.status === "error" ? copy.stopRouteUnknown
     : !selected || !count ? t("planBox.missing")
-    : !/^(?:0|[1-9][0-9]{0,2})$/.test(count) || replicas < min || replicas > limit ? copy.invalidCount(min, limit)
-    : !retry && replicas === selected.replicas ? t("planBox.unchanged") : undefined;
+    : mode === "retryResume" && replicas !== selected.replicas ? copy.resumeOutstanding
+    : !/^(?:0|[1-9][0-9]{0,2})$/.test(count) || replicas < min || replicas > max ? copy.invalidCount(min, max)
+    : !retry && !retryStop && mode !== "retryResume" && replicas === selected.replicas ? t("planBox.unchanged") : undefined;
   const body = selected && !reason ? { baseGeneration, placementRef: selected.ref, replicas } : undefined;
   const command = body && appChangeCommand(routeScope(controls.scope), appId, baseGeneration,
     replicas === 0 ? { kind: "stop", placement: ref } : { kind: "scale", placement: ref, replicas: count });
 
   return (
     <ApplicationPlanForm {...controls} title={t("planBox.scale")} reason={reason} command={command} danger={!!body && replicas === 0}
-      request={body ? { kind: "scale", appId, body } : undefined}
-      example={body && replicas === 0 ? { file: "scale.json", body: JSON.stringify(body, null, 2) } : undefined}>
+      request={body ? { kind: "scale", appId, body, live } : undefined}>
       <div className={fieldRow}>
         <label className={fieldClass}>{t("planBox.placement")}
           <select className={selectClass} value={ref} onChange={(event) => { setRef(event.currentTarget.value); setCount(""); }}>
@@ -89,29 +95,33 @@ export function ScaleForm({ detail, placements, ...controls }: RuntimeProps) {
         </label>
         <label className={fieldClass}>{t("planBox.count")}
           <span className="flex items-center gap-3">
-            <span className="tabular-nums text-muted-foreground">{selected?.replicas ?? "–"}</span>
+            <span className="tabular-nums text-muted-foreground">{retryStop ? selected?.state?.assignments.length : selected?.replicas ?? "–"}</span>
             <ArrowRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            <Input className="w-28" inputMode="numeric" type="number" min={min} max={limit} step="1"
-              disabled={!selected} placeholder={`${min}–${limit}`} value={count} onChange={(event) => setCount(event.currentTarget.value)} />
+            <Input className="w-28" inputMode="numeric" type="number" min={min} max={max} step="1"
+              disabled={!selected} placeholder={min === max ? String(min) : `${min}–${max}`} value={count} onChange={(event) => setCount(event.currentTarget.value)} />
           </span>
         </label>
       </div>
-      {live && selected ? <ActiveRevisions detail={detail} placements={[selected]} /> : null}
+      {live && selected ? <ActiveRevisions detail={detail} placements={[selected]} healthy={resuming} /> : null}
       {routes.status === "error" ? <div className="flex items-center gap-2">
-        <PartialNote>{copy.routeCheck}</PartialNote><RefreshButton onClick={routes.reload} />
+        <PartialNote>{live ? copy.stopRouteUnknown : copy.routeCheck}</PartialNote><RefreshButton onClick={routes.reload} />
       </div> : null}
-      {routes.status === "ready" && routes.data ? null : (
-        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          {live ? copy.scaleLive : copy.scaleDraft}
-          {!live && selected ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => setCount(selected.replicas ? "0" : "1")}>
-              {selected.replicas ? copy.stop : copy.start}
-            </Button>
-          ) : null}
-        </div>
-      )}
-      {body && selected && (retry || replicas < selected.replicas) ? (
-        <PlanWarning>{retry ? copy.shrinkRetry : replicas === 0 ? copy.zero : copy.shrink}</PlanWarning>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        {live ? mode ? routed ? copy.stopRoute : copy.scaleLive : copy.lifecycleOnly : copy.scaleDraft}
+        {!live && selected && !routed ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => setCount(selected.replicas ? "0" : "1")}>
+            {selected.replicas ? copy.stop : copy.start}
+          </Button>
+        ) : selected && mode && routes.status === "ready" && !routed ? (
+          <Button type="button" variant="outline" size="sm"
+            onClick={() => setCount(mode === "retryResume" ? String(selected.replicas) : resuming ? "1" : "0")}>
+            {retryStop ? copy.stopAgain : mode === "retryResume" ? copy.resumeAgain : resuming ? copy.liveResume : copy.liveStop}
+          </Button>
+        ) : null}
+      </div>
+      {body && selected && (resuming || retry || replicas === 0 || replicas < selected.replicas) ? (
+        <PlanWarning>{resuming ? copy.resumeWarning : retry ? copy.shrinkRetry
+          : replicas === 0 ? live ? copy.stopWarning : copy.zero : copy.shrink}</PlanWarning>
       ) : null}
     </ApplicationPlanForm>
   );

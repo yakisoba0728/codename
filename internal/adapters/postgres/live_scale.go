@@ -25,7 +25,14 @@ func prepareLiveScale(ctx context.Context, tx *tenantTx, evaluation *PlanEvaluat
 	if err != nil {
 		return unknownOperation(err)
 	}
-	if placement.Runtime == "docker" && replicas == input.Replicas && replicas > 0 {
+	var lifecycle *dockerLifecycle
+	if input.Replicas == 0 || replicas == 0 ||
+		placement.Runtime == "docker" && replicas == input.Replicas && placement.Revision.Bytes == (work.ID{}) {
+		lifecycle, err = tx.reviewDockerLifecycle(ctx, app, &placement, replicas, input.Replicas, fence)
+		if err != nil {
+			return err
+		}
+	} else if placement.Runtime == "docker" && replicas == input.Replicas && replicas > 0 {
 		// Active slots are positive and unique per placement. An equal count
 		// is a retry only when every kept slot is present and extras remain.
 		var active, kept, highest int32
@@ -40,8 +47,10 @@ FROM assignments WHERE (org_id,placement_id)=($1,$2) AND retired_at IS NULL`,
 			replicas, fence.Replicas = active, active
 		}
 	}
-	if err := validateLiveScale(placement, replicas, input.Replicas); err != nil {
-		return err
+	if lifecycle == nil {
+		if err := validateLiveScale(placement, replicas, input.Replicas); err != nil {
+			return err
+		}
 	}
 	if err := tx.checkScaleRevision(ctx, placement); err != nil {
 		return err
@@ -49,6 +58,12 @@ FROM assignments WHERE (org_id,placement_id)=($1,$2) AND retired_at IS NULL`,
 	snapshot, err := tx.resolveRevisionRollout(ctx, app, placement.Revision.Bytes, []work.ID{input.Placement}, &input.Replicas)
 	if err != nil {
 		return err
+	}
+	if lifecycle != nil {
+		if err := lifecycle.bind(&snapshot); err != nil {
+			return err
+		}
+		tx.deploymentIntent.Lifecycle = lifecycle
 	}
 	review, err := deploy.Analyze(snapshot.Base, snapshot.Desired, snapshot.Steps)
 	if err != nil {
@@ -120,6 +135,17 @@ WHERE (placement.org_id,placement.id)=($1,$2)`+matchesRevisionImage+`
 	return nil
 }
 
+// A private bridge or database connection belongs to the service as well
+// as the selected revision. Check both even when retiring an old revision.
+const isolatedDockerService = `
+    NOT coalesce(service.spec->'env' ?| ARRAY['CODENAME_COMPOSE_PROJECT','CODENAME_POSTGRESQL_APPLICATION'],false)
+    AND NOT coalesce(revision.immutable_spec->'services'->service.name::text->'env'
+                     ?| ARRAY['CODENAME_COMPOSE_PROJECT','CODENAME_POSTGRESQL_APPLICATION'],false)
+    AND coalesce(revision.immutable_spec->'services'->service.name::text->>'availability','replicated')='replicated'
+    AND coalesce(revision.immutable_spec->'services'->service.name::text->'volumes','[]'::jsonb)='[]'::jsonb
+    AND NOT EXISTS (SELECT FROM jsonb_array_elements(revision.immutable_spec->'placements') declared
+                    WHERE declared->'scheduling' ? 'serverRef')`
+
 // Both the worker and the signer bind a live change to its applied plan. The
 // accepted release fixes the revision, while the plan names the placement and
 // count. A spec-only change has no release and authorizes no runtime work.
@@ -129,18 +155,42 @@ const liveScaleRuntimeApproval = `
     AND placement.id::text=p.typed_input->>'placementRef'
     AND placement.desired_replicas::text=p.typed_input->>'replicas'
     AND service.availability='replicated' AND placement.server_pin IS NULL
+    AND (placement.desired_replicas > 0 OR (
+        p.typed_input->'replicas'='0'::jsonb
+        AND (` + isolatedDockerService + `)
+        AND EXISTS (SELECT FROM placement_groups stop_group
+            WHERE (stop_group.org_id,stop_group.id)=(placement.org_id,placement.group_id) AND stop_group.runtime='docker')
+        AND NOT EXISTS (SELECT FROM service_volume_mounts v WHERE (v.org_id,v.service_id)=(service.org_id,service.id))
+        AND NOT EXISTS (SELECT FROM routes r WHERE (r.org_id,r.application_id)=(placement.org_id,placement.application_id))
+    ))
     AND EXISTS (
         SELECT FROM release_placements approved
         WHERE (approved.org_id,approved.release_id,approved.placement_id)=(o.org_id,release.id,placement.id)
     ))`
 
 func acceptLiveScale(ctx context.Context, tx *tenantTx, app work.ID, plan model.ChangePlan, spec []byte, digest work.Digest) error {
+	intent := tx.stagedReview.Intent
+	if lifecycle := intent.Lifecycle; lifecycle != nil {
+		if len(intent.Placements) != 1 || lifecycle.Stop != (lifecycle.Desired == 0) ||
+			lifecycle.Stop && (plan.Risk != model.RiskDestructive || !plan.Irreversible) {
+			return errcode.PLAN003
+		}
+		if !lifecycle.Stop {
+			ordinal, err := tx.store.issueRestartOrdinal(ctx, tx, app, intent.Placements[0].Bytes, lifecycle.Generation+1, lifecycle.Issued)
+			if err != nil {
+				return err
+			}
+			if ordinal != lifecycle.resumeOrdinal() {
+				return errcode.PLAN003
+			}
+		}
+	}
 	if err := hierarchyWrite(tx.queries.SaveLiveScaleSpec(ctx, sqlgen.SaveLiveScaleSpecParams{
 		OrgID: tx.org(), AppID: postgresID(app), Generation: signedStepGeneration(uint64(plan.BaseGeneration)), Spec: spec, SpecDigest: digest[:],
 	})); err != nil {
 		return err
 	}
-	return tx.insertRelease(ctx, plan, app, tx.stagedReview.Intent)
+	return tx.insertRelease(ctx, plan, app, intent)
 }
 
 func (tx *tenantTx) liveScaleEffectCurrent(ctx context.Context, fence ports.LeaseFence, action string, intent deploymentIntent) (bool, error) {
@@ -154,5 +204,8 @@ func (tx *tenantTx) liveScaleEffectCurrent(ctx context.Context, fence ports.Leas
 		OrgID: tx.org(), OperationID: postgresID(work.ID(fence.Key.OperationID)), RevisionID: postgresID(intent.Revision),
 		StepNo: signedStepNumber(uint32(fence.Key.Step)), PlacementID: intent.Placements[0],
 	})
-	return current, lookupError(err)
+	if err != nil || !current || intent.Lifecycle == nil {
+		return current, lookupError(err)
+	}
+	return tx.dockerLifecycleCurrent(ctx, intent)
 }

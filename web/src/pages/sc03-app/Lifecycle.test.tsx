@@ -2,10 +2,11 @@ import { act } from "react";
 import { describe, expect, it } from "vitest";
 import { createClient } from "@/api/client";
 import { createCookieSession } from "@/session/cookie";
+import { I18nProvider } from "@/i18n/I18nProvider";
 import { fakeFetch, json, problem, type Reply } from "../../../test/fake-fetch";
 import {
   access, APP_ID, APP_PATH, application, assignment, ASSIGNMENTS, changePlan, ENV_ID, ENV_PATH, GROUP_ID, newRelease,
-  ORG_ID, PLACEMENT_API, PLACEMENT_WORKER, placementGroup, PROJECT_ID, REV_NEW, REV_OLD, revision, SERVER_ID, sessionStatus, T0,
+  operation, ORG_ID, PLACEMENT_API, PLACEMENT_WORKER, placementGroup, PROJECT_ID, REV_NEW, REV_OLD, revision, SERVER_ID, sessionStatus, T0, TARGET_ID,
 } from "../../../test/fixtures";
 import { click, renderPage, settle, submit, typeInto } from "../../../test/render";
 import { AppPage } from "./AppPage";
@@ -34,7 +35,42 @@ function planResponse(spec = false) {
   return json(plan, 201);
 }
 
-async function render(over: Record<string, Reply> = {}, locked = false) {
+function scaleResponse(placement: string, replicas: number, irreversible = replicas === 0) {
+  const plan = changePlan({
+    risk: replicas === 0 ? "destructive" : "change", irreversible,
+    diff: [{ path: `/placements/${placement}`, change: "replace",
+      after: { text: String(replicas), untrusted: true, source: "plan", truncated: false } }],
+  });
+  plan.spec.subjectRef = { kind: "Application", uid: APP_ID };
+  return json(plan, 201);
+}
+
+function standalone(replicas: number, active = replicas > 0) {
+  const app = application({
+    placements: [{ name: "api-seoul", placementRef: PLACEMENT_API }],
+    services: [{ name: "api", readyReplicas: active ? 1 : 0, observedAt: T0 }],
+  });
+  app.spec.services = { api: app.spec.services.api! };
+  app.spec.placements = [{ ...app.spec.placements[0]!, replicas }];
+  const release = newRelease({
+    phase: replicas === 0 ? active ? "Mixed" : "Reconciled" : active ? "Ready" : "Degraded",
+    observedGeneration: 3,
+    placements: [{ placementRef: PLACEMENT_API, activeRevision: active ? REV_NEW : undefined, lastHealthyRevision: REV_NEW }],
+    targets: [{ targetRef: TARGET_ID, ready: active, phase: active ? "Ready" : "Drain", serving: active,
+      revisionRef: active ? REV_NEW : undefined }],
+  });
+  release.spec.placementRefs = [PLACEMENT_API];
+  const slots = active ? [assignment(1, PLACEMENT_API, replicas || 3)] : [];
+  const replies = () => ({
+    ...dormant(),
+    [`GET ${APP_PATH}`]: json(app),
+    [`GET ${APP_PATH}/releases`]: json({ items: [release] }),
+    [`GET ${ENV_PATH}/assignments`]: json({ items: slots }),
+  });
+  return { app, release, slots, replies };
+}
+
+async function render(over: Record<string, Reply> = {}, locked = false, locale: "ko" | "en" = "ko") {
   window.location.hash = origin;
   const session = createCookieSession();
   session.confirm({ ...sessionStatus(), csrfToken: "test-csrf" });
@@ -49,7 +85,10 @@ async function render(over: Record<string, Reply> = {}, locked = false) {
     [`GET ${org}/placement-groups`]: json({ items: [group] }),
     [`GET ${org}/build-pools`]: json({ items: [pool] }),
     [`POST ${APP_PATH}/releases/plan`]: planResponse(),
-    [`POST ${APP_PATH}/scale/plan`]: planResponse(),
+    [`POST ${APP_PATH}/scale/plan`]: ({ body }) => {
+      const { placementRef, replicas } = body as { placementRef: string; replicas: number };
+      return scaleResponse(placementRef, replicas);
+    },
     [`POST ${APP_PATH}/restart/plan`]: planResponse(),
     [`POST ${APP_PATH}/artifacts/plan`]: planResponse(),
     [`POST ${APP_PATH}/delete/plan`]: planResponse(),
@@ -58,7 +97,10 @@ async function render(over: Record<string, Reply> = {}, locked = false) {
     ...over,
   });
   const client = createClient({ session, fetch: api.fetch });
-  const { container, text } = await renderPage(<AppPage params={scope} query={{}} />, { routes: {}, context: { client, access: access(locked ? { writeLockReason: "upgrade-in-progress" } : {}) } });
+  const page = <AppPage params={scope} query={{}} />;
+  const { container, text } = await renderPage(locale === "ko" ? page : <I18nProvider locale={locale}>{page}</I18nProvider>, {
+    routes: {}, context: { client, access: access(locked ? { writeLockReason: "upgrade-in-progress" } : {}) },
+  });
   const form = () => container.querySelector("form")!;
   const button = (name: string) => [...form().querySelectorAll("button")].find((b) => b.textContent === name)!;
   const writes = () => api.calls.filter((call) => call.method !== "GET");
@@ -138,7 +180,176 @@ describe("application plan inputs and target binding", () => {
     await p.review(`${APP_PATH}/releases/plan`, { baseGeneration: 3, revisionRef: REV_NEW });
   });
 
-  it("limits live Docker scale to positive integers, requires a change and includes the placement", async () => {
+  it("reviews a destructive live stop only after checking routes for this app", async () => {
+    const p = await render(standalone(1).replies());
+    await p.press("복제 수 조절");
+    const check = p.calls.find((call) => call.path.endsWith("/routes"));
+    expect(new URL(check!.url, "http://ui.test").searchParams.get("applicationRef")).toBe(APP_ID);
+    await p.press("앱 정지 계획 (0개)");
+    expect(p.form().textContent).toContain("영구 삭제");
+    expect(p.form().textContent).toContain("재인증");
+    expect(p.text()).toContain(`--placement-id ${PLACEMENT_API} --replicas 0 --base-generation 3 --dry-run`);
+    await p.review(`${APP_PATH}/scale/plan`, { baseGeneration: 3, placementRef: PLACEMENT_API, replicas: 0 });
+  });
+
+  it("keeps composing Enter out of an English stop request and restores focus on cancellation", async () => {
+    const p = await render(standalone(1).replies(), false, "en");
+    await p.press("Scale");
+    await p.press("Plan app stop (0)");
+    expect(p.form().textContent).toContain("permanently removes writes");
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true });
+    await act(async () => { p.input().dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(true);
+    await p.press("Cancel");
+    expect(document.activeElement).toBe(p.form().querySelector('[aria-pressed="true"]'));
+    expect(p.writes()).toHaveLength(0);
+  });
+
+  it("keeps a partial stop visibly incomplete and retries just the remaining assignments", async () => {
+    const p = await render(standalone(0, true).replies());
+    expect(p.text()).toContain("정지 미완료 · 남은 할당 1개");
+    expect(p.text()).not.toContain("정지가 완료되었습니다");
+    expect(p.form().textContent).not.toContain("앱 재개 계획");
+    await typeInto(p.input(), "1");
+    expect(p.disabled()).toBe(true);
+    await p.press("남은 슬롯 정지 계획");
+    await p.review(`${APP_PATH}/scale/plan`, { baseGeneration: 3, placementRef: PLACEMENT_API, replicas: 0 });
+  });
+
+  it.each(["Cancelled", "Held", "foreign"] as const)("checks an unstarted stop against its operation before retrying (%s)", async (kind) => {
+    const data = standalone(0, true);
+    data.release.status.phase = "Pending";
+    data.release.status.targets = [];
+    const uid = data.release.metadata.uid;
+    const row = operation({ uid, type: "planAppScale", phase: kind === "Held" ? kind : "Cancelled", status: { releaseRef: uid } });
+    if (kind === "foreign") row.metadata.environment = PROJECT_ID;
+    const p = await render({ ...data.replies(), [`GET /api/v1/operations/${uid}`]: json(row) });
+    await p.press("복제 수 조절");
+    if (kind === "Cancelled") {
+      await p.press("남은 슬롯 정지 계획");
+      await p.review(`${APP_PATH}/scale/plan`, { baseGeneration: 3, placementRef: PLACEMENT_API, replicas: 0 });
+    } else {
+      expect(p.form().textContent).not.toContain("남은 슬롯 정지 계획");
+      expect(p.disabled()).toBe(true);
+    }
+  });
+
+  it("resumes a reconciled retirement with the last healthy revision and a positive count", async () => {
+    const p = await render(standalone(0).replies());
+    expect(p.text()).toContain("정지가 완료되었습니다");
+    expect(p.form().textContent).toContain("마지막 정상");
+    expect(p.form().textContent).toContain("latest");
+    for (const invalid of ["0", "33", "1.2"]) {
+      await typeInto(p.input(), invalid);
+      expect(p.disabled()).toBe(true);
+    }
+    await p.press("앱 재개 계획 (1개)");
+    expect(p.form().textContent).toContain("복원되지 않습니다");
+    await p.review(`${APP_PATH}/scale/plan`, { baseGeneration: 3, placementRef: PLACEMENT_API, replicas: 1 });
+  });
+
+  it("requires the accepted count when re-planning an interrupted resume", async () => {
+    const prior = standalone(0).release;
+    const failed = standalone(2, false);
+    const p = await render({
+      ...failed.replies(),
+      [`GET ${APP_PATH}/releases`]: json({ items: [failed.release, { ...prior, metadata: { ...prior.metadata, uid: SERVER_ID } }] }),
+    });
+    await typeInto(p.input(), "1");
+    expect(p.disabled()).toBe(true);
+    await p.press("재개 다시 계획");
+    await p.review(`${APP_PATH}/scale/plan`, { baseGeneration: 3, placementRef: PLACEMENT_API, replicas: 2 });
+  });
+
+  it.each(["pending", "assigned", "serving", "stale", "unknown", "missing receipt", "wrong generation"] as const)("does not infer a completed stop from desired zero (%s)", async (kind) => {
+    const data = standalone(0);
+    if (kind === "pending") data.release.status.phase = "Progressing";
+    if (kind === "assigned") data.slots.push(assignment(1, PLACEMENT_API, 1));
+    if (kind === "serving") data.release.status.targets![0]!.serving = true;
+    if (kind === "stale") data.app.status.services![0]!.readyReplicas = 1;
+    if (kind === "missing receipt") data.release.status.targets = [];
+    if (kind === "wrong generation") data.release.status.observedGeneration--;
+    const p = await render({
+      ...data.replies(),
+      ...(kind === "unknown" ? { [`GET ${ENV_PATH}/assignments`]: problem(503, "unavailable") } : {}),
+    });
+    expect(p.text()).toContain("모든 슬롯의 정지가 확인되지 않았습니다");
+    await p.press("복제 수 조절");
+    expect(p.form().textContent).not.toContain("앱 재개 계획");
+    await submit(p.form());
+    expect(p.writes()).toHaveLength(0);
+  });
+
+  it.each(["CODENAME_COMPOSE_PROJECT", "CODENAME_POSTGRESQL_APPLICATION"])("blocks a stop on a private network (%s)", async (key) => {
+    const data = standalone(1);
+    data.app.spec.services.api!.env = { [key]: "private" };
+    const p = await render(data.replies());
+    await p.press("복제 수 조절");
+    expect(p.form().textContent).toContain("DB 연결");
+    await typeInto(p.input(), "0");
+    expect(p.disabled()).toBe(true);
+  });
+
+  it.each(["stateful", "volume", "pinned", "scheduling", "cluster", "foreign group", "wrong revision"] as const)(
+    "omits a live stop for %s", async (kind) => {
+      const data = standalone(1);
+      const placement = data.app.spec.placements[0]!;
+      const service = data.app.spec.services.api!;
+      const runtime = placementGroup(GROUP_ID, "primary");
+      if (kind === "stateful") service.availability = "stateful";
+      if (kind === "volume") service.volumes = [{ claimRef: SERVER_ID, mountPath: "/data" }];
+      if (kind === "pinned") placement.scheduling = { serverRef: SERVER_ID, spread: "server", maxPerServer: 1 };
+      if (kind === "scheduling") placement.scheduling = { require: { pool: "reserved" }, spread: "server", maxPerServer: 1 };
+      if (kind === "cluster") runtime.spec.runtime = "kubernetes";
+      if (kind === "foreign group") runtime.metadata.org = PROJECT_ID;
+      if (kind === "wrong revision") data.release.status.placements![0]!.lastHealthyRevision = REV_OLD;
+      const p = await render({ ...data.replies(), [`GET ${org}/placement-groups`]: json({ items: [runtime] }) });
+      await p.press("복제 수 조절");
+      expect(p.form().textContent).not.toContain("앱 정지 계획");
+      await typeInto(p.input(), "0");
+      await submit(p.form());
+      expect(p.writes()).toHaveLength(0);
+    },
+  );
+
+  it("blocks a routed stop and still allows positive live scale", async () => {
+    const p = await render({ ...standalone(1).replies(), [`GET ${ENV_PATH}/routes`]: json({ items: [{}] }) });
+    await p.press("복제 수 조절");
+    expect(p.form().textContent).not.toContain("앱 정지 계획");
+    await typeInto(p.input(), "0");
+    expect(p.disabled()).toBe(true);
+    await typeInto(p.input(), "2");
+    await p.review(`${APP_PATH}/scale/plan`, { baseGeneration: 3, placementRef: PLACEMENT_API, replicas: 2 });
+  });
+
+  it("fails closed on an unreadable route list and recovers without losing the request", async () => {
+    let attempts = 0;
+    const p = await render({
+      ...standalone(1).replies(),
+      [`GET ${ENV_PATH}/routes`]: () => ++attempts === 1 ? problem(503, "unavailable") : json({ items: [] }),
+    });
+    await p.press("복제 수 조절");
+    await typeInto(p.input(), "0");
+    expect(p.disabled()).toBe(true);
+    await p.press("새로 고침");
+    expect(p.disabled()).toBe(false);
+    expect(p.input().value).toBe("0");
+  });
+
+  it.each(["wrong placement", "wrong count", "reversible"] as const)("rejects a mismatched stop review (%s)", async (kind) => {
+    const p = await render({
+      ...standalone(1).replies(),
+      [`POST ${APP_PATH}/scale/plan`]: scaleResponse(kind === "wrong placement" ? SERVER_ID : PLACEMENT_API,
+        kind === "wrong count" ? 1 : 0, kind !== "reversible"),
+    });
+    await p.press("복제 수 조절");
+    await p.press("앱 정지 계획 (0개)");
+    await submit(p.form());
+    expect(p.writes()).toHaveLength(1);
+    expect(window.location.hash).toBe(origin);
+  });
+
+  it("limits multi-placement live Docker scale to positive integers, requires a change and includes the placement", async () => {
     const p = await render();
     await p.press("복제 수 조절");
     await p.choose(PLACEMENT_API);
@@ -171,7 +382,7 @@ describe("application plan inputs and target binding", () => {
     await p.choose(PLACEMENT_API);
     await p.press(replicas ? "시작 준비 (1개)" : "중지 준비 (0개)");
     expect(p.form().textContent).toContain("실제 실행은 별도 배포");
-    if (!replicas) expect(p.text()).toContain("< scale.json");
+    if (!replicas) expect(p.text()).toContain(`--placement-id ${PLACEMENT_API} --replicas 0`);
     await p.review(`${APP_PATH}/scale/plan`, { baseGeneration: 3, placementRef: PLACEMENT_API, replicas });
   });
 

@@ -48,6 +48,7 @@ func (s *State) Next(operation work.ID) (Command, bool, error) {
 			Target: target.Ref, Resource: ref, Phase: phase},
 		PlacementID: deployment.PlacementID, Desired: deployment.Revision, Previous: previous, Exclusive: target.Exclusive,
 		Restart: r.Plan.Restart, Ordinal: ordinal, PreviousOrdinal: previousOrdinal, Remove: target.Removed,
+		InitialDrain: r.Plan.Stop && len(r.Results) == 0,
 	}
 	if reclaim, step, ok := s.nextReclaim(phase, sequence); ok {
 		// The reclaim takes the Prepare's identity, so the approval that binds
@@ -158,6 +159,12 @@ func (s *State) Reclaiming() bool {
 func (r *Run) nextPosition(target Target) (Phase, work.StepNumber, error) {
 	kind := target.Ref.Kind
 	if len(r.Results) == 0 {
+		if r.Plan.Stop {
+			if !target.Removed || target.RemovalGap == math.MaxUint32 {
+				return 0, 0, errcode.WORK001
+			}
+			return Drain, 1 + target.RemovalGap, nil
+		}
 		return Prepare, 1, nil
 	}
 	result := r.Results[len(r.Results)-1]
@@ -342,6 +349,10 @@ func (s *State) recordCurrent(result Result) {
 		case command.Remove:
 			// The removed slot kept serving its revision, so nothing is retained.
 			r.fail()
+		case r.Plan.Resume && result.Token.Phase == Prepare && !result.Completed && !result.PreviousStopped:
+			// A rejected resume never created its new instance. Keeping that
+			// unused ordinal would prevent a later stop after a successful retry.
+			r.fail()
 		case discardable(command, result):
 			s.retainFailedCandidate(command, false, true)
 			r.Discarding, r.Status = true, Pending
@@ -473,9 +484,14 @@ func (s *State) advance(command Command) {
 
 func (r *Run) fail() {
 	r.Status = Unsuccessful
-	if r.Shifted > 0 {
+	if r.Applied() {
 		r.Status = PartiallyApplied
 	}
+}
+
+// Applied includes the confirmed removals of a stop, which has no Shift.
+func (r *Run) Applied() bool {
+	return r.Shifted > 0 || r.Plan.Stop && (r.TargetIndex > 0 || r.PlacementIndex > 0)
 }
 
 // discardable reports whether a failed stage left a separate candidate

@@ -28,6 +28,7 @@ func (h *hierarchyFixture) liveScaleAcceptance(t *testing.T) {
 		require(t, err)
 	})
 	lab := h.startScaleWorker(t, revision)
+	base = lab.stopAndResumeDocker(t, placement, base)
 	deploy := h.plan(t, h.application+"/releases/plan", h.token, map[string]any{
 		"baseGeneration": base, "revisionRef": revision.String(),
 		"placementRefs": []string{placement.String(), h.placement.String()},
@@ -47,9 +48,14 @@ WHERE (org_id,id)=($1,$2) AND phase='Held'`, h.orgID(), incident)
 	request := server.ScalePlan{BaseGeneration: base, PlacementRef: server.UID(placement), Replicas: 2}
 	path := h.application + "/scale/plan"
 	docker := server.ScalePlan{BaseGeneration: base, PlacementRef: server.UID(h.placement), Replicas: 2}
+	// The interrupted stop needed a second host. Leave exactly one ready
+	// for the original capacity rejection and restore the other before growth.
+	lab.spareDockerHost(t, false)
 	h.plan(t, path, h.token, docker, 422)
 	stop := request
 	stop.Replicas = 0
+	h.plan(t, path, h.token, stop, 422)
+	stop.PlacementRef = server.UID(h.placement)
 	h.plan(t, path, h.token, stop, 422)
 	stale := h.plan(t, path, h.token, request, 201)
 	lab.connectorSupport(t, false)
@@ -88,7 +94,7 @@ WHERE o.org_id = $1 AND o.id = $2 AND p.id = $3`, h.orgID(), work.ID(operation.M
 	shrink := h.plan(t, path, h.token, request, 201)
 	reduced := h.apply(t, shrink, h.token, "", nil, 202)
 	lab.drive(t, work.ID(reduced.Metadata.Uid), 1, 0)
-	lab.addHost(t)
+	lab.spareDockerHost(t, true)
 	lab.addHost(t)
 	docker.Replicas = 3
 	docker.BaseGeneration = request.BaseGeneration + 1
@@ -113,7 +119,7 @@ WHERE (org_id,placement_id,slot)=($1,$2,3) AND retired_at IS NULL`, h.orgID(), h
 	}
 	retired := h.apply(t, retry, h.token, "", nil, 202)
 	lab.driveRemoving(t, work.ID(retired.Metadata.Uid), 0, 1, 1)
-	lab.replayRemoval(t, work.ID(retired.Metadata.Uid))
+	lab.replayRemoval(t, work.ID(retired.Metadata.Uid), 5)
 	var generation int64
 	var closed, released, serving, kept, succeeded bool
 	require(t, h.admin.QueryRow(h.ctx, `SELECT a.generation,p.desired_replicas,

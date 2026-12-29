@@ -46,7 +46,8 @@ import { repositoryClaim, treePath, validBranch } from "./gitSource";
 import { useAppLabels } from "./labels";
 import { RevisionRef, VersionStamp } from "./parts";
 import { AppPlanPanel } from "./AppPlanPanel";
-import { applicationIssue, planPlacements } from "./plan";
+import { applicationIssue, dockerLifecycle, hasRuntimeState, planPlacements } from "./plan";
+import { usePlanLabels } from "./planLabels";
 import { ResultList } from "./ResultList";
 import { editableKeys, supportedProbe, validCpu, validMemory } from "./serviceSettings";
 import { declaredImage, revisionFields, revisionIssue, type Versions } from "./versions";
@@ -99,6 +100,14 @@ function AppBody({ detail, params, reload }: { detail: AppDetail; params: AppPar
   const rows = placementReview(app, releases.items, assignments?.items ?? []);
   const never = releases.items.length === 0 && (app.status.phase === "Pending" || app.status.observedGeneration === 0);
   const placements = planPlacements(app, rows);
+  const copy = usePlanLabels();
+  const picked = placements?.length === 1 && !applicationIssue(app, params) ? placements[0] : undefined;
+  const lifecycle = picked && dockerLifecycle(detail, picked);
+  const status = lifecycle === "retryResume" ? copy.resumeOutstanding
+    : picked?.replicas === 0 && hasRuntimeState(detail)
+      ? lifecycle === "resume" ? copy.stoppedVerified : lifecycle === "retryStop"
+        ? copy.stopOutstanding(picked.state!.assignments.length) : copy.stopUnverified
+      : undefined;
   const candidates = applicationIssue(app, params) ? [] : placements?.flatMap(({ replicas, state }) =>
     replicas > 0 && state?.rollbackRevision ? [state] : []) ?? [];
   const single = candidates.length === 1 ? candidates[0] : undefined;
@@ -110,8 +119,11 @@ function AppBody({ detail, params, reload }: { detail: AppDetail; params: AppPar
   return (
     <>
       <Summary detail={detail} rows={rows} services={services} params={params} />
-      <PullRequestPreviews app={app} scope={params} />
-      {never ? (
+      {status ? (
+        <NextStep>{status}{" "}
+          <TextLink to={{ name: "operations", query: { org: params.org, app: params.app } }}>{t("appDetail.openOperations")}</TextLink>
+        </NextStep>
+      ) : never ? (
         <NextStep command={cli.appDeployHelp()}>{t("appDetail.nextFirstDeploy")}</NextStep>
       ) : release && candidates.length > 0 ? (
         <NextStep command={rollback}>
@@ -138,6 +150,7 @@ function AppBody({ detail, params, reload }: { detail: AppDetail; params: AppPar
       )}
       <AppPlanPanel key={`${app.metadata.uid}/${app.metadata.generation}/${release?.metadata.uid ?? ""}`}
         detail={detail} params={params} placements={placements} reload={reload} />
+      <PullRequestPreviews app={app} scope={params} />
       <ConditionsSection
         conditions={app.status.conditions}
         title={t("appDetail.conditionsTitle")}

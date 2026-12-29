@@ -41,6 +41,7 @@ type scaleWorker struct {
 	nodes               map[string]*scaleNode
 	revision, firstHost work.ID
 	rejectRemoval       work.ID
+	rejectResume        bool
 	lastRemoval         []byte
 	delivered           chan ports.SignedEnvelope
 	failed              chan error
@@ -225,16 +226,25 @@ func (lab *scaleWorker) driveRemoving(t *testing.T, operation work.ID, replicas 
 				}
 				return
 			}
+			if phase == "Failed" && lab.rejectResume && len(run.slots) == 1 && len(run.retired) == 0 {
+				return
+			}
 			if phase != "Succeeded" {
 				continue
+			}
+			if lab.rejectResume || lab.rejectRemoval != (work.ID{}) {
+				t.Fatal("rejected runtime work was reported as a success")
 			}
 			run.check(t)
 			return
 		case <-deadline.C:
-			var phase, reason, jobs string
+			var phase, reason, jobs, progress string
 			require(t, lab.admin.QueryRow(lab.ctx, `SELECT o.phase::text,coalesce(o.reason,''),coalesce((SELECT string_agg(array_to_string(j.errors,','),';')
- FROM codename_queue.river_job j WHERE j.args->>'operation_id'=o.id::text),'') FROM codename.operations o WHERE o.id=$1`, operation).Scan(&phase, &reason, &jobs))
-			t.Fatalf("제품 워커 정산 지연: %s %s %s, 준비 %d, 전환 %d, 슬롯 %v", phase, reason, jobs, run.prepared, run.shifted, run.slots)
+ FROM codename_queue.river_job j WHERE j.args->>'operation_id'=o.id::text),''),
+ coalesce((SELECT string_agg(concat(s.step_no,'/',s.attempt,'/',coalesce(r.phase::text,'pending'),'/',coalesce(r.result_code,'')),',' ORDER BY s.step_no)
+ FROM codename.operation_steps s LEFT JOIN codename.work_receipts r USING (org_id,operation_id,step_no,attempt)
+ WHERE (s.org_id,s.operation_id)=(o.org_id,o.id)),'') FROM codename.operations o WHERE o.id=$1`, operation).Scan(&phase, &reason, &jobs, &progress))
+			t.Fatalf("제품 워커 정산 지연: %s %s %s, 준비 %d, 전환 %d, 슬롯 %v, 단계/시도/영수증/코드 %s", phase, reason, jobs, run.prepared, run.shifted, run.slots, progress)
 		}
 	}
 }
@@ -313,12 +323,17 @@ func (run *scaleRun) check(t *testing.T) {
 		}
 	}
 	lab, slots := run.worker, run.slots
-	lab.checkSettlement(t, run.operation, wantTargets)
+	stop := wantTargets == 0 && run.removed > 0
+	if stop {
+		lab.checkStopped(t, run.operation, run.removed)
+	} else {
+		lab.checkSettlement(t, run.operation, wantTargets)
+	}
 	if len(run.retired) != run.removed {
 		t.Fatalf("제거 슬롯 수 불일치: %v", run.retired)
 	}
 	for host, n := range run.retired {
-		if n != 1 || host == lab.firstHost {
+		if n != 1 || !stop && host == lab.firstHost {
 			t.Fatalf("제거 대상 호스트 불일치: %s, %d", host, n)
 		}
 	}
@@ -369,6 +384,9 @@ func (lab *scaleWorker) execute(t *testing.T, node *scaleNode, wire *workcodec.S
 			stage = k.Spec().Stage
 		}
 		ref = v.Action().Resource()
+		if a, ok := v.Action().(runtime.DockerAction); ok && lab.rejectResume && a.Placement().Docker.Operation == runtime.DockerEnsure {
+			return runtime.Receipt{Outcome: runtime.OutcomeRejected, Resource: ref, Code: string(errcode.RUN002)}, nil
+		}
 		if a, ok := v.Action().(runtime.DockerAction); ok && a.Placement().Docker.Operation == runtime.DockerRetire {
 			removing = true
 			if node.target.TargetID == lab.rejectRemoval {
@@ -411,6 +429,9 @@ VALUES ($1,$2,$3,$5::bigint+1,$4,$5,now()) ON CONFLICT (org_id,agent_id,resource
 	}
 	_, err := lab.admin.Exec(lab.ctx, `UPDATE codename.agent_progress_checkpoints SET counter=$2,observation_heartbeat_sequence=$3,observation_lease_until=now()+interval '1 minute' WHERE agent_id=$1`, node.target.AgentID, counter, node.sequence+2)
 	require(t, err)
+	if removing || lab.rejectResume {
+		return nil
+	}
 	return func() {
 		node.sequence++
 		seen := agentwire.RuntimeObservation(ref, runtime.Observation{Ready: true, RevisionID: lab.revision, ObservedAt: time.Now(), Conditions: []work.ResourceCondition{work.ResourceReady}}, runtime.AppliedResource{Generation: ref.Generation, RevisionID: lab.revision, OperationID: mustID(t, wire.OperationId), Step: work.StepNumber(wire.Step), WorkDigest: work.Digest(wire.WorkDigest)})
@@ -418,7 +439,7 @@ VALUES ($1,$2,$3,$5::bigint+1,$4,$5,now()) ON CONFLICT (org_id,agent_id,resource
 			seen.Resources[0].ImageDigest = ensure.Image.Digest
 		}
 		if node.target.Kind == work.RuntimeDocker {
-			seen.Resources[0].RestartOrdinal = new(uint64(0))
+			seen.Resources[0].RestartOrdinal = new(wire.Input.GetEnsureRevision().GetRestartOrdinal())
 		}
 		seen.Sequence = node.sequence
 		seen.ReportProof = &agentwire.ReportProof{AgentId: wire.AgentId, SessionId: node.session.String(), KeyId: node.keyID, JournalCounter: counter, ReportSequence: node.sequence, SessionChallenge: challenge[:]}
@@ -432,7 +453,7 @@ VALUES ($1,$2,$3,$5::bigint+1,$4,$5,now()) ON CONFLICT (org_id,agent_id,resource
 }
 
 // Replay the signed completion only after the final assignment is closed.
-func (lab *scaleWorker) replayRemoval(t *testing.T, operation work.ID) {
+func (lab *scaleWorker) replayRemoval(t *testing.T, operation work.ID, step int32) {
 	t.Helper()
 	require(t, lab.gateway.InsertReceipt(lab.ctx, lab.orgID(), lab.lastRemoval))
 	deadline := time.Now().Add(10 * time.Second)
@@ -440,10 +461,10 @@ func (lab *scaleWorker) replayRemoval(t *testing.T, operation work.ID) {
 		var done, valid bool
 		require(t, lab.admin.QueryRow(lab.ctx, `
 SELECT count(i.processed_at) = 2, count(a.request_id) = 0 AND
- (SELECT count(*) FROM codename.work_receipts WHERE (org_id,operation_id,step_no,phase)=($1,$3,5,'Completed')) = 1
+ (SELECT count(*) FROM codename.work_receipts WHERE (org_id,operation_id,step_no,phase)=($1,$3,$4,'Completed')) = 1
 FROM codename.receipt_inbox i LEFT JOIN codename.audit_events a
  ON (a.org_id,a.request_id,a.action,a.result)=(i.org_id,i.id,'agent.receipt','denied')
-WHERE i.org_id=$1 AND i.frame=$2`, lab.orgID(), lab.lastRemoval, operation).Scan(&done, &valid))
+WHERE i.org_id=$1 AND i.frame=$2`, lab.orgID(), lab.lastRemoval, operation, step).Scan(&done, &valid))
 		if done && valid {
 			return
 		}

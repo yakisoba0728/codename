@@ -52,7 +52,8 @@ WITH serving AS (
     GROUP BY placement_id HAVING min(ordinal)=max(ordinal)
 )
 INSERT INTO approved_docker_placement_members (org_id,operation_id,placement_id,group_generation,target_id,target_generation,agent_id,enrollment_generation,restart_ordinal)
-SELECT rp.org_id,rp.release_id,p.id,g.generation,t.id,t.generation,a.id,a.enrollment_generation,coalesce(serving.ordinal,uniform.ordinal,0)
+SELECT rp.org_id,rp.release_id,p.id,g.generation,t.id,t.generation,a.id,a.enrollment_generation,
+       coalesce(serving.ordinal,nullif($6::bigint,0),uniform.ordinal,0)
 FROM release_placements rp
 JOIN placements p ON (p.org_id,p.id)=(rp.org_id,rp.placement_id)
 JOIN placement_groups g ON (g.org_id,g.id)=(p.org_id,p.group_id)
@@ -63,8 +64,10 @@ JOIN operations o ON (o.org_id,o.id)=(rp.org_id,rp.release_id)
 LEFT JOIN serving ON (serving.placement_id,serving.target_id)=(p.id,t.id)
 LEFT JOIN uniform ON uniform.placement_id=p.id AND o.action='planAppScale'
 WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='docker'
+    AND ($6::bigint=0 OR (o.action='planAppScale' AND p.issued_restart_ordinal=$6 AND p.desired_replicas>0))
     AND a.approved_at IS NOT NULL AND a.revoked_at IS NULL AND a.trust_generation=o.trust_generation
-    AND a.approved_roles=ARRAY['workload']::agent_role[]`, db.org(), operation, placements, targets, ordinals)
+    AND a.approved_roles=ARRAY['workload']::agent_role[]`, db.org(), operation, placements, targets, ordinals,
+		signedStepGeneration(intent.Lifecycle.resumeOrdinal()))
 	return databaseError("could not record approved Docker placement members", err)
 }
 
