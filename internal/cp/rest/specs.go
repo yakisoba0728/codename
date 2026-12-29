@@ -140,16 +140,7 @@ func invalidDeclaration(doc declaration) string {
 		}
 		return invalidPlacementGroup(spec)
 	case "PreviewGroup":
-		var spec server.PreviewGroupSpec
-		if json.Unmarshal(doc.Spec, &spec) != nil {
-			return "/spec"
-		}
-		if spec.MaxActive < 1 || spec.MaxActive > 100 {
-			return "/spec/maxActive"
-		}
-		if spec.TtlSeconds < 3600 || spec.TtlSeconds > 2592000 {
-			return "/spec/ttlSeconds"
-		}
+		return invalidPreviewGroup(doc)
 	case "VolumeClaim":
 		var spec server.VolumeClaimSpec
 		if json.Unmarshal(doc.Spec, &spec) != nil || !validVolumeSize(spec.Size) {
@@ -377,4 +368,18 @@ func specOperation(action string) bool {
 	default:
 		return false
 	}
+}
+
+func invalidPreviewGroup(doc declaration) string {
+	var spec server.PreviewGroupSpec
+	if json.Unmarshal(doc.Spec, &spec) != nil {
+		return "/spec"
+	}
+	if spec.MaxActive < 1 || spec.MaxActive > 100 {
+		return "/spec/maxActive"
+	}
+	if spec.TtlSeconds < 3600 || spec.TtlSeconds > 2592000 {
+		return "/spec/ttlSeconds"
+	}
+	return ""
 }

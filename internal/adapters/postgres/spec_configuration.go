@@ -598,9 +598,10 @@ func (s EdgeConfiguration) writeSpecification(ctx context.Context, db *tenantTx,
 func lockSpecificationApplications(ctx context.Context, db *tenantTx, documents []plans.SpecificationDocument) error {
 	keys := make([]string, 0, len(documents))
 	for _, doc := range documents {
-		if doc.Kind == "Application" {
+		switch doc.Kind {
+		case "Application":
 			keys = append(keys, doc.Key())
-		} else if doc.Kind == "PreviewGroup" {
+		case "PreviewGroup":
 			keys = append(keys, "Application/"+doc.Name)
 		}
 	}

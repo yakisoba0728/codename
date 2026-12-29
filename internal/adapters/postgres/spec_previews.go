@@ -111,10 +111,14 @@ func (tx *tenantTx) validatePreviewGroup(ctx context.Context, doc plans.Specific
 	} else if !s.Enabled {
 		return errcode.REQ006
 	}
+	return tx.validatePreviewTemplate(ctx, doc.Name, s)
+}
+
+func (tx *tenantTx) validatePreviewTemplate(ctx context.Context, name string, s previewSettings) error {
 	ref := tx.session.scope.Ref()
 	template, err := tx.queries.PreviewTemplate(ctx, sqlgen.PreviewTemplateParams{
 		OrgID: tx.org(), ProjectID: postgresID(ref.ProjectID), EnvironmentID: postgresID(ref.EnvironmentID),
-		ApplicationID: postgresID(s.ApplicationRef), Name: doc.Name, SourceID: postgresID(s.SourceRef),
+		ApplicationID: postgresID(s.ApplicationRef), Name: name, SourceID: postgresID(s.SourceRef),
 		PlacementGroupID: postgresID(s.PlacementGroupRef), VariablesEnvironmentID: postgresID(s.VariablesEnvironmentRef),
 	})
 	if err != nil {
@@ -129,7 +133,7 @@ func (tx *tenantTx) validatePreviewGroup(ctx context.Context, doc plans.Specific
 	if preview.ValidVariablesEnvironment(application, variables) != nil || json.Unmarshal(template.Spec, &app) != nil || !s.accepts(app) {
 		return errcode.REQ006
 	}
-	if _, err := preview.Hostname(math.MaxInt32, doc.Name, "preview.example.com"); err != nil {
+	if _, err := preview.Hostname(math.MaxInt32, name, "preview.example.com"); err != nil {
 		return errcode.REQ006
 	}
 	return nil
