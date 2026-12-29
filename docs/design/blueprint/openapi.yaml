@@ -103,6 +103,344 @@ paths:
           $ref: '#/components/responses/Internal'
         default:
           $ref: '#/components/responses/Problem'
+  /api/v1/organizations/{orgId}/members:
+    parameters:
+    - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listMember
+      summary: 조직 관리자가 구성원과 고정 역할을 조회한다.
+      x-stability: alpha
+      x-codename-cli:
+        command: member list
+        flow: read
+      x-codename-mcp:
+        exposure: excluded
+        reason: 사람 계정의 조직 멤버십과 권한 관리
+      x-codename-risk: read
+      x-codename-feature-ids:
+      - F-IAM-002
+      x-codename-policy: human-mfa
+      security:
+      - HumanBearer: []
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/PageSize'
+      - $ref: '#/components/parameters/PageToken'
+      - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/organizations/{orgId}/members/{userId}/revoke:
+    parameters:
+    - $ref: '#/components/parameters/OrgId'
+    - name: userId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/UID'
+    post:
+      operationId: revokeMember
+      summary: 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다.
+      x-stability: alpha
+      x-codename-cli:
+        command: member revoke
+        flow: direct
+      x-codename-mcp:
+        exposure: excluded
+        reason: 사람 계정의 조직 멤버십과 권한 관리
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-IAM-002
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanBearer: []
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/StepUpRequired'
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BaseGeneration'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Membership'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/organizations/{orgId}/member-invitations:
+    parameters:
+    - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listMemberInvitation
+      summary: 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다.
+      x-stability: alpha
+      x-codename-cli:
+        command: member invites
+        flow: read
+      x-codename-mcp:
+        exposure: excluded
+        reason: 사람 계정의 조직 멤버십과 권한 관리
+      x-codename-risk: read
+      x-codename-feature-ids:
+      - F-IAM-002
+      x-codename-policy: human-mfa
+      security:
+      - HumanBearer: []
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/PageSize'
+      - $ref: '#/components/parameters/PageToken'
+      - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberInvitationPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createMemberInvitation
+      summary: 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다.
+      x-stability: alpha
+      x-codename-cli:
+        command: member invite
+        flow: direct
+      x-codename-mcp:
+        exposure: excluded
+        reason: 사람 계정의 조직 멤버십과 권한 관리
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-IAM-002
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanBearer: []
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/StepUpRequired'
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInvitationInput'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedMemberInvitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/organizations/{orgId}/member-invitations/{invitationId}/accept:
+    parameters:
+    - $ref: '#/components/parameters/OrgId'
+    - name: invitationId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/UID'
+    post:
+      operationId: acceptMemberInvitation
+      summary: 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다.
+      x-stability: alpha
+      x-codename-cli:
+        command: member accept
+        flow: direct
+      x-codename-mcp:
+        exposure: excluded
+        reason: 사람 계정의 조직 멤버십과 권한 관리
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-IAM-002
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanBearer: []
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/StepUpRequired'
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInvitationAcceptance'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Membership'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/organizations/{orgId}/member-invitations/{invitationId}/revoke:
+    parameters:
+    - $ref: '#/components/parameters/OrgId'
+    - name: invitationId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/UID'
+    post:
+      operationId: revokeMemberInvitation
+      summary: 조직 관리자가 미사용 초대를 회수한다.
+      x-stability: alpha
+      x-codename-cli:
+        command: member cancel
+        flow: direct
+      x-codename-mcp:
+        exposure: excluded
+        reason: 사람 계정의 조직 멤버십과 권한 관리
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-IAM-002
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanBearer: []
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/StepUpRequired'
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BaseGeneration'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberInvitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
   /api/v1/organizations/{orgId}/projects:
     parameters:
     - $ref: '#/components/parameters/OrgId'
@@ -7232,10 +7570,217 @@ paths:
           $ref: '#/components/responses/Internal'
         default:
           $ref: '#/components/responses/Problem'
+  /api/v1/auth/passkeys:
+    get:
+      operationId: listPasskeys
+      summary: 내 계정에 등록한 현재 관리 출처의 패스키를 조회한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: read
+        excludedReason: 관리 웹의 동일 출처 패스키 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리자 본인의 패스키 설정
+      x-codename-risk: read
+      x-codename-feature-ids:
+      - F-IAM-004
+      x-codename-policy: human
+      security:
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/auth/passkeys/registration:
+    post:
+      operationId: startPasskeyRegistration
+      summary: 승인된 관리 출처의 WebAuthn 등록을 시작한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: direct
+        excludedReason: 관리 웹의 동일 출처 패스키 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리자 본인의 패스키 설정
+      x-codename-risk: safe
+      x-codename-feature-ids:
+      - F-IAM-004
+      x-codename-policy: human
+      security:
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyRegistrationChallenge'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/auth/passkeys/registration/verify:
+    post:
+      operationId: finishPasskeyRegistration
+      summary: UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: direct
+        excludedReason: 관리 웹의 동일 출처 패스키 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리자 본인의 패스키 설정
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-IAM-004
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      - $ref: '#/components/parameters/StepUpRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRegistrationInput'
+      responses:
+        '204':
+          description: 변경을 완료했다. 새로 로그인해야 한다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/auth/passkeys/revoke:
+    post:
+      operationId: revokePasskey
+      summary: 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: direct
+        excludedReason: 관리 웹의 동일 출처 패스키 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리자 본인의 패스키 설정
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-IAM-004
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      - $ref: '#/components/parameters/StepUpRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRevokeInput'
+      responses:
+        '204':
+          description: 변경을 완료했다. 새로 로그인해야 한다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
   /api/v1/auth/step-up/challenge:
     post:
       operationId: startStepUp
       summary: 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+      description: 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
       x-stability: alpha
       x-codename-cli:
         command: auth reauth
@@ -7244,7 +7789,7 @@ paths:
         - finishStepUp
       x-codename-mcp:
         exposure: excluded
-        reason: 사람 세션에서 동작별 TOTP 증명을 수령한다
+        reason: 사람 세션에서 동작별 MFA 증명을 수령한다
       x-codename-risk: safe
       x-codename-feature-ids:
       - F-IAM-004
@@ -7298,14 +7843,14 @@ paths:
   /api/v1/auth/step-up/verify:
     post:
       operationId: finishStepUp
-      summary: 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+      summary: 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다.
       x-stability: alpha
       x-codename-cli:
         command: auth reauth
         flow: direct
       x-codename-mcp:
         exposure: excluded
-        reason: 사람 세션에서 동작별 TOTP 증명을 수령한다
+        reason: 사람 세션에서 동작별 MFA 증명을 수령한다
       x-codename-risk: safe
       x-codename-feature-ids:
       - F-IAM-004
@@ -9096,6 +9641,13 @@ components:
       - observedGeneration
       - conditions
       properties:
+        membershipRole:
+          type: string
+          enum: [admin, member]
+          description: 현재 사람 세션의 유효한 조직 역할. 자동화 자격에는 제공하지 않는다.
+        readProjectRef:
+          $ref: '#/components/schemas/UID'
+          description: 현재 사람 세션이 읽을 수 있는 단일 프로젝트. 조회 전용 구성원에게만 제공한다.
         phase:
           $ref: '#/components/schemas/CommonPhase'
         observedGeneration:
@@ -9107,6 +9659,10 @@ components:
             $ref: '#/components/schemas/Condition'
           minItems: 0
           maxItems: 64
+        aiWrites:
+          $ref: '#/components/schemas/AIDisabled'
+          description: 조직의 AI 쓰기 차단 여부와 정책 변경의 기준 세대. 리소스의 일반 세대와 구분한다.
+          readOnly: true
     Organization:
       type: object
       additionalProperties: false
@@ -9130,6 +9686,119 @@ components:
         status:
           $ref: '#/components/schemas/OrganizationStatus'
           readOnly: true
+    Membership:
+      type: object
+      additionalProperties: false
+      required: [userRef, role, generation]
+      properties:
+        userRef:
+          $ref: '#/components/schemas/UID'
+        role:
+          type: string
+          enum: [admin, member]
+        projectRef:
+          $ref: '#/components/schemas/UID'
+        access:
+          type: string
+          enum: [read]
+        generation:
+          $ref: '#/components/schemas/Generation'
+        revokedAt:
+          $ref: '#/components/schemas/Timestamp'
+    MembershipPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Membership'
+        nextPageToken:
+          $ref: '#/components/schemas/Cursor'
+    MemberInvitation:
+      type: object
+      additionalProperties: false
+      required: [id, userRef, projectRef, role, access, generation, phase, createdAt, expiresAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UID'
+        userRef:
+          $ref: '#/components/schemas/UID'
+        projectRef:
+          $ref: '#/components/schemas/UID'
+        role:
+          type: string
+          enum: [member]
+        access:
+          type: string
+          enum: [read]
+        generation:
+          $ref: '#/components/schemas/Generation'
+        phase:
+          type: string
+          enum: [Pending, Accepted, Revoked, Expired]
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+    MemberInvitationPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/MemberInvitation'
+        nextPageToken:
+          $ref: '#/components/schemas/Cursor'
+    MemberInvitationInput:
+      type: object
+      additionalProperties: false
+      required: [userRef, projectRef, role, access, baseGeneration]
+      properties:
+        userRef:
+          $ref: '#/components/schemas/UID'
+        projectRef:
+          $ref: '#/components/schemas/UID'
+        role:
+          type: string
+          enum: [member]
+        access:
+          type: string
+          enum: [read]
+        baseGeneration:
+          description: 관리자가 검토한 프로젝트의 현재 세대.
+          $ref: '#/components/schemas/Generation'
+    IssuedMemberInvitation:
+      type: object
+      additionalProperties: false
+      required: [invitation, token]
+      properties:
+        invitation:
+          $ref: '#/components/schemas/MemberInvitation'
+        token:
+          type: string
+          format: password
+          pattern: '^cdn_invite_[A-Za-z0-9_-]{43}$'
+          description: 한 번만 반환하는 초대 코드. 10분 뒤 만료된다.
+    MemberInvitationAcceptance:
+      type: object
+      additionalProperties: false
+      required: [projectRef, token, baseGeneration]
+      properties:
+        projectRef:
+          $ref: '#/components/schemas/UID'
+        token:
+          type: string
+          format: password
+          writeOnly: true
+          pattern: '^cdn_invite_[A-Za-z0-9_-]{43}$'
+        baseGeneration:
+          $ref: '#/components/schemas/Generation'
     ProjectSpec:
       type: object
       additionalProperties: false
@@ -9343,6 +10012,9 @@ components:
           maxItems: 64
         lastSeenAt:
           $ref: '#/components/schemas/Timestamp'
+        providerAccountRef:
+          $ref: '#/components/schemas/UID'
+          description: Tailscale 네트워크 편집 때 보존할 공급자 계정 참조다.
         architecture:
           type: string
           maxLength: 32
@@ -10310,6 +10982,120 @@ components:
           maxItems: 100
         extensions:
           $ref: '#/components/schemas/RuntimeExtensions'
+    GitHubTriggerStatus:
+      type: object
+      additionalProperties: false
+      description: 현재 승인 브랜치에서 확인한 최신 커밋 중 이 앱의 자동 배포 작업이 생성되었거나 선행 작업을 기다리는 경우에만 표시한다.
+      required:
+      - headSha
+      - deferred
+      properties:
+        headSha:
+          type: string
+          pattern: ^[0-9a-f]{40}([0-9a-f]{24})?$
+        deferred:
+          type: boolean
+          description: 선행 작업이 끝날 때까지 새 배포 작업 생성이 보류된 상태. 다음 커밋이 이 커밋을 대체할 수 있다.
+        operationRef:
+          $ref: '#/components/schemas/UID'
+        phase:
+          $ref: '#/components/schemas/OperationPhase'
+    PreviewGroupSpec:
+      type: object
+      additionalProperties: false
+      required: [applicationRef, sourceRef, placementGroupRef, variablesEnvironmentRef, ttlSeconds, maxActive, enabled]
+      properties:
+        applicationRef:
+          $ref: '#/components/schemas/UID'
+        sourceRef:
+          $ref: '#/components/schemas/UID'
+        placementGroupRef:
+          $ref: '#/components/schemas/UID'
+        variablesEnvironmentRef:
+          $ref: '#/components/schemas/UID'
+        autoDeploy:
+          type: boolean
+          default: false
+          description: 별도 승인을 받은 경우에만 이후의 동일 저장소 PR을 격리된 환경에서 실행한다.
+        ttlSeconds:
+          type: integer
+          minimum: 3600
+          maximum: 2592000
+        maxActive:
+          type: integer
+          minimum: 1
+          maximum: 100
+        enabled:
+          type: boolean
+    PreviewGroupDeclaration:
+      type: object
+      additionalProperties: false
+      required: [apiVersion, kind, metadata, spec]
+      properties:
+        apiVersion:
+          $ref: '#/components/schemas/APIVersion'
+        kind:
+          type: string
+          enum: [PreviewGroup]
+        metadata:
+          $ref: '#/components/schemas/InputMetadata'
+        spec:
+          $ref: '#/components/schemas/PreviewGroupSpec'
+    PreviewGroupStatus:
+      type: object
+      additionalProperties: false
+      description: PR 접수 설정과 후보 상태. 앱 상세에서 활성 후보와 PR 번호가 큰 순서로 종료 후보 5건까지 제공한다.
+      required: [uid, generation, spec, candidates]
+      properties:
+        uid:
+          $ref: '#/components/schemas/UID'
+        generation:
+          type: integer
+          minimum: 1
+        spec:
+          $ref: '#/components/schemas/PreviewGroupSpec'
+        candidates:
+          type: array
+          maxItems: 105
+          items:
+            $ref: '#/components/schemas/PreviewCandidate'
+    PreviewCandidate:
+      type: object
+      additionalProperties: false
+      description: GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다.
+      required: [number, phase, generation]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        phase:
+          type: string
+          enum: [active, retired]
+        generation:
+          type: integer
+          minimum: 1
+        headSha:
+          type: string
+          pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+        reason:
+          type: string
+          enum: [closed, fork, base-branch, expired, disabled]
+        applicationRef:
+          $ref: '#/components/schemas/UID'
+        environmentRef:
+          $ref: '#/components/schemas/UID'
+        operationRef:
+          $ref: '#/components/schemas/UID'
+        operationPhase:
+          $ref: '#/components/schemas/OperationPhase'
+        failure:
+          type: string
+          enum: [configuration, capacity, blocked, unavailable]
+        retiredAt:
+          $ref: '#/components/schemas/Timestamp'
     ApplicationStatus:
       type: object
       additionalProperties: false
@@ -10318,6 +11104,10 @@ components:
       - observedGeneration
       - conditions
       properties:
+        gitTrigger:
+          $ref: '#/components/schemas/GitHubTriggerStatus'
+        previewGroup:
+          $ref: '#/components/schemas/PreviewGroupStatus'
         phase:
           type: string
           enum:
@@ -11419,6 +12209,26 @@ components:
         version:
           type: integer
           minimum: 1
+        platformGenerated:
+          type: boolean
+          description: 플랫폼이 관리하는 키의 값과 연결은 일반 사용자 변경 대상에서 제외된다.
+        versionRef:
+          $ref: '#/components/schemas/UID'
+          description: 사용 가능한 최신 사용자 버전의 참조다. 검토 보류·회수·플랫폼 생성 버전에는 제공하지 않는다.
+        purpose:
+          type: string
+          description: versionRef에 고정된 용도다. 연동 시 용도와 범위를 모두 대조한다.
+          enum:
+          - runtime
+          - build
+          - registry-pull
+          - registry-push
+          - source-key
+          - webhook
+          - notification
+          - backup
+          - provider-cloudflare
+          - provider-tailscale
         usedBy:
           type: array
           items:
@@ -12033,6 +12843,7 @@ components:
       - $ref: '#/components/schemas/RouteDeclaration'
       - $ref: '#/components/schemas/SecretRefDeclaration'
       - $ref: '#/components/schemas/VolumeClaimDeclaration'
+      - $ref: '#/components/schemas/PreviewGroupDeclaration'
     SpecInput:
       type: object
       additionalProperties: false
@@ -12133,6 +12944,8 @@ components:
           - PlacementGroup
           - VolumeClaim
           - SecretRef
+          - Environment
+          - SourceConnection
           - Server
           - ProviderAccount
           - Tunnel
@@ -12402,6 +13215,14 @@ components:
       properties:
         uid:
           $ref: '#/components/schemas/UID'
+        generation:
+          $ref: '#/components/schemas/Generation'
+        installationRef:
+          $ref: '#/components/schemas/UID'
+          description: 제어면 백업 정책의 targetRef에 사용할 설치 ID다.
+        organizationRef:
+          $ref: '#/components/schemas/UID'
+          description: 백업 자격 버전을 소유하는 설치 소유 조직의 ID다.
         name:
           $ref: '#/components/schemas/Name'
         bucket:
@@ -12618,6 +13439,8 @@ components:
       properties:
         uid:
           $ref: '#/components/schemas/UID'
+        generation:
+          $ref: '#/components/schemas/Generation'
         name:
           $ref: '#/components/schemas/Name'
         repositoryId:
@@ -13130,6 +13953,168 @@ components:
           type: string
           pattern: ^[0-9]{6}$
           writeOnly: true
+    PasskeyList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/PasskeyInfo'
+    PasskeyInfo:
+      type: object
+      additionalProperties: false
+      required: [passkeyId, label, createdAt]
+      properties:
+        passkeyId:
+          $ref: '#/components/schemas/UID'
+        label:
+          $ref: '#/components/schemas/PasskeyLabel'
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        lastUsedAt:
+          $ref: '#/components/schemas/Timestamp'
+    PasskeyLabel:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 앞뒤 공백과 제어 문자가 없는 고유한 기기 별칭.
+    PasskeyCredentialId:
+      description: 패딩 없는 base64url WebAuthn credential ID.
+      type: string
+      pattern: ^[A-Za-z0-9_-]+$
+      minLength: 2
+      maxLength: 1364
+    PasskeyClientData:
+      type: string
+      pattern: ^[A-Za-z0-9_-]+$
+      minLength: 1
+      maxLength: 8192
+      writeOnly: true
+    PasskeyRegistrationChallenge:
+      type: object
+      additionalProperties: false
+      required: [registrationId, expiresAt, rpId, challenge, userHandle, userName, timeoutMs, userVerification, algorithms, excludeCredentialIds]
+      properties:
+        registrationId:
+          $ref: '#/components/schemas/UID'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+        rpId:
+          type: string
+          minLength: 1
+          maxLength: 253
+        challenge:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        userHandle:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        userName:
+          type: string
+          minLength: 1
+          maxLength: 254
+        timeoutMs:
+          type: integer
+          minimum: 1
+          maximum: 120000
+        userVerification:
+          type: string
+          enum: [required]
+        algorithms:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: integer
+            enum: [-8, -7, -257]
+        excludeCredentialIds:
+          type: array
+          maxItems: 8
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/PasskeyCredentialId'
+    PasskeyRegistrationInput:
+      type: object
+      additionalProperties: false
+      required: [registrationId, label, credentialId, clientDataJSON, attestationObject]
+      properties:
+        registrationId:
+          $ref: '#/components/schemas/UID'
+        label:
+          $ref: '#/components/schemas/PasskeyLabel'
+        credentialId:
+          $ref: '#/components/schemas/PasskeyCredentialId'
+        clientDataJSON:
+          $ref: '#/components/schemas/PasskeyClientData'
+        attestationObject:
+          type: string
+          pattern: ^[A-Za-z0-9_-]+$
+          minLength: 1
+          maxLength: 32768
+          writeOnly: true
+    PasskeyRevokeInput:
+      type: object
+      additionalProperties: false
+      required: [passkeyId]
+      properties:
+        passkeyId:
+          $ref: '#/components/schemas/UID'
+    PasskeyRequestOptions:
+      type: object
+      additionalProperties: false
+      required: [rpId, challenge, timeoutMs, userVerification, allowCredentialIds]
+      properties:
+        rpId:
+          type: string
+          minLength: 1
+          maxLength: 253
+        challenge:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        timeoutMs:
+          type: integer
+          minimum: 1
+          maximum: 120000
+        userVerification:
+          type: string
+          enum: [required]
+        allowCredentialIds:
+          type: array
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/PasskeyCredentialId'
+    PasskeyAssertion:
+      description: 패딩 없는 base64url로 인코딩한 현재 동작의 WebAuthn 응답.
+      type: object
+      additionalProperties: false
+      required: [credentialId, clientDataJSON, authenticatorData, signature]
+      properties:
+        credentialId:
+          $ref: '#/components/schemas/PasskeyCredentialId'
+        clientDataJSON:
+          $ref: '#/components/schemas/PasskeyClientData'
+        authenticatorData:
+          type: string
+          pattern: ^[A-Za-z0-9_-]+$
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+        signature:
+          type: string
+          pattern: ^[A-Za-z0-9_-]+$
+          minLength: 1
+          maxLength: 2048
+          writeOnly: true
+        userHandle:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+          writeOnly: true
     StepUpIntent:
       type: object
       additionalProperties: false
@@ -13164,13 +14149,23 @@ components:
           - approveApproval
           - approveApprovalBatch
           - denyApproval
+          - finishPasskeyRegistration
+          - revokePasskey
           - createToken
           - enableAI
+          - createMemberInvitation
+          - revokeMemberInvitation
+          - acceptMemberInvitation
+          - revokeMember
           - applyChangePlan
           - approveEnrollment
           - releaseAgentQuarantine
           - issueTailnetJoin
           - revokeToken
+        method:
+          type: string
+          enum: [totp, passkey]
+          description: 생략하면 totp. 패스키 설정 변경은 totp로만 확인할 수 있다.
         targetRef:
           $ref: '#/components/schemas/UID'
         orgRef:
@@ -13191,11 +14186,14 @@ components:
           $ref: '#/components/schemas/Digest'
           description: >-
             approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다.
+            finishPasskeyRegistration과 revokePasskey는 RFC 8785 정규 본문의 SHA-256과 각각 registrationId, passkeyId를 targetRef로 쓴다.
             createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다.
             applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다.
             approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트,
             격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다.
             enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다.
+            멤버십·초대는 RFC 8785 정규 요청 본문의 SHA-256을 사용한다. orgRef는 조직 UUID다.
+            targetRef는 발급·멤버 회수 시 사용자 UUID, 수락·초대 회수 시 초대 UUID다. projectRef는 본문에만 넣는다.
             issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다.
             approveApprovalBatch 분기는 이 필드를 쓰지 않는다.
     StepUpChallenge:
@@ -13205,6 +14203,8 @@ components:
       - challengeId
       - expiresAt
       properties:
+        passkey:
+          $ref: '#/components/schemas/PasskeyRequestOptions'
         challengeId:
           $ref: '#/components/schemas/UID'
         expiresAt:
@@ -13214,8 +14214,12 @@ components:
       additionalProperties: false
       required:
       - challengeId
-      - totp
+      oneOf:
+      - required: [totp]
+      - required: [passkey]
       properties:
+        passkey:
+          $ref: '#/components/schemas/PasskeyAssertion'
         challengeId:
           $ref: '#/components/schemas/UID'
         totp:

@@ -314,7 +314,7 @@ func (q *Queries) FindLoginChallenge(ctx context.Context, arg FindLoginChallenge
 }
 
 const findStepUpChallenge = `-- name: FindStepUpChallenge :one
-SELECT id, session_id, request_digest::bytea, challenge_expires_at, proof_mac::bytea, proof_expires_at FROM step_up_challenges WHERE id = $1 FOR UPDATE
+SELECT id, session_id, request_digest::bytea, challenge_expires_at, proof_mac::bytea, proof_expires_at, webauthn_session FROM step_up_challenges WHERE id = $1 FOR UPDATE
 `
 
 type FindStepUpChallengeRow struct {
@@ -324,6 +324,7 @@ type FindStepUpChallengeRow struct {
 	ChallengeExpiresAt pgtype.Timestamptz
 	ProofMac           []byte
 	ProofExpiresAt     pgtype.Timestamptz
+	WebauthnSession    []byte
 }
 
 func (q *Queries) FindStepUpChallenge(ctx context.Context, id pgtype.UUID) (FindStepUpChallengeRow, error) {
@@ -336,12 +337,13 @@ func (q *Queries) FindStepUpChallenge(ctx context.Context, id pgtype.UUID) (Find
 		&i.ChallengeExpiresAt,
 		&i.ProofMac,
 		&i.ProofExpiresAt,
+		&i.WebauthnSession,
 	)
 	return i, err
 }
 
 const findStepUpProof = `-- name: FindStepUpProof :one
-SELECT id, session_id, request_digest::bytea, challenge_expires_at, proof_mac::bytea, proof_expires_at FROM step_up_challenges WHERE proof_mac = $1
+SELECT id, session_id, request_digest::bytea, challenge_expires_at, proof_mac::bytea, proof_expires_at, webauthn_session FROM step_up_challenges WHERE proof_mac = $1
 `
 
 type FindStepUpProofRow struct {
@@ -351,6 +353,7 @@ type FindStepUpProofRow struct {
 	ChallengeExpiresAt pgtype.Timestamptz
 	ProofMac           []byte
 	ProofExpiresAt     pgtype.Timestamptz
+	WebauthnSession    []byte
 }
 
 func (q *Queries) FindStepUpProof(ctx context.Context, proofMac interface{}) (FindStepUpProofRow, error) {
@@ -363,6 +366,7 @@ func (q *Queries) FindStepUpProof(ctx context.Context, proofMac interface{}) (Fi
 		&i.ChallengeExpiresAt,
 		&i.ProofMac,
 		&i.ProofExpiresAt,
+		&i.WebauthnSession,
 	)
 	return i, err
 }
@@ -416,8 +420,8 @@ func (q *Queries) InsertBootstrapToken(ctx context.Context, arg InsertBootstrapT
 
 const insertHumanSession = `-- name: InsertHumanSession :exec
 INSERT INTO human_sessions
-(id, user_id, session_mac, credential_generation, trust_generation, authenticated_at, recent_mfa_at, last_seen_at, expires_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+(id, user_id, session_mac, credential_generation, trust_generation, authenticated_at, recent_mfa_at, last_seen_at, expires_at, management_generation)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,(SELECT i.management_generation FROM installations i WHERE i.id = $10 FOR SHARE))
 `
 
 type InsertHumanSessionParams struct {
@@ -430,6 +434,7 @@ type InsertHumanSessionParams struct {
 	RecentMfaAt          pgtype.Timestamptz
 	LastSeenAt           pgtype.Timestamptz
 	ExpiresAt            pgtype.Timestamptz
+	InstallationID       pgtype.UUID
 }
 
 func (q *Queries) InsertHumanSession(ctx context.Context, arg InsertHumanSessionParams) error {
@@ -443,14 +448,15 @@ func (q *Queries) InsertHumanSession(ctx context.Context, arg InsertHumanSession
 		arg.RecentMfaAt,
 		arg.LastSeenAt,
 		arg.ExpiresAt,
+		arg.InstallationID,
 	)
 	return err
 }
 
 const insertIdentityChallenge = `-- name: InsertIdentityChallenge :exec
 INSERT INTO mfa_challenges
-(id, installation_id, user_id, purpose, challenge_mac, pending_ciphertext, expires_at, credential_generation, trust_generation, bootstrap_token_mac)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+(id, installation_id, user_id, purpose, challenge_mac, pending_ciphertext, expires_at, credential_generation, trust_generation, bootstrap_token_mac, management_generation)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT i.management_generation FROM installations i WHERE i.id = $2 FOR SHARE))
 `
 
 type InsertIdentityChallengeParams struct {
@@ -567,8 +573,8 @@ func (q *Queries) InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCode
 }
 
 const insertStepUpChallenge = `-- name: InsertStepUpChallenge :exec
-INSERT INTO step_up_challenges (id,session_id,operation_id,request_digest,challenge_expires_at)
-VALUES ($1,$2,'bound-intent',$3,$4)
+INSERT INTO step_up_challenges (id,session_id,operation_id,request_digest,challenge_expires_at,webauthn_session)
+VALUES ($1,$2,'bound-intent',$3,$4,$5)
 `
 
 type InsertStepUpChallengeParams struct {
@@ -576,6 +582,7 @@ type InsertStepUpChallengeParams struct {
 	SessionID          pgtype.UUID
 	RequestDigest      interface{}
 	ChallengeExpiresAt pgtype.Timestamptz
+	WebauthnSession    []byte
 }
 
 func (q *Queries) InsertStepUpChallenge(ctx context.Context, arg InsertStepUpChallengeParams) error {
@@ -584,6 +591,7 @@ func (q *Queries) InsertStepUpChallenge(ctx context.Context, arg InsertStepUpCha
 		arg.SessionID,
 		arg.RequestDigest,
 		arg.ChallengeExpiresAt,
+		arg.WebauthnSession,
 	)
 	return err
 }
@@ -598,8 +606,14 @@ func (q *Queries) LockBootstrap(ctx context.Context, installationID pgtype.UUID)
 }
 
 const lockHumanSession = `-- name: LockHumanSession :one
-SELECT id, user_id, session_mac::bytea, credential_generation::bigint, trust_generation::bigint, authenticated_at, recent_mfa_at, last_seen_at, expires_at, revoked_at FROM human_sessions WHERE id = $1 FOR UPDATE
+SELECT id, user_id, session_mac::bytea, credential_generation::bigint, trust_generation::bigint, authenticated_at, recent_mfa_at, last_seen_at, expires_at, revoked_at FROM human_sessions
+WHERE human_sessions.id = $1 AND human_sessions.management_generation = (SELECT i.management_generation FROM installations i WHERE i.id = $2 FOR SHARE) FOR UPDATE
 `
+
+type LockHumanSessionParams struct {
+	ID             pgtype.UUID
+	InstallationID pgtype.UUID
+}
 
 type LockHumanSessionRow struct {
 	ID                   pgtype.UUID
@@ -614,8 +628,8 @@ type LockHumanSessionRow struct {
 	RevokedAt            pgtype.Timestamptz
 }
 
-func (q *Queries) LockHumanSession(ctx context.Context, id pgtype.UUID) (LockHumanSessionRow, error) {
-	row := q.db.QueryRow(ctx, lockHumanSession, id)
+func (q *Queries) LockHumanSession(ctx context.Context, arg LockHumanSessionParams) (LockHumanSessionRow, error) {
+	row := q.db.QueryRow(ctx, lockHumanSession, arg.ID, arg.InstallationID)
 	var i LockHumanSessionRow
 	err := row.Scan(
 		&i.ID,
@@ -668,7 +682,8 @@ func (q *Queries) LockIdentityUser(ctx context.Context, arg LockIdentityUserPara
 
 const lockLoginChallenge = `-- name: LockLoginChallenge :one
 SELECT id, user_id, challenge_mac::bytea, pending_ciphertext, expires_at, coalesce(credential_generation, 0)::bigint AS credential_generation, coalesce(trust_generation, 0)::bigint AS trust_generation FROM mfa_challenges
-WHERE installation_id = $1 AND id = $2 AND purpose = 'login' AND consumed_at IS NULL FOR UPDATE
+WHERE mfa_challenges.installation_id = $1 AND mfa_challenges.id = $2 AND purpose = 'login' AND consumed_at IS NULL
+  AND mfa_challenges.management_generation = (SELECT i.management_generation FROM installations i WHERE i.id = $1 FOR SHARE) FOR UPDATE
 `
 
 type LockLoginChallengeParams struct {
@@ -720,6 +735,7 @@ func (q *Queries) LockOrganizationMembership(ctx context.Context, arg LockOrgani
 const lockSetupChallenge = `-- name: LockSetupChallenge :one
 SELECT id, user_id, challenge_mac::bytea, pending_ciphertext, expires_at, coalesce(credential_generation, 0)::bigint AS credential_generation, coalesce(trust_generation, 0)::bigint AS trust_generation FROM mfa_challenges c
 WHERE c.installation_id = $1 AND c.id = $2 AND c.purpose = 'setup' AND c.consumed_at IS NULL
+  AND c.management_generation = (SELECT i.management_generation FROM installations i WHERE i.id = $1 FOR SHARE)
   AND EXISTS (SELECT FROM bootstrap_tokens b WHERE b.installation_id = c.installation_id
               AND b.token_mac = c.bootstrap_token_mac AND b.revoked_at IS NULL AND b.consumed_at IS NOT NULL)
 FOR UPDATE
@@ -923,7 +939,7 @@ func (q *Queries) UpdateIdentityUser(ctx context.Context, arg UpdateIdentityUser
 }
 
 const updateStepUpProof = `-- name: UpdateStepUpProof :execrows
-UPDATE step_up_challenges SET proof_mac = $2, proof_expires_at = $3, verified_at = now()
+UPDATE step_up_challenges SET proof_mac = $2, proof_expires_at = $3, verified_at = now(), webauthn_session = NULL
 WHERE id = $1 AND verified_at IS NULL
 `
 

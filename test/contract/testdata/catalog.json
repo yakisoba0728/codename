@@ -346,6 +346,25 @@
     }
   },
   {
+    "operationId": "finishPasskeyRegistration",
+    "method": "POST",
+    "path": "/api/v1/auth/passkeys/registration/verify",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-004"
+    ],
+    "cli": {
+      "flow": "direct",
+      "excludedReason": "관리 웹의 동일 출처 패스키 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리자 본인의 패스키 설정"
+    }
+  },
+  {
     "operationId": "finishStepUp",
     "method": "POST",
     "path": "/api/v1/auth/step-up/verify",
@@ -364,7 +383,7 @@
     },
     "mcp": {
       "exposure": "excluded",
-      "reason": "사람 세션에서 동작별 TOTP 증명을 수령한다"
+      "reason": "사람 세션에서 동작별 MFA 증명을 수령한다"
     }
   },
   {
@@ -1583,6 +1602,25 @@
       "toolset": [
         "read"
       ]
+    }
+  },
+  {
+    "operationId": "listPasskeys",
+    "method": "GET",
+    "path": "/api/v1/auth/passkeys",
+    "stability": "alpha",
+    "policy": "human",
+    "risk": "read",
+    "features": [
+      "F-IAM-004"
+    ],
+    "cli": {
+      "flow": "read",
+      "excludedReason": "관리 웹의 동일 출처 패스키 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리자 본인의 패스키 설정"
     }
   },
   {
@@ -2994,6 +3032,25 @@
     }
   },
   {
+    "operationId": "revokePasskey",
+    "method": "POST",
+    "path": "/api/v1/auth/passkeys/revoke",
+    "stability": "alpha",
+    "policy": "human-fresh-mfa",
+    "risk": "sensitive",
+    "features": [
+      "F-IAM-004"
+    ],
+    "cli": {
+      "flow": "direct",
+      "excludedReason": "관리 웹의 동일 출처 패스키 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리자 본인의 패스키 설정"
+    }
+  },
+  {
     "operationId": "revokeToken",
     "method": "POST",
     "path": "/api/v1/organizations/{orgId}/tokens/{tokenId}/revoke",
@@ -3041,6 +3098,25 @@
     }
   },
   {
+    "operationId": "startPasskeyRegistration",
+    "method": "POST",
+    "path": "/api/v1/auth/passkeys/registration",
+    "stability": "alpha",
+    "policy": "human",
+    "risk": "safe",
+    "features": [
+      "F-IAM-004"
+    ],
+    "cli": {
+      "flow": "direct",
+      "excludedReason": "관리 웹의 동일 출처 패스키 설정 전용"
+    },
+    "mcp": {
+      "exposure": "excluded",
+      "reason": "관리자 본인의 패스키 설정"
+    }
+  },
+  {
     "operationId": "startStepUp",
     "method": "POST",
     "path": "/api/v1/auth/step-up/challenge",
@@ -3062,7 +3138,7 @@
     },
     "mcp": {
       "exposure": "excluded",
-      "reason": "사람 세션에서 동작별 TOTP 증명을 수령한다"
+      "reason": "사람 세션에서 동작별 MFA 증명을 수령한다"
     }
   },
   {

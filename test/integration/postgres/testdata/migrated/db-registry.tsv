@@ -1,3 +1,4 @@
+administrator_passkeys|5|codename_api:INSERT:*;codename_api:SELECT:*;codename_api:UPDATE:credential,credential_generation,last_used_at,revoked_at;codename_backup:SELECT:*
 agent_certificates|조직|codename_api:SELECT:*;codename_api:UPDATE:revoked_at;codename_backup:SELECT:*;codename_recovery:SELECT:agent_id,org_id,revoked_at,serial;codename_recovery:UPDATE:revoked_at;codename_signer:INSERT:*;codename_signer:SELECT:*;codename_signer:UPDATE:activated_at,overlap_until;codename_worker:SELECT:*
 agent_enrollment_challenges|조직|codename_backup:SELECT:*;codename_signer:INSERT:*;codename_signer:SELECT:*;codename_signer:UPDATE:consumed_at
 agent_identity_quarantines|조직|codename_api:SELECT:*;codename_api:UPDATE:release_mfa_challenge_id,release_operation_id,released_at,released_by;codename_backup:SELECT:*;codename_signer:INSERT:*;codename_signer:SELECT:*

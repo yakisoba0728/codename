@@ -157,6 +157,7 @@ var operations = []operation{
 			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 		}},
 	{Operation: Operation{ID: "finishLogin", Command: "auth login", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
+	{Operation: Operation{ID: "finishPasskeyRegistration", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 동일 출처 패스키 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "finishStepUp", Command: "auth reauth", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "getAccess", Command: "status", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -772,6 +773,7 @@ var operations = []operation{
 			}
 			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 		}},
+	{Operation: Operation{ID: "listPasskeys", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 동일 출처 패스키 설정 전용", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "listPlacementGroup", Command: "placement-group list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"runtime", "runtime", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
 			params, err := decode[client.ListPlacementGroupParams](input.params)
@@ -1471,6 +1473,7 @@ var operations = []operation{
 			}
 			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 		}},
+	{Operation: Operation{ID: "revokePasskey", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 동일 출처 패스키 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "revokeToken", Command: "token revoke", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "token-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
 			params, err := decode[client.RevokeTokenParams](input.params)
@@ -1484,6 +1487,7 @@ var operations = []operation{
 			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 		}},
 	{Operation: Operation{ID: "startLogin", Command: "auth login", Aliases: []string{"login"}, Transport: "", ExcludedReason: "", Flow: "direct", Then: []string{"finishLogin"}, Flags: map[string]string(nil)}, exposed: true},
+	{Operation: Operation{ID: "startPasskeyRegistration", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 동일 출처 패스키 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "startStepUp", Command: "auth reauth", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string{"finishStepUp"}, Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "streamOperation", Command: "operation wait", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "stream", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"operation-id"}, query: []queryFlag{{"cursor", "cursor", "string"}, {"include-logs", "includeLogs", "bool"}, {"from", "from", "timestamp"}, {"until", "until", "timestamp"}, {"limit", "limit", "int"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {

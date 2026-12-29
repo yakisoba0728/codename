@@ -2842,6 +2842,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 계정에 등록한 현재 관리 출처의 패스키를 조회한다. */
+        get: operations["listPasskeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/registration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 승인된 관리 출처의 WebAuthn 등록을 시작한다. */
+        post: operations["startPasskeyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/registration/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** UV와 등록 입력에 결속된 새 TOTP 증명을 검증한 뒤 패스키를 등록하고 기존 세션을 만료한다. */
+        post: operations["finishPasskeyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 대상에 결속된 새 TOTP 증명으로 패스키를 회수하고 기존 세션을 만료한다. */
+        post: operations["revokePasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/step-up/challenge": {
         parameters: {
             query?: never;
@@ -2851,7 +2919,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다. */
+        /**
+         * 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다.
+         * @description 기본값은 TOTP다. 관리 웹 세션에서 passkey를 선택하면 사용자 확인이 필수인 WebAuthn 요청을 반환한다.
+         */
         post: operations["startStepUp"];
         delete?: never;
         options?: never;
@@ -2868,7 +2939,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 변경 대상과 요청 digest에 결속한 일회 MFA 증거를 준비한다. */
+        /** 요청한 수단의 TOTP 또는 WebAuthn 응답을 검증해 일회 MFA 증거를 발급한다. */
         post: operations["finishStepUp"];
         delete?: never;
         options?: never;
@@ -4624,29 +4695,89 @@ export interface components {
             password: string;
             totp: string;
         };
+        PasskeyList: {
+            items: components["schemas"]["PasskeyInfo"][];
+        };
+        PasskeyInfo: {
+            passkeyId: components["schemas"]["UID"];
+            label: components["schemas"]["PasskeyLabel"];
+            createdAt: components["schemas"]["Timestamp"];
+            lastUsedAt?: components["schemas"]["Timestamp"];
+        };
+        /** @description 앞뒤 공백과 제어 문자가 없는 고유한 기기 별칭. */
+        PasskeyLabel: string;
+        /** @description 패딩 없는 base64url WebAuthn credential ID. */
+        PasskeyCredentialId: string;
+        PasskeyClientData: string;
+        PasskeyRegistrationChallenge: {
+            registrationId: components["schemas"]["UID"];
+            expiresAt: components["schemas"]["Timestamp"];
+            rpId: string;
+            challenge: string;
+            userHandle: string;
+            userName: string;
+            timeoutMs: number;
+            /** @enum {string} */
+            userVerification: "required";
+            algorithms: (-8 | -7 | -257)[];
+            excludeCredentialIds: components["schemas"]["PasskeyCredentialId"][];
+        };
+        PasskeyRegistrationInput: {
+            registrationId: components["schemas"]["UID"];
+            label: components["schemas"]["PasskeyLabel"];
+            credentialId: components["schemas"]["PasskeyCredentialId"];
+            clientDataJSON: components["schemas"]["PasskeyClientData"];
+            attestationObject: string;
+        };
+        PasskeyRevokeInput: {
+            passkeyId: components["schemas"]["UID"];
+        };
+        PasskeyRequestOptions: {
+            rpId: string;
+            challenge: string;
+            timeoutMs: number;
+            /** @enum {string} */
+            userVerification: "required";
+            allowCredentialIds: components["schemas"]["PasskeyCredentialId"][];
+        };
+        /** @description 패딩 없는 base64url로 인코딩한 현재 동작의 WebAuthn 응답. */
+        PasskeyAssertion: {
+            credentialId: components["schemas"]["PasskeyCredentialId"];
+            clientDataJSON: components["schemas"]["PasskeyClientData"];
+            authenticatorData: string;
+            signature: string;
+            userHandle?: string;
+        };
         StepUpIntent: {
             /** @enum {string} */
-            operation: "approveApproval" | "approveApprovalBatch" | "denyApproval" | "createToken" | "enableAI" | "createMemberInvitation" | "revokeMemberInvitation" | "acceptMemberInvitation" | "revokeMember" | "applyChangePlan" | "approveEnrollment" | "releaseAgentQuarantine" | "issueTailnetJoin" | "revokeToken";
+            operation: "approveApproval" | "approveApprovalBatch" | "denyApproval" | "finishPasskeyRegistration" | "revokePasskey" | "createToken" | "enableAI" | "createMemberInvitation" | "revokeMemberInvitation" | "acceptMemberInvitation" | "revokeMember" | "applyChangePlan" | "approveEnrollment" | "releaseAgentQuarantine" | "issueTailnetJoin" | "revokeToken";
+            /**
+             * @description 생략하면 totp. 패스키 설정 변경은 totp로만 확인할 수 있다.
+             * @enum {string}
+             */
+            method?: "totp" | "passkey";
             targetRef?: components["schemas"]["UID"];
             orgRef?: components["schemas"]["UID"];
             projectRef?: components["schemas"]["UID"];
             environmentRef?: components["schemas"]["UID"];
             /** @description 승인 ID 순으로 정렬한 계획 digest 목록을 서버가 검증하고 전체에 MFA를 결속한다. */
             approvalBatch?: components["schemas"]["ApprovalBatchItem"][];
-            /** @description approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다. createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다. applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다. approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트, 격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다. enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다. 멤버십·초대는 RFC 8785 정규 요청 본문의 SHA-256을 사용한다. orgRef는 조직 UUID다. targetRef는 발급·멤버 회수 시 사용자 UUID, 수락·초대 회수 시 초대 UUID다. projectRef는 본문에만 넣는다. issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다. approveApprovalBatch 분기는 이 필드를 쓰지 않는다. */
+            /** @description approveApproval과 denyApproval은 If-Match의 인용부호를 뺀 계획 digest를 쓴다. finishPasskeyRegistration과 revokePasskey는 RFC 8785 정규 본문의 SHA-256과 각각 registrationId, passkeyId를 targetRef로 쓴다. createToken, revokeToken, releaseAgentQuarantine은 RFC 8785 정규 본문의 SHA-256이다. applyChangePlan은 planDigest와 지정된 경우에만 approvalRef를 담은 RFC 8785 정규 JSON의 SHA-256이다. approveEnrollment는 codename/approveEnrollment/v1과 NUL, 등록 UUID, 조직 UUID, 확인한 CSR 지문 32바이트, 격리 사건 UUID(없으면 16바이트 영값)를 순서대로 이은 원시 바이트의 SHA-256이다. enableAI는 디코드한 BaseGeneration의 JSON(정수 baseGeneration 키 하나)의 SHA-256이다. 멤버십·초대는 RFC 8785 정규 요청 본문의 SHA-256을 사용한다. orgRef는 조직 UUID다. targetRef는 발급·멤버 회수 시 사용자 UUID, 수락·초대 회수 시 초대 UUID다. projectRef는 본문에만 넣는다. issueTailnetJoin은 codename/tailnet-join-claim/v1/ 뒤에 작업 ID를 붙인 UTF-8의 SHA-256이다. approveApprovalBatch 분기는 이 필드를 쓰지 않는다. */
             requestDigest?: components["schemas"]["Digest"];
         } & (unknown | {
             /** @enum {unknown} */
             operation?: "approveApprovalBatch";
         });
         StepUpChallenge: {
+            passkey?: components["schemas"]["PasskeyRequestOptions"];
             challengeId: components["schemas"]["UID"];
             expiresAt: components["schemas"]["Timestamp"];
         };
         StepUpProofInput: {
+            passkey?: components["schemas"]["PasskeyAssertion"];
             challengeId: components["schemas"]["UID"];
-            totp: string;
-        };
+            totp?: string;
+        } & (unknown | unknown);
         StepUpProofIssued: {
             /** Format: password */
             proof: string;
@@ -10490,6 +10621,153 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPasskeys: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startPasskeyRegistration: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRegistrationChallenge"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    finishPasskeyRegistration: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegistrationInput"];
+            };
+        };
+        responses: {
+            /** @description 변경을 완료했다. 새로 로그인해야 한다. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokePasskey: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRevokeInput"];
+            };
+        };
+        responses: {
+            /** @description 변경을 완료했다. 새로 로그인해야 한다. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["TooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             422: components["responses"]["Unprocessable"];

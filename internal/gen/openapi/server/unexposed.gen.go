@@ -72,6 +72,38 @@ func (unexposedResponse) VisitLogoutResponse(w http.ResponseWriter) error {
 	return writeUnexposed(w)
 }
 
+func (UnexposedStrictServer) ListPasskeys(context.Context, ListPasskeysRequestObject) (ListPasskeysResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitListPasskeysResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) StartPasskeyRegistration(context.Context, StartPasskeyRegistrationRequestObject) (StartPasskeyRegistrationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitStartPasskeyRegistrationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) FinishPasskeyRegistration(context.Context, FinishPasskeyRegistrationRequestObject) (FinishPasskeyRegistrationResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitFinishPasskeyRegistrationResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) RevokePasskey(context.Context, RevokePasskeyRequestObject) (RevokePasskeyResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitRevokePasskeyResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
 func (UnexposedStrictServer) Reauthenticate(context.Context, ReauthenticateRequestObject) (ReauthenticateResponseObject, error) {
 	return unexposedResponse{}, nil
 }

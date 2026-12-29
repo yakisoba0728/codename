@@ -21,6 +21,10 @@ var exposedOperations = map[string]exposure{
 	"CreateMemberInvitation":       {management, "createMemberInvitation"},
 	"AcceptMemberInvitation":       {management, "acceptMemberInvitation"},
 	"RevokeMemberInvitation":       {management, "revokeMemberInvitation"},
+	"ListPasskeys":                 {management, "listPasskeys"},
+	"StartPasskeyRegistration":     {management, "startPasskeyRegistration"},
+	"FinishPasskeyRegistration":    {management, "finishPasskeyRegistration"},
+	"RevokePasskey":                {management, "revokePasskey"},
 	"GetOperation":                 {management, "getOperation"},
 	"StartStepUp":                  {management, "startStepUp"},
 	"FinishStepUp":                 {management, "finishStepUp"},
@@ -186,6 +190,18 @@ func (s *strictServer) AcceptMemberInvitation(ctx context.Context, request serve
 }
 func (s *strictServer) RevokeMemberInvitation(ctx context.Context, request server.RevokeMemberInvitationRequestObject) (server.RevokeMemberInvitationResponseObject, error) {
 	return s.revokeMemberInvitation(ctx, request)
+}
+func (s *strictServer) ListPasskeys(ctx context.Context, request server.ListPasskeysRequestObject) (server.ListPasskeysResponseObject, error) {
+	return s.listPasskeys(ctx, request)
+}
+func (s *strictServer) StartPasskeyRegistration(ctx context.Context, request server.StartPasskeyRegistrationRequestObject) (server.StartPasskeyRegistrationResponseObject, error) {
+	return s.startPasskeyRegistration(ctx, request)
+}
+func (s *strictServer) FinishPasskeyRegistration(ctx context.Context, request server.FinishPasskeyRegistrationRequestObject) (server.FinishPasskeyRegistrationResponseObject, error) {
+	return s.finishPasskeyRegistration(ctx, request)
+}
+func (s *strictServer) RevokePasskey(ctx context.Context, request server.RevokePasskeyRequestObject) (server.RevokePasskeyResponseObject, error) {
+	return s.revokePasskey(ctx, request)
 }
 func (s *strictServer) GetOperation(ctx context.Context, request server.GetOperationRequestObject) (server.GetOperationResponseObject, error) {
 	return s.getOperation(ctx, request)
