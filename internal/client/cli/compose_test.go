@@ -49,6 +49,47 @@ func TestComposeValidatesOfflineAndRejectsDroppedSettings(t *testing.T) {
 	}
 }
 
+func TestComposeRenderForConsole(t *testing.T) {
+	path := writeCompose(t, "compose.yaml", `services:
+  web:
+    image: registry.example.test/team/web@sha256:`+strings.Repeat("a", 64)+`
+    expose: [8080]
+    environment:
+      TOKEN: ${TOKEN}
+      MODE: demo-mode
+`)
+	api := formAPI{t: t}
+	target := filepath.Join(filepath.Dir(path), "review.json")
+	args := []string{"compose", "render", "shop", "-f", path, "--server-id", formTarget, "--group-id", formGroup,
+		"--secret-ref", "TOKEN=" + dataPassword, "--public-env", "MODE", "--generation", "web=7", "--http", "web", "--spec-file", target, "-o", "json"}
+	status, out := api.invoke(args...)
+	if status != 0 || api.reads != 0 || api.postedPath != "" || strings.Contains(out, dataPassword) || strings.Contains(out, "demo-mode") || !strings.Contains(out, `"referencesChecked":false`) {
+		t.Fatalf("offline render failed: %d %s", status, out)
+	}
+	body, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan client.SpecPlan
+	if json.Unmarshal(body, &plan) != nil || len(plan.Documents) != 1 || plan.BaseGenerations["Application/shop-web"] != 7 ||
+		!strings.Contains(string(body), `"MODE":"demo-mode"`) || !strings.Contains(string(body), `"secretRef":"`+dataPassword+`"`) {
+		t.Fatal("rendered file is not a bound application specification")
+	}
+	if status, _ := api.invoke(args...); status == 0 {
+		t.Fatal("replaced an existing file")
+	}
+	if old, err := os.ReadFile(target); err != nil || string(old) != string(body) {
+		t.Fatal("existing file changed")
+	}
+	invalid := filepath.Join(filepath.Dir(path), "invalid.json")
+	if status, _ := api.invoke("compose", "render", "shop", "-f", path, "--server-id", formTarget, "--group-id", formGroup, "--spec-file", invalid); status == 0 {
+		t.Fatal("unresolved or unreviewed values were exported")
+	}
+	if _, err := os.Stat(invalid); !os.IsNotExist(err) {
+		t.Fatal("partial file left behind")
+	}
+}
+
 func TestComposeMultiServicePlanPinsEachApplication(t *testing.T) {
 	pin := "sha256:" + strings.Repeat("b", 64)
 	path := writeCompose(t, "compose.yaml", `services:

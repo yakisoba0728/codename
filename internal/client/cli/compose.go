@@ -22,6 +22,7 @@ import (
 func (s *session) addComposeCommands(ctx context.Context, root *cobra.Command, groups map[string][]operation) {
 	group := ensureCommand(root, "compose")
 	group.Short = s.message("Review and deploy single-host Compose services", "단일 호스트 Compose 서비스 검토 및 배포")
+	s.addComposeRender(root)
 	cmd := ensureCommand(root, "compose validate")
 	cmd.Short = s.message("Validate files and deployment support offline", "파일과 배포 지원 범위를 오프라인으로 검증")
 	cmd.Use = "validate [NAME]"
@@ -92,20 +93,28 @@ func (s *session) stackPlanOptions(planOnly bool) workloadOptions {
 	}
 }
 
+func (s *session) reviewComposeFile(f *planForm, name string) (composeInput, error) {
+	stack, err := f.composeInput(name)
+	if err != nil {
+		return stack, err
+	}
+	for _, p := range stack.problems {
+		_, _ = fmt.Fprintf(s.Stderr, "%s %s %s\n", p.Severity, p.Rule, cell(p.Path))
+	}
+	if stack.project == nil || stack.problems.HasErrors() {
+		return stack, issue(errcode.CLI001, "invalid", "--file")
+	}
+	return stack, nil
+}
+
 func (s *session) readComposePlan(f *planForm, input *request) error {
 	name, err := f.name("name")
 	if err != nil {
 		return err
 	}
-	stack, err := f.composeInput(name)
+	stack, err := s.reviewComposeFile(f, name)
 	if err != nil {
 		return err
-	}
-	for _, p := range stack.problems {
-		_, _ = fmt.Fprintf(s.Stderr, "%s %s %s\n", p.Severity, p.Rule, cell(p.Path))
-	}
-	if stack.problems.HasErrors() {
-		return issue(errcode.CLI001, "invalid", "--file")
 	}
 	var group, server client.UID
 	if err := f.reference(input, "group", &group); err != nil {
