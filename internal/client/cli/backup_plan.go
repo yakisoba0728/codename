@@ -35,7 +35,8 @@ func (s *session) backupOptions(cmd *cobra.Command, f *planForm, id string) stri
 		f.Var(new(singleSelector), "bucket", s.message("S3 bucket", "S3 버킷"))
 		f.Var(new(singleSelector), "prefix", s.message("Object prefix without a trailing slash", "끝에 슬래시가 없는 객체 접두어"))
 		f.Var(new(singleSelector), "credential-id", s.message("Organization backup secret version ID", "조직 백업용 시크릿 버전 ID"))
-		f.read = f.readBackupDestination
+		f.Var(new(singleSelector), "credential-secret-id", s.message("Ready organization SecretRef for backup storage, resolved to a version before review", "검토 전에 버전을 조회할 조직 단위 백업 저장소 SecretRef ID"))
+		f.read = func(input *request) error { return s.readBackupDestination(cmd, f, input) }
 		return "--name archives --endpoint https://storage.example.test --bucket backups --credential-id <secret-version-id>"
 	}
 	cmd.Long += "\n" + s.message("Schedule the control plane database only. Back up application volumes separately.",
@@ -62,32 +63,104 @@ var (
 	backupPrefix = regexp.MustCompile(`^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$`)
 )
 
-func (f *planForm) readBackupDestination(input *request) error {
-	name, gen, err := f.backupResource()
+func (s *session) readBackupDestination(cmd *cobra.Command, f *planForm, input *request) error {
+	plan, err := f.backupDestination()
 	if err != nil {
 		return err
 	}
-	credential, err := f.uid("credential-id")
+	if !f.Changed("credential-secret-id") {
+		plan.CredentialRef, err = f.uid("credential-id")
+		if err != nil {
+			return err
+		}
+		return input.encodePlan(plan)
+	}
+	if f.Changed("credential-id") {
+		return invalidOption("credential-secret-id")
+	}
+	if cmd.Flags().Changed("idempotency-key") {
+		return issue(errcode.CLI001, "required", "--credential-id")
+	}
+	secret, err := f.uid("credential-secret-id")
 	if err != nil {
 		return err
+	}
+	input.resolve = func(ctx context.Context, api client.ClientInterface, _ []client.UID, guard protector) (any, error) {
+		saved, err := s.selected(ctx)
+		if err != nil {
+			return nil, err
+		}
+		org, err := requiredID(s.scopes(saved)["org-id"], "--org")
+		if err != nil {
+			return nil, err
+		}
+		version, err := s.backupVersion(ctx, api, org, secret, guard)
+		if err != nil {
+			return nil, err
+		}
+		plan.CredentialRef = version
+		return plan, nil
+	}
+	return nil
+}
+
+// Resolve only a usable organization-level backup secret. An older server
+// without versionRef or purpose must not silently substitute the SecretRef UID.
+func (s *session) backupVersion(ctx context.Context, api client.ClientInterface, org, id client.UID, guard protector) (client.UID, error) {
+	response, err := api.GetSecret(ctx, org, id, &client.GetSecretParams{AcceptLanguage: &s.language})
+	if err != nil {
+		return client.UID{}, executionError(err)
+	}
+	type secretView struct {
+		Kind     string                `json:"kind"`
+		Metadata client.ScopedMetadata `json:"metadata"`
+		Status   struct {
+			Phase              string     `json:"phase"`
+			Purpose            string     `json:"purpose"`
+			ObservedGeneration int        `json:"observedGeneration"`
+			Version            int        `json:"version"`
+			VersionRef         client.UID `json:"versionRef"`
+			NeedsReview        bool       `json:"needsReview"`
+			PlatformGenerated  bool       `json:"platformGenerated"`
+		} `json:"status"`
+	}
+	item, err := reviewedResource[secretView](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	if err != nil {
+		return client.UID{}, err
+	}
+	m, status := item.Metadata, item.Status
+	if item.Kind != "SecretRef" || m.Uid != id || m.Org == nil || *m.Org != org || m.Generation < 1 {
+		return client.UID{}, issue(errcode.PLATFORM001, "response", "")
+	}
+	if m.Project != nil || m.Environment != nil || status.Phase != "Ready" || status.Purpose != "backup" || status.NeedsReview ||
+		status.PlatformGenerated || status.Version < 1 || status.ObservedGeneration != int(m.Generation) || status.VersionRef == (client.UID{}) || status.VersionRef == id {
+		return client.UID{}, invalidOption("credential-secret-id")
+	}
+	return status.VersionRef, nil
+}
+
+func (f *planForm) backupDestination() (client.S3DestinationPlan, error) {
+	name, gen, err := f.backupResource()
+	if err != nil {
+		return client.S3DestinationPlan{}, err
 	}
 	endpoint, _ := f.GetString("endpoint")
 	bucket, _ := f.GetString("bucket")
 	if !validReceiverURL(endpoint) {
-		return invalidOption("endpoint")
+		return client.S3DestinationPlan{}, invalidOption("endpoint")
 	}
 	if !backupBucket.MatchString(bucket) {
-		return invalidOption("bucket")
+		return client.S3DestinationPlan{}, invalidOption("bucket")
 	}
-	plan := client.S3DestinationPlan{Name: name, BaseGeneration: gen, Endpoint: endpoint, Bucket: bucket, CredentialRef: credential}
+	plan := client.S3DestinationPlan{Name: name, BaseGeneration: gen, Endpoint: endpoint, Bucket: bucket}
 	if f.Changed("prefix") {
 		prefix, _ := f.GetString("prefix")
 		if len(prefix) > 128 || !backupPrefix.MatchString(prefix) {
-			return invalidOption("prefix")
+			return client.S3DestinationPlan{}, invalidOption("prefix")
 		}
 		plan.Prefix = &prefix
 	}
-	return input.encodePlan(plan)
+	return plan, nil
 }
 
 func (f *planForm) readBackupPolicy(input *request) error {

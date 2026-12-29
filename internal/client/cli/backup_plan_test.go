@@ -110,3 +110,35 @@ func TestBackupProbeDoesNotTreatFailedConditionAsSuccess(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupDestinationResolvesOnlyReadyOrganizationBackupCredentials(t *testing.T) {
+	base := "backup-destination set --name store --bucket archive --endpoint https://s3.example.test --credential-secret-id " + formTarget
+	good := `{"kind":"SecretRef","metadata":{"uid":"` + formTarget + `","org":"` + formOrg + `","generation":4},"status":{"version":2,"phase":"Ready","observedGeneration":4,"purpose":"backup","versionRef":"` + formGroup + `"}}`
+	api := formAPI{t: t, readOverride: func(r *http.Request) string {
+		if r.URL.Path != "/api/v1/organizations/"+formOrg+"/secret-refs/"+formTarget {
+			t.Fatal("wrong organization")
+		}
+		return good
+	}}
+	exit, out := api.run(base)
+	var body client.S3DestinationPlan
+	if exit != 0 || api.reads != 1 || json.Unmarshal(api.body, &body) != nil || body.CredentialRef.String() != formGroup {
+		t.Fatalf("version was not pinned: %s", out)
+	}
+	for _, arg := range []string{" --credential-id " + formApp, " --idempotency-key abcdefghijklmnop"} {
+		api := formAPI{t: t}
+		if code, _ := api.run(base + arg); code == 0 || api.reads != 0 || api.body != nil {
+			t.Fatal("ambiguous or replayable resolution")
+		}
+	}
+	for _, change := range [][2]string{
+		{formOrg, formProject}, {formTarget, formApp}, {`"backup"`, `"runtime"`}, {`"versionRef"`, `"oldField"`},
+		{`"observedGeneration":4`, `"observedGeneration":3`}, {`"version":2`, `"needsReview":true,"version":2`},
+		{`"generation":4`, `"generation":4,"project":"` + formProject + `"`}, {`"Ready"`, `"Unknown"`},
+	} {
+		api := formAPI{t: t, readResult: strings.Replace(good, change[0], change[1], 1)}
+		if code, _ := api.run(base); code == 0 || api.body != nil {
+			t.Fatalf("accepted invalid credential %s", change[1])
+		}
+	}
+}
