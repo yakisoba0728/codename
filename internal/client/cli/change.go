@@ -168,7 +168,7 @@ func (s *session) apply(ctx context.Context, cmd *cobra.Command, api client.Clie
 	if err := s.confirmPlan(ctx, cmd, plan, guard); err != nil {
 		return err
 	}
-	return s.submitApply(ctx, cmd, api, link, plan, key, body, guard, nil)
+	return s.submitApply(ctx, cmd, api, link, plan, key, body, guard, nil, nil)
 }
 
 func aiCredential(guard protector) bool {
@@ -176,6 +176,11 @@ func aiCredential(guard protector) bool {
 }
 
 func (s *session) completePlan(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, link Connection, data []byte, input request, guard protector) error {
+	if input.template != nil {
+		if done, err := s.templateResponse(ctx, cmd, api, link, data, input, guard); done || err != nil {
+			return err
+		}
+	}
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 	if dryRun || aiCredential(guard) {
 		return s.showPlan(data, guard, link, nil)
@@ -209,7 +214,7 @@ func (s *session) completePlan(ctx context.Context, cmd *cobra.Command, api clie
 			return s.claimTailnet(ctx, cmd, api, claim, data, guard)
 		}
 	}
-	return s.submitApply(ctx, cmd, api, link, plan, hex.EncodeToString(key[:]), body, guard, follow)
+	return s.submitApply(ctx, cmd, api, link, plan, hex.EncodeToString(key[:]), body, guard, follow, input.template)
 }
 
 // awaitingApproval reports whether another person must still approve the plan. The apply cannot succeed before
@@ -272,7 +277,7 @@ func waitsForApply(cmd *cobra.Command) bool {
 	return wait && !noWait
 }
 
-func (s *session) submitApply(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, link Connection, plan client.ChangePlan, key string, body client.ApplyInput, guard protector, follow operationFollowUp) error {
+func (s *session) submitApply(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, link Connection, plan client.ChangePlan, key string, body client.ApplyInput, guard protector, follow operationFollowUp, review *templateReview) error {
 	params := &client.ApplyChangePlanParams{IfMatch: planMatch(plan), IdempotencyKey: key, AcceptLanguage: &s.language}
 	proof, err := s.applyActionProof(ctx, cmd, api, plan, body, guard)
 	if err != nil {
@@ -281,6 +286,11 @@ func (s *session) submitApply(ctx context.Context, cmd *cobra.Command, api clien
 	if proof != "" {
 		params.CodenameStepUp = &proof
 		guard = append(guard, proof)
+	}
+	if review != nil {
+		if err := s.recheckTemplate(ctx, api, guard, review, plan); err != nil {
+			return err
+		}
 	}
 	response, err := rest.TakeResponse(api.ApplyChangePlan(ctx, plan.Metadata.Uid, params, body))
 	if err != nil {

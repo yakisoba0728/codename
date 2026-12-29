@@ -8,6 +8,13 @@ import (
 type translation struct{ en, ko string }
 
 var messages = map[string]translation{
+	"template.catalog":                {"The bundled development catalog is invalid or expired. Check the clock and obtain a current CLI build.", "내장 개발용 카탈로그를 확인할 수 없거나 만료되었습니다. 시계와 CLI 최신 빌드를 확인하세요."},
+	"template.pin":                    {"Select an unrevoked name, version and template digest from codename template list.", "codename template list에서 철회되지 않은 이름·판본·템플릿 다이제스트를 선택하세요."},
+	"template.target":                 {"Obtain a fresh report from codename-agent template-target on the enrolled workload server. Check the server and agent identities.", "등록한 워크로드 서버에서 codename-agent template-target으로 새 관측 파일을 만들고 서버·에이전트 신원을 확인하세요."},
+	"template.resources":              {"Check the Docker workload version, architecture, capabilities and minimum resources in codename template show.", "codename template show에서 Docker 워크로드 버전·아키텍처·필수 기능·최소 자원을 확인하세요."},
+	"template.claim":                  {"Use an unused ReadWriteOnce claim on this server with at least the template's minimum size.", "같은 서버의 미사용 ReadWriteOnce 볼륨 중 템플릿 최소 용량 이상을 지정하세요."},
+	"template.secret":                 {"Use a separate, current operator-provided runtime SecretRef in this environment.", "같은 환경에 운영자가 등록한 유효한 런타임 시크릿 참조를 각각 지정하세요."},
+	"template.review":                 {"Check the target and references again, then review a new creation plan.", "대상과 참조 상태를 다시 확인한 뒤 새 생성 계획을 검토하세요."},
 	"scope.unknown":                   {"The selected ID is unavailable in this scope.", "선택한 범위에서 해당 ID를 확인할 수 없습니다."},
 	"scope.session":                   {"Use a saved human login without CODENAME_TOKEN to select a default scope.", "CODENAME_TOKEN을 해제하고 사람 계정으로 로그인한 컨텍스트에서 기본 범위를 선택하세요."},
 	"scope.environment":               {"A CODENAME_* scope variable would override this selection. Clear the conflicting variable first.", "CODENAME_* 환경 변수가 새 범위보다 우선합니다. 충돌하는 변수를 먼저 해제하세요."},

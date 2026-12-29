@@ -119,6 +119,7 @@ type request struct {
 	nodeConfig   *nodeInstallConfig
 	auditAction  string
 	appPlan      *appPlanInput
+	template     *templateReview
 	names        []namedReference
 	namedQuery   map[string]any
 	resolve      func(context.Context, client.ClientInterface, []client.UID, protector) (any, error)
@@ -219,6 +220,7 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 	state.addPlacementApply(ctx, root, groups["spec apply"])
 	state.addDataCommands(ctx, root, groups)
 	state.addComposeCommands(ctx, root, groups)
+	state.addTemplateCommands(ctx, root, groups)
 	state.addArtifactSigning(root)
 	state.addVersion(root)
 	state.addLocalCommands(root)
