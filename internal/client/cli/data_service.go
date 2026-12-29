@@ -35,6 +35,7 @@ func (s *session) addDataCommands(ctx context.Context, root *cobra.Command, grou
 	if op, ok := workloadOperation(groups["spec apply"], "planSpecApply"); ok {
 		s.addWorkloadForm(ctx, root, op, "volume-claim create", s.message("Create a pinned single-writer claim", "서버에 고정된 단일 쓰기 볼륨 요청 생성"), s.volumeOptions(false))
 		s.addWorkloadForm(ctx, root, op, "volume-claim resize", s.message("Increase a claim's declared size", "볼륨 요청 크기 늘리기"), s.volumeOptions(true))
+		s.addWorkloadForm(ctx, root, op, "volume-claim attach", s.message("Add a separate mount to a pinned writer", "서버에 고정된 쓰기 앱에 별도 마운트 추가"), s.attachVolumeOptions)
 		s.addWorkloadForm(ctx, root, op, "data-service bind", s.message("Review a dedicated PostgreSQL connection for one application", "앱 하나의 전용 PostgreSQL 연결 검토"), s.databaseLinkOptions(false))
 		s.addWorkloadForm(ctx, root, op, "data-service unbind", s.message("Remove an application’s PostgreSQL binding", "앱의 PostgreSQL 연결 해제"), s.databaseLinkOptions(true))
 		s.addWorkloadForm(ctx, root, op, "data-service create", s.message("Create a pinned PostgreSQL application", "고정된 PostgreSQL 앱 생성"), s.databaseOptions)
