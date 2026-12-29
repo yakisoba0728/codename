@@ -1,0 +1,57 @@
+{
+  "apiVersion": "codename.example/v1alpha1",
+  "kind": "Template",
+  "metadata": {
+    "name": "postgresql",
+    "version": "1.0.0",
+    "title": "PostgreSQL 18.7",
+    "tags": [
+      "database"
+    ]
+  },
+  "spec": {
+    "minVersion": "0.2.0",
+    "requires": {
+      "runtime": "docker",
+      "os": "linux",
+      "arch": [
+        "amd64"
+      ],
+      "topology": "single-server",
+      "minResources": {
+        "cpus": 1,
+        "memoryBytes": 1073741824,
+        "volumeBytes": 1073741824
+      },
+      "capabilities": [
+        "docker.ensure-revision",
+        "docker-volume-revisions",
+        "docker-workload-tmpfs",
+        "docker-postgresql-18"
+      ]
+    },
+    "parameters": [
+      {
+        "name": "volume-claim-id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "password-secret-id",
+        "type": "secretRef",
+        "required": true
+      }
+    ],
+    "resources": [
+      {
+        "kind": "DataService",
+        "engineVersion": "18",
+        "volumePath": "/var/lib/postgresql",
+        "port": 5432,
+        "image": "docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+        "platformDigest": "sha256:32f5fdbf4d27ebe0d4552313126a593400f40b21bff207e43617b2305838bce3"
+      }
+    ],
+    "notes": "Use a new server-local claim and a runtime password reference. PostgreSQL reads its password from a file. No public port is opened."
+  }
+}

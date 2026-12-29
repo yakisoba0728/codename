@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,8 @@ func TestTemplateTargetSignsObservedFactsForOneEnrollment(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fp, err := report.Verify(time.Now()); err != nil || !strings.HasPrefix(fp, "sha256:") ||
-		report.Observation.Enrollment != 1 || report.Observation.Target.String() != enrollTarget {
+		report.Observation.Enrollment != 1 || report.Observation.Target.String() != enrollTarget ||
+		report.Observation.Product == "" || !slices.Contains(report.Observation.Capabilities, work.DockerRevisionCapability) {
 		t.Fatal("missing enrollment binding")
 	}
 	for _, at := range []time.Time{report.Observation.Observed.Add(-time.Minute), report.Observation.Observed.Add(work.TemplateTargetLifetime)} {

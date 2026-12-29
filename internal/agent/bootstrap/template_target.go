@@ -13,6 +13,7 @@ import (
 
 	dockerexec "github.com/codename-dev/codename/internal/adapters/docker"
 	"github.com/codename-dev/codename/internal/platform/work"
+	"github.com/codename-dev/codename/internal/workcodec"
 )
 
 const templateTargetUsage = "usage: codename-agent template-target --state-dir NODE"
@@ -49,10 +50,12 @@ func writeTemplateTarget(ctx context.Context, dir string, out io.Writer, observe
 		return work.ErrTemplateTarget
 	}
 	c := state.session
+	compatibility := workcodec.DockerCompatibility()
 	report := work.TemplateTargetReport{Observation: work.TemplateTarget{
 		Version: 1, Installation: c.InstallationID, Organization: c.OrganizationID, Target: c.TargetID,
 		Agent: c.AgentID, Enrollment: state.generation, Trust: c.TrustGeneration, Observed: time.Now().UTC(),
 		Expires: state.expires.UTC(), Engine: engine,
+		Product: compatibility.Version, Capabilities: compatibility.Capabilities,
 	}}
 	message, err := report.Observation.SigningInput()
 	if err != nil {

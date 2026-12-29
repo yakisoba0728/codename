@@ -1,0 +1,53 @@
+{
+  "apiVersion": "codename.example/v1alpha1",
+  "kind": "Template",
+  "metadata": {
+    "name": "umami",
+    "version": "1.0.0",
+    "title": "Umami 3.5.1",
+    "tags": [
+      "analytics"
+    ]
+  },
+  "spec": {
+    "minVersion": "0.2.0",
+    "requires": {
+      "runtime": "docker",
+      "os": "linux",
+      "arch": [
+        "amd64"
+      ],
+      "topology": "single-server",
+      "minResources": {
+        "cpus": 1,
+        "memoryBytes": 1073741824,
+        "volumeBytes": 0
+      },
+      "capabilities": [
+        "docker.ensure-revision"
+      ]
+    },
+    "parameters": [
+      {
+        "name": "database-url-secret-id",
+        "type": "secretRef",
+        "required": true
+      },
+      {
+        "name": "app-secret-id",
+        "type": "secretRef",
+        "required": true
+      }
+    ],
+    "resources": [
+      {
+        "kind": "Application",
+        "port": 3000,
+        "readinessPath": "/api/heartbeat",
+        "image": "ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0",
+        "platformDigest": "sha256:1a925990b31b11674af0236bc8ce3bc7a43606327a756a59208942f2f92f99ad"
+      }
+    ],
+    "notes": "Bring separate operator-managed DATABASE_URL and APP_SECRET runtime references (compat). Use an authorized application DB account. Change the initial administrator password privately."
+  }
+}

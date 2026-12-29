@@ -20,6 +20,8 @@ type TemplateTarget struct {
 	Trust        uint64         `json:"trustGeneration"`
 	Observed     time.Time      `json:"observedAt"`
 	Expires      time.Time      `json:"certificateExpiresAt"`
+	Product      string         `json:"workloadVersion"`
+	Capabilities []string       `json:"capabilities"`
 	Engine       TemplateEngine `json:"docker"`
 }
 
@@ -44,6 +46,7 @@ func (t TemplateTarget) SigningInput() ([]byte, error) {
 	engine := t.Engine
 	if t.Version != 1 || t.Organization == (ID{}) || t.Installation == (ID{}) || t.Target == (ID{}) ||
 		t.Agent == (ID{}) || t.Enrollment == 0 || t.Trust == 0 || t.Observed.IsZero() || !t.Expires.After(t.Observed) ||
+		t.Product == "" || len(t.Capabilities) == 0 || len(t.Capabilities) > 64 ||
 		engine.OS != "linux" || (engine.Architecture != "amd64" && engine.Architecture != "arm64") ||
 		engine.CPUs < 1 || engine.MemoryBytes < 1 {
 		return nil, ErrTemplateTarget
