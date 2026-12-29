@@ -3065,7 +3065,7 @@ export interface components {
             /** @default true */
             protected: boolean;
             /** @default [] */
-            mutableKeys: string[];
+            mutableKeys?: string[];
             confirmationTokenRisks: ("sensitive" | "destructive")[];
         };
         OrganizationSpec: Record<string, never>;
@@ -3141,7 +3141,7 @@ export interface components {
             roles: components["schemas"]["AgentRole"][];
             network: components["schemas"]["PrivateNetwork"];
             /** @default false */
-            openTailnetAccepted: boolean;
+            openTailnetAccepted?: boolean;
         };
         ServerStatus: {
             phase: components["schemas"]["CommonPhase"];
@@ -3347,7 +3347,7 @@ export interface components {
             url: components["schemas"]["HTTPSURL"];
             ref: string;
             /** @default . */
-            context: string;
+            context?: string;
             /** @description 같은 조직의 소스 연결 UID. 스키마에서는 선택이고 Git 소스 앱의 계획은 필수로 요구한다. url은 찾는 열쇠가 아니라 사람이 읽는 주장값이다. */
             sourceRef?: components["schemas"]["UID"];
         };
@@ -3359,7 +3359,7 @@ export interface components {
             /** @enum {string} */
             strategy: "dockerfile";
             /** @default Dockerfile */
-            dockerfile: string;
+            dockerfile?: string;
             args?: {
                 [key: string]: string;
             };
@@ -3428,16 +3428,16 @@ export interface components {
              * @default server
              * @enum {string}
              */
-            spread: "server";
+            spread?: "server";
             /** @default 1 */
-            maxPerServer: number;
+            maxPerServer?: number;
         };
         Rollout: {
             /**
              * @default trafficGated
              * @enum {string}
              */
-            mode: "trafficGated";
+            mode?: "trafficGated";
             minReadySeconds?: number;
             drainTimeout?: number;
         };
@@ -3478,7 +3478,7 @@ export interface components {
         ReleaseCommandSpec: {
             command: string[];
             /** @default false */
-            idempotent: boolean;
+            idempotent?: boolean;
         };
         ApplicationSpec: {
             source?: components["schemas"]["AppSource"];
@@ -3927,7 +3927,7 @@ export interface components {
              * @description false는 사람만 요청하고 적용 시 동작별 새 MFA를 검증한다. AI에는 허용하지 않는다.
              * @default true
              */
-            protected: boolean;
+            protected?: boolean;
         };
         AIPolicyPlan: {
             aiPolicy: components["schemas"]["AIPolicy"];
@@ -4109,7 +4109,7 @@ export interface components {
         TunnelRotationPlan: {
             baseGeneration: components["schemas"]["Generation"];
             /** @default false */
-            compromised: boolean;
+            compromised?: boolean;
         };
         TunnelPlan: {
             name: components["schemas"]["Name"];
@@ -4523,7 +4523,7 @@ export interface components {
             environmentRef?: components["schemas"]["UID"];
             scopes: components["schemas"]["Scope"][];
             /** @default 2592000 */
-            ttlSeconds: number;
+            ttlSeconds?: number;
         };
         CITokenInput: {
             /** @enum {string} */
@@ -4533,7 +4533,7 @@ export interface components {
             applicationRef: components["schemas"]["UID"];
             scopes: ("artifacts:write" | "releases:write" | "operations:read")[];
             /** @default 604800 */
-            ttlSeconds: number;
+            ttlSeconds?: number;
         };
         AITokenInput: {
             /** @enum {string} */
@@ -4542,17 +4542,17 @@ export interface components {
             environmentRef?: components["schemas"]["UID"];
             scopes: components["schemas"]["Scope"][];
             /** @default read */
-            risk: components["schemas"]["Risk"];
+            risk?: components["schemas"]["Risk"];
             /**
              * @default [
              *       "read",
              *       "deploy"
              *     ]
              */
-            toolsets: components["schemas"]["Toolset"][];
+            toolsets?: components["schemas"]["Toolset"][];
             ipAllowlist?: string[];
             /** @default 2592000 */
-            ttlSeconds: number;
+            ttlSeconds?: number;
             acceptSecretInput?: boolean;
         };
         EnrollmentTokenInput: {
@@ -4561,7 +4561,7 @@ export interface components {
             targetRef: components["schemas"]["TargetRef"];
             roles: components["schemas"]["AgentRole"][];
             /** @default 600 */
-            ttlSeconds: number;
+            ttlSeconds?: number;
         };
         ConfirmationTokenInput: {
             /** @enum {string} */
@@ -4572,7 +4572,7 @@ export interface components {
             planDigest?: components["schemas"]["Digest"];
             maxChanges?: number;
             /** @default 900 */
-            ttlSeconds: number;
+            ttlSeconds?: number;
         } & ({
             /** @enum {string} */
             risk?: "sensitive";

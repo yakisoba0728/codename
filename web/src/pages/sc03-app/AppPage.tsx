@@ -218,7 +218,7 @@ function Summary({
             t("appDetail.source"),
             source?.git ? (
               <span className="flex flex-col gap-0.5">
-                <span>{t("appDetail.sourceGit", { ref: source.git.ref, context: source.git.context })}</span>
+                <span>{t("appDetail.sourceGit", { ref: source.git.ref, context: source.git.context ?? "." })}</span>
                 <UntrustedText text={source.git.url} source="source" mono className="text-[0.8125rem] font-normal text-muted-foreground" />
               </span>
             ) : source?.image ? (
@@ -428,7 +428,7 @@ function DeclarationsSection({ app }: { app: Application }) {
           [
             t("appDetail.declBuild"),
             build ? (
-              <UntrustedText text={t("appDetail.declBuildDockerfile", { path: build.dockerfile })} source="build" />
+              <UntrustedText text={t("appDetail.declBuildDockerfile", { path: build.dockerfile ?? "Dockerfile" })} source="build" />
             ) : (
               <span className="text-muted-foreground">{t("appDetail.declNoBuild")}</span>
             ),
@@ -680,7 +680,7 @@ function DeclaredPlacementsSection({
               <TableCell className="whitespace-normal">
                 <span className="flex flex-col gap-0.5 text-xs text-muted-foreground">
                   <span>{t("appDetail.spread", { max: p.scheduling?.maxPerServer ?? 1 })}</span>
-                  {p.rollout ? <span>{t("appDetail.rollout", { mode: p.rollout.mode })}</span> : null}
+                  {p.rollout ? <span>{t("appDetail.rollout", { mode: p.rollout.mode ?? "trafficGated" })}</span> : null}
                   {p.scheduling?.require ? (
                     <span>
                       {t("appDetail.requires", {

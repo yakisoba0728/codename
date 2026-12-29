@@ -11,7 +11,7 @@ try {
   const out = join(dir, "schema.d.ts");
   execFileSync(
     process.execPath,
-    ["node_modules/openapi-typescript/bin/cli.js", "../api/openapi/openapi.yaml", "-o", out],
+    ["node_modules/openapi-typescript/bin/cli.js", "../api/openapi/openapi.yaml", "--default-non-nullable", "false", "-o", out],
     { stdio: ["ignore", "ignore", "inherit"] },
   );
   if (readFileSync(out, "utf8") !== readFileSync("src/api/schema.d.ts", "utf8")) {
