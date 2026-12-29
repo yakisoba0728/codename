@@ -5,6 +5,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/cp/rest/release"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
+	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 )
@@ -37,6 +38,15 @@ func (s *strictServer) planReleaseRollback(ctx context.Context, req server.PlanR
 }
 
 func (s *strictServer) getChangePlan(ctx context.Context, req server.GetChangePlanRequestObject) (server.GetChangePlanResponseObject, error) {
+	if call, ok := remoteInvocation(ctx); ok {
+		action, err := s.deps.PlanOperations.OriginalAction(ctx, Principal(ctx), model.PlanID(req.PlanId))
+		if err != nil {
+			return nil, err
+		}
+		if !call.origins[action] {
+			return nil, errcode.RES001
+		}
+	}
 	return s.deps.PlanOperations.Get(ctx, Principal(ctx), req)
 }
 

@@ -270,6 +270,10 @@ func register(service *strictServer, listener surface, origin middleware.Origin,
 	})
 	all := chi.NewRouter()
 	server.HandlerWithOptions(strict, server.ChiServerOptions{BaseRouter: all, ErrorHandlerFunc: badRequest})
+	var remote map[string]remoteRoute
+	if listener == management && service.deps.RemoteMCP != nil {
+		remote = make(map[string]remoteRoute)
+	}
 	registered := 0
 	err := chi.Walk(all, func(method, path string, handler http.Handler, wrapped ...func(http.Handler) http.Handler) error {
 		op, ok := operations[routeKey{method, path}]
@@ -279,7 +283,13 @@ func register(service *strictServer, listener surface, origin middleware.Origin,
 		if len(wrapped) != 0 {
 			return fmt.Errorf("generated route %s has unexpected middleware", op.route.Operation.OperationID)
 		}
-		mux.Method(method, path, service.boundary(origin, op, handler))
+		guarded := service.boundary(origin, op, handler)
+		mux.Method(method, path, guarded)
+		if remote != nil {
+			if scope := service.remoteScope(op); scope != "" {
+				remote[op.id] = remoteRoute{op: op, scope: scope, serve: guarded}
+			}
+		}
 		registered++
 		return nil
 	})
@@ -294,15 +304,24 @@ func register(service *strictServer, listener surface, origin middleware.Origin,
 	if registered != 0 {
 		return nil, errors.New("exposed operation is missing a generated HTTP route")
 	}
-	if listener == management && service.deps.Identity != nil {
-		service.registerMCPMetadata(mux, origin, operations)
-	}
 	if listener == management {
-		if err := mountWebUI(mux, origin); err != nil {
+		if err := service.mountManagement(mux, origin, operations, remote); err != nil {
 			return nil, err
 		}
 	}
 	return mux, nil
+}
+
+func (s *strictServer) mountManagement(mux *chi.Mux, origin middleware.Origin, operations map[routeKey]operation, remote map[string]remoteRoute) error {
+	if s.deps.Identity != nil {
+		s.registerMCPMetadata(mux, origin, operations)
+	}
+	if remote != nil {
+		if err := s.registerRemoteMCP(mux, origin, remote); err != nil {
+			return err
+		}
+	}
+	return mountWebUI(mux, origin)
 }
 
 func (s *strictServer) boundary(origin middleware.Origin, op operation, next http.Handler) http.Handler {
@@ -314,6 +333,9 @@ func (s *strictServer) boundary(origin middleware.Origin, op operation, next htt
 			ctx = ports.WithRequestAuditObserver(ctx, audit.ObserveOrganization, audit.ObserveSubject, audit.ObserveInstallationAudit)
 			ctx = context.WithValue(ctx, peerAddressKey{}, peer)
 			ctx = context.WithValue(ctx, requestAuditKey{}, audit)
+			if call, ok := remoteInvocation(ctx); ok {
+				observeCredential(ctx, call.token.Principal, call.token.Scope.OrganizationID)
+			}
 			w = &auditResponseWriter{ResponseWriter: w, ctx: ctx, audit: audit}
 		}
 		r = r.WithContext(ctx)

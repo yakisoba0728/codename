@@ -41,6 +41,7 @@ type AccessState struct {
 }
 
 type Dependencies struct {
+	RemoteMCP                 func() ([]byte, error)
 	RequestAudit              ports.RequestAuditor
 	Fleet                     *Fleet
 	ReceiveWebhook            ReceiveWebhook

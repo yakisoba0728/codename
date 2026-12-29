@@ -21,7 +21,7 @@ const (
 	grant  = "00000000-0000-4000-8000-000000000003"
 )
 
-var supported = map[string]string{"getApp": Read, "planAppScale": Plan}
+var supported = map[string]string{"getApp": Read, "planAppScale": Plan, "getChangePlan": Plan}
 
 func TestOAuthResourceToken(t *testing.T) {
 	issuer := mcpoauth.New(t)
@@ -30,32 +30,7 @@ func TestOAuthResourceToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := func(t *testing.T, token string, headers http.Header, want int) {
-		t.Helper()
-		req := httptest.NewRequestWithContext(t.Context(), "POST", Path, nil)
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		for key, values := range headers {
-			for _, value := range values {
-				req.Header.Add(key, value)
-			}
-		}
-		out := httptest.NewRecorder()
-		verifier.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			access, ok := FromContext(r.Context())
-			if !ok || access.AI.Token.String() != grant || !access.CanPlan || !slices.Equal(access.Operations, []string{"getApp", "planAppScale"}) {
-				t.Fatal("wrong grant")
-			}
-			w.WriteHeader(http.StatusNoContent)
-		})).ServeHTTP(out, req)
-		if out.Code != want || token != "" && strings.Contains(out.Body.String(), token) {
-			t.Fatalf("status %d, want %d", out.Code, want)
-		}
-		if want != 204 && !strings.Contains(out.Header().Get("WWW-Authenticate"), `resource_metadata="`+origin+MetadataPath+`"`) {
-			t.Fatal("resource discovery missing")
-		}
-	}
+	run := verifier.testRequest
 	token := issuer.Token(t, origin, Read+" "+Plan)
 	run(t, token, nil, 204)
 	run(t, "", nil, 401)
@@ -124,7 +99,7 @@ func TestBindingRevocationWithoutRestart(t *testing.T) {
 		req := httptest.NewRequestWithContext(t.Context(), "POST", Path, nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		verifier.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			access, ok := FromContext(r.Context())
+			access, ok := verifier.FromContext(r.Context())
 			if !ok || !slices.Equal(access.Operations, []string{"getApp"}) {
 				t.Fatal("access expanded")
 			}
@@ -176,6 +151,7 @@ func TestRejectsAmbiguousOrUnsafeConfiguration(t *testing.T) {
 	raw := issuer.Config(t, org, user, grant, "getApp")
 	for _, update := range []func(*config){
 		func(c *config) { c.Issuer = "http://issuer.example.test" },
+		func(c *config) { c.Bindings[0].Operations = []string{"getApp", "getChangePlan"} },
 		func(c *config) { c.Issuer = "https://user:pw@issuer.example.test" },
 		func(c *config) { c.Issuer = "https://issuer.example.test/../other" },
 		func(c *config) { c.Issuer = "https://issuer.example.test/?foo=1" },
@@ -205,5 +181,32 @@ func TestRejectsAmbiguousOrUnsafeConfiguration(t *testing.T) {
 	}
 	if _, err := New("http://127.0.0.1", func() ([]byte, error) { return raw, nil }, supported); err == nil {
 		t.Fatal("insecure management allowed")
+	}
+}
+
+func (verifier *Verifier) testRequest(t *testing.T, token string, headers http.Header, want int) {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), "POST", Path, nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for key, values := range headers {
+		for _, value := range values {
+			req.Header.Add(key, value)
+		}
+	}
+	out := httptest.NewRecorder()
+	verifier.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		access, ok := verifier.FromContext(r.Context())
+		if !ok || access.AI.Token.String() != grant || !access.CanPlan || !slices.Equal(access.Operations, []string{"getApp", "planAppScale"}) {
+			t.Fatal("wrong grant")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})).ServeHTTP(out, req)
+	if out.Code != want || token != "" && strings.Contains(out.Body.String(), token) {
+		t.Fatalf("status %d, want %d", out.Code, want)
+	}
+	if want != 204 && !strings.Contains(out.Header().Get("WWW-Authenticate"), `resource_metadata="`+origin+MetadataPath+`"`) {
+		t.Fatal("resource discovery missing")
 	}
 }

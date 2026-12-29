@@ -67,7 +67,7 @@ func (s *strictServer) authorize(listener surface) server.StrictMiddlewareFunc {
 				return next(ctx, w, r, request)
 			}
 
-			ctx, token, err := s.requestCredential(ctx, listener, op, r)
+			ctx, token, err := s.operationCredential(ctx, listener, op, r)
 			if err != nil {
 				reason := "malformed"
 				if len(r.Header.Values("Authorization")) == 0 && len(sessionCookieValues(r.Header)) == 0 {
@@ -85,6 +85,18 @@ func (s *strictServer) authorize(listener surface) server.StrictMiddlewareFunc {
 			return s.authorizeBearer(ctx, op, token, next, w, r, request)
 		}
 	}
+}
+
+func (s *strictServer) operationCredential(ctx context.Context, listener surface, op operation, r *http.Request) (context.Context, secretvalue.Value, error) {
+	if call, ok := remoteInvocation(ctx); ok {
+		if listener != management || !call.permits(op.id) {
+			return ctx, secretvalue.Value{}, errcode.AUTH001
+		}
+		// Dispatch carries an already authenticated AI principal. No secret
+		// or browser session is needed by the shared authorization path.
+		return ctx, secretvalue.Value{}, nil
+	}
+	return s.requestCredential(ctx, listener, op, r)
 }
 
 func (s *strictServer) authorizeBearer(ctx context.Context, op operation, token secretvalue.Value,

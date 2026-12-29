@@ -104,6 +104,11 @@ func (b binding) parse(supported map[string]string) (Grant, error) {
 			return Grant{}, errConfig
 		}
 	}
+	if slices.Contains(b.Operations, "getChangePlan") && !slices.ContainsFunc(b.Operations, func(op string) bool {
+		return op != "getChangePlan" && supported[op] == Plan
+	}) {
+		return Grant{}, errConfig
+	}
 	return Grant{
 		AI:         identity.RemoteAIGrant{Organization: org, User: model.SubjectID(user), Token: token},
 		Operations: b.Operations,

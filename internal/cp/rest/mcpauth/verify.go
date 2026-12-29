@@ -127,12 +127,13 @@ func (v *Verifier) verify(_ context.Context, raw string, r *http.Request) (*auth
 			return nil, auth.ErrInvalidToken
 		}
 	}
-	grant, ok := v.current(client{c.Subject, c.ClientID}, c.ID)
+	key := client{c.Subject, c.ClientID}
+	grant, ok := v.current(key, c.ID)
 	if !ok {
 		return nil, auth.ErrInvalidToken
 	}
 	return &auth.TokenInfo{Expiration: c.ExpiresAt.Time, UserID: grant.AI.Token.String(),
-		Scopes: scopes, Extra: map[string]any{"grant": grant}}, nil
+		Scopes: scopes, Extra: map[string]any{"binding": verifiedBinding{key, c.ID, grant}}}, nil
 }
 
 // A file change can revoke a token or narrow an existing binding immediately.
@@ -163,13 +164,32 @@ type Access struct {
 	CanPlan   bool
 }
 
-func FromContext(ctx context.Context) (Access, bool) {
+type verifiedBinding struct {
+	key     client
+	tokenID string
+	initial Grant
+}
+
+// The issuer signature is verified before accepting the message body. Check
+// the local binding again after the body arrives so revoking the subject,
+// client or token while a request is in flight cannot leave stale access.
+func (v *Verifier) FromContext(ctx context.Context) (Access, bool) {
 	info := auth.TokenInfoFromContext(ctx)
 	if info == nil || !info.Expiration.After(time.Now()) || !slices.Contains(info.Scopes, Read) {
 		return Access{}, false
 	}
-	grant, ok := info.Extra["grant"].(Grant)
+	signed, ok := info.Extra["binding"].(verifiedBinding)
 	if !ok {
+		return Access{}, false
+	}
+	grant, ok := v.current(signed.key, signed.tokenID)
+	if !ok || grant.AI != signed.initial.AI {
+		return Access{}, false
+	}
+	grant.Operations = slices.DeleteFunc(grant.Operations, func(op string) bool {
+		return !slices.Contains(signed.initial.Operations, op)
+	})
+	if len(grant.Operations) == 0 || !info.Expiration.After(time.Now()) {
 		return Access{}, false
 	}
 	return Access{Grant: grant, ExpiresAt: info.Expiration, CanPlan: slices.Contains(info.Scopes, Plan)}, true

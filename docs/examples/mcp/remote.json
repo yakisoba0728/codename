@@ -1,0 +1,16 @@
+{
+  "issuer": "https://issuer.example.test/tenant",
+  "keyId": "example-key-id",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\n<base64-DER>\n-----END PUBLIC KEY-----\n",
+  "bindings": [
+    {
+      "subject": "person-42",
+      "clientId": "engineering-assistant",
+      "orgId": "<organization-uuid>",
+      "userId": "<grant-issuer-uuid>",
+      "grantId": "<ai-token-uuid>",
+      "operations": ["getEnv", "listApp", "getApp", "listRevision", "getRevision"]
+    }
+  ],
+  "revokedTokenIds": []
+}

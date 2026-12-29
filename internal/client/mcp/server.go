@@ -61,24 +61,10 @@ func newServer(ctx context.Context, spec io.Reader, api *openapi.ClientWithRespo
 	if err != nil {
 		return nil, err
 	}
-	if len(toolsets) == 0 {
-		toolsets = transport.DefaultSets()
-	}
-	sets := slices.DeleteFunc(grant.sets, func(set string) bool { return !slices.Contains(toolsets, set) })
-	var active []transport.Tool
-	origins := map[string]bool{}
-	for _, t := range tools {
-		if grant.operations[t.ID] && t.Enabled(sets) {
-			active = append(active, t)
-			if t.Risk != "read" && t.ID != transport.ApplyID {
-				origins[t.ID] = true
-			}
-		}
-	}
-	scope := planScope{origins: origins, read: slices.Contains(sets, "read")}
+	active, scope := grantedTools(tools, grant, toolsets)
 	server := transport.NewServer(nil)
 	for _, t := range active {
-		if t.ID == transport.ApplyID && len(origins) == 0 {
+		if t.ID == transport.ApplyID && len(scope.origins) == 0 {
 			continue
 		}
 		t.Register(ctx, server, transport.HandlerOptions{
@@ -97,4 +83,23 @@ func newServer(ctx context.Context, spec io.Reader, api *openapi.ClientWithRespo
 		})
 	}
 	return server, nil
+}
+
+func grantedTools(tools []transport.Tool, grant toolGrant, toolsets []string) ([]transport.Tool, planScope) {
+	if len(toolsets) == 0 {
+		toolsets = transport.DefaultSets()
+	}
+	sets := slices.DeleteFunc(grant.sets, func(set string) bool { return !slices.Contains(toolsets, set) })
+	var active []transport.Tool
+	origins := map[string]bool{}
+	for _, t := range tools {
+		if grant.operations[t.ID] && t.Enabled(sets) {
+			active = append(active, t)
+			if t.Risk != "read" && t.ID != transport.ApplyID {
+				origins[t.ID] = true
+			}
+		}
+	}
+	scope := planScope{origins: origins, read: slices.Contains(sets, "read")}
+	return active, scope
 }
