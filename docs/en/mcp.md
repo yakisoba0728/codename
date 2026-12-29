@@ -377,4 +377,4 @@ Remove a binding, narrow its operations or add the JWT's `jti` to `revokedTokenI
 
 HTTP 401 includes the metadata challenge. A missing planning scope returns HTTP 403. Inspect `isError` and the structured Problem code on a completed tool call. Keep the request ID for investigation and omit credentials from logs.
 
-Protocol references include [MCP Authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html), [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728.html).
+See the [MCP and RFC references](../research/sources-remote-mcp.md) for transport and authorization specifications.

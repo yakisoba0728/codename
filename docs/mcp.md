@@ -381,4 +381,4 @@ D-063의 알파 읽기 전용 프로필은 `codename mcp serve --toolsets=read`�
 
 HTTP 401에는 메타데이터 위치가 담긴 인증 요청이 포함된다. 계획 범위가 없으면 HTTP 403이 반환된다. 완료된 도구 호출은 `isError`와 구조화된 Problem 코드를 확인한다. 문제를 조사할 때는 요청 ID를 기록하고 자격 증명은 로그에 남기지 않는다.
 
-관련 규격은 [MCP Authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html), [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728.html)을 참고한다.
+전송과 인가에 관한 [MCP 및 RFC 규격 목록](research/sources-remote-mcp.md)을 참고한다.
