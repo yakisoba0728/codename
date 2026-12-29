@@ -43,7 +43,12 @@ export function canApply(plan: ChangePlan): boolean {
 // those in lexical order gives exactly the canonical JSON used by ApplyDigest.
 export async function applyDigest(planDigest: string, approvalRef?: string): Promise<string> {
   assertIntent(digestPattern.test(planDigest) && (approvalRef === undefined || validId(approvalRef)));
-  const input = JSON.stringify({ approvalRef, planDigest });
+  return actionDigest({ approvalRef, planDigest });
+}
+
+/** Use only for the action-specific, already ordered request fields. */
+export async function actionDigest(body: Record<string, string | number | undefined>) {
+  const input = JSON.stringify(body);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
   return "sha256:" + Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
 }

@@ -66,7 +66,9 @@ describe("data service plans", () => {
     const first = page.calls[0]!;
     expect(first.body).toMatchObject({ purpose: "runtime", key: "PG_STORE_DB_PASSWORD", projectRef: PROJECT_ID,
       environmentRef: ENV_ID, baseGeneration: 0, value: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    expect(form.outerHTML).not.toContain((first.body as { value: string }).value);
+    const generated = (first.body as { value: string }).value;
+    expect(form.textContent).not.toContain(generated);
+    expect(Array.from(form.querySelectorAll("input"), (input) => input.value)).not.toContain(generated);
     await submit(form);
     expect(page.calls[1]?.body).toEqual(first.body);
     expect(page.calls[1]?.headers["idempotency-key"]).toBe(first.headers["idempotency-key"]);

@@ -1,7 +1,4 @@
-// SC-07 security and access (docs/design/05-ux.md §9, §2.4, §4.3, §6.1;
-// 03-security §3.5), read-only: how the management surface is exposed
-// (getAccess) and the organization's tokens (listTokens). Issuing and
-// revoking tokens is a CLI command, shown as the next step.
+// SC-07 security and access. The console never requests token values.
 import { KeyRound, ScrollText, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { AccessStatus } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
@@ -29,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { loadTokens, sortTokens, tokenState, type TokenState } from "./security";
 import type { TokenMetadata } from "@/api/types";
 import { isUuid, securityCli } from "@/lib/cli";
+import { OrganizationAI, RevokeToken } from "./SecurityActions";
 import { useExpiryClock } from "@/hooks/useExpiryClock";
 
 export function SecurityPage({ params }: PageProps<"security">) {
@@ -36,9 +34,13 @@ export function SecurityPage({ params }: PageProps<"security">) {
   const { t, formatNumber } = useI18n();
   const org = params.org;
   const access = useApi((signal) => client.get("/api/v1/access", { signal }), [client]);
+  const organization = useApi((signal) => client.get("/api/v1/organizations/{orgId}", {
+    path: { orgId: org }, signal,
+  }), [client, org]);
   const tokens = useApi((signal) => loadTokens(client, org, signal), [client, org]);
   const reload = () => {
     access.reload();
+    organization.reload();
     tokens.reload();
   };
 
@@ -59,6 +61,9 @@ export function SecurityPage({ params }: PageProps<"security">) {
         }
       />
       <AsyncContent state={access}>{(data) => <AccessSection access={data} />}</AsyncContent>
+      <AsyncContent state={organization}>{(data) =>
+        <OrganizationAI org={org} organization={data} reload={organization.reload} />}
+      </AsyncContent>
       <AsyncContent
         state={tokens}
         isEmpty={(data) => data.complete && data.items.length === 0}
@@ -75,7 +80,7 @@ export function SecurityPage({ params }: PageProps<"security">) {
             {data.complete ? null : (
               <PartialNote>{t("security.tokensPartial", { count: formatNumber(data.items.length) })}</PartialNote>
             )}
-            {data.items.length ? <TokensTable org={org} tokens={data.items} /> : null}
+            {data.items.length ? <TokensTable org={org} tokens={data.items} reload={tokens.reload} /> : null}
           </>
         )}
       </AsyncContent>
@@ -168,7 +173,7 @@ const STATE_TONE: Readonly<Record<TokenState, "ok" | "warn" | "neutral">> = {
   unknown: "warn",
 };
 
-function TokensTable({ org, tokens }: { org: string; tokens: readonly TokenMetadata[] }) {
+function TokensTable({ org, tokens, reload }: { org: string; tokens: readonly TokenMetadata[]; reload: () => void }) {
   const { t, locale } = useI18n();
   const now = useExpiryClock(tokens.filter((token) => !token.revokedAt).map((token) => token.expiresAt), false);
   const rows = sortTokens(tokens, now);
@@ -219,6 +224,7 @@ function TokensTable({ org, tokens }: { org: string; tokens: readonly TokenMetad
                           ? t("security.tokenRevoked")
                           : locale === "ko" ? "만료 시각 확인 필요" : "Check expiry time"}
                   </ToneBadge>
+                  {state === "active" ? <RevokeToken org={org} token={token} reload={reload} /> : null}
                   {token.revokedAt ? (
                     <span className="text-xs text-muted-foreground">
                       {t("security.revokedAt")} <Time value={token.revokedAt} mode="relative" />

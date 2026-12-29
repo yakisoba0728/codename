@@ -236,9 +236,13 @@ func organizationView(_ model.ScopeRef, row ports.HierarchyRecord) (server.Organ
 	if row.Version > 0 {
 		status.AiWrites = &server.AIDisabled{Disabled: row.AIWriteDisabled, PolicyGeneration: row.Version}
 	}
-	return server.Organization{ApiVersion: server.CodenameExamplev1alpha1, Kind: "Organization",
+	body := server.Organization{ApiVersion: server.CodenameExamplev1alpha1, Kind: "Organization",
 		Metadata: metadata(row), Spec: server.OrganizationSpec{},
-		Status: &status}, nil
+		Status: &status}
+	// Stopping AI writes changes the representation without advancing the policy generation.
+	version, err := representation.Version(body)
+	body.Metadata.ResourceVersion = version
+	return body, err
 }
 
 func projectView(ref model.ScopeRef, row ports.HierarchyRecord) (server.Project, error) {

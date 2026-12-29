@@ -5,7 +5,7 @@ export const PREFIXES = ["security.", "audit."] as const;
 
 const ko = {
   // --- Security and access ---------------------------------------------------
-  "security.description": "관리 출처, 공개 여부, 관리자 MFA, TLS 종단과 로그인 제한, 조직의 API·AI 토큰입니다. 변경은 CLI에서 합니다.",
+  "security.description": "관리 서비스의 공개 범위와 MFA, TLS, 로그인 제한을 확인하고 조직의 AI 쓰기와 토큰을 관리합니다.",
   "security.openAudit": "감사 기록",
   "security.accessTitle": "접속 상태",
   "security.accessHint": "이 설치가 관리 표면을 어떻게 열고 있는지입니다. 상단의 접속 상태 표지와 같은 값입니다.",
@@ -93,7 +93,7 @@ const ko = {
 } as const;
 
 const en: Record<keyof typeof ko, string> = {
-  "security.description": "The management origin, public exposure, admin MFA, TLS termination and login rate limit, plus the organization's API and AI tokens. Changes are made in the CLI.",
+  "security.description": "Review management exposure, MFA, TLS and login limits. Manage AI writes and tokens for the organization.",
   "security.openAudit": "Audit log",
   "security.accessTitle": "Access",
   "security.accessHint": "How this installation exposes its management surface. The same values as the access indicator at the top.",

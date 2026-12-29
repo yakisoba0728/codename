@@ -608,6 +608,15 @@ func (h *hierarchyFixture) tokensAndAudit(t *testing.T) {
 }
 
 func (h *hierarchyFixture) organizationAI(t *testing.T) {
+	readPolicy := func(expected server.AIDisabled) string {
+		t.Helper()
+		var current server.Organization
+		h.call(t, false, "GET", h.org, h.token, nil, 200, &current)
+		if current.Status == nil || current.Status.AiWrites == nil || *current.Status.AiWrites != expected {
+			t.Fatal("organization did not return the active AI switch and its policy generation")
+		}
+		return current.Metadata.ResourceVersion
+	}
 	input := server.BaseGeneration{BaseGeneration: 1}
 	disable := h.org + "/ai/disable"
 	headers := map[string]string{"Idempotency-Key": rand.Text()}
@@ -617,6 +626,7 @@ func (h *hierarchyFixture) organizationAI(t *testing.T) {
 	if !off.Disabled || off.PolicyGeneration != replay.PolicyGeneration {
 		t.Fatal("AI disable replay did not preserve the result")
 	}
+	disabledVersion := readPolicy(off)
 	h.plan(t, h.org+"/projects/plan", h.ai, server.NamedPlan{Name: "disabled-ai"}, 403)
 	h.callHeaders(t, false, "POST", disable, h.readOnly, input, headers, 404, nil)
 	h.callHeaders(t, false, "POST", "/api/v1/organizations/"+h.other.String()+"/ai/disable", h.token, input, headers, 404, nil)
@@ -638,5 +648,8 @@ func (h *hierarchyFixture) organizationAI(t *testing.T) {
 	h.callHeaders(t, false, "POST", enable, h.token, input, headers, 200, &on)
 	if on.Disabled || on.PolicyGeneration != off.PolicyGeneration {
 		t.Fatal("AI enable changed the policy generation")
+	}
+	if readPolicy(on) == disabledVersion {
+		t.Fatal("organization version did not reflect AI resumption")
 	}
 }
