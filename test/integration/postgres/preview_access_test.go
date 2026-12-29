@@ -94,6 +94,7 @@ func TestPreviewAccess(t *testing.T) {
 	if _, ok := next.Allows(open, time.Now()); !ok {
 		t.Fatal("unrelated member lost access")
 	}
+	access.checkPreviewCLI(t)
 	access.checkAudit(t)
 	access.disableGroup(t, open)
 	access.checkReader(t)
