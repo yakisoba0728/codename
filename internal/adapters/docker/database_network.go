@@ -17,6 +17,7 @@ const (
 	dbProjectLabel     = "codename.example/postgresql-project"
 	dbVersionLabel     = "codename.example/postgresql-binding"
 	dbServerLabel      = "codename.example/postgresql-server"
+	dbMirrorLabel      = "codename.example/postgresql-mirror"
 )
 
 func databaseApplication(input runtime.ResolvedPlacement) string {
@@ -42,6 +43,9 @@ func addDatabaseLabels(input runtime.ResolvedPlacement, labels map[string]string
 		labels[dbVersionLabel] = databaseCredential(input)
 		if runtime.ManagedPostgreSQL(input) {
 			labels[dbServerLabel] = "18"
+			if !managedpg.CatalogImage(input.Docker.Repository, input.ImageDigest) {
+				labels[dbMirrorLabel] = input.Docker.Repository
+			}
 		}
 	}
 }
@@ -74,7 +78,7 @@ func matchesDatabaseContainer(item container.InspectResponse, input runtime.Reso
 	}
 	expected := make(map[string]string)
 	addDatabaseLabels(input, expected)
-	if !labelsMatch(labels, expected) || labels[dbServerLabel] != expected[dbServerLabel] {
+	if !labelsMatch(labels, expected) || labels[dbServerLabel] != expected[dbServerLabel] || labels[dbMirrorLabel] != expected[dbMirrorLabel] {
 		return false
 	}
 	if !runtime.ManagedPostgreSQL(input) {
@@ -188,6 +192,8 @@ func validDatabaseMember(labels map[string]string, server bool) bool {
 	}
 	release, _ := managedpg.Lookup("18")
 	_, digest, err := release.PinnedImage()
-	return err == nil && labels[dbServerLabel] == "18" && labels[secretBindingLabel] == labels[dbVersionLabel] &&
+	mirror := labels[dbMirrorLabel]
+	return err == nil && (mirror == "" || managedpg.PinnedRepository(mirror, digest)) &&
+		labels[dbServerLabel] == "18" && labels[secretBindingLabel] == labels[dbVersionLabel] &&
 		labels[digestLabel] == digest.String() && labels[uplinkEnabledLabel] == ""
 }

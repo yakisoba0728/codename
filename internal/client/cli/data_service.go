@@ -171,14 +171,20 @@ func (s *session) databaseOptions(cmd *cobra.Command, f *planForm) {
 	f.Var(new(singleSelector), "volume-claim-id", s.message("Unused ReadWriteOnce claim ID", "미사용 ReadWriteOnce 볼륨 요청 ID"))
 	f.Var(new(singleSelector), "password-secret-id", s.message("Environment runtime SecretRef ID", "환경 런타임 SecretRef ID"))
 	f.String("version", "18", s.message("PostgreSQL major version", "PostgreSQL 주 버전"))
+	f.Var(new(singleSelector), "image", s.message("Registry mirror, host/repository@sha256:<catalog digest>", "미러 이미지 주소, 호스트/저장소@sha256:<카탈로그 다이제스트>"))
 	f.read = func(input *request) error {
 		name, _ := f.GetString("name")
 		if !managedpg.ValidName(name) {
 			return invalidOption("name")
 		}
 		version, _ := f.GetString("version")
-		if _, ok := managedpg.Lookup(version); !ok {
+		release, ok := managedpg.Lookup(version)
+		if !ok {
 			return invalidOption("version")
+		}
+		image, _ := f.GetString("image")
+		if f.Changed("image") && !release.AcceptsImage(image) {
+			return invalidOption("image")
 		}
 		claim, err := f.uid("volume-claim-id")
 		if err != nil {
@@ -194,13 +200,13 @@ func (s *session) databaseOptions(cmd *cobra.Command, f *planForm) {
 		}
 		input.resolve = func(ctx context.Context, api client.ClientInterface, ids []client.UID, guard protector) (any, error) {
 			spec := managedpg.Spec{Engine: managedpg.PostgreSQL, Version: version, VolumeClaimRef: work.ID(claim), GroupRef: work.ID(group)}
-			return (workloadLookup{api, ids, s.language, guard}).databasePlan(ctx, name, spec, secret)
+			return (workloadLookup{api, ids, s.language, guard}).databasePlan(ctx, name, spec, secret, image)
 		}
 		return nil
 	}
 }
 
-func (l workloadLookup) databasePlan(ctx context.Context, name string, spec managedpg.Spec, secret client.UID) (client.SpecPlan, error) {
+func (l workloadLookup) databasePlan(ctx context.Context, name string, spec managedpg.Spec, secret client.UID, image string) (client.SpecPlan, error) {
 	var plan client.SpecPlan
 	claim, err := l.volume(ctx, client.UID(spec.VolumeClaimRef))
 	if err != nil {
@@ -213,7 +219,7 @@ func (l workloadLookup) databasePlan(ctx context.Context, name string, spec mana
 		return plan, err
 	}
 	volume := managedpg.Volume{AccessMode: string(claim.Spec.AccessMode), ServerRef: work.ID(claim.Spec.ServerRef)}
-	raw, err := managedpg.Render(name, spec, volume, work.ID(secret))
+	raw, err := managedpg.RenderImage(name, spec, volume, work.ID(secret), image)
 	var app client.ApplicationSpec
 	if err != nil || json.Unmarshal(raw, &app) != nil {
 		return plan, issue(errcode.PLATFORM001, "response", "")

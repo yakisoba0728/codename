@@ -166,14 +166,24 @@ type secretRef struct {
 // Render expands a parsed declaration into a single-writer Application pinned to
 // the volume's server. The password reaches the container only as a file.
 func Render(name string, spec Spec, volume Volume, password work.ID) (json.RawMessage, error) {
+	return RenderImage(name, spec, volume, password, "")
+}
+
+// RenderImage optionally selects a digest-preserving mirror of the catalog image.
+func RenderImage(name string, spec Spec, volume Volume, password work.ID, image string) (json.RawMessage, error) {
 	release, supported := Lookup(spec.Version)
 	switch {
 	case !supported || spec.Engine != PostgreSQL || !ValidName(name) || spec.GroupRef == (work.ID{}) || spec.BackupPolicyRef != nil:
+		return nil, ErrRelease
+	case image != "" && !release.AcceptsImage(image):
 		return nil, ErrRelease
 	case spec.VolumeClaimRef == (work.ID{}) || volume.AccessMode != readWriteOnce || volume.ServerRef == (work.ID{}):
 		return nil, ErrVolume
 	case password == (work.ID{}):
 		return nil, ErrPassword
+	}
+	if image != "" {
+		release.Image = image
 	}
 	return json.Marshal(application{
 		Source: source{Image: release.Image},

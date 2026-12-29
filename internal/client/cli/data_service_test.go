@@ -163,3 +163,40 @@ func TestDataServiceRejectsMismatchedScopeOrProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestDataServiceMirrorPreservesTheCatalogDigestAndSelectedRepository(t *testing.T) {
+	_, digest, err := managedpg.Catalog()[0].PinnedImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := "registry.example.test/team/postgres"
+	image := repo + "@sha256:" + digest.String()
+	api := formAPI{t: t, readOverride: func(r *http.Request) string { return dataReads(t, r) }}
+	if exit, out := api.run(dataCreate + " --image " + image); exit != 0 || strings.Count(string(api.body), image) != 2 {
+		t.Fatalf("mirror missing from reviewed declaration: %s, %s", out, api.body)
+	}
+	var plan client.SpecPlan
+	if err := json.Unmarshal(api.body, &plan); err != nil || len(plan.Documents) != 1 {
+		t.Fatal("invalid plan")
+	}
+	app, err := plan.Documents[0].AsApplicationDeclaration()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(app.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance, ok := managedpg.Inspect("main", raw)
+	if !ok || instance.Release.Image != image {
+		t.Fatal("mirror was changed on read")
+	}
+	for _, candidate := range []string{repo, repo + ":latest", repo + "@sha256:" + strings.Repeat("a", 64),
+		strings.Replace(image, "postgres@", "postgres:latest@", 1), "https://" + image,
+		strings.Replace(image, repo, "docker.io/library/other", 1)} {
+		invalid := formAPI{t: t}
+		if exit, _ := invalid.run(dataCreate + " --image " + candidate); exit == 0 || invalid.reads != 0 || invalid.body != nil {
+			t.Fatal("invalid mirror reached the API")
+		}
+	}
+}

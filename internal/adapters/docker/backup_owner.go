@@ -185,6 +185,12 @@ func (e *Executor) matchesBackupProfile(ctx context.Context, item container.Insp
 	if err != nil || digest != o.Image {
 		return false
 	}
+	if mirror := labels[dbMirrorLabel]; mirror != "" {
+		if !managedpg.PinnedRepository(mirror, digest) {
+			return false
+		}
+		repo = mirror
+	}
 	image, err := e.engine.ImageInspect(ctx, item.Image)
 	return err == nil && image.ID == item.Image && image.Config != nil && approvedImageVolumes(image.Config.Volumes, true) && matchesImageDigest(image.RepoDigests, repo+"@sha256:"+digest.String())
 }

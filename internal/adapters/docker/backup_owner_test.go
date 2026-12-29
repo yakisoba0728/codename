@@ -198,3 +198,26 @@ func TestDatabaseRestorePreflightRejectsExistingName(t *testing.T) {
 		t.Fatalf("existing target was accepted: %v", err)
 	}
 }
+
+func TestMirroredDatabaseBackupRequiresExactDeployedRepository(t *testing.T) {
+	in := postgresPlacement(t)
+	in.Docker.Repository = "registry.example.test/team/postgres"
+	item := container.InspectResponse{Image: "image", Config: &container.Config{Labels: containerLabels(in),
+		Entrypoint: []string{runtime.WorkloadEntrypoint, "docker-entrypoint", "-POSTGRES_PASSWORD", "--"},
+		Env:        []string{"POSTGRES_PASSWORD_FILE=/run/secrets/POSTGRES_PASSWORD"}},
+		Mounts: []container.MountPoint{{Type: mount.TypeVolume, Name: volumeName(sourceClaim), Destination: managedpg.MountPath, RW: true}}}
+	if !runtime.ManagedPostgreSQL(in) || item.Config.Labels[dbMirrorLabel] != in.Docker.Repository {
+		t.Fatal("approved mirror not bound")
+	}
+	image := map[string]any{"Id": "image", "RepoDigests": []string{imageReference(in)}, "Config": map[string]any{"Volumes": map[string]any{managedpg.MountPath: map[string]any{}}}}
+	read := exchange{method: http.MethodGet, path: "/images/image/json", status: 200, body: jsonBody(t, image)}
+	e := fakeExecutor(t, read, read)
+	origin := work.BackupOrigin{Claim: sourceClaim, Image: in.ImageDigest, Database: "postgres"}
+	if !e.matchesBackupProfile(t.Context(), item, origin) {
+		t.Fatal("verified mirror rejected")
+	}
+	item.Config.Labels[dbMirrorLabel] = "registry.example.test/team/other"
+	if e.matchesBackupProfile(t.Context(), item, origin) {
+		t.Fatal("accepted a different repository")
+	}
+}
