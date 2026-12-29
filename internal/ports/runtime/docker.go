@@ -154,8 +154,14 @@ func validDockerWorkload(input ResolvedPlacement) bool {
 }
 
 func validDockerStack(spec *DockerPlacement) bool {
-	return spec.Stack.Empty() || (spec.Stack.ValidRuntime(spec.Secrets) && spec.Slot != 0 && (!(spec.Stack.Networked() || spec.Stack.Database != "") || spec.Slot == 1) && spec.PlacementID != (ID{}) &&
-		spec.FixedPort == 0 && len(spec.Tmpfs) == 0 && (len(spec.Volumes) == 0 || len(spec.Secrets) == 0))
+	if spec.Stack.Empty() {
+		return true
+	}
+	if (spec.Stack.Networked() || spec.Stack.Database != "") && spec.Slot != 1 {
+		return false
+	}
+	return spec.Stack.ValidRuntime(spec.Secrets) && spec.Slot != 0 && spec.PlacementID != (ID{}) &&
+		spec.FixedPort == 0 && len(spec.Tmpfs) == 0 && (len(spec.Volumes) == 0 || len(spec.Secrets) == 0)
 }
 
 // ValidDockerHTTPReadiness checks both signed placements and probes recovered from container labels.
