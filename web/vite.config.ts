@@ -44,7 +44,8 @@ function chunkOf(id: string): "vendor" | "ui" | "controls" | undefined {
   // in the shell. These exact helpers are shared only between lazy routes.
   if (/\/src\/components\/(?:NamedRef|ResourceFields|CredentialFields|VerificationAction|ConditionsTable|ActionFields|ActionFactorField|PlanDialog)\.tsx$/.test(file) ||
       /\/src\/(?:api\/(?:names|changes|passkeys)|hooks\/(?:usePlanAction|useLiveApi)|lib\/(?:destination|secretVersion))\.ts$/.test(file) ||
-      /\/src\/pages\/(?:sc02-projects\/dataService|sc03-app\/versions)\.ts$/.test(file)) {
+      /\/src\/pages\/(?:sc02-projects\/dataService|sc03-app\/(?:versions|previewAccess))\.ts$/.test(file) ||
+      /\/src\/pages\/sc03-app\/PreviewAccessActions\.tsx$/.test(file)) {
     return "controls";
   }
   const name = packageOf(id);
