@@ -45,6 +45,20 @@ describe("GitHub PR preview controls", () => {
     expect(supportsPreviews(application())).toBe(false);
     expect(previewPlan(template({ ...group, spec: { ...spec, applicationRef: OP_ID } }), scope, "pause")).toBeUndefined();
   });
+  it("only selects explicit runtime keys and will not rebind them on an enabled group", () => {
+    const chosen = { ...limits, autoDeploy: true, runtimeKeys: ["PR_API_KEY", "TEST_TOKEN"] };
+    const bound = { ...spec, autoDeploy: true, runtimeKeys: chosen.runtimeKeys };
+    expect(previewPlan(template(), scope, chosen)?.documents[0]?.spec).toEqual(bound);
+    const app = template({ ...group, spec: bound });
+    expect(previewPlan(app, scope, { ...chosen, maxActive: 3 })?.documents[0]?.spec).toEqual({ ...bound, maxActive: 3 });
+    expect(previewPlan(app, scope, { ...chosen, maxActive: 3, runtimeKeys: ["OTHER"] })).toBeUndefined();
+    expect(previewPlan(app, scope, "pause")?.documents[0]?.spec).toEqual({ ...bound, enabled: false, autoDeploy: false });
+    expect(previewPlan(template(), scope, { ...chosen, autoDeploy: false })).toBeUndefined();
+    for (const runtimeKeys of [["bad"], ["1KEY"], ["KEY=value"], ["PR", "PR"], ["KEY_FILE", "KEY"],
+      ["A".repeat(65)], Array.from({ length: 65 }, (_, i) => `PR_${i}`)]) {
+      expect(previewPlan(template(), scope, { ...chosen, runtimeKeys })).toBeUndefined();
+    }
+  });
   it("can pause after losing access, and prevents silent rebinding while live", () => {
     const app = template(group);
     expect(previewPlan(app, scope, limits)).toBeUndefined();

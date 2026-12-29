@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { GitPullRequest } from "lucide-react";
 import type { Application, Schemas } from "@/api/types";
 import { CheckField, TextField } from "@/components/ActionFields";
@@ -11,7 +12,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { selectableGroup } from "../sc02-projects/launch";
 import type { AppScope } from "./app";
 import { applicationIssue } from "./plan";
-import { previewPlan, supportsPreviews } from "./previews";
+import { previewPlan, supportsPreviews, validPreviewKeys } from "./previews";
 
 type Props = { app: Application; scope: AppScope };
 
@@ -48,6 +49,9 @@ export function PullRequestPreviews({ app, scope }: Props) {
         "Use a GitHub Dockerfile app with one replicated web service, a single HTTP port, no volumes or build secrets, and a separate placement group."}</SectionNote>}
       {group ? (
         <div className="mt-3 grid gap-2">
+          {group.spec.runtimeKeys?.length ? <SectionNote>
+            {ko ? "미리보기 전용 파일 키" : "Preview file keys"} · <code className="break-all">{group.spec.runtimeKeys.join(", ")}</code>
+          </SectionNote> : null}
           <SectionNote>{ko ? "활성은 배포 후보 상태입니다. 종료 기록은 PR 번호가 큰 순서로 5건까지 표시합니다." :
             "Active PRs are deployment candidates. Up to five retired PRs are listed by descending PR number."}</SectionNote>
           {group.candidates.length ? <ul className="divide-y">
@@ -117,7 +121,10 @@ function PreviewDialog({ app, scope, pause = false }: Props & { pause?: boolean 
   const group = app.status.previewGroup;
   const settings = group?.spec;
   const path = { orgId: scope.org, projectId: scope.project, environmentId: scope.env };
+  const keys = (input: Fields) => settings?.enabled ? settings.runtimeKeys ?? [] :
+    input.get("runtimeKeys").split(/[\s,]+/).filter(Boolean);
   const makePlan = (input: Fields) => previewPlan(app, scope, pause ? "pause" : {
+    runtimeKeys: keys(input),
     autoDeploy: settings?.enabled ? Boolean(settings.autoDeploy) : input.checked("autoDeploy"),
     ttlSeconds: Math.round(input.number("hours") * 3600), maxActive: input.number("limit"),
     placementGroupRef: settings?.enabled ? settings.placementGroupRef : input.get("placement"),
@@ -131,7 +138,9 @@ function PreviewDialog({ app, scope, pause = false }: Props & { pause?: boolean 
         "Stop new PRs and queue cleanup for every active candidate. Resuming requires a fresh GitHub observation.") :
         (ko ? "한도 변경은 새 후보부터 적용됩니다. 운영 앱과 별도인 Docker 그룹과 같은 프로젝트의 전용 변수 환경을 사용합니다." :
           "Changes apply to new candidates. Use a separate Docker group and a dedicated variables environment in this project.")}
-      validate={(input) => makePlan(input) ? undefined : ko ? "변경한 값과 활성 후보 수, 선택한 환경을 확인하세요." :
+      validate={(input) => !pause && !validPreviewKeys(keys(input)) ? (ko ?
+        "키 이름을 확인하세요. 중복, 값 입력, KEY와 KEY_FILE 조합은 허용되지 않습니다." :
+        "Enter unique key names only. Do not combine KEY and KEY_FILE.") : makePlan(input) ? undefined : ko ? "변경한 값과 활성 후보 수, 선택한 환경을 확인하세요." :
         "Check that values changed, the limit covers active candidates and the environment is separate."}
       create={(client, input, options) => {
         const body = makePlan(input);
@@ -152,9 +161,7 @@ function PreviewDialog({ app, scope, pause = false }: Props & { pause?: boolean 
               { path: { orgId: scope.org, projectId: scope.project }, query: { pageSize: 100, pageToken }, signal })}
             accepts={(e) => e.kind === "Environment" && e.metadata.org === scope.org && e.metadata.project === scope.project &&
               e.metadata.uid !== scope.env && !e.metadata.name.startsWith("preview-pr-") && e.status.phase !== "Decommissioned"} />
-          <CheckField name="autoDeploy" label={ko ?
-            "이후 PR 커밋을 별도의 보호 환경에서 자동 빌드·배포합니다. 운영 앱의 환경변수와 빌드 인자, 시크릿은 복사하지 않습니다." :
-            "Build and deploy future PR commits in separate protected environments. Application variables, build arguments and secrets are excluded."} />
+          <PreviewInputs initial={settings?.runtimeKeys} />
         </> : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <TextField name="hours" label={ko ? "유지 시간 (시간)" : "Lifetime (hours)"} required type="number" min={1} max={720}
@@ -164,5 +171,21 @@ function PreviewDialog({ app, scope, pause = false }: Props & { pause?: boolean 
         </div>
       </>}
     </PlanDialog>
+  );
+}
+
+function PreviewInputs({ initial }: { initial?: string[] }) {
+  const ko = useI18n().locale === "ko";
+  const [deploy, setDeploy] = useState(false);
+  return (
+    <>
+      <CheckField name="autoDeploy" checked={deploy} onChange={(event) => setDeploy(event.currentTarget.checked)}
+        label={ko ? "이후 PR 커밋을 별도 보호 환경에서 자동으로 빌드하고 배포합니다. 운영 앱의 변수와 빌드 인자는 복사하지 않습니다." :
+          "Automatically build and deploy new PR commits in isolated environments. Production variables and build arguments are excluded."} />
+      {deploy ? <TextField name="runtimeKeys" label={ko ? "전용 런타임 시크릿 키 (선택)" : "Dedicated runtime secret keys (optional)"}
+        autoComplete="off" spellCheck={false} maxLength={4224} defaultValue={initial?.join(", ")} placeholder="PR_API_KEY, TEST_TOKEN"
+        hint={ko ? "PR 코드가 읽어도 되는 전용 키 이름만 쉼표로 구분해 최대 64개까지 입력하세요. 값은 입력하지 마세요. 앱은 KEY_FILE 경로에서 읽으며 빌드에는 전달되지 않습니다." :
+          "Enter up to 64 comma-separated names that PR code may read. Never paste values. The app reads each file via KEY_FILE. Builds receive none."} /> : null}
+    </>
   );
 }

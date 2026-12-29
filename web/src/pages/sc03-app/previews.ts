@@ -4,7 +4,13 @@ import type { AppScope } from "./app";
 import { applicationIssue } from "./plan";
 
 export type PreviewSettings = Schemas["PreviewGroupSpec"];
-type Limits = Pick<PreviewSettings, "autoDeploy" | "ttlSeconds" | "maxActive" | "placementGroupRef" | "variablesEnvironmentRef">;
+type Limits = Pick<PreviewSettings, "runtimeKeys" | "autoDeploy" | "ttlSeconds" | "maxActive" | "placementGroupRef" | "variablesEnvironmentRef">;
+
+export function validPreviewKeys(keys: readonly string[]) {
+  const names = new Set(keys);
+  return keys.length <= 64 && names.size === keys.length &&
+    keys.every((key) => /^[A-Z_][A-Z0-9_]{0,63}$/.test(key) && !names.has(`${key}_FILE`));
+}
 
 export function supportsPreviews({ metadata, spec, status }: Application) {
   const git = spec.source?.git;
@@ -33,15 +39,17 @@ export function previewPlan(app: Application, scope: AppScope, limits: Limits | 
     const sourceRef = app.spec.source?.git?.sourceRef;
     if (!supportsPreviews(app) || !sourceRef) return;
     const { ttlSeconds, maxActive, placementGroupRef, variablesEnvironmentRef } = limits;
+    const keys = limits.runtimeKeys ?? [];
+    if (!validPreviewKeys(keys) || (keys.length && !limits.autoDeploy)) return;
     if (!validId(placementGroupRef) || !validId(variablesEnvironmentRef) || variablesEnvironmentRef === scope.env ||
         app.spec.placements.some((p) => p.groupRef === placementGroupRef) || !Number.isSafeInteger(ttlSeconds) ||
         ttlSeconds < 3600 || ttlSeconds > 2592000 || !Number.isSafeInteger(maxActive) || maxActive < 1 || maxActive > 100 ||
         (group && group.candidates.filter((c) => c.phase === "active").length > maxActive)) return;
     if (group?.spec.enabled && (Boolean(group.spec.autoDeploy) !== Boolean(limits.autoDeploy) || group.spec.placementGroupRef !== placementGroupRef ||
-        group.spec.variablesEnvironmentRef !== variablesEnvironmentRef ||
+        group.spec.variablesEnvironmentRef !== variablesEnvironmentRef || keys.join(",") !== (group.spec.runtimeKeys ?? []).join(",") ||
         (group.spec.ttlSeconds === ttlSeconds && group.spec.maxActive === maxActive))) return;
     spec = { applicationRef: scope.app, sourceRef, placementGroupRef, variablesEnvironmentRef, ttlSeconds, maxActive, enabled: true,
-      ...(limits.autoDeploy ? { autoDeploy: true } : {}) };
+      ...(limits.autoDeploy ? { autoDeploy: true } : {}), ...(keys.length ? { runtimeKeys: keys } : {}) };
   }
   return {
     documents: [{ apiVersion: "codename.example/v1alpha1", kind: "PreviewGroup", metadata: { name: metadata.name }, spec }],
