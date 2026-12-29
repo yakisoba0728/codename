@@ -46,6 +46,8 @@ func (s *session) planOptions(cmd *cobra.Command, id string) *planForm {
 		example = s.heldPlanOptions(f)
 	case "planNotificationSet":
 		example = s.notificationPlanOptions(cmd, f)
+	case "planBackupDestination", "planBackupPolicySet", "planBackupCreate", "planBackupVerify":
+		example = s.backupOptions(cmd, f, id)
 	case "planSecretBind", "planSecretRevoke":
 		example = s.secretPlanOptions(cmd, f, id)
 	case "planProjectCreate", "planEnvironmentCreate", "planPlacementGroupSet", "planRegistrySet", "planRouteSet":

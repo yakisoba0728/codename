@@ -241,6 +241,9 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 			return err
 		}
 	}
+	if input.resolve != nil {
+		input.prepare = func() (any, error) { return input.resolve(ctx, api, input.ids, guard) }
+	}
 	if input.prepare != nil {
 		body, err := input.prepare()
 		if err != nil {
@@ -518,7 +521,7 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 		return err
 	}
 	raw := cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin")
-	if op.form != nil && (op.form.active() || !raw && slices.Contains(op.paths, "app-id")) {
+	if op.form != nil && (op.form.active() || !raw && (slices.Contains(op.paths, "app-id") || op.ID == "planBackupVerify")) {
 		if raw {
 			return usageIssue(cmd)
 		}
@@ -538,7 +541,7 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 	if op.ID == "releaseAgentQuarantine" && cmd.Flags().Changed("incident-id") {
 		return quarantineRequest(cmd, input)
 	}
-	if emptyHumanBody(op.ID) && !raw {
+	if (emptyHumanBody(op.ID) || op.ID == "verifyBackupDestination") && !raw {
 		input.body = []byte("{}")
 		return nil
 	}
@@ -773,6 +776,9 @@ func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, 
 	}
 	if err := s.show(data, guard); err != nil {
 		return err
+	}
+	if op.ID == "verifyBackupDestination" {
+		return backupProbeExit(data)
 	}
 	return diffExit(cmd, op, data)
 }

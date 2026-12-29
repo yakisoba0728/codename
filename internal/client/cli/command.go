@@ -120,6 +120,7 @@ type request struct {
 	appPlan      *appPlanInput
 	names        []namedReference
 	namedQuery   map[string]any
+	resolve      func(context.Context, client.ClientInterface, []client.UID, protector) (any, error)
 	prepare      func() (any, error)
 	params, body []byte
 }

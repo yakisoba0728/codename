@@ -521,6 +521,8 @@ func (s *session) rows(w io.Writer, items []any) error {
 	if len(items) != 0 {
 		entry, _ := items[0].(map[string]any)
 		switch entry["kind"] {
+		case "BackupPolicy", "Backup", "VolumeClaim":
+			return s.storageRows(w, items, textField(entry, "kind"))
 		case "SecretRef":
 			return s.secretRows(w, items)
 		case "Approval":

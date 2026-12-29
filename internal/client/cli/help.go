@@ -26,6 +26,8 @@ func (s *session) commandHelp(cmd *cobra.Command, group []operation) {
 			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --enrollment-id <id> --target-id <server> --return-request-file return-request.json --trust-generation <current>")
 		}
 		switch op.ID {
+		case "verifyBackupDestination":
+			examples = append(examples, "  "+cmd.CommandPath()+" <destination-id>")
 		case "createToken":
 			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --kind enrollment --target-id <server> --credential-file token --node-config-file node.json --installation-id <installation> --trust-generation <current> --signing-public-key-file work.pub")
 		case "planServerAdd":
