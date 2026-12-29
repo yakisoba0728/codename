@@ -44,6 +44,22 @@ func TestAppPlacementSelectionAndReviewedRetry(t *testing.T) {
 	}
 }
 
+func TestInvalidSelectorsHonorOutputOrder(t *testing.T) {
+	for _, args := range [][]string{
+		{"app", "restart", "hello", "--service", "web", "--service", "rejected-value", "-o", "json"},
+		{"-o", "json", "app", "restart", "hello", "--service", "web", "--service", "rejected-value"},
+		{"app", "status", "--app-name=", "--app-name", "rejected-value", "--output=json"},
+		{"app", "status", "--app-id", "", "--output=json"},
+	} {
+		api := formAPI{t: t}
+		exit, out := api.invoke(args...)
+		if exit != 2 || !json.Valid([]byte(out)) || !strings.Contains(out, "E-CLI-001") ||
+			strings.Contains(out, "rejected-value") || api.reads != 0 || api.body != nil {
+			t.Errorf("%v: exit %d, reads %d, output %s", args, exit, api.reads, out)
+		}
+	}
+}
+
 func TestAppPlacementRejectsAmbiguityBeforePlanning(t *testing.T) {
 	for _, line := range []string{
 		"app scale hello --replicas 2 --placement-name main,batch",

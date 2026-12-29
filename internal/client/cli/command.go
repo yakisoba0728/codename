@@ -179,6 +179,7 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 		SilenceUsage:      true,
 		SilenceErrors:     true,
 		Args:              noArgs,
+		PersistentPreRunE: validateSelectors,
 		RunE:              func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}

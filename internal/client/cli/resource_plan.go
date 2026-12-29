@@ -6,6 +6,8 @@ import (
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/validate"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 func (s *session) resourcePlanOptions(f *planForm, id string) string {
@@ -93,17 +95,32 @@ func (f *planForm) readRegistry(input *request, name string, g int) error {
 		PullCredentialRef: pull, PushCredentialRef: push})
 }
 
-// Repeating a single-target flag must not silently replace the first selection.
-type singleSelector string
+// Keep the first selection and let pflag parse trailing options such as -o json.
+// Reject the entire invocation before the command reads input or contacts the API.
+type singleSelector struct {
+	value   string
+	invalid bool
+}
 
-func (v *singleSelector) String() string { return string(*v) }
+func (v *singleSelector) String() string { return v.value }
 func (*singleSelector) Type() string     { return "string" }
 func (v *singleSelector) Set(value string) error {
-	if *v != "" || value == "" {
-		return errcode.CLI001
+	if v.invalid || v.value != "" || value == "" {
+		v.invalid = true
+		return nil
 	}
-	*v = singleSelector(value)
+	v.value = value
 	return nil
+}
+
+func validateSelectors(cmd *cobra.Command, _ []string) error {
+	var err error
+	cmd.Flags().Visit(func(flag *pflag.Flag) {
+		if v, ok := flag.Value.(*singleSelector); ok && v.invalid && err == nil {
+			err = invalidOption(flag.Name)
+		}
+	})
+	return err
 }
 
 func (s *session) placementOptions(f *planForm) {
