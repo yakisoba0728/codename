@@ -3,6 +3,7 @@
 // The app generation and placement's exact recovery revision bind the plan.
 import { Info, Layers, Package, RotateCcw, Server } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { writesLocked } from "@/api/changes";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -341,9 +342,11 @@ function RollbackSection({ detail, candidates, params, matches, reload }: {
     else reopen.current?.focus();
   }, [open]);
   const { app, versions, release } = detail;
+  const { access } = useAppContext();
   const issue = app && applicationIssue(app, params);
   const placements = app && planPlacements(app, []);
-  const reason = !matches ? labels.scopeMismatch : !app ? t("release.detailUnavailable") :
+  const reason = writesLocked(access) ? t("planBox.locked") :
+    !matches ? labels.scopeMismatch : !app ? t("release.detailUnavailable") :
     issue ? labels[issue] : !placements ? labels.invalidPlacements : undefined;
   const destinations = candidates.flatMap((candidate) => {
     const declared = placements?.find((p) => p.ref === candidate.placement);

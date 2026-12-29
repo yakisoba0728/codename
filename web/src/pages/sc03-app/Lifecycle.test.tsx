@@ -4,8 +4,8 @@ import { createClient } from "@/api/client";
 import { createCookieSession } from "@/session/cookie";
 import { fakeFetch, json, problem, type Reply } from "../../../test/fake-fetch";
 import {
-  APP_ID, APP_PATH, application, assignment, ASSIGNMENTS, changePlan, ENV_ID, ENV_PATH, GROUP_ID, newRelease,
-  ORG_ID, PLACEMENT_API, PLACEMENT_WORKER, placementGroup, PROJECT_ID, REV_NEW, REV_OLD, revision, sessionStatus,
+  access, APP_ID, APP_PATH, application, assignment, ASSIGNMENTS, changePlan, ENV_ID, ENV_PATH, GROUP_ID, newRelease,
+  ORG_ID, PLACEMENT_API, PLACEMENT_WORKER, placementGroup, PROJECT_ID, REV_NEW, REV_OLD, revision, SERVER_ID, sessionStatus, T0,
 } from "../../../test/fixtures";
 import { click, renderPage, settle, submit, typeInto } from "../../../test/render";
 import { AppPage } from "./AppPage";
@@ -18,7 +18,10 @@ const origin = "#/apps";
 const registry = { uid: "00000000-0000-4000-8000-0000000009aa", name: "containers", origin: "https://registry.example:5443", repository: "work/api" };
 const image = "registry.example:5443/work/api";
 const group = placementGroup(GROUP_ID, "seoul");
-const pool = { ...group, kind: "BuildPool", spec: { architecture: "amd64" }, status: { phase: "Pending" } };
+const pool = {
+  ...group, kind: "BuildPool",
+  spec: { architecture: "amd64", serverRefs: [GROUP_ID], maxConcurrent: 2 }, status: { phase: "Pending" },
+};
 const dormant = () => ({
   [`GET ${APP_PATH}/releases`]: json({ items: [] }),
   [`GET ${ENV_PATH}/assignments`]: json({ items: [] }),
@@ -31,7 +34,7 @@ function planResponse(spec = false) {
   return json(plan, 201);
 }
 
-async function render(over: Record<string, Reply> = {}) {
+async function render(over: Record<string, Reply> = {}, locked = false) {
   window.location.hash = origin;
   const session = createCookieSession();
   session.confirm({ ...sessionStatus(), csrfToken: "test-csrf" });
@@ -55,13 +58,15 @@ async function render(over: Record<string, Reply> = {}) {
     ...over,
   });
   const client = createClient({ session, fetch: api.fetch });
-  const { container, text } = await renderPage(<AppPage params={scope} query={{}} />, { routes: {}, context: { client } });
+  const { container, text } = await renderPage(<AppPage params={scope} query={{}} />, { routes: {}, context: { client, access: access(locked ? { writeLockReason: "upgrade-in-progress" } : {}) } });
   const form = () => container.querySelector("form")!;
   const button = (name: string) => [...form().querySelectorAll("button")].find((b) => b.textContent === name)!;
   const writes = () => api.calls.filter((call) => call.method !== "GET");
   return {
     container, text, form, writes, calls: api.calls,
     press: (name: string) => click(button(name)),
+    named: (name: string) => form().querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!,
+    field: (label: string) => [...form().querySelectorAll("label")].find((item) => item.textContent === label)!.querySelector("input")!,
     input: (selector = "input") => form().querySelector<HTMLInputElement>(selector)!,
     disabled: () => form().querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled,
     async choose(value: string) {
@@ -387,5 +392,216 @@ describe("application plan recovery", () => {
     expect(p.container.querySelector('[role="alert"]')).not.toBeNull();
     expect(p.disabled()).toBe(true);
     expect(window.location.hash).toBe(origin);
+  });
+});
+
+describe("application declaration editor", () => {
+  const connected = {
+    name: "github-app", repositoryId: "789", uid: REV_OLD, generation: 1,
+    approvedBranch: { untrusted: true, truncated: false, text: "main", source: "github.branch" },
+  };
+  const source = { [`GET ${org}/sources`]: () => json({ items: [connected] }) };
+  function existingGit() {
+    const app = application();
+    app.spec.source!.git!.sourceRef = connected.uid;
+    app.spec.build!.registryRef = registry.uid;
+    return app;
+  }
+
+  it("omits the app form and its action-only reads under a write lock", async () => {
+    const p = await render({}, true);
+    expect(p.form()).toBeNull();
+    expect(p.text()).toContain("쓰기가 잠겨");
+    expect(p.calls.some((c) => /\/(sources|registries|build-pools)$/.test(c.path))).toBe(false);
+    expect(p.writes()).toHaveLength(0);
+  });
+
+  it("changes build settings while preserving unedited inputs and hiding build arguments", async () => {
+    const app = existingGit();
+    app.spec.build!.args = { PROFILE: "unshown-build-argument" };
+    const p = await render({ ...source, [`GET ${APP_PATH}`]: json(app) });
+    await p.press("선언 수정");
+    expect(p.calls.some((c) => c.path.endsWith("/sources"))).toBe(false);
+    await p.choose("git");
+    expect(p.input('[placeholder="owner/repository"]').value).toBe("acme/api");
+    expect(p.form().textContent).toContain("github-app");
+    expect(p.disabled()).toBe(true);
+    await typeInto(p.input('[placeholder="owner/repository"]'), "other/repo");
+    expect(p.disabled()).toBe(true);
+    expect(p.text()).toContain("빌드 자료");
+    await typeInto(p.input('[placeholder="owner/repository"]'), "acme/api");
+    await typeInto(p.input('[placeholder="."]'), "services/api");
+    await typeInto(p.input('[placeholder="Dockerfile"]'), "Dockerfile.release");
+    await typeInto(p.input('[placeholder="production"]'), "runtime");
+    expect(p.text()).not.toContain("unshown-build-argument");
+    expect(p.text()).toContain("Dockerfile → Dockerfile.release");
+    app.spec.source!.git!.context = "services/api";
+    app.spec.build!.dockerfile = "Dockerfile.release";
+    app.spec.build!.target = "runtime";
+    await p.review(`${ENV_PATH}/spec/plan`, {
+      documents: [{ apiVersion: app.apiVersion, kind: app.kind, metadata: { name: "api" }, spec: app.spec }],
+      baseGenerations: { "Application/api": 3 },
+    });
+  });
+
+  it("replaces a pinned image only after an approved Git source and registry are selected", async () => {
+    const app = application({}, { source: { image: `${image}@${digest}` } });
+    delete app.spec.build;
+    const p = await render({ ...source, [`GET ${APP_PATH}`]: json(app) });
+    await p.press("선언 수정");
+    await p.choose("git");
+    expect(p.text()).toContain("고정 다이제스트가 해제");
+    expect(p.input('[placeholder="sha256:…"]')).toBeNull();
+    await p.choose(connected.uid);
+    await typeInto(p.input('[placeholder="owner/repository"]'), "acme/api");
+    expect(p.disabled()).toBe(true);
+    await p.choose(registry.uid);
+    expect(p.disabled()).toBe(false);
+    app.spec.source = { git: { sourceRef: connected.uid, url: "https://github.com/acme/api", ref: "main", context: "." } };
+    app.spec.build = { strategy: "dockerfile", dockerfile: "Dockerfile", registryRef: registry.uid };
+    await p.review(`${ENV_PATH}/spec/plan`, {
+      documents: [{ apiVersion: app.apiVersion, kind: app.kind, metadata: { name: "api" }, spec: app.spec }],
+      baseGenerations: { "Application/api": 3 },
+    });
+  });
+
+  it("updates and removes only explicitly edited variables and reviews multiple services together", async () => {
+    const app = existingGit();
+    const api = app.spec.services.api!;
+    api.resources = { limits: { cpu: "1", memory: "32Mi" } };
+    api.secretDelivery = { DB: "file" };
+    api.env!.REMOVE_ME = "old-value-never-shown";
+    api.env!.MODE = "unchanged-until-edited";
+    const p = await render({ [`GET ${APP_PATH}`]: json(app) });
+    await p.press("선언 수정");
+    expect(p.named("DB · 값 변경")).toBeNull();
+    await click(p.named("MODE · 값 변경"));
+    const value = p.field("새 공개 값");
+    expect(value.value).toBe("");
+    expect(document.activeElement).toBe(value);
+    expect(p.disabled()).toBe(true);
+    await typeInto(value, "user-edited-value");
+    await click(p.named("REMOVE_ME · 삭제"));
+    expect(document.activeElement?.textContent).toBe("취소");
+    expect(p.form().textContent).toContain("삭제 예정");
+    await click(document.activeElement!);
+    expect(p.named("REMOVE_ME · 삭제")).toBeTruthy();
+    await click(p.named("REMOVE_ME · 삭제"));
+    await typeInto(p.input('[placeholder="500m"]'), "250m");
+    await typeInto(p.input('[placeholder="256Mi"]'), "");
+    await p.choose("worker");
+    await p.press("환경 변수 추가");
+    await typeInto(p.input('[placeholder="LOG_LEVEL"]'), "LOG_LEVEL");
+    await click(p.input('[type="checkbox"]'));
+    expect(p.disabled()).toBe(false);
+    await p.choose("api");
+    expect(p.field("새 공개 값").value).toBe("user-edited-value");
+    expect(p.text()).toContain("~MODE, -REMOVE_ME");
+    expect(p.text()).toContain("+LOG_LEVEL");
+    for (const hidden of ["unchanged-until-edited", "old-value-never-shown", "user-edited-value", "00000000-0000-4000-8000-0000000000f4"]) {
+      expect(p.text()).not.toContain(hidden);
+    }
+    api.resources = { limits: { cpu: "250m" } };
+    api.env!.MODE = "user-edited-value";
+    delete api.env!.REMOVE_ME;
+    app.spec.services.worker!.env = { LOG_LEVEL: "" };
+    await p.review(`${ENV_PATH}/spec/plan`, {
+      documents: [{ apiVersion: app.apiVersion, kind: app.kind, metadata: { name: "api" }, spec: app.spec }],
+      baseGenerations: { "Application/api": 3 },
+    });
+  });
+
+  it("does not send Docker-only fields after selecting a Kubernetes destination", async () => {
+    const app = existingGit();
+    const target = placementGroup(REV_NEW, "cluster");
+    target.spec.runtime = "kubernetes";
+    target.spec.targetRefs = [{ kind: "Cluster", uid: APP_ID }];
+    const p = await render({
+      ...dormant(), [`GET ${APP_PATH}`]: json(app), [`GET ${org}/placement-groups`]: json({ items: [group, target] }),
+    });
+    await p.press("선언 수정");
+    await typeInto(p.input('[placeholder="500m"]'), "500m");
+    await p.choose(target.metadata.uid);
+    expect(p.input('[placeholder="500m"]')).toBeNull();
+    expect(p.disabled()).toBe(true);
+    expect(p.text()).toContain("Docker 그룹");
+    await submit(p.form());
+    expect(p.writes()).toHaveLength(0);
+    await p.press("이 서비스 변경 취소");
+    expect(p.disabled()).toBe(false);
+    app.spec.placements[0]!.groupRef = target.metadata.uid;
+    await p.review(`${ENV_PATH}/spec/plan`, {
+      documents: [{ apiVersion: app.apiVersion, kind: app.kind, metadata: { name: "api" }, spec: app.spec }],
+      baseGenerations: { "Application/api": 3 },
+    });
+  });
+
+  it("does not put unsupported read-model content in a form, a command or a preview", async () => {
+    const app = existingGit();
+    app.spec.release = { command: ["unsupported-command-argument"], idempotent: false };
+    app.spec.source!.git!.url = "https://invalid.test/hidden/private-repository";
+    app.spec.build!.dockerfile = "../hidden-dockerfile";
+    app.spec.services.api!.resources = { limits: { cpu: "hidden-cpu" } };
+    app.spec.services.api!.probes!.readiness!.httpGet!.path = "https://hidden-probe.test";
+    const p = await render({ ...source, [`GET ${APP_PATH}`]: json(app) });
+    await p.press("선언 수정");
+    await p.choose("git");
+    const rendered = [p.text(), ...Array.from(p.container.querySelectorAll("input"), (field) => field.value)];
+    for (const hidden of ["unsupported-command-argument", "private-repository", "hidden-dockerfile", "hidden-cpu", "hidden-probe"]) {
+      expect(rendered.join(" ")).not.toContain(hidden);
+    }
+    expect(p.disabled()).toBe(true);
+    await submit(p.form());
+    expect(p.writes()).toHaveLength(0);
+  });
+});
+
+describe("managed PostgreSQL as a stateful application", () => {
+  // The pinned image and topology come from managedpg.Render. These tests
+  // exercise the existing generic deploy and approved artifact contracts.
+  const pin = "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328";
+  const image = `docker.io/library/postgres:18.7@${pin}`;
+  const account = { ...registry, name: "postgres-images", uid: "00000000-0000-4000-8000-000000000181", origin: "https://docker.io", repository: "library/postgres" };
+  const password = "00000000-0000-4000-8000-000000000180";
+  function managed() {
+    const app = application({
+      placements: [{ name: "primary", placementRef: PLACEMENT_API }],
+      services: [{ name: "postgresql", readyReplicas: 1, observedAt: T0 }],
+    }, {
+      source: { image },
+      services: {
+        postgresql: {
+          type: "worker", availability: "stateful", image,
+          ports: [{ name: "postgresql", port: 5432, protocol: "tcp" }],
+          env: { POSTGRES_PASSWORD: { secretRef: password } }, secretDelivery: { POSTGRES_PASSWORD: "file" },
+          volumes: [{ claimRef: REV_OLD, mountPath: "/var/lib/postgresql" }],
+        },
+      },
+      placements: [{ name: "primary", service: "postgresql", groupRef: GROUP_ID, replicas: 1, scheduling: { serverRef: SERVER_ID } }],
+    });
+    delete app.spec.build;
+    return render({ [`GET ${APP_PATH}`]: json(app), [`GET ${org}/registries`]: json({ items: [account, registry] }) });
+  }
+
+  it("keeps the digest pinned and offers a redeploy with the data-loss warning", async () => {
+    const p = await managed();
+    expect(p.input().readOnly).toBe(true);
+    expect(p.input().value).toBe(pin);
+    expect(p.form().textContent).toContain("먼저 백업을 확인");
+    expect(p.disabled()).toBe(false);
+    expect(p.text()).not.toContain(password);
+    await p.review(`${APP_PATH}/releases/plan`, { baseGeneration: 3, oci: { digest: pin } });
+  });
+
+  it("allows artifact registration with the matching registry and without a Git SHA", async () => {
+    const p = await managed();
+    await p.press("이미지 등록");
+    expect(p.form().textContent).toContain("docker.io/library/postgres");
+    expect(p.form().textContent).not.toContain("registry.example:5443");
+    expect(p.input().value).toBe(pin);
+    expect(p.disabled()).toBe(false);
+    expect(p.text()).not.toContain("POSTGRES_PASSWORD");
+    expect(p.text()).not.toContain(password);
+    await p.review(`${APP_PATH}/artifacts/plan`, { baseGeneration: 3, registryRef: account.uid, digest: pin });
   });
 });

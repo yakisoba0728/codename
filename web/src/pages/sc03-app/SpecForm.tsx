@@ -2,19 +2,25 @@ import { useState } from "react";
 import { useAppContext } from "@/app/AppContext";
 import { PartialNote } from "@/components/PartialNote";
 import { ProblemCard } from "@/components/ProblemCard";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli, routeScope } from "@/lib/cli";
+import { cli, isResourceName, routeScope } from "@/lib/cli";
 import { loadRegistries, registryPath, selectableGroup } from "../sc02-projects/launch";
 import type { AppDetail } from "./app";
 import { ApplicationPlanForm, fieldClass, fieldRow, PlanWarning, type PlanControls } from "./ApplicationPlanForm";
-import { editableHttp, editApplication, movablePlacements, type Registry } from "./edit";
+import { dockerService, editApplication, movablePlacements } from "./edit";
+import { useEditorLabels } from "./editorLabels";
+import { gitFields, type Registry } from "./gitSource";
+import { GitSourceFields, useGitChoices } from "./GitSourceFields";
 import { useAppLabels } from "./labels";
 import { ImagePicker } from "./parts";
 import type { PlanPlacement } from "./plan";
 import { usePlanLabels } from "./planLabels";
 import { selectClass } from "./ResultList";
+import { ServiceFields } from "./ServiceFields";
+import { serviceSettings, type ServiceSettings } from "./serviceSettings";
 import { declaredImage } from "./versions";
 
 interface Props extends PlanControls {
@@ -27,40 +33,71 @@ export function SpecForm({ detail, placements, ...controls }: Props) {
   const { client } = useAppContext();
   const labels = useAppLabels();
   const copy = usePlanLabels();
+  const editor = useEditorLabels();
   const { app } = detail;
   const image = declaredImage(app.spec.source?.image);
-  const accounts = useApi(async (signal) => !image ? undefined : loadRegistries(client, controls.scope.org, signal),
-    [client, controls.scope.org, image?.repository]);
+  const [fromGit, setGitSource] = useState(false);
+  const [git, setGit] = useState(() => gitFields(app.spec));
+  const choices = useGitChoices(controls.scope.org, fromGit);
+  const needRegistry = !!image || fromGit;
+  const accounts = useApi(async (signal) => needRegistry ? loadRegistries(client, controls.scope.org, signal) : undefined,
+    [client, controls.scope.org, needRegistry]);
   const registries: Registry[] = accounts.status === "ready" ? accounts.data?.items ?? [] : [];
-  const services = Object.entries(app.spec.services).filter(([, spec]) => editableHttp(spec));
+  const services = Object.keys(app.spec.services).filter(isResourceName);
   const movable = movablePlacements(detail, placements);
-  const [serviceName, setServiceName] = useState(services[0]?.[0] ?? "");
+  const [serviceName, setServiceName] = useState(services[0] ?? "");
   const service = app.spec.services[serviceName];
-  const [port, setPort] = useState(String(service?.ports?.[0]?.port ?? ""));
-  const oldHealth = service?.probes?.readiness?.httpGet?.path;
-  const [health, setHealth] = useState(oldHealth ?? "");
+  const [drafts, setDrafts] = useState(new Map<string, ServiceSettings>());
+  const [revision, setRevision] = useState(0);
+  const values = drafts.get(serviceName) ?? (service ? serviceSettings(service) : undefined);
+  function change(patch?: Partial<ServiceSettings>) {
+    const edits = new Map(drafts);
+    if (patch && values) edits.set(serviceName, { ...values, ...patch });
+    else edits.delete(serviceName);
+    setDrafts(edits);
+    setRevision((previous) => previous + 1);
+  }
   const [registry, setRegistry] = useState("");
   const [pin, setPin] = useState(image?.pin ?? "");
   const [placement, setPlacement] = useState(movable[0]?.ref ?? "");
   const [group, setGroup] = useState("");
   const selected = movable.find((p) => p.ref === placement);
   const groups = [...detail.groups.values()].filter((g) => selectableGroup(g) && g.metadata.uid !== selected?.groupRef);
-  const result = editApplication(detail, placements, registries, { service: serviceName, port, health, registry, pin, placement, group });
+  const result = editApplication(detail, placements, registries, {
+    registry, pin, placement, group, services: drafts, revision,
+    git: fromGit ? { fields: git, sources: choices.items } : undefined,
+  });
   const field = {
-    port: t("environment.launch.port"), health: t("environment.launch.health"),
+    ...editor, port: t("environment.launch.port"), health: t("environment.launch.health"),
     group: t("environment.launch.group"), image: t("planBox.image"),
   };
   const issue = "issue" in result ? result.issue : undefined;
-  const reason = !issue ? undefined :
+  const message = !issue ? undefined :
     issue === "port" || issue === "health" || issue === "replicas" ? t(`environment.launch.problem.${issue}`) :
-    issue === "invalidPlacements" || issue === "invalidPin" ? labels[issue] : copy[issue];
+    issue === "invalidPlacements" || issue === "invalidPin" ? labels[issue] :
+    issue === "unsupported" || issue === "gitBinding" || issue === "unchanged" || issue === "registryMissing" ? copy[issue] : editor[issue];
+  const reason = "issue" in result && result.service ? `${result.service} · ${message}` : message;
 
   return (
     <ApplicationPlanForm {...controls} title={copy.edit} reason={reason}
       request={"request" in result ? result.request : undefined}
       command={cli.specApply(routeScope(controls.scope))} alternative={<p>{copy.specCli}</p>}>
       <p className="text-sm text-muted-foreground">{copy.editable}</p>
-      {image ? (
+      <label className={fieldClass}>{editor.source}
+        <select className={selectClass} value={fromGit ? "git" : "keep"} onChange={(e) => setGitSource(e.currentTarget.value === "git")}>
+          <option value="keep">{image ? editor.image : editor.keep}</option>
+          <option value="git">{editor.git}</option>
+        </select>
+      </label>
+      {needRegistry && accounts.status === "error" ? <ProblemCard error={accounts.error} headingLevel={3} onRetry={accounts.reload} />
+        : accounts.status === "ready" && accounts.data && !accounts.data.complete ? <PartialNote>{copy.registryPartial}</PartialNote> : null}
+      {fromGit ? (
+        <>
+          {image ? <PlanWarning>{editor.replaceImage}</PlanWarning> : null}
+          <GitSourceFields choices={choices} fields={git} registries={registries}
+            change={(patch) => setGit((current) => ({ ...current, ...patch }))} />
+        </>
+      ) : image ? (
         <>
           <div className={fieldRow}>
             <label className={fieldClass}>{t("environment.launch.registry")}
@@ -81,35 +118,27 @@ export function SpecForm({ detail, placements, ...controls }: Props) {
             </label>
           </div>
           {!registry ? <ImagePicker versions={detail.versions} digest={pin} onChange={setPin} /> : null}
-          {accounts.status === "error" ? <ProblemCard error={accounts.error} headingLevel={3} onRetry={accounts.reload} />
-            : accounts.status === "ready" && accounts.data && !accounts.data.complete ? <PartialNote>{copy.registryPartial}</PartialNote> : null}
           {registry ? <PlanWarning>{copy.changedRegistry}</PlanWarning>
             : image.pin && !pin ? <PlanWarning>{copy.unpin}</PlanWarning> : null}
         </>
-      ) : <PartialNote>{copy.noSourceEdit}</PartialNote>}
-      {services.length ? (
+      ) : null}
+      {service && values ? (
         <>
-          <div className="grid min-w-0 gap-3 md:grid-cols-3">
-            <label className={fieldClass}>{copy.service}
-              <select className={selectClass} value={serviceName} onChange={(event) => {
-                const name = event.currentTarget.value;
-                setServiceName(name);
-                setPort(String(app.spec.services[name]?.ports?.[0]?.port ?? ""));
-                setHealth(app.spec.services[name]?.probes?.readiness?.httpGet?.path ?? "");
-              }}>
-                {services.map(([name]) => <option key={name} value={name}>{name}</option>)}
+          <div className={fieldRow}>
+            <label className={fieldClass}>{editor.service}
+              <select className={selectClass} value={serviceName} onChange={(event) => setServiceName(event.currentTarget.value)}>
+                {services.map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
             </label>
-            <label className={fieldClass}>{field.port}
-              <Input type="number" min={1} max={65535} inputMode="numeric" value={port} onChange={(event) => setPort(event.currentTarget.value)} />
-            </label>
-            <label className={fieldClass}>{field.health}
-              <Input maxLength={1024} value={health} placeholder="/healthz" onChange={(event) => setHealth(event.currentTarget.value)} />
-            </label>
+            {drafts.has(serviceName) ? (
+              <Button type="button" variant="outline" onClick={() => change()}>{editor.restore}</Button>
+            ) : null}
           </div>
-          {oldHealth && !health ? <PlanWarning>{copy.removeProbe}</PlanWarning> : null}
+          {services.length > 1 ? <p className="text-xs text-muted-foreground">{editor.servicesHint}</p> : null}
+          <ServiceFields key={serviceName} service={service} values={values} change={change}
+            docker={dockerService(detail, serviceName, selected?.name, group)} />
         </>
-      ) : <PartialNote>{copy.noServiceEdit}</PartialNote>}
+      ) : null}
       {selected ? (
         <div className={fieldRow}>
           <label className={fieldClass}>{t("planBox.placement")}
@@ -127,14 +156,15 @@ export function SpecForm({ detail, placements, ...controls }: Props) {
           </label>
         </div>
       ) : <p className="text-sm text-muted-foreground">{copy.placementEdit}</p>}
+      {selected ? <p className="text-xs text-muted-foreground">{t("environment.launch.groupScope")}</p> : null}
       {selected && !detail.groupsComplete ? <PartialNote>{t("environment.launch.partial")}</PartialNote> : null}
       {"changes" in result ? (
         <div className="flex min-w-0 flex-col gap-2 rounded-lg border bg-muted/20 p-3 text-sm">
           <span className="font-medium">{copy.preview} · {app.metadata.name}</span>
           <dl className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
             {result.changes.map((change) => (
-              <div key={change.field} className="grid min-w-0 gap-1 md:grid-cols-[minmax(8rem,1fr)_minmax(0,3fr)]">
-                <dt className="text-muted-foreground">{field[change.field]}</dt>
+              <div key={`${change.service ?? ""}/${change.field}`} className="grid min-w-0 gap-1 md:grid-cols-[minmax(8rem,1fr)_minmax(0,3fr)]">
+                <dt className="text-muted-foreground">{change.service && `${change.service} · `}{field[change.field]}</dt>
                 <dd className="font-mono text-xs">{change.before || "–"} → {change.after || "–"}</dd>
               </div>
             ))}

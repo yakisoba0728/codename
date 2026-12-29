@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { collectPages } from "@/api/paging";
 import type { Schemas } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import { PartialNote } from "@/components/PartialNote";
@@ -8,9 +7,10 @@ import { Input } from "@/components/ui/input";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { appChangeCommand, routeScope, type AppChange } from "@/lib/cli";
-import { uniqueChoices } from "../sc02-projects/launch";
 import { activeRevisions, type AppDetail } from "./app";
 import { ApplicationPlanForm, fieldClass as labelClass, PlanWarning, type PlanControls } from "./ApplicationPlanForm";
+import { useEditorLabels } from "./editorLabels";
+import { loadBuildPools, validBranch } from "./gitSource";
 import { useAppLabels } from "./labels";
 import { ImagePicker, VersionNotes } from "./parts";
 import type { PlanPlacement } from "./plan";
@@ -31,6 +31,7 @@ export function DeployForm({ detail, placements, ...controls }: Props) {
   const { client } = useAppContext();
   const labels = useAppLabels();
   const copy = usePlanLabels();
+  const editor = useEditorLabels();
   const { app, versions } = detail;
   const { uid: appId, generation: baseGeneration } = app.metadata;
   const git = app.spec.source?.git;
@@ -42,15 +43,8 @@ export function DeployForm({ detail, placements, ...controls }: Props) {
   const [subset, setSubset] = useState(false);
   const [selection, setSelection] = useState<string[]>([]);
   const orgId = controls.scope.org;
-  const pools = useApi(async (signal) => {
-    if (!git) return { items: [], complete: true };
-    const list = await collectPages((pageToken) => client.get("/api/v1/organizations/{orgId}/build-pools", {
-      path: { orgId }, query: { pageSize: 100, pageToken }, signal,
-    }), 3);
-    const choices = uniqueChoices(list, (row) => row.metadata.uid, (row) => row.kind === "BuildPool" && row.metadata.org === orgId);
-    // Configured pools are reported as Pending until a build is scheduled.
-    return { ...choices, items: choices.items.filter((row) => ["Ready", "Pending"].includes(row.status.phase)) };
-  }, [client, orgId, git]);
+  const pools = useApi(async (signal) => git ? loadBuildPools(client, orgId, signal) : { items: [], complete: true },
+    [client, orgId, git]);
   const availablePools = pools.status === "ready" ? pools.data.items : [];
   const selected = subset ? placements.filter((p) => selection.includes(p.ref)) : placements;
   const { active } = activeRevisions(selected.flatMap((p) => p.state ? [p.state] : []));
@@ -116,19 +110,25 @@ export function DeployForm({ detail, placements, ...controls }: Props) {
         image?.pin ? <p className="text-sm text-muted-foreground">{labels.pinned}</p>
           : <ImagePicker versions={versions} digest={digest} onChange={setValue} />
       ) : null}
+      {source === "git" && git && validBranch(git.ref) ? (
+        <p className="text-sm [overflow-wrap:anywhere]">{editor.declaredBranch} · <code>{git.ref}</code> · {editor.checkCommit}</p>
+      ) : null}
       {source === "git" && availablePools.length ? (
         <label className={labelClass}>{copy.buildPool}
           <select className={selectClass} value={pool} onChange={(event) => setPool(event.currentTarget.value)}>
             <option value="">{copy.defaultPool}</option>
             {availablePools.map(({ metadata, spec, status }) => (
-              <option key={metadata.uid} value={metadata.uid}>{metadata.name} · {spec.architecture} · {status.phase} · {metadata.uid}</option>
+              <option key={metadata.uid} value={metadata.uid}>
+                {metadata.name} · {spec.architecture} · {editor.builders(spec.serverRefs.length, spec.maxConcurrent)} · {status.phase} · {metadata.uid}
+              </option>
             ))}
           </select>
         </label>
       ) : null}
-      {source === "git" && pools.status === "error" ? (
+      {source === "git" && availablePools.length > 1 ? <p className="text-xs text-muted-foreground">{editor.poolChoice}</p> : null}
+      {source === "git" && (pools.status === "error" || (pools.status === "ready" && !availablePools.length)) ? (
         <div className="flex flex-wrap items-center gap-2">
-          <PartialNote>{copy.poolsUnavailable}</PartialNote>
+          <PartialNote>{pools.status === "error" ? copy.poolsUnavailable : editor.poolEmpty}</PartialNote>
           <RefreshButton onClick={pools.reload} />
         </div>
       ) : source === "git" && pools.status === "ready" && !pools.data.complete ? <PartialNote>{copy.partialPools}</PartialNote> : null}

@@ -1,5 +1,7 @@
 import { ClipboardList } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { writesLocked } from "@/api/changes";
+import { useAppContext } from "@/app/AppContext";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section } from "@/components/Section";
 import { Button } from "@/components/ui/button";
@@ -27,6 +29,7 @@ interface Props {
 
 export function AppPlanPanel({ detail, params, placements, reload }: Props) {
   const { t, formatNumber } = useI18n();
+  const { access } = useAppContext();
   const labels = useAppLabels();
   const copy = usePlanLabels();
   const { app, versions } = detail;
@@ -39,6 +42,7 @@ export function AppPlanPanel({ detail, params, placements, reload }: Props) {
     restoreFocus.current = false;
   }, [action, reset]);
 
+  if (writesLocked(access)) return <PlanWarning>{t("planBox.locked")}</PlanWarning>;
   const issue = applicationIssue(app, params);
   const running = placements?.filter((p) => p.replicas > 0 && validRef(p.state?.activeRevision)) ?? [];
   const destinations = placements?.flatMap(({ ref, state, replicas }) => state?.rollbackRevision && replicas > 0

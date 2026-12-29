@@ -4,6 +4,7 @@ import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage, submit } from "../../../test/render";
 import { ReleasePage } from "./ReleasePage";
 import {
+  access,
   APP_ID,
   APP_PATH,
   application,
@@ -35,6 +36,16 @@ const routes = (over: Record<string, () => Response | Promise<Response>> | Recor
 const page = (over?: Parameters<typeof routes>[0]) => renderPage(<ReleasePage params={PARAMS} query={{}} />, { routes: routes(over) });
 
 describe("SC-03 release", () => {
+  it("keeps rollback details visible and hides the form during a write lock", async () => {
+    const p = await renderPage(<ReleasePage params={PARAMS} query={{}} />, {
+      routes: routes(), context: { access: access({ upgradeFailureLocked: true }) },
+    });
+    expect(p.text()).toContain("쓰기가 잠겨");
+    expect(p.text()).toContain("api-v2");
+    expect(p.container.querySelector("form")).toBeNull();
+    expect(p.calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
   it("shows the revision, per-placement and per-target state, timing and the rollback commands", async () => {
     const p = await page();
     const text = p.text();

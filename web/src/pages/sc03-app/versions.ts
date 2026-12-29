@@ -82,7 +82,7 @@ export function validCommit(value: string): boolean {
 /** A registry selector compares host[:port]/repository, independently of a
  * tag or immutable pin. Never treat a URL or user info as an image choice. */
 export function declaredImage(value: string | undefined) {
-  if (!value) return;
+  if (typeof value !== "string" || !value) return;
   const [name, pin, ...extra] = value.split("@");
   if (!name || extra.length || (pin !== undefined && !validDigest(pin))) return;
   const colon = name.lastIndexOf(":");

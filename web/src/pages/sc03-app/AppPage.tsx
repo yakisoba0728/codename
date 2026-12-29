@@ -26,7 +26,7 @@ import { Code, Dash, NotObserved, YesNo } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { appChangeCommand, cli, routeScope } from "@/lib/cli";
+import { appChangeCommand, cli, isHealthPath, isResourceName, portNumber, routeScope } from "@/lib/cli";
 import type { Tone } from "@/lib/phase";
 import {
   currentRelease,
@@ -40,12 +40,14 @@ import {
   type PlacementRow,
   type ServiceHealth,
 } from "./app";
+import { repositoryClaim, treePath, validBranch } from "./gitSource";
 import { useAppLabels } from "./labels";
 import { RevisionRef, VersionStamp } from "./parts";
 import { AppPlanPanel } from "./AppPlanPanel";
 import { applicationIssue, planPlacements } from "./plan";
 import { ResultList } from "./ResultList";
-import { revisionFields, revisionIssue, type Versions } from "./versions";
+import { editableKeys, supportedProbe, validCpu, validMemory } from "./serviceSettings";
+import { declaredImage, revisionFields, revisionIssue, type Versions } from "./versions";
 
 type AppParams = PageProps<"app">["params"];
 
@@ -153,6 +155,16 @@ function AppBody({ detail, params, reload }: { detail: AppDetail; params: AppPar
   );
 }
 
+function displaySource(source: Application["spec"]["source"]) {
+  const git = source?.git;
+  const context = git?.context || ".";
+  if (git && !source.image && repositoryClaim(git.url) && validBranch(git.ref) && treePath(context, true)) {
+    return { git: { ref: git.ref, url: git.url, context } };
+  }
+  if (!git && source?.image && declaredImage(source.image)) return { image: source.image };
+  return undefined;
+}
+
 function Summary({
   detail,
   rows,
@@ -170,7 +182,7 @@ function Summary({
   const release = currentRelease(releases.items);
   const current = activeRevisions(rows);
   const totals = replicaTotals(services);
-  const source = app.spec.source;
+  const source = displaySource(app.spec.source);
 
   return (
     <Section icon={Activity} title={t("appDetail.summaryTitle")} description={t("appDetail.summaryHint")}>
@@ -227,7 +239,7 @@ function Summary({
                 <UntrustedText text={source.image} source="source" mono className="text-[0.8125rem] font-normal text-muted-foreground" />
               </span>
             ) : (
-              <span className="text-muted-foreground">{t("appDetail.sourceNone")}</span>
+              <span className="text-muted-foreground">{t(app.spec.source ? "appDetail.declHidden" : "appDetail.sourceNone")}</span>
             ),
           ],
           [
@@ -419,8 +431,11 @@ function ServicesSection({
 
 function DeclarationsSection({ app }: { app: Application }) {
   const { t } = useI18n();
-  const build = app.spec.build;
-  const command = app.spec.release?.command;
+  const dockerfile = app.spec.build?.dockerfile ?? "Dockerfile";
+  const build = app.spec.build?.strategy === "dockerfile" && treePath(dockerfile) ? { dockerfile } : undefined;
+  const hidden = t("appDetail.declHidden");
+  const quantity = (value: string | undefined, valid: (value: string) => boolean) =>
+    value === undefined ? "—" : typeof value === "string" && valid(value) ? value : "…";
   return (
     <Section icon={FileText} title={t("appDetail.declTitle")} description={t("appDetail.declHint")}>
       <Facts
@@ -430,13 +445,13 @@ function DeclarationsSection({ app }: { app: Application }) {
             build ? (
               <UntrustedText text={t("appDetail.declBuildDockerfile", { path: build.dockerfile ?? "Dockerfile" })} source="build" />
             ) : (
-              <span className="text-muted-foreground">{t("appDetail.declNoBuild")}</span>
+              <span className="text-muted-foreground">{app.spec.build ? hidden : t("appDetail.declNoBuild")}</span>
             ),
           ],
-          command
+          app.spec.release
             ? [
                 t("appDetail.declReleaseCommand"),
-                <UntrustedText key="command" text={command.join(" ")} source="release-command" mono className="text-[0.8125rem]" />,
+                <span key="command" className="text-muted-foreground">{hidden}</span>,
               ]
             : ["", undefined],
         ]}
@@ -444,6 +459,11 @@ function DeclarationsSection({ app }: { app: Application }) {
       <ul className="grid gap-4 lg:grid-cols-2">
         {Object.entries(app.spec.services).map(([name, service]) => {
           const env = envSummary(service.env);
+          const keys = editableKeys(service);
+          const { limits, requests } = service.resources ?? {};
+          const ports = service.ports;
+          const validPorts = ports?.every((p) => isResourceName(p.name) && Number.isInteger(p.port) &&
+            portNumber(String(p.port)) && (p.protocol === "http" || p.protocol === "tcp"));
           return (
             <li key={name} className="min-w-0 rounded-lg border bg-muted/20 p-4">
               <h3 className="mb-3 text-sm font-semibold">
@@ -455,15 +475,15 @@ function DeclarationsSection({ app }: { app: Application }) {
                   [t("appDetail.declServiceType"), <Code key="type">{`${service.type} · ${service.availability}`}</Code>],
                   [
                     t("appDetail.declPorts"),
-                    service.ports && service.ports.length > 0 ? (
-                      <Code key="ports">{service.ports.map((p) => `${p.name}:${p.port}/${p.protocol}`).join(", ")}</Code>
+                    ports?.length ? (
+                      <Code key="ports">{validPorts ? ports.map((p) => `${p.name}:${p.port}/${p.protocol}`).join(", ") : hidden}</Code>
                     ) : (
                       <span className="text-muted-foreground">{t("appDetail.declNoPorts")}</span>
                     ),
                   ],
                   [
                     t("appDetail.colHealth"),
-                    service.probes?.readiness ? (
+                    !supportedProbe(service) ? <span key="probe" className="text-muted-foreground">{hidden}</span> : service.probes?.readiness ? (
                       <Code key="probe">{t("appDetail.readinessProbe", { path: service.probes.readiness.httpGet?.path ?? "tcp" })}</Code>
                     ) : (
                       <span className="text-warning">{t("appDetail.weakHealth")}</span>
@@ -472,16 +492,16 @@ function DeclarationsSection({ app }: { app: Application }) {
                   [
                     t("appDetail.declResources"),
                     <Code key="resources">
-                      {`${service.resources?.requests?.cpu ?? "—"} · ${service.resources?.requests?.memory ?? "—"} / ${service.resources?.limits?.cpu ?? "—"} · ${service.resources?.limits?.memory ?? "—"}`}
+                      {quantity(requests?.cpu, validCpu)} · {quantity(requests?.memory, validMemory)} / {quantity(limits?.cpu, validCpu)} · {quantity(limits?.memory, validMemory)}
                     </Code>,
                   ],
                   [
                     t("appDetail.declEnv"),
                     <span key="env" className="flex flex-col gap-0.5" title={t("appDetail.declEnvKeys")}>
                       <span>{t("appDetail.declEnvCounts", { values: env.values.length, secrets: env.secrets.length })}</span>
-                      {env.values.length + env.secrets.length > 0 ? (
+                      {keys.length > 0 ? (
                         <span className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
-                          {[...env.values, ...env.secrets].map((k, i) => (
+                          {keys.map((k, i) => (
                             <span key={k}>
                               {i > 0 ? ", " : ""}
                               <UntrustedText text={k} source="env-key" mono />
@@ -494,7 +514,7 @@ function DeclarationsSection({ app }: { app: Application }) {
                   [
                     t("appDetail.declVolumes"),
                     service.volumes && service.volumes.length > 0 ? (
-                      <Code key="volumes">{service.volumes.map((v) => v.mountPath).join(", ")}</Code>
+                      <Code key="volumes">{service.volumes.map((v) => isHealthPath(v.mountPath) ? v.mountPath : "…").join(", ")}</Code>
                     ) : (
                       <span className="text-muted-foreground">{t("appDetail.declNone")}</span>
                     ),
