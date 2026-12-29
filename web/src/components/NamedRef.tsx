@@ -65,7 +65,7 @@ export function PlacementRef({ uid, name, className }: { uid: string; name?: str
   const { t } = useI18n();
   if (name !== undefined) return <NamedRef uid={uid} name={name} source="placement" {...(className ? { className } : {})} />;
   return (
-    <span className={cn("inline-flex items-baseline gap-1.5", className)}>
+    <span className={cn("inline-flex max-w-full min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5", className)}>
       <span className="text-sm text-muted-foreground">{t("app.placement")}</span>
       <Ident value={uid} className="max-w-[12ch]" />
     </span>

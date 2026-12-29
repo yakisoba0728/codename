@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -128,8 +129,13 @@ func TestSSHIdentityRequiresABoundedPrivateRegularFile(t *testing.T) {
 	if err := os.WriteFile(corrupt, []byte("invalid SSH key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	linked := filepath.Join(dir, "link")
-	if err := os.Symlink(corrupt, linked); err != nil {
+	fixture := newSSHFixture(t, "")
+	linked := filepath.Join(filepath.Dir(fixture.settings.IdentityPath), "link")
+	link := os.Symlink
+	if runtime.GOOS == "windows" {
+		link = os.Link
+	}
+	if err := link(fixture.settings.IdentityPath, linked); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"", dir + string(os.PathSeparator), filepath.Join(dir, "missing"), linked, large, corrupt} {
@@ -289,7 +295,7 @@ func TestSSHPinsRejectUnsafeDirectoriesAndFiles(t *testing.T) {
 			if !tc.dir {
 				path = filepath.Join(path, fmt.Sprintf("ssh-host-%x", sha256.Sum256([]byte(fixture.address))))
 			}
-			if err := os.Chmod(path, tc.mode); err != nil {
+			if err := shareSSHFixture(path, tc.mode); err != nil {
 				t.Fatal(err)
 			}
 			if err := verifySSHHost(t.Context(), settings, fixture.address, fixture.fingerprint); !errors.Is(err, ErrSSHHostKey) {
@@ -301,7 +307,7 @@ func TestSSHPinsRejectUnsafeDirectoriesAndFiles(t *testing.T) {
 
 func TestSSHIdentityRejectsPublicFile(t *testing.T) {
 	fixture := newSSHFixture(t, "")
-	if err := os.Chmod(fixture.settings.IdentityPath, 0o644); err != nil {
+	if err := shareSSHFixture(fixture.settings.IdentityPath, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sshIdentity(fixture.settings.IdentityPath); !errors.Is(err, ErrSSHOptions) {

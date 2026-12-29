@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useId } from "react";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "./CopyButton";
 
@@ -11,17 +11,18 @@ import { CopyButton } from "./CopyButton";
  * word longer than the box breaks inside.
  */
 export function Command({ children, className }: { children: string; className?: string }) {
+  const commandId = useId();
   return (
     <div
       className={cn(
-        "inline-flex max-w-full min-w-0 items-start gap-1 rounded-md border bg-muted/50 py-1 pr-1 pl-3 font-mono text-sm",
+        "inline-grid max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-1 rounded-md border bg-muted/50 py-1 pr-1 pl-3 font-mono text-sm",
         className,
       )}
     >
       <span aria-hidden="true" className="py-0.5 text-muted-foreground select-none">
         $
       </span>
-      <code className="min-w-0 py-0.5 whitespace-pre-wrap select-all">
+      <code id={commandId} className="min-w-0 py-0.5 whitespace-pre-wrap select-all">
         {children.split(" ").map((word, index) => (
           <Fragment key={index}>
             {index > 0 ? " " : null}
@@ -29,7 +30,7 @@ export function Command({ children, className }: { children: string; className?:
           </Fragment>
         ))}
       </code>
-      <CopyButton text={children} className="ml-1" />
+      <CopyButton text={children} describedBy={commandId} className="ml-1" />
     </div>
   );
 }

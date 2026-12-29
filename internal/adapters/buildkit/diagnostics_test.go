@@ -1,12 +1,24 @@
 package buildkit
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 )
+
+func TestReadinessKeepsLastWorkerDiagnostic(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fixture := &argvFixture{t: t, cancel: cancel, failAt: "ready", stderr: "worker unavailable"}
+	session := buildSession{builder: &Builder{docker: fixture}, name: "fixture"}
+	err := session.ready(ctx)
+	if !errors.Is(err, context.Canceled) || FailureDiagnostic(err) != "buildctl debug: worker unavailable" {
+		t.Fatalf("readiness error=%v diagnostic=%q", err, FailureDiagnostic(err))
+	}
+}
 
 func TestFailedBuildCommandKeepsRedactedStderrTail(t *testing.T) {
 	long := strings.Repeat("x", stderrBudget)

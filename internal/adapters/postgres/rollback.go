@@ -13,6 +13,7 @@ import (
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const RollbackAction model.Action = "planReleaseRollback"
@@ -21,6 +22,28 @@ type rollbackInput struct {
 	BaseGeneration work.Generation `json:"baseGeneration"`
 	PlacementRef   work.ID         `json:"placementRef"`
 	RevisionRef    *work.ID        `json:"revisionRef,omitempty"`
+}
+
+// A recovery request may need to reassert the last healthy revision after
+// a partial rollout even when no older, successful release exists.
+func rollbackTarget(active, healthy, previous pgtype.UUID) pgtype.UUID {
+	if !healthy.Valid {
+		return pgtype.UUID{}
+	}
+	if active == healthy && previous.Valid {
+		return previous
+	}
+	return healthy
+}
+
+// Only advertise a version switch when the recovery target differs from
+// the current revision. Reasserting the current revision is still allowed.
+func rollbackCandidate(active, healthy, previous pgtype.UUID) pgtype.UUID {
+	target := rollbackTarget(active, healthy, previous)
+	if target == active {
+		return pgtype.UUID{}
+	}
+	return target
 }
 
 func (s DeploymentStore) RollbackBoundary(ctx context.Context, tx ports.TenantTx,
@@ -43,10 +66,7 @@ func (s DeploymentStore) RollbackBoundary(ctx context.Context, tx ports.TenantTx
 	case err != nil:
 		return plans.Boundary{}, databaseError("could not resolve rollback revision", err)
 	}
-	revision := row.LastHealthyRevisionID
-	if row.ActiveRevisionID == revision && row.PreviousRevision.Valid {
-		revision = row.PreviousRevision
-	}
+	revision := rollbackTarget(row.ActiveRevisionID, row.LastHealthyRevisionID, row.PreviousRevision)
 	if input.RevisionRef != nil {
 		revision = postgresID(*input.RevisionRef)
 		if revision != row.LastHealthyRevisionID && revision != row.PreviousRevision {

@@ -16,7 +16,9 @@ LEFT JOIN source_connections source ON source.org_id = application.org_id AND so
 WHERE r.org_id = $1 AND r.application_id = $2 AND r.id = $3
     AND (sqlc.arg(observed_only)::boolean OR NOT EXISTS (
         SELECT FROM revision_secrets rs JOIN secret_versions sv ON sv.org_id = rs.org_id AND sv.id = rs.version_id
-        WHERE rs.org_id = r.org_id AND rs.revision_id = r.id AND sv.revoked_at IS NOT NULL
+        JOIN secret_refs ref ON (ref.org_id, ref.id) = (sv.org_id, sv.secret_id)
+        WHERE rs.org_id = r.org_id AND rs.revision_id = r.id
+          AND (sv.revoked_at IS NOT NULL OR ref.archived_at IS NOT NULL OR ref.needs_review)
     ))
 ORDER BY a.id LIMIT 2;
 

@@ -2,6 +2,7 @@ package rest
 
 import (
 	"testing"
+	"time"
 
 	"github.com/codename-dev/codename/internal/cp/rest/internal/representation"
 	"github.com/codename-dev/codename/internal/model"
@@ -9,6 +10,41 @@ import (
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
 )
+
+func TestOperationListAndDetailAgreeAfterExecutorWait(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	id := work.ID{6: 0x40, 8: 0x80, 15: 1}
+	for _, phase := range []model.OperationPhase{model.OperationRetryWait, model.OperationFailed, model.OperationCancelling,
+		model.OperationCancelled, model.OperationPartiallyApplied, model.OperationSucceeded} {
+		view := OperationView{
+			Operation: ports.Operation{ID: model.OperationID(id), Generation: 1, Status: model.PhaseChange{Phase: phase}},
+			Subject:   id, SubjectKind: "Operation", FailureClass: model.FailureExecutorUnavailable, CreatedAt: at, UpdatedAt: at,
+		}
+		if phase == model.OperationCancelled {
+			view.Operation.Status.Reason = model.ReasonAIDisabled
+		}
+		detail, err := operationResponse(view, model.RequestID(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := ports.ReleaseOperation{Operation: view.Operation, Subject: id, SubjectKind: view.SubjectKind,
+			CreatedAt: at, Failure: &view.FailureClass}
+		if phase != model.OperationRetryWait && phase != model.OperationCancelling {
+			row.FinishedAt = new(at.Add(-time.Microsecond))
+		}
+		listed, err := representation.ReleaseOperation(row, model.RequestID(id))
+		if err != nil || listed.Metadata.ResourceVersion != detail.Metadata.ResourceVersion || listed.Metadata.UpdatedAt != at {
+			t.Fatalf("%s list and detail disagree: %+v, %+v, %v", phase, listed, detail, err)
+		}
+		wantWait := phase == model.OperationRetryWait || phase == model.OperationFailed
+		if (detail.Status.FailureClass != nil) != wantWait || (len(detail.Status.Conditions) != 0) != wantWait {
+			t.Fatalf("%s executor wait: %+v", phase, detail.Status)
+		}
+		if phase == model.OperationCancelled && deref(detail.Status.Reason) != "ai-disabled" {
+			t.Fatal("cancellation reason was lost")
+		}
+	}
+}
 
 func TestOperationBuildProblemsUseRecordedCode(t *testing.T) {
 	id := work.ID{6: 0x40, 8: 0x80, 15: 1}

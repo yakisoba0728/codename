@@ -1,13 +1,18 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-export default defineConfig({
-  esbuild: { jsx: "automatic" },
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  test: {
-    environment: "happy-dom",
-    include: ["src/**/*.test.{ts,tsx}", "dev/**/*.test.ts", "test/**/*.test.ts"],
-    setupFiles: ["test/setup.ts"],
-    restoreMocks: true,
-  },
+export default defineConfig(({ mode }) => {
+  const nodeOnly = mode === "unit";
+  return {
+    esbuild: { jsx: "automatic" },
+    resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+    test: {
+      environment: nodeOnly ? "node" : "happy-dom",
+      include: nodeOnly
+        ? ["src/**/*.test.ts", "dev/**/*.test.ts"]
+        : ["src/**/*.test.{ts,tsx}", "dev/**/*.test.ts", "test/**/*.test.ts"],
+      setupFiles: nodeOnly ? [] : ["test/setup.ts"],
+      restoreMocks: true,
+    },
+  };
 });

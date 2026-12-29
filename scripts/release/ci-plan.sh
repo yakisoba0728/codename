@@ -62,7 +62,10 @@ nightly)
     ;;
 rc)
     # D-036: stable and beta are the same signed digest promoted from an RC, never a second build.
-    [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || fail 'rc 채널은 vX.Y.Z-rc.N 형식의 버전이 필요합니다.'
+    # The updater accepts only canonical SemVer, up to 100 bytes.
+    number='(0|[1-9][0-9]*)'
+    pattern="^v$number[.]$number[.]$number-rc[.]$number$"
+    [[ ${#version} -le 100 && $version =~ $pattern ]] || fail 'rc 채널은 선행 0이 없는 vX.Y.Z-rc.N 형식의 버전이 필요합니다.'
     ;;
 *) fail "채널은 nightly 또는 rc여야 합니다. $channel" ;;
 esac

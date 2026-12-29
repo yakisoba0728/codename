@@ -3,10 +3,10 @@
 // rollback path. A running operation is followed through streamOperation; the
 // release and routes it touched are read again whenever its phase changes.
 import { ClipboardList, Globe, Network, Octagon, RefreshCw, Rocket, ScrollText, Undo2, Unplug, Workflow } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/errors";
 import { loadTargets } from "@/api/names";
-import type { LogRecord, Operation, ProgressRecord, Release, Target } from "@/api/types";
+import type { Operation, ProgressRecord, Release, Target } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -30,20 +30,29 @@ import { useRecordStream, type DataRecord, type RecordStream } from "@/hooks/use
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import type { Tone } from "@/lib/phase";
-import { EvidenceBody, hasEvidence, OperationLog, RollbackBody, StepList, TargetsBody, UrlBody } from "./OperationCards";
-import { buildTimeline, elapsedMs, formatDuration, isTerminal, pushBounded } from "./operations";
+import { checkLogRecord } from "../sc06-logs/logs";
+import { LogViewer } from "../sc06-logs/LogViewer";
+import { useLogBuffer } from "../sc06-logs/useLogBuffer";
+import { EvidenceBody, hasEvidence, HeldRecovery, RollbackBody, StepList, TargetsBody, UrlBody } from "./OperationCards";
+import {
+  applyProgress, buildTimeline, elapsedMs, filterQuery, formatDuration, isTerminal, operationWindow, parseFilters, pushBounded,
+} from "./operations";
 
 /** The newest progress records and log lines kept in memory while following. */
 const MAX_PROGRESS = 200;
 const MAX_LOG_LINES = 300;
 const NO_TARGETS: ReadonlyMap<string, Target> = new Map();
 
-export function OperationPage({ params }: PageProps<"operation">) {
+export function OperationPage({ params, query }: PageProps<"operation">) {
   const { client } = useAppContext();
   const { t } = useI18n();
   const operationId = params.operation;
   const state = useApi(
-    (signal) => client.get("/api/v1/operations/{operationId}", { path: { operationId }, signal }),
+    async (signal) => {
+      const op = await client.get("/api/v1/operations/{operationId}", { path: { operationId }, signal });
+      if (op.metadata.uid !== operationId) throw new ApiError("protocol", 200, "Unexpected operation ID");
+      return op;
+    },
     [client, operationId],
   );
   // The phase changes while the operation runs, so it is shown in the cards (which follow the stream), not here.
@@ -55,7 +64,7 @@ export function OperationPage({ params }: PageProps<"operation">) {
         screen="SC-05"
         icon={Workflow}
         description={t("operation.description")}
-        back={{ to: { name: "operations" }, label: t("screen.operations") }}
+        back={{ to: { name: "operations", query: filterQuery(parseFilters(query)) }, label: t("screen.operations") }}
         actions={<RefreshButton onClick={state.reload} />}
       />
       <AsyncContent state={state}>
@@ -67,19 +76,27 @@ export function OperationPage({ params }: PageProps<"operation">) {
 
 function OperationView({ initial }: { initial: Operation }) {
   const { client } = useAppContext();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const operationId = initial.metadata.uid;
   const [op, setOp] = useState(initial);
   const [progress, setProgress] = useState<ProgressRecord[]>([]);
-  const [logs, setLogs] = useState<LogRecord[]>([]);
-  const [droppedLogs, setDroppedLogs] = useState(0);
-  // Whether the account may read the operation's log lines (includeLogs needs logs:read).
-  const logsAllowed = useRef(true);
+  const { append, reset, flush, view, dropped, paused, pending, togglePause } = useLogBuffer(MAX_LOG_LINES);
   const [logsDenied, setLogsDenied] = useState(false);
+  const [recovered, setRecovered] = useState(false);
+  const includeLogs = initial.spec.subjectRef.kind === "Application" && !logsDenied;
+  const range = useRef<ReturnType<typeof operationWindow>>({});
+  const seenProgress = useRef(new Set<string>());
+  const clearHistory = useCallback(() => {
+    seenProgress.current.clear();
+    setProgress([]);
+    reset();
+  }, [reset]);
 
-  // The phase the server last reported, so the stream's newer phase triggers one fresh read.
+  // A background failure must not quietly leave old traffic or failure
+  // evidence looking current. Keep the last snapshot and offer a retry.
   const serverPhase = useRef(initial.status.phase);
   const refreshing = useRef<AbortController | null>(null);
+  const [refreshError, setRefreshError] = useState<unknown>();
   const refresh = useCallback(() => {
     refreshing.current?.abort();
     const controller = new AbortController();
@@ -87,72 +104,88 @@ function OperationView({ initial }: { initial: Operation }) {
     client.get("/api/v1/operations/{operationId}", { path: { operationId }, signal: controller.signal }).then(
       (fresh) => {
         if (controller.signal.aborted) return;
+        if (fresh.metadata.uid !== operationId || fresh.metadata.org !== initial.metadata.org) {
+          setRefreshError(new ApiError("protocol", 200, "Unexpected operation scope"));
+          return;
+        }
+        setRefreshError(undefined);
         serverPhase.current = fresh.status.phase;
-        setOp(fresh);
+        setOp((current) => {
+          if (isTerminal(current.status.phase) && !isTerminal(fresh.status.phase)) return current;
+          return Date.parse(fresh.metadata.updatedAt) < Date.parse(current.metadata.updatedAt) ? current : fresh;
+        });
       },
-      () => undefined,
+      (error: unknown) => {
+        if (!controller.signal.aborted) setRefreshError(error);
+      },
     );
-  }, [client, operationId]);
+  }, [client, operationId, initial.metadata.org]);
   useEffect(() => () => refreshing.current?.abort(), []);
 
   const onRecord = useCallback((record: DataRecord) => {
-    if (record.kind === "progress") {
-      setProgress((list) => (list.some((p) => p.cursor === record.cursor) ? list : pushBounded(list, record, MAX_PROGRESS).list));
-      setOp((current) =>
-        current.status.phase === record.phase && current.status.step === record.step
-          ? current
-          : { ...current, status: { ...current.status, phase: record.phase, ...(record.step === undefined ? {} : { step: record.step }) } },
-      );
-    } else if (record.kind === "log") {
-      setLogs((list) => {
-        if (list.some((l) => l.cursor === record.cursor)) return list;
-        const next = pushBounded(list, record, MAX_LOG_LINES);
-        if (next.dropped) setDroppedLogs((n) => n + next.dropped);
-        return next.list;
-      });
+    if (record.kind !== "progress") {
+      append(record);
+      return;
     }
-  }, []);
+    const seen = seenProgress.current;
+    if (seen.has(record.cursor)) return;
+    seen.add(record.cursor);
+    if (seen.size > MAX_PROGRESS) {
+      const first = seen.values().next();
+      if (!first.done) seen.delete(first.value);
+    }
+    setProgress((list) => pushBounded(list, record, MAX_PROGRESS).list);
+    setOp((current) => applyProgress(current, record));
+  }, [append]);
 
   const stream = useRecordStream(
     {
       open: async function* (cursor, signal) {
-        const includeLogs = logsAllowed.current;
+        if (!cursor) range.current = operationWindow(initial, Date.now());
         let yielded = false;
         try {
           for await (const record of client.stream("/api/v1/operations/{operationId}/stream", {
             path: { operationId },
-            query: { ...(cursor ? { cursor } : {}), ...(includeLogs ? { includeLogs: true } : {}) },
+            query: { ...range.current, ...(cursor ? { cursor } : {}), ...(includeLogs ? { includeLogs: true } : {}) },
             signal,
           })) {
+            if (signal.aborted) return;
             yielded = true;
+            if (record.kind === "progress" && (record.operationRef !== operationId || !record.cursor)) {
+              throw new ApiError("protocol", 200, "Unexpected operation progress");
+            }
+            if (record.kind === "log" || record.kind === "gap") {
+              if (!includeLogs) continue;
+              checkLogRecord(record);
+              if (record.kind === "log" && record.operationRef && record.operationRef !== operationId) {
+                throw new ApiError("protocol", 200, "Unexpected operation log");
+              }
+            }
             yield record;
           }
         } catch (error) {
-          // No logs:read: follow the steps without the log lines.
-          if (includeLogs && !yielded && error instanceof ApiError && error.status === 403) {
-            logsAllowed.current = false;
+          if (!signal.aborted && includeLogs && !yielded && error instanceof ApiError && error.status === 403) {
+            // includeLogs is part of the cursor binding. Restart without the
+            // old cursor and discard any logs from a previous connection.
+            clearHistory();
             setLogsDenied(true);
-            yield* client.stream("/api/v1/operations/{operationId}/stream", {
-              path: { operationId },
-              query: cursor ? { cursor } : {},
-              signal,
-            });
-            return;
           }
           throw error;
         }
       },
       onRecord,
       onStale: () => {
-        // The server dropped the cursor: show nothing stale, read the operation again, replay from the start.
-        setProgress([]);
-        setLogs([]);
-        setDroppedLogs(0);
+        clearHistory();
+        setRecovered(true);
         refresh();
       },
     },
-    [client, operationId],
+    [client, operationId, includeLogs],
   );
+  const active = stream.status !== "failed" && stream.status !== "ended";
+  useEffect(() => {
+    if (!active) flush();
+  }, [active, flush]);
 
   // A phase the stream moved to (or the end of the stream) means the operation record has changed.
   useEffect(() => {
@@ -165,7 +198,8 @@ function OperationView({ initial }: { initial: Operation }) {
   const subject = op.spec.subjectRef;
   const { org, project, environment } = op.metadata;
   const isApp = subject.kind === "Application" && org !== undefined && project !== undefined && environment !== undefined;
-  const scope = isApp ? { org, project, env: environment, app: subject.uid } : undefined;
+  const scope = useMemo(() => isApp ? { org, project, env: environment, app: subject.uid } : undefined,
+    [isApp, org, project, environment, subject.uid]);
 
   // The application's name for the link; its absence only means the link shows the ID.
   const app = useApi(
@@ -180,18 +214,25 @@ function OperationView({ initial }: { initial: Operation }) {
   );
   const appName = app.status === "ready" ? app.data?.metadata.name : undefined;
 
-  const evidence = hasEvidence(op) ? (
+  const evidence = useMemo(() => hasEvidence(op) ? (
     <Section icon={Octagon} title={t("operation.failureTitle")} description={t("operation.failureHint")}>
       <EvidenceBody op={op} />
     </Section>
-  ) : null;
-  const timeline = buildTimeline(op.status.phase, progress);
+  ) : null, [op, t]);
+  const timeline = useMemo(() => buildTimeline(op.status.phase, progress), [op.status.phase, progress]);
   const running = !isTerminal(op.status.phase);
 
   return (
     <div className="flex flex-col gap-6">
       <ReceivedCard op={op} appName={appName} />
       <StreamNotice stream={stream} />
+      {refreshError ? <ProblemCard error={refreshError} onRetry={refresh} /> : null}
+      {recovered ? (
+        <p role="status" className="text-sm text-warning">
+          {locale === "ko" ? "이어서 읽을 위치가 만료되어 남아 있는 작업 기록을 다시 불러왔습니다."
+            : "The resume position expired. Only retained operation history is available."}
+        </p>
+      ) : null}
       <Section
         icon={Workflow}
         title={t("operation.stepsTitle")}
@@ -207,9 +248,15 @@ function OperationView({ initial }: { initial: Operation }) {
       </Section>
       {scope ? <RelatedCards op={op} scope={scope} evidence={evidence} /> : <NotAnAppNote kind={subject.kind} />}
       {scope ? null : evidence}
-      <Section icon={ScrollText} title={t("operation.logsTitle")} description={t("operation.logsHint")}>
-        {logsDenied ? <ToneBadge tone="warn" className="self-start whitespace-normal">{t("operation.logsDenied")}</ToneBadge> : null}
-        <OperationLog lines={logs} dropped={droppedLogs} />
+      {scope || op.status.phase !== "Held" ? null : <HeldRecovery op={op} />}
+      <Section icon={ScrollText} title={t("operation.logsTitle")} description={t("operation.logsHint")} flush>
+        {logsDenied ? (
+          <div className="p-4"><ToneBadge tone="warn" className="whitespace-normal">{t("operation.logsDenied")}</ToneBadge></div>
+        ) : !includeLogs || (!view.items.length && !paused && !active) ? (
+          <SectionNote className="p-4">{t("operation.logsEmpty")}</SectionNote>
+        ) : (
+          <LogViewer operation view={view} active={active} paused={paused} pending={pending} dropped={dropped} togglePause={togglePause} />
+        )}
       </Section>
     </div>
   );
@@ -217,7 +264,7 @@ function OperationView({ initial }: { initial: Operation }) {
 
 // ---------------------------------------------------------------------------
 
-function ReceivedCard({ op, appName }: { op: Operation; appName: string | undefined }) {
+const ReceivedCard = memo(function ReceivedCard({ op, appName }: { op: Operation; appName: string | undefined }) {
   const { t } = useI18n();
   const { org, project, environment } = op.metadata;
   const subject = op.spec.subjectRef;
@@ -266,7 +313,7 @@ function ReceivedCard({ op, appName }: { op: Operation; appName: string | undefi
       {logsLink ? <p className="text-sm">{logsLink}</p> : null}
     </Section>
   );
-}
+});
 
 function SubjectValue({ kind, uid, link }: { kind: string; uid: string; link: ReactNode }) {
   return (
@@ -370,7 +417,7 @@ interface Scope {
   app: string;
 }
 
-function RelatedCards({ op, scope, evidence }: { op: Operation; scope: Scope; evidence: ReactNode }) {
+const RelatedCards = memo(function RelatedCards({ op, scope, evidence }: { op: Operation; scope: Scope; evidence: ReactNode }) {
   const { client } = useAppContext();
   const { t } = useI18n();
   const releaseRef = op.status.releaseRef;
@@ -424,4 +471,4 @@ function RelatedCards({ op, scope, evidence }: { op: Operation; scope: Scope; ev
       </Section>
     </>
   );
-}
+});

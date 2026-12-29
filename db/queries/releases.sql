@@ -55,7 +55,16 @@ UNION ALL
 ORDER BY created_at DESC, id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: ReadReleasePlacements :many
-SELECT p.placement_id, s.active_revision_id, s.last_healthy_revision_id
+SELECT p.placement_id, s.active_revision_id, s.last_healthy_revision_id,
+    -- Same ordering as ResolveRollbackRevision. Only look further back once
+    -- the active revision itself has become the last healthy revision.
+    CASE WHEN s.active_revision_id = s.last_healthy_revision_id THEN
+        (SELECT r.revision_id
+         FROM releases r JOIN release_placements rp ON rp.org_id = r.org_id AND rp.release_id = r.id
+         WHERE r.org_id = s.org_id AND r.application_id = s.application_id AND rp.placement_id = s.placement_id
+             AND r.phase = 'Ready' AND r.revision_id <> s.active_revision_id
+         ORDER BY r.created_at DESC, r.id DESC LIMIT 1)
+    END::uuid AS previous_revision
 FROM release_placements p
 LEFT JOIN release_placement_states s ON s.org_id = p.org_id AND s.placement_id = p.placement_id
 WHERE p.org_id = $1 AND p.release_id = $2

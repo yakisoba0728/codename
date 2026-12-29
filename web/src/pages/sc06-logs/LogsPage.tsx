@@ -1,20 +1,18 @@
 // SC-06 app logs (docs/design/05-ux.md §9, §10): pick a service and a time
-// range, read the newest lines, load older ones, or follow new ones over
+// range, page through history, or follow new lines over
 // NDJSON. Truncated lines, observation gaps and redacted values are shown
 // explicitly. Every line is app text and goes through <UntrustedText>; the
 // view keeps a bounded number of lines and never moves focus by itself.
 import {
+  ArrowDownToLine,
   ArrowUpToLine,
-  CircleSlash,
-  EyeOff,
   Radio,
   RefreshCw,
   ScrollText,
-  Scissors,
   TriangleAlert,
   Unplug,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ApiError } from "@/api/errors";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -23,14 +21,13 @@ import { EmptyState } from "@/components/EmptyState";
 import { ImeSafeForm } from "@/components/ImeSafeForm";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
-import { TONE_CLASSES, ToneBadge } from "@/components/PhaseBadge";
+import { ToneBadge } from "@/components/PhaseBadge";
 import { ProblemCard } from "@/components/ProblemCard";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section, SectionBody } from "@/components/Section";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -43,32 +40,27 @@ import { cli, routeScope } from "@/lib/cli";
 import type { Tone } from "@/lib/phase";
 import { cn } from "@/lib/utils";
 import {
-  appendBatch,
-  FLUSH_MS,
   customRange,
   followLogs,
-  isLong,
   isRangeProblem,
-  isRedacted,
+  itemKey,
   loadOlder,
   loadSnapshot,
   MAX_ITEMS,
-  mergeOlder,
   oldestAt,
   pageItems,
   PRESETS,
   presetRange,
   toLocalInput,
   type AppScope,
-  type GapRecord,
-  type LogItem,
   type LogPage,
   type LogQuery,
-  type LogRecord,
   type Preset,
   type Range,
   type RangeProblem,
 } from "./logs";
+import { LogViewer } from "./LogViewer";
+import { useLogBuffer } from "./useLogBuffer";
 
 /** What the user picked: a recent window (ends now) or a fixed past range. */
 type RangeChoice = { kind: "preset"; preset: Preset } | { kind: "custom"; range: Range };
@@ -128,7 +120,8 @@ interface LogsViewProps {
 }
 
 function LogsView({ scope, appName, services, initialService }: LogsViewProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const [recovered, setRecovered] = useState(false);
   const [service, setService] = useState(() => (initialService !== undefined && services.includes(initialService) ? initialService : ""));
   const [choice, setChoice] = useState<RangeChoice>({ kind: "preset", preset: "15m" });
   const [follow, setFollow] = useState(false);
@@ -142,7 +135,7 @@ function LogsView({ scope, appName, services, initialService }: LogsViewProps) {
       const range = choice.kind === "preset" ? presetRange(choice.preset, Date.now()) : choice.range;
       const query: LogQuery = { service, range };
       const page = await loadSnapshot(client, scope, query, signal);
-      return { query, page };
+      return { query, page, loadKey };
     },
     [client, scope.org, scope.project, scope.env, scope.app, loadKey],
   );
@@ -156,30 +149,44 @@ function LogsView({ scope, appName, services, initialService }: LogsViewProps) {
       <Controls
         services={services}
         service={service}
-        onService={setService}
+        onService={(value) => {
+          setRecovered(false);
+          setService(value);
+        }}
         choice={choice}
-        onChoice={setChoice}
+        onChoice={(value) => {
+          setRecovered(false);
+          if (value.kind === "custom") setFollow(false);
+          setChoice(value);
+        }}
         follow={follow && canFollow}
         canFollow={canFollow}
         onFollow={setFollow}
-        onRefresh={snapshot.reload}
+        onRefresh={() => {
+          setRecovered(false);
+          snapshot.reload();
+        }}
       />
-      <AsyncContent
-        state={snapshot}
-        isEmpty={(data) => data.page.items.length === 0 && (data.page.gaps?.length ?? 0) === 0 && !(follow && canFollow)}
-        empty={
-          <EmptyState icon={ScrollText}>{t("logs.empty")}</EmptyState>
-        }
-      >
+      {recovered ? (
+        <p role="status" className="text-sm text-warning">
+          {locale === "ko"
+            ? "이어서 읽을 위치가 만료되어 현재 범위를 다시 불러왔습니다. 일부 기록이 누락되었을 수 있습니다."
+            : "The resume position expired. The time range was reloaded and some records may be missing."}
+        </p>
+      ) : null}
+      <AsyncContent state={snapshot}>
         {(data) => (
           <LogView
             // A new snapshot (service, range, refresh) starts the view over.
-            key={`${loadKey}:${data.query.range.until}`}
+            key={`${data.loadKey}:${data.query.range.until}`}
             scope={scope}
             query={data.query}
             page={data.page}
             follow={follow && canFollow}
-            reload={snapshot.reload}
+            reload={() => {
+              setRecovered(true);
+              snapshot.reload();
+            }}
           />
         )}
       </AsyncContent>
@@ -293,13 +300,13 @@ const RANGE_PROBLEM: Readonly<Record<RangeProblem, MessageKey>> = {
 };
 
 function CustomRange({ current, onApply }: { current: Range | undefined; onApply: (choice: RangeChoice) => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const fromId = useId();
   const untilId = useId();
   const errorId = useId();
   const [from, setFrom] = useState(() => toLocalInput(current ? Date.parse(current.from) : Date.now() - 3600_000));
   const [until, setUntil] = useState(() => toLocalInput(current ? Date.parse(current.until) : Date.now()));
-  const [problem, setProblem] = useState<RangeProblem | undefined>(undefined);
+  const [problem, setProblem] = useState<RangeProblem | "future">();
   return (
     <ImeSafeForm
       className="flex flex-wrap items-end gap-4 border-t pt-4"
@@ -308,6 +315,10 @@ function CustomRange({ current, onApply }: { current: Range | undefined; onApply
         const result = customRange(from, until);
         if (isRangeProblem(result)) {
           setProblem(result);
+          return;
+        }
+        if (Date.parse(result.until) > Date.now()) {
+          setProblem("future");
           return;
         }
         setProblem(undefined);
@@ -341,7 +352,9 @@ function CustomRange({ current, onApply }: { current: Range | undefined; onApply
       </Button>
       {problem ? (
         <p id={errorId} role="alert" className="basis-full text-sm text-destructive">
-          {t(RANGE_PROBLEM[problem])}
+          {problem === "future"
+            ? locale === "ko" ? "끝 시각은 현재보다 늦을 수 없습니다." : "The end time cannot be in the future."
+            : t(RANGE_PROBLEM[problem])}
         </p>
       ) : null}
     </ImeSafeForm>
@@ -360,90 +373,90 @@ interface LogViewProps {
   reload: () => void;
 }
 
+type Direction = "earlier" | "next";
+type Paging = { status: "idle" } | { status: "loading"; direction: Direction } |
+  { status: "error"; direction: Direction; error: unknown };
+
 function LogView({ scope, query, page, follow, reload }: LogViewProps) {
   const { client } = useAppContext();
-  const { t, formatNumber } = useI18n();
-  const [items, setItems] = useState<LogItem[]>(() => pageItems(page));
-  // Lines older than the page exist in the range (the server cut the page).
-  const [hasOlder, setHasOlder] = useState(page.truncated);
-  const [dropped, setDropped] = useState(0);
-  const [older, setOlder] = useState<{ status: "idle" | "loading" } | { status: "error"; error: unknown }>({ status: "idle" });
+  const { t, locale, formatNumber } = useI18n();
+  const { append, flush, merge, view, paused, pending, dropped, togglePause } = useLogBuffer(MAX_ITEMS, () => pageItems(page));
+  const [paging, setPaging] = useState<Paging>({ status: "idle" });
+  // Production JSON responses are prefixes. A tail snapshot can also be
+  // explored backwards with an exclusive time bound, never a follow cursor.
+  const [next, setNext] = useState(page.truncated ? page.cursor : undefined);
+  const [earlier, setEarlier] = useState(page.truncated);
+  const request = useRef<AbortController | null>(null);
+  const expired = useRef(false);
+  useEffect(() => () => request.current?.abort(), []);
 
-  // Scrolling: stay at the newest line while the reader is there; keep the place when older lines are added above.
-  const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  const anchor = useRef<{ height: number; top: number } | null>(null);
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    if (anchor.current) {
-      el.scrollTop = anchor.current.top + (el.scrollHeight - anchor.current.height);
-      anchor.current = null;
-    } else if (pinned.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [items]);
-  const onScroll = useCallback(() => {
-    const el = scroller.current;
-    if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-  }, []);
-
-  // Records collect here and reach the screen every FLUSH_MS, so a fast stream does not redraw per line.
-  const pending = useRef<LogItem[]>([]);
-  const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const flush = useCallback(() => {
-    flushTimer.current = undefined;
-    const batch = pending.current;
-    pending.current = [];
-    if (batch.length === 0) return;
-    setItems((current) => {
-      const next = appendBatch(current, batch);
-      if (next.dropped) setDropped((n) => n + next.dropped);
-      return next.items;
-    });
-  }, []);
-  useEffect(() => () => clearTimeout(flushTimer.current), []);
-  const onRecord = useCallback(
-    (record: DataRecord) => {
-      if (record.kind !== "log" && record.kind !== "gap") return;
-      pending.current.push(record.kind === "log" ? { kind: "log", record } : { kind: "gap", record });
-      flushTimer.current ??= setTimeout(flush, FLUSH_MS);
-    },
-    [flush],
-  );
-
+  const onRecord = useCallback((record: DataRecord) => {
+    if (record.kind !== "progress") append(record);
+  }, [append]);
   const stream = useRecordStream(
     {
       enabled: follow,
-      open: (cursor, signal) => followLogs(client, scope, query, cursor, signal),
-      onRecord,
-      // The cursor fell out of retention: read the range again instead of showing a hole.
-      onStale: () => reload(),
-    },
-    [client, scope.app, query.service, query.range.until],
-  );
-
-  const atCap = items.length >= MAX_ITEMS;
-  const loadOlderLines = () => {
-    const before = oldestAt(items);
-    if (!before || older.status === "loading") return;
-    const el = scroller.current;
-    const controller = new AbortController();
-    setOlder({ status: "loading" });
-    loadOlder(client, scope, query, before, controller.signal).then(
-      (olderPage) => {
-        if (el) anchor.current = { height: el.scrollHeight, top: el.scrollTop };
-        pinned.current = false;
-        setItems((current) => mergeOlder(current, pageItems(olderPage)).slice(-MAX_ITEMS));
-        setHasOlder(olderPage.truncated);
-        setOlder({ status: "idle" });
+      open: async function* (cursor, signal) {
+        // useRecordStream normally reconnects immediately after onStale.
+        // Here the new JSON snapshot owns a different follow boundary.
+        if (expired.current) throw new DOMException("Log range replaced", "AbortError");
+        yield* followLogs(client, scope, query, cursor, signal);
       },
-      (error: unknown) => setOlder({ status: "error", error }),
-    );
+      onRecord,
+      onStale: () => {
+        expired.current = true;
+        request.current?.abort();
+        reload();
+      },
+    },
+    [client, scope.org, scope.project, scope.env, scope.app, query.service, query.range.until],
+  );
+  const active = follow && stream.status !== "failed" && stream.status !== "ended";
+  useEffect(() => {
+    if (!active) flush();
+  }, [active, flush]);
+
+  const before = oldestAt(view.items) ?? "";
+  const atCap = view.items.length >= MAX_ITEMS;
+  const canAdvance = !!next && view.received < MAX_ITEMS;
+  const canGoBack = earlier && !atCap && !!before && before !== query.range.from;
+  const readPage = async (direction: Direction) => {
+    if (request.current || paused || (direction === "next" ? !canAdvance : !canGoBack)) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPaging({ status: "loading", direction });
+    try {
+      const result = direction === "next"
+        ? await loadSnapshot(client, scope, query, controller.signal, next)
+        : await loadOlder(client, scope, query, before, controller.signal);
+      if (controller.signal.aborted) return;
+      const history = pageItems(result);
+      if (direction === "next") {
+        const existing = new Set(view.items.map(itemKey));
+        if (result.truncated && (!result.cursor || history.every((item) => existing.has(itemKey(item))))) {
+          throw new ApiError("protocol", 200, "Missing or stalled continuation cursor");
+        }
+        setNext(result.truncated ? result.cursor : undefined);
+        if (history.length > 0) setEarlier(false);
+      } else {
+        const first = oldestAt(history);
+        if (result.truncated && (!first || Date.parse(first) >= Date.parse(before))) {
+          throw new ApiError("protocol", 200, "Previous log page did not advance");
+        }
+        setEarlier(result.truncated);
+      }
+      merge(history, direction);
+      setPaging({ status: "idle" });
+    } catch (error) {
+      if (!controller.signal.aborted) setPaging({ status: "error", direction, error });
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
   };
 
-  const logLines = items.filter((i) => i.kind === "log").length;
-  const gaps = items.length - logLines;
+  // Keep this component mounted when Follow is switched off. Even a range
+  // that started empty may now have received lines and a resume cursor.
+  if (!follow && !view.items.length && !paused) return <EmptyState icon={ScrollText}>{t("logs.empty")}</EmptyState>;
 
   return (
     <div className="flex flex-col gap-4">
@@ -452,124 +465,46 @@ function LogView({ scope, query, page, follow, reload }: LogViewProps) {
         icon={ScrollText}
         title={t("logs.title")}
         description={t("logs.legend")}
-        aside={
-          <>
-            {follow ? <FollowBadge stream={stream} /> : null}
-            <Badge variant="secondary" className="tabular-nums">
-              {t("logs.count", { count: formatNumber(logLines) })}
-            </Badge>
-            {gaps > 0 ? <ToneBadge tone="warn">{t("logs.gapCount", { count: formatNumber(gaps) })}</ToneBadge> : null}
-          </>
-        }
+        aside={follow ? <FollowBadge stream={stream} /> : null}
         flush
       >
-        <div className="flex flex-wrap items-center gap-3 border-b px-5 py-3">
-          {hasOlder && !atCap ? (
-            <Button type="button" variant="outline" size="sm" onClick={loadOlderLines} disabled={older.status === "loading"}>
-              <ArrowUpToLine />
-              {older.status === "loading" ? t("logs.loadingOlder") : t("logs.loadOlder")}
+        <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3">
+          {canAdvance ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => void readPage("next")} disabled={paused || paging.status === "loading"}>
+              <ArrowDownToLine />
+              {paging.status === "loading" && paging.direction === "next"
+                ? t("logs.loadingOlder")
+                : locale === "ko" ? "다음 로그 더 보기" : "Load next page"}
             </Button>
-          ) : (
+          ) : null}
+          {canGoBack ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => void readPage("earlier")} disabled={paused || paging.status === "loading"}>
+              <ArrowUpToLine />
+              {paging.status === "loading" && paging.direction === "earlier" ? t("logs.loadingOlder") : t("logs.loadOlder")}
+            </Button>
+          ) : null}
+          {next ? (
+            <span className="text-xs text-warning">
+              {locale === "ko" ? "선택한 범위에서 아직 불러오지 않은 기록이 있습니다." : "Some records in this range have not been loaded."}
+            </span>
+          ) : null}
+          {atCap || (!canGoBack && !next) || !earlier ? (
             <span className="text-xs text-muted-foreground">
               {atCap ? t("logs.capReached", { max: formatNumber(MAX_ITEMS) }) : t("logs.noOlder")}
             </span>
-          )}
-          {dropped > 0 ? (
-            <span className="text-xs text-muted-foreground">{t("logs.dropped", { dropped: formatNumber(dropped) })}</span>
           ) : null}
+          <span className="basis-full text-xs text-muted-foreground">
+            <Time value={query.range.from} /> – <Time value={query.range.until} />
+          </span>
         </div>
-        {older.status === "error" ? (
+        {paging.status === "error" ? (
           <div className="border-b p-4">
-            <ProblemCard error={older.error} onRetry={loadOlderLines} />
+            <ProblemCard error={paging.error} onRetry={paging.error instanceof ApiError && paging.error.status === 410
+              ? reload : () => void readPage(paging.direction)} />
           </div>
         ) : null}
-        <div
-          ref={scroller}
-          onScroll={onScroll}
-          tabIndex={0}
-          role="region"
-          aria-label={t("logs.title")}
-          className="max-h-[70vh] min-h-48 overflow-auto bg-muted/20 font-mono focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset"
-        >
-          {items.length === 0 ? (
-            <p className="p-5 font-sans text-sm text-muted-foreground">{follow ? t("logs.waiting") : t("logs.empty")}</p>
-          ) : (
-            <ol className="flex flex-col text-xs leading-relaxed">
-              {items.map((item) => (
-                <li key={`${item.kind}:${item.record.cursor}`} className="border-b border-border/50 last:border-b-0">
-                  {item.kind === "gap" ? <GapRow record={item.record} /> : <LogRow record={item.record} />}
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
+        <LogViewer view={view} active={active} paused={paused} pending={pending} dropped={dropped} togglePause={togglePause} />
       </Section>
-    </div>
-  );
-}
-
-function LogRow({ record }: { record: LogRecord }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const text = record.entry.text;
-  const long = isLong(text);
-  const redacted = isRedacted(text);
-  const truncated = record.entry.truncated;
-  return (
-    <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-4 py-1.5 sm:grid-cols-[auto_5.5rem_1fr]">
-      <time dateTime={record.at} title={record.at} className="text-muted-foreground tabular-nums">
-        {record.at.slice(11, 19)}
-      </time>
-      <span className="truncate text-muted-foreground" title={record.service}>
-        {record.service ?? ""}
-      </span>
-      <div className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-span-1">
-        <div className={cn("min-w-0", long && !open && "line-clamp-6 overflow-hidden")}>
-          <UntrustedText block={record.entry} mono />
-        </div>
-        {long || truncated || redacted ? (
-          <div className="flex flex-wrap items-center gap-2 font-sans">
-            {truncated ? (
-              <Badge variant="outline" className={cn("gap-1", TONE_CLASSES.warn)}>
-                <Scissors />
-                {t("logs.flagTruncated")}
-              </Badge>
-            ) : null}
-            {redacted ? (
-              <Badge variant="outline" className={cn("gap-1", TONE_CLASSES.progress)}>
-                <EyeOff />
-                {t("logs.flagRedacted")}
-              </Badge>
-            ) : null}
-            {long ? (
-              <Button type="button" variant="ghost" size="xs" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-                {open ? t("logs.fold") : t("logs.unfold")}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-const GAP_REASON: Readonly<Record<GapRecord["reason"], MessageKey>> = {
-  retention: "logs.gapRetention",
-  "spool-limit": "logs.gapSpoolLimit",
-  "upstream-gap": "logs.gapUpstream",
-};
-
-function GapRow({ record }: { record: GapRecord }) {
-  const { t } = useI18n();
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-warning/5 px-4 py-2 font-sans text-warning">
-      <CircleSlash className="size-4" />
-      <span className="font-medium">{t("logs.gapTitle")}</span>
-      <code className="font-mono">{record.reason}</code>
-      <span className="text-foreground/80">{t(GAP_REASON[record.reason])}</span>
-      <span className="text-muted-foreground">
-        <Time value={record.at} />
-      </span>
     </div>
   );
 }

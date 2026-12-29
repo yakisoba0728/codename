@@ -15,6 +15,7 @@ import {
   appWithServices,
   endRecord,
   endpoint,
+  gapRecord,
   line,
   logRecord,
   operation,
@@ -43,7 +44,7 @@ const history = [
 function running(extra: Record<string, Reply> = {}) {
   return {
     [get(OP_PATH)]: json(operation({ phase: "Shift", status: { step: 6, attempt: 1, releaseRef: RELEASE_NEW }, planRef: PLAN_ID })),
-    [get(`${OP_PATH}/stream`)]: ndjson(history),
+    [get(`${OP_PATH}/stream`)]: () => ndjson(history),
     [get(APP_PATH)]: json(appWithServices()),
     [get(`${APP_PATH}/releases/${RELEASE_NEW}`)]: json(
       rolloutRelease(
@@ -58,6 +59,58 @@ function running(extra: Record<string, Reply> = {}) {
 }
 
 describe("SC-05 operation", () => {
+  it("preserves observation gaps and flags and never turns operation output into an action", async () => {
+    const at = "2026-12-15T00:01:01Z";
+    const output = line(logRecord("text", at, HOSTILE + " [REDACTED]", { truncated: true }));
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{ org: ORG_ID, phase: "active" }} />, {
+      routes: running({
+        [get(`${OP_PATH}/stream`)]: () => ndjson([line(gapRecord("gap", at, "spool-limit")), output, output, line(endRecord("complete"))]),
+      }),
+    });
+    const logs = page.container.querySelector('[aria-label="작업 로그"][role="region"]') as HTMLElement;
+    expect(logs.querySelectorAll("li")).toHaveLength(2);
+    expect(logs.textContent).toContain("spool-limit");
+    expect(logs.textContent).toContain("잘린 줄");
+    expect(logs.textContent).toContain("가려진 값");
+    expect(logs.textContent).toContain(HOSTILE);
+    expect(logs.querySelector("a,script,button")).toBeNull();
+    expect(page.container.querySelector("header a")?.getAttribute("href")).toBe(`#/operations?org=${ORG_ID}&phase=active`);
+  });
+
+  it("does not reuse a log-enabled cursor after a permission change", async () => {
+    const requests: URL[] = [];
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
+      routes: running({
+        [get(`${OP_PATH}/stream`)]: (request) => {
+          requests.push(new URL(request.url, "http://ui.test"));
+          if (requests.length === 1) return ndjson([line(logRecord("with-logs", "2026-12-15T00:01:01Z", "old output")), line(endRecord("deadline"))]);
+          if (requests.length === 2) return problem(403, "E-AUTH-002");
+          return ndjson([line(progress("step", "Shift", "2026-12-15T00:01:01Z")), line(endRecord("complete"))]);
+        },
+      }),
+    });
+    expect(requests).toHaveLength(3);
+    expect(requests[1]?.searchParams.get("cursor")).toBe("with-logs");
+    expect(requests[2]?.searchParams.has("includeLogs")).toBe(false);
+    expect(requests[2]?.searchParams.has("cursor")).toBe(false);
+    expect(page.text()).not.toContain("old output");
+    expect(page.text()).toContain("작업 로그를 읽을 권한이 없어");
+  });
+
+  it("reports a failed final refresh without discarding the snapshot", async () => {
+    let reads = 0;
+    const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
+      routes: running({
+        [get(OP_PATH)]: () => ++reads === 2 ? problem(503, "E-PLATFORM-002", "읽기 실패", { retryable: true }) : json(operation()),
+      }),
+    });
+    expect(page.text()).toContain("deploy-api-r15");
+    expect(page.text()).toContain("E-PLATFORM-002");
+    await click([...page.container.querySelectorAll("button")].find((button) => button.textContent === "다시 시도")!);
+    expect(page.text()).not.toContain("E-PLATFORM-002");
+    expect(reads).toBe(3);
+  });
+
   it("shows received, steps, targets, traffic, the URL evidence and the rollback path", async () => {
     const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, { routes: running() });
     const text = page.text();
@@ -94,7 +147,7 @@ describe("SC-05 operation", () => {
     expect(page.calls.every((c) => c.method === "GET")).toBe(true);
   });
 
-  it("shows failure evidence as text and the rollback command", async () => {
+  it("shows failure evidence as text and omits rollback when no earlier revision was observed", async () => {
     const page = await renderPage(<OperationPage params={{ operation: OP_ID }} query={{}} />, {
       routes: running({
         [get(OP_PATH)]: json(
@@ -124,7 +177,7 @@ describe("SC-05 operation", () => {
             },
           }),
         ),
-        [get(`${OP_PATH}/stream`)]: ndjson([line(progress("o0", "Queued", "t0")), line(progress("o1", "Build", "t1")), line(endRecord("complete"))]),
+        [get(`${OP_PATH}/stream`)]: () => ndjson([line(progress("o0", "Queued", "t0")), line(progress("o1", "Build", "t1")), line(endRecord("complete"))]),
       }),
     });
     const text = page.text();
@@ -135,7 +188,7 @@ describe("SC-05 operation", () => {
     expect(text).toContain(HOSTILE);
     expect(page.container.querySelector("script")).toBeNull();
     expect(page.container.querySelector('a[href*="evil.example"]')).toBeNull();
-    expect(text).toContain(`codename release rollback ${APP_ID} --dry-run --from-stdin --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID} < rollback.json`);
+    expect(text).not.toContain("codename release rollback");
     const states = [...page.container.querySelectorAll("ol[aria-label='단계'] li")].map((li) => li.getAttribute("data-state"));
     expect(states[2]).toBe("stopped");
   });
@@ -201,6 +254,7 @@ describe("SC-05 operation", () => {
     });
     expect(page.text()).toContain("대상은 앱이 아니라 Server입니다");
     expect(page.text()).not.toContain("확인된 URL");
+    expect(page.calls.find((call) => call.path.endsWith("/stream"))?.url).not.toContain("includeLogs");
   });
 
   it("shows the error code and retries when the operation cannot be read", async () => {

@@ -61,6 +61,9 @@ type fleetRead struct {
 }
 
 func fleetQuery(ctx context.Context, f *Fleet, action model.Action, input fleetRead) (ports.FleetQuery, error) {
+	if hasZeroRef(input.application, input.group, input.target) {
+		return ports.FleetQuery{}, errcode.REQ001
+	}
 	scope, err := f.scope(ctx, input.org, input.project, input.environment)
 	if err != nil {
 		return ports.FleetQuery{}, err

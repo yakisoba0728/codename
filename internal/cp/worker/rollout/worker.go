@@ -115,6 +115,9 @@ func (w Worker) RecordVerified(ctx context.Context, app Application, token relea
 	switch receipt.Outcome {
 	case runtime.OutcomeObserved:
 		effect = releases.Succeeded
+		if receipt.Code != "" {
+			effect = releases.Failed
+		}
 	case runtime.OutcomeRejected:
 		effect = releases.Failed
 	case runtime.OutcomeUnknown:
@@ -124,6 +127,7 @@ func (w Worker) RecordVerified(ctx context.Context, app Application, token relea
 	}
 	return w.Record(ctx, app, releases.Result{
 		Token: token, Effect: effect, ObservedAt: receipt.ObservedAt, PreviousStopped: previousStopped,
+		Completed: receipt.Outcome == runtime.OutcomeObserved && effect == releases.Failed,
 	})
 }
 

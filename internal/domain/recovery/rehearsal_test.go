@@ -32,6 +32,23 @@ func stepClock(start time.Time) func() time.Time {
 	}
 }
 
+func TestRehearsalStatusKeepsNewestFailureAndDistinctCleanupTargets(t *testing.T) {
+	base := time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC)
+	latest := Rehearsal{Target: work.ID{3}, Finished: base.Add(3 * time.Hour)}
+	older := Rehearsal{Target: work.ID{2}, Finished: base.Add(time.Hour), Reclaimed: true}
+	passed := Rehearsal{Target: work.ID{1}, Finished: base.Add(2 * time.Hour), Verified: true, Reclaimed: true}
+	pending := Rehearsal{Target: work.ID{4}, Started: base.Add(4 * time.Hour)}
+	status := RehearsalStatus{}.Record(latest).Record(older).Record(latest).Record(passed).Record(pending)
+	if status.LastVerified == nil || !status.LastVerified.Equal(passed.Finished) ||
+		status.LastFailure == nil || status.LastFailure.Target != latest.Target ||
+		len(status.Unreclaimed) != 1 || status.Unreclaimed[0] != latest.Target {
+		t.Fatalf("out-of-order history = %+v", status)
+	}
+	if got := (RehearsalStatus{}).Record(latest).Record(older); got.LastFailure == nil || got.LastFailure.Target != latest.Target {
+		t.Fatalf("an older failure replaced the newest one: %+v", got)
+	}
+}
+
 func TestRehearseAlwaysReclaimsAndRecordsCategories(t *testing.T) {
 	base := time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC)
 	artifact, source, target := work.Digest{1}, work.ID{2}, work.ID{3}

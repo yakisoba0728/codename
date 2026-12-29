@@ -88,7 +88,7 @@ func (d productReleaseDispatch) stageRuntimeSecret(ctx context.Context, app roll
 	case runtimeFailed:
 		return false, d.settle(ctx, app, cmd, logical, releases.Failed)
 	case runtimeSend:
-		if prior := stages[index]; prior.Step != 0 && prior.Step != step && supersededRuntimeDelivery(prior) {
+		if prior := stages[index]; prior.Step != 0 && prior.Step != step && supersededDelivery(prior.ImagePullStage) {
 			superseded := ensure
 			superseded.Step = prior.Step
 			if err := d.store.SettleSupersededRuntimeDelivery(ctx, superseded, !prior.Unaccepted); err != nil {
@@ -122,7 +122,7 @@ func nextRuntimeDelivery(ensure work.StepNumber, seal work.Digest, stages []post
 	// A pending delivery owns the resource fence even when an earlier receipt
 	// belongs to a closed session. Wait for its terminal evidence first.
 	for _, stage := range stages {
-		if supersededRuntimeDelivery(stage) || approvedDeliveryRetry(stage) {
+		if supersededDelivery(stage.ImagePullStage) || approvedDeliveryRetry(stage) {
 			continue
 		}
 		switch stage.Phase {
@@ -166,7 +166,7 @@ func nextRuntimeSecretStage(ensure work.StepNumber, index int, seal work.Digest,
 		}
 		step, ok = stage.Step, true
 	case "Completed":
-		accepted, completed, valid := runtimeDeliveryReceipts(stage)
+		accepted, completed, valid := deliveryReceipts(stage.ImagePullStage)
 		if !valid {
 			return runtimeFailed, 0
 		}
@@ -184,18 +184,22 @@ func nextRuntimeSecretStage(ensure work.StepNumber, index int, seal work.Digest,
 	return runtimeSend, step
 }
 
-func runtimeDeliveryReceipts(stage postgres.DockerSecretStage) (accepted, completed *agentwire.Receipt, ok bool) {
+func deliveryReceipts(stage postgres.ImagePullStage) (accepted, completed *agentwire.Receipt, ok bool) {
 	accepted, aerr := agentwire.DecodeCommittedReceipt(stage.Accepted.SigningBytes, stage.Accepted.Signature)
 	completed, cerr := agentwire.DecodeCommittedReceipt(stage.Proof.SigningBytes, stage.Proof.Signature)
-	return accepted, completed, aerr == nil && cerr == nil && accepted.GetReceiptPhase() == agentwire.Accepted && succeeded(completed)
+	return accepted, completed, aerr == nil && cerr == nil && accepted.GetReceiptPhase() == agentwire.Accepted &&
+		succeeded(completed) && sameRuntimeDeliveryAttempt(accepted, completed)
 }
 
 func currentRuntimeDelivery(stage postgres.DockerSecretStage, seal work.Digest, accepted, completed *agentwire.Receipt) bool {
-	session := stage.Session.String()
+	return stage.Fresh && stage.Seal == seal && currentDeliverySession(stage.Session, accepted, completed)
+}
+
+func currentDeliverySession(session work.ID, accepted, completed *agentwire.Receipt) bool {
 	// A terminal receipt may be re-signed during journal replay. The recorded
 	// acceptance preceded opening the value and must belong to this session too.
-	return stage.Fresh && stage.Seal == seal && stage.Session != (work.ID{}) &&
-		accepted.GetReportProof().GetSessionId() == session && completed.GetReportProof().GetSessionId() == session
+	return session != (work.ID{}) && accepted.GetReportProof().GetSessionId() == session.String() &&
+		completed.GetReportProof().GetSessionId() == session.String()
 }
 
 func (d productReleaseDispatch) issueRuntimeSecretDelivery(ctx context.Context, scope model.ScopeRef, key ports.StepKey,
@@ -270,13 +274,13 @@ func failedDeliveryRecheck(prior postgres.DockerSecretStage, err error) (release
 	return 0, false
 }
 
-// supersededRuntimeDelivery reports an unfinished session-bound delivery whose
+// supersededDelivery reports an unfinished session-bound delivery whose
 // effect is confirmed absent. The node journal may have proved after expiry
 // that it never accepted the envelope. Or its receipt was published in a
 // session other than the current verified one: the node held the value only
 // within that ended session. A receipt from the current session proves
 // nothing, since a replay re-signs older acceptances with the current session.
-func supersededRuntimeDelivery(stage postgres.DockerSecretStage) bool {
+func supersededDelivery(stage postgres.ImagePullStage) bool {
 	switch stage.Phase {
 	case "pending":
 		return stage.Unaccepted || endedSessionReceipt(stage.Accepted.SigningBytes, stage.Accepted.Signature, stage.Session)
@@ -291,7 +295,7 @@ func supersededRuntimeDelivery(stage postgres.DockerSecretStage) bool {
 // it continues with the next delivery round, and issuing both would deliver the
 // secret twice.
 func approvedDeliveryRetry(stage postgres.DockerSecretStage) bool {
-	return stage.RetryApproved && !supersededRuntimeDelivery(stage) &&
+	return stage.RetryApproved && !supersededDelivery(stage.ImagePullStage) &&
 		(stage.Phase == "pending" || stage.Phase == "ResultUnknown")
 }
 

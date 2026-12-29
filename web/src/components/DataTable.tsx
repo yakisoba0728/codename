@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Table, TableBody, TableCaption, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
@@ -32,14 +32,49 @@ interface Props {
  * name → state → key facts → time → action.
  */
 export function DataTable({ caption, columns, framed = false, minWidth, children }: Props) {
+  const captionId = useId();
+  const viewport = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLTableElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+
+  // Both the available space (sidebar, zoom) and the data (more rows,
+  // names resolving) can change without a window resize.
+  useEffect(() => {
+    const box = viewport.current;
+    const table = content.current;
+    if (!box || !table) return;
+    const measure = () => setScrollable(box.scrollWidth > box.clientWidth || box.scrollHeight > box.clientHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, []);
+
   const inset = framed
     ? "[&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4"
     : "[&_td:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:first-child]:pl-5 [&_th:last-child]:pr-5";
-  const table = (
-    <Table className={cn(inset, "[&_td]:py-3", minWidth)}>
-      <TableCaption className="sr-only">{caption}</TableCaption>
-      <TableHeader className="bg-muted/40">
-        <TableRow className="hover:bg-transparent">
+  return (
+    <Table
+      ref={content}
+      containerProps={{
+        ref: viewport,
+        role: scrollable ? "region" : undefined,
+        "aria-labelledby": scrollable ? captionId : undefined,
+        tabIndex: scrollable ? 0 : undefined,
+        className: cn("min-w-0 scroll-pt-12 scroll-px-2 overscroll-x-contain", framed && "rounded-lg border"),
+      }}
+      className={cn(inset, "[&_td]:py-3", minWidth)}
+    >
+      <TableCaption id={captionId} className="sr-only">
+        {caption}
+      </TableCaption>
+      <TableHeader className="sticky top-0 z-1 bg-card shadow-[inset_0_-1px_0_var(--border)]">
+        <TableRow className="bg-muted/40 hover:bg-muted/40">
           {columns.map((column, i) => (
             <TableHead
               key={i}
@@ -51,8 +86,7 @@ export function DataTable({ caption, columns, framed = false, minWidth, children
           ))}
         </TableRow>
       </TableHeader>
-      <TableBody>{children}</TableBody>
+      <TableBody className="[&_tr:focus-within]:bg-muted/60">{children}</TableBody>
     </Table>
   );
-  return framed ? <div className="min-w-0 overflow-hidden rounded-lg border">{table}</div> : table;
 }

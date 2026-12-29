@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SecretRef } from "../../api/types";
-import { json, problem } from "../../../test/fake-fetch";
+import { json, pageNumber, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
 import { APP_ID, ENV_ID, ORG_ID, PROJECT_ID, secretRef } from "../../../test/fixtures";
 import { SecretsPage } from "./SecretsPage";
@@ -98,7 +98,7 @@ describe("secrets screen", () => {
 
   it("says so when the list was cut off at the page cap", async () => {
     const page = await render({
-      [SECRETS]: (request) => json({ items: [secret(request.url.length, "s", "K")], nextPageToken: `t${request.url.length}` }),
+      [SECRETS]: (request) => json({ items: [secret(pageNumber(request), "s", "K")], nextPageToken: `t${pageNumber(request)}` }),
     });
     expect(page.text()).toContain("앞쪽");
   });

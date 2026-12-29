@@ -12,16 +12,17 @@ export const TOKEN_MAX_PAGES = 4;
 // ---------------------------------------------------------------------------
 // Tokens
 
-export type TokenState = "active" | "expired" | "revoked";
+export type TokenState = "active" | "expired" | "revoked" | "unknown";
 
 /** Revoked beats expired: a revoked token stays revoked after its expiry. */
 export function tokenState(token: TokenMetadata, now: number): TokenState {
   if (token.revokedAt) return "revoked";
   const expires = Date.parse(token.expiresAt);
-  return Number.isFinite(expires) && expires <= now ? "expired" : "active";
+  if (!Number.isFinite(expires)) return "unknown";
+  return expires <= now ? "expired" : "active";
 }
 
-const STATE_ORDER: Readonly<Record<TokenState, number>> = { active: 0, expired: 1, revoked: 2 };
+const STATE_ORDER: Readonly<Record<TokenState, number>> = { active: 0, unknown: 1, expired: 2, revoked: 3 };
 
 /** Usable tokens first (soonest expiry first), then expired, then revoked. */
 export function sortTokens(tokens: readonly TokenMetadata[], now: number): TokenMetadata[] {
@@ -35,12 +36,18 @@ export function sortTokens(tokens: readonly TokenMetadata[], now: number): Token
 
 export function loadTokens(client: ApiClient, org: string, signal: AbortSignal): Promise<Collected<TokenMetadata>> {
   return collectPages(
-    (pageToken) =>
-      client.get("/api/v1/organizations/{orgId}/tokens", {
+    async (pageToken) => {
+      const page = await client.get("/api/v1/organizations/{orgId}/tokens", {
         path: { orgId: org },
         query: { pageSize: 100, ...(pageToken ? { pageToken } : {}) },
         signal,
-      }),
+      });
+      return {
+        nextPageToken: page.nextPageToken,
+        items: page.items.map(({ uid, kind, projectRef, environmentRef, scopes, expiresAt, revokedAt }) =>
+          ({ uid, kind, projectRef, environmentRef, scopes, expiresAt, revokedAt })),
+      };
+    },
     TOKEN_MAX_PAGES,
   );
 }
@@ -68,7 +75,13 @@ export const isAuditDate = (value: string): boolean => DATE.test(value);
 
 /** Whether a filter value is something the API accepts: a plain date or an RFC 3339 timestamp with an offset. */
 export function isAuditWhen(value: string): boolean {
-  return (DATE.test(value) || TIMESTAMP.test(value)) && Number.isFinite(Date.parse(value));
+  if (!DATE.test(value) && !TIMESTAMP.test(value)) return false;
+  // Date.parse silently carries e.g. February 30 into March and 24:00 into
+  // the next day. Compare the local date portion before applying any offset.
+  const day = value.slice(0, 10);
+  const midnight = new Date(`${day}T00:00:00Z`);
+  if (!Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return false;
+  return DATE.test(value) || (Number(value.slice(11, 13)) < 24 && Number.isFinite(Date.parse(value)));
 }
 
 /** Reads the filters from a route query; anything not understood is ignored. */
@@ -108,6 +121,12 @@ export function toRange(filters: AuditFilters): { from?: string; until?: string 
     } else out.until = instant(new Date(filters.until));
   }
   return out;
+}
+
+/** Date inputs include the last day. Full timestamps already have an exclusive end. */
+export function validAuditRange(filters: AuditFilters): boolean {
+  const { from, until } = toRange(filters);
+  return !from || !until || Date.parse(from) < Date.parse(until);
 }
 
 export function loadAuditPage(

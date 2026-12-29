@@ -86,3 +86,54 @@ func TestOwnedRouteRecordsObserveTTL(t *testing.T) {
 		t.Fatalf("foreign account accepted: %v", err)
 	}
 }
+
+func TestDNSBatchPreservesProviderStatusAndRetryDelay(t *testing.T) {
+	edge := cloudflare.RouteRecord{Intent: dnsIntent("1.1.1.1"), TTL: 60, RemoteRef: recordID}
+	tunnel := cloudflare.RouteRecord{Intent: dnsIntent(tunnelID + ".cfargotunnel.com"), TTL: 1}
+	tunnel.Intent.Record.Type, tunnel.Intent.Proxy = "CNAME", true
+	old := wireRecord(edge.Intent)
+	old["ttl"] = edge.TTL
+	limit := providerFailure("GET", routeList, 429)
+	read := cf("GET", routeList, []jsonObject{old})
+	write := cf("POST", dnsPath+"/batch", nil)
+	for _, steps := range [][]exchange{
+		{providerFailure("GET", zonePath, 429)},
+		dnsCalls(limit),
+		dnsCalls(read, write, limit),
+	} {
+		dns := newCloudflare(t, steps).DNS()
+		err := dns.ReplaceRouteRecords(testkit.ProviderContext(t), zone, []cloudflare.RouteRecord{edge}, []cloudflare.RouteRecord{tunnel})
+		testkit.CheckProviderFailure(t, err, 429, true, true)
+		testkit.CheckSecretCanary(t, canary, err)
+	}
+}
+
+func TestDNSUpdateReplayRequiresTheSameRemoteRecord(t *testing.T) {
+	initial, next := dnsIntent("1.1.1.1"), dnsIntent("8.8.8.8")
+	previous := ports.ProviderRecordState{Ref: recordID, Record: initial.Record}
+	other := wireRecord(next)
+	other["id"] = tokenID
+	steps := dnsCalls(cf("GET", dnsList, []jsonObject{wireRecord(next)}))
+	steps = append(steps, dnsCalls(cf("GET", dnsList, []jsonObject{other}))...)
+	dns := newCloudflare(t, steps).DNS()
+	if err := dns.UpdateOwned(testkit.ProviderContext(t), previous, next); err != nil {
+		t.Fatalf("a committed update was retried: %v", err)
+	}
+	if err := dns.UpdateOwned(testkit.ProviderContext(t), previous, next); !errors.Is(err, errcode.DNS001) {
+		t.Fatalf("accepted a different record ID: %v", err)
+	}
+}
+
+func TestCloudflareRejectsInvalidApplicationTargetsBeforeProviderCalls(t *testing.T) {
+	client := newCloudflare(t, nil)
+	for _, host := range []ports.Hostname{"localhost", "127.1", "example.123"} {
+		if err := client.DNS().CheckHostScope(t.Context(), account, zone, host); !errors.Is(err, errcode.REQ006) {
+			t.Fatalf("accepted invalid application hostname %q: %v", host, err)
+		}
+	}
+	for _, value := range []string{"0.1.2.3", "169.254.169.254", "100.100.100.200", "192.0.2.10"} {
+		if _, err := client.DNS().Ensure(t.Context(), zone, dnsIntent(value)); !errors.Is(err, errcode.REQ006) {
+			t.Fatalf("accepted an address the public probe cannot use: %s, %v", value, err)
+		}
+	}
+}

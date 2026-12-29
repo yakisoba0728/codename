@@ -110,9 +110,10 @@ describe("SC-12 domains", () => {
   });
 
   it("says so when the list was cut off at the page cap", async () => {
+    let cursor = 0;
     const page = await render({
       ...base,
-      [ROUTES_PATH]: (request) => json({ items: [routeWith({ uid: `r${request.url.length}`, host: `h${request.url.length}.example.com` })], nextPageToken: `t${request.url.length}` }),
+      [ROUTES_PATH]: () => json({ items: [routeWith({ uid: `r${cursor}`, host: `h${cursor}.example.com` })], nextPageToken: `t${++cursor}` }),
     });
     expect(page.text()).toContain("항목이 많아 앞쪽");
   });

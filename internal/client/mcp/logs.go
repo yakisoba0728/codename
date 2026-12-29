@@ -2,9 +2,27 @@ package mcp
 
 import (
 	"encoding/json"
+	"time"
 
 	openapi "github.com/codename-dev/codename/internal/gen/openapi/client"
 )
+
+// Check explicit bounds only. The server supplies and anchors omitted bounds
+// so a later page can resume without consulting this process's clock.
+func validLogWindow(args object) bool {
+	var from, until time.Time
+	for name, dst := range map[string]*time.Time{"from": &from, "until": &until} {
+		if value, present := args[name]; present {
+			text, _ := value.(string)
+			at, err := time.Parse(time.RFC3339, text)
+			if err != nil || at.IsZero() || at.UTC().Year() < 1 || at.UTC().Year() > 9999 {
+				return false
+			}
+			*dst = at
+		}
+	}
+	return from.IsZero() || until.IsZero() || from.Before(until) && until.Sub(from) <= 24*time.Hour
+}
 
 const (
 	defaultLogLimit = 100
@@ -57,8 +75,8 @@ func (budget *textBudget) projectLogPage(payload, args object) bool {
 		// Keep the upstream notices so resuming here cannot skip one silently.
 		payload["items"] = items[:limit]
 		payload["truncated"] = true
-	} else if payload["truncated"] != true || payload["cursor"] != nil {
-		return true
+	} else if payload["cursor"] != nil {
+		return advancingLogPage(payload, args)
 	}
 	// The page cursor is optional in REST, but each log and gap has one.
 	records := items[:limit]
@@ -73,5 +91,15 @@ func (budget *textBudget) projectLogPage(payload, args object) bool {
 		}
 		payload["cursor"] = cursor
 	}
-	return true
+	return advancingLogPage(payload, args)
+}
+
+func advancingLogPage(page, args object) bool {
+	// An empty final page can echo the accepted cursor. A truncated page
+	// must give the caller a distinct position or it will loop forever.
+	if page["truncated"] != true {
+		return true
+	}
+	next, _ := page["cursor"].(string)
+	return next != "" && next != args["cursor"]
 }

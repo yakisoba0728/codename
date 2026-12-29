@@ -42,7 +42,8 @@ type DockerStep struct {
 	Shift     DockerRouteShift
 	HasShift  bool
 	// Volumes are set only for the stage that ensures a revision.
-	Volumes DockerVolumes
+	Volumes   DockerVolumes
+	Readiness work.HTTPReadiness
 }
 
 // Equal reports whether two reads describe the same step, mounts included.
@@ -221,7 +222,8 @@ SELECT o.project_id, o.environment_id, application.id, service.id, revision.id, 
        routed.count, approved_shift.route_id IS NOT NULL, shift.id, shift.selected_group_id, shift.target, shift.agent,
        shift.route_generation, shift.enrollment_generation, shift.host, approved_shift.profile,
        ` + dockerShiftStep + `,stage.logical_step,
-       pull.version_id,pull_version.secret_id,stage.pull_delivery,seal.key_id::bytea,placement.desired_replicas,stage.reclaim
+       pull.version_id,pull_version.secret_id,stage.pull_delivery,seal.key_id::bytea,placement.desired_replicas,stage.reclaim,
+       ` + revisionReadiness + `
 FROM operations AS o
 JOIN change_plans AS p ON (p.org_id, p.id, p.plan_digest) = (o.org_id, o.plan_id, o.plan_digest)
 ` + dockerStageSQL("$4", plannedRestartTargets) + `
@@ -330,7 +332,9 @@ func bindDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey, source *D
 		postgresID(key.OrganizationID)).Scan(&policy); err != nil {
 		return databaseError("could not read the session policy generation", err)
 	}
-	source.Policy = max(source.Policy, unsignedCounter(policy))
+	// An environment can be ahead of the organization. The agent's session
+	// still carries the organization generation, not the plan's maximum.
+	source.Policy = unsignedCounter(policy)
 	return nil
 }
 
@@ -399,7 +403,7 @@ func insertDockerStep(ctx context.Context, q *sqlgen.Queries, key ports.StepKey,
 func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerStep, error) {
 	var input DockerStep
 	var project, env, app, service, revision, placement, assignment, target, agent, resource, server pgtype.UUID
-	var digest, pullKey []byte
+	var digest, pullKey, checks []byte
 	var pullVersion, pullSecret pgtype.UUID
 	var slot, port int32
 	var policy, generation, enrollment, ordinal int64
@@ -420,11 +424,14 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	if err := rows.Scan(&project, &env, &app, &service, &revision, &placement, &assignment, &target, &agent, &server, &slot, &port, &input.Repository,
 		&digest, &policy, &generation, &enrollment, &resource, &ordinal, &input.Lifecycle, &stage, &minReady, &drain, &routes,
 		&input.HasShift, &shift.ID, &shift.Group, &shift.Target, &shift.Agent, &shift.Generation, &shift.Enrollment, &shift.Host, &shift.Profile,
-		&shift.Step, &logicalStep, &pullVersion, &pullSecret, &input.PullDelivery, &pullKey, &replicas, &input.Reclaim); err != nil {
+		&shift.Step, &logicalStep, &pullVersion, &pullSecret, &input.PullDelivery, &pullKey, &replicas, &input.Reclaim, &checks); err != nil {
 		return input, databaseError("could not read planned worker step", err)
 	}
 	if rows.Next() || len(digest) != 32 || port <= 0 || port > 65535 {
 		return input, errcode.WORK001
+	}
+	if input.Readiness, err = revisionHTTPReadiness(checks); err != nil {
+		return input, err
 	}
 	input.Project, input.Environment, input.Application, input.Service = project.Bytes, env.Bytes, app.Bytes, service.Bytes
 	input.Revision, input.Placement, input.Assignment, input.Target, input.Agent = revision.Bytes, placement.Bytes, assignment.Bytes, target.Bytes, agent.Bytes
@@ -444,7 +451,9 @@ func loadDockerStep(ctx context.Context, tx pgx.Tx, key ports.StepKey) (DockerSt
 	if input.Limits, err = rolloutLimits(minReady, drain, releases.MaxDrainTimeout); err != nil {
 		return input, err
 	}
-	if err = finishDockerStepSecrets(ctx, tx, key, rows, &input); err != nil || input.Stage != StagePrepare || input.PullDelivery || input.Reclaim {
+	// Verify and Shift reconstruct the signed Prepare digest when matching
+	// readiness reports. They need the same pinned mounts and availability.
+	if err = finishDockerStepSecrets(ctx, tx, key, rows, &input); err != nil || input.Stage == StageDrain || input.PullDelivery || input.Reclaim {
 		return input, err
 	}
 	input.Volumes, err = readDockerVolumes(ctx, tx, key.OrganizationID, input.Environment, input.Service, input.Target)

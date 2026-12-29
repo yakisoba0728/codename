@@ -85,24 +85,38 @@ func checkUnits(etc string) error {
 }
 
 func checkOverrides(base string) error {
+	wants := filepath.Join(base, "multi-user.target.wants")
+	if !missing(wants) && !execargv.TrustedDirectory(wants) {
+		return errors.New("check multi-user.target.wants directory ownership")
+	}
 	for _, role := range append([]string{""}, services...) {
 		path := filepath.Join(base, unit(role))
 		if role != "" && !missing(path) {
 			return fmt.Errorf("existing systemd instance %s would override the template", path)
 		}
-		entries, err := os.ReadDir(path + ".d")
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := checkDropIns(path+".d", role != ""); err != nil {
 			return err
 		}
-		for _, entry := range entries {
-			// A crash before or just after linking sockets.conf can leave
-			// our staging file here. systemd only reads *.conf drop-ins.
-			if strings.HasPrefix(entry.Name(), ".codename-") && !strings.HasSuffix(entry.Name(), ".conf") && entry.Type().IsRegular() {
-				continue
-			}
-			if role == "" || entry.Name() != "sockets.conf" {
-				return fmt.Errorf("check existing overrides in %s.d", path)
-			}
+	}
+	return nil
+}
+
+func checkDropIns(dir string, allowSockets bool) error {
+	if !missing(dir) && !execargv.TrustedDirectory(dir) {
+		return fmt.Errorf("check systemd drop-in directory ownership and permissions for %s", dir)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, entry := range entries {
+		// A crash during publication can leave a regular staging file.
+		// systemd only reads *.conf drop-ins.
+		if strings.HasPrefix(entry.Name(), ".codename-") && !strings.HasSuffix(entry.Name(), ".conf") && entry.Type().IsRegular() {
+			continue
+		}
+		if !allowSockets || entry.Name() != "sockets.conf" {
+			return fmt.Errorf("check existing overrides in %s", dir)
 		}
 	}
 	return nil
@@ -117,6 +131,10 @@ func CheckInstalled(ctx context.Context) error {
 	if err := checkLoadedUnits(ctx); err != nil {
 		return err
 	}
+	return checkBootEnabled(ctx)
+}
+
+func checkBootEnabled(ctx context.Context) error {
 	for _, role := range services {
 		if state, err := execute(ctx, systemctl, "is-enabled", unit(role)); err != nil || state != "enabled" {
 			return fmt.Errorf("check systemctl is-enabled %s, expected persistent boot enablement", unit(role))
@@ -189,7 +207,16 @@ func publishSystemFile(etc, target, source string) error {
 	if err := os.Link(temp.Name(), path); err != nil {
 		return err
 	}
-	return os.Remove(temp.Name())
+	if err := os.Remove(temp.Name()); err != nil {
+		return err
+	}
+	// Persist the directory entry before the installation can advance to
+	// a phase that requires this file to exist on the next boot.
+	parent, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(parent.Sync(), parent.Close())
 }
 
 type UIDs map[string]uint32
@@ -276,6 +303,9 @@ func Start(ctx context.Context, endpoints Listeners, output io.Writer) error {
 		if _, err := execute(ctx, systemctl, "enable", "--now", unit(role)); err != nil {
 			return fmt.Errorf("check systemctl status %s before retrying", unit(role))
 		}
+	}
+	if err := checkBootEnabled(ctx); err != nil {
+		return err
 	}
 	return WaitReady(ctx, endpoints)
 }

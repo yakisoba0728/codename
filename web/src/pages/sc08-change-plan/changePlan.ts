@@ -7,6 +7,21 @@ export type PlanDifference = ChangePlan["status"]["diff"][number];
 export type ChangeKind = PlanDifference["change"];
 export type PlanPhase = ChangePlan["status"]["phase"];
 
+export type DiffFilter = ChangeKind | "all" | "truncated";
+
+/** Match field paths only. Do not index or copy the values into search state. */
+export function filterDifferences(diff: readonly PlanDifference[], filter: DiffFilter, query: string): readonly PlanDifference[] {
+  const needle = query.trim().toLowerCase();
+  if (filter === "all" && !needle) return diff;
+  return diff.filter((item) => {
+    if (filter === "truncated") {
+      if (!item.before?.truncated && !item.after?.truncated) return false;
+    } else if (filter !== "all" && item.change !== filter) return false;
+    return !needle || item.path.toLowerCase().includes(needle) ||
+      pointerSegments(item.path).join("/").toLowerCase().includes(needle);
+  });
+}
+
 /** A group of differences that touch the same target (a service, a route, a server). */
 export interface DiffGroup {
   /** JSON pointer of the target, e.g. "/spec/services/api". */
@@ -77,13 +92,15 @@ export interface Collapsed {
 }
 
 export function collapseText(text: string, maxLines = COLLAPSE_LINES, maxChars = COLLAPSE_CHARS): Collapsed {
-  const lines = text.split("\n");
-  if (lines.length <= maxLines && text.length <= maxChars) {
-    return { preview: text, collapsible: false, lines: lines.length };
+  let lines = 1;
+  let end = Math.min(maxChars, text.length);
+  for (let pos = text.indexOf("\n"); pos !== -1; pos = text.indexOf("\n", pos + 1)) {
+    if (lines === maxLines) end = Math.min(end, pos);
+    lines++;
   }
-  let preview = lines.slice(0, maxLines).join("\n");
-  if (preview.length > maxChars) preview = preview.slice(0, maxChars);
-  return { preview, collapsible: true, lines: lines.length };
+  // A character limit must not leave half of a UTF-16 surrogate pair.
+  if (end < text.length && end > 0 && (text.codePointAt(end - 1) ?? 0) > 0xffff) end--;
+  return { preview: text.slice(0, end), collapsible: end < text.length, lines };
 }
 
 /** The same block with different text, for showing only the collapsed part. */
@@ -91,7 +108,7 @@ export function withText(block: UntrustedBlock, text: string): UntrustedBlock {
   return { ...block, text };
 }
 
-export type ExpiryState = "expired" | "active" | "moot";
+export type ExpiryState = "expired" | "active" | "moot" | "unknown";
 
 export interface Expiry {
   state: ExpiryState;
@@ -109,10 +126,11 @@ const SETTLED: ReadonlySet<PlanPhase> = new Set(["Applied", "Denied", "Supersede
 export function expiryOf(phase: PlanPhase, expiresAt: string, now: number): Expiry {
   if (SETTLED.has(phase)) return { state: "moot", seconds: 0 };
   const at = Date.parse(expiresAt);
-  if (Number.isNaN(at)) return { state: phase === "Expired" ? "expired" : "active", seconds: 0 };
-  const delta = Math.round((at - now) / 1000);
-  if (phase === "Expired" || delta <= 0) return { state: "expired", seconds: Math.abs(delta) };
-  return { state: "active", seconds: delta };
+  if (Number.isNaN(at)) return { state: phase === "Expired" ? "expired" : "unknown", seconds: 0 };
+  if (phase === "Expired" || at <= now) {
+    return { state: "expired", seconds: Math.max(0, Math.floor((now - at) / 1000)) };
+  }
+  return { state: "active", seconds: Math.ceil((at - now) / 1000) };
 }
 
 export type DurationUnit = "minute" | "hour" | "day";
@@ -127,14 +145,14 @@ export function roughDuration(seconds: number): { unit: DurationUnit; count: num
 }
 
 export type NextAction =
-  | { kind: "approve"; applyCommand: string | undefined; approvalCommand: string }
+  | { kind: "approve"; reviewCommand: string | undefined; approvalCommand: string }
   | { kind: "apply"; command: string | undefined }
   | { kind: "applied" }
   | { kind: "replan" };
 
 /**
  * The CLI commands are ours; the plan ID is embedded only when it is a UUID.
- * `plan apply` needs the plan digest in --if-match, and the approval inbox
+ * `plan apply` needs the plan digest in --plan-digest, and the approval inbox
  * needs the organization.
  */
 export function nextAction(
@@ -143,13 +161,12 @@ export function nextAction(
   expired: boolean,
   { digest, org }: { digest?: string | undefined; org?: string | undefined } = {},
 ): NextAction {
-  const apply = isUuid(uid) ? cli.planApply(uid, digest) : undefined;
   if (phase === "Applied") return { kind: "applied" };
   if (expired || phase === "Expired" || phase === "Stale" || phase === "Denied" || phase === "Superseded") {
     return { kind: "replan" };
   }
   if (phase === "AwaitingApproval") {
-    return { kind: "approve", applyCommand: apply, approvalCommand: cli.approvalList(org) };
+    return { kind: "approve", reviewCommand: isUuid(uid) ? cli.planShow(uid) : undefined, approvalCommand: cli.approvalList(org) };
   }
-  return { kind: "apply", command: apply };
+  return { kind: "apply", command: isUuid(uid) ? cli.planApply(uid, digest) : undefined };
 }

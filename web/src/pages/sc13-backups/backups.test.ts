@@ -34,13 +34,22 @@ describe("SC-13 helpers", () => {
   const cp = policyOf(10, "cp", true);
   const app = policyOf(11, "app");
 
+  it("identifies an installation target even with separately configured checkpoint storage", () => {
+    const policy = policyOf(12, "installation");
+    policy.status.conditions.push({
+      type: "ControlPlaneBackup", status: "True", reason: "InstallationTarget", lastTransitionTime: "2026-12-14T00:00:00Z",
+    });
+    expect(policyScope(policy)).toBe("cp");
+    expect(policiesOfScope([app, policy], "app")).toEqual([app]);
+  });
+
   it("tells CP and app policies apart by the recovery checkpoint", () => {
     expect(policyScope(cp)).toBe("cp");
     expect(policyScope(app)).toBe("app");
     expect(policiesOfScope([app, cp], "cp").map((p) => p.metadata.name)).toEqual(["cp"]);
   });
 
-  it("keeps a backup in its policy's group, newest first, and never shows an unknown policy as CP", () => {
+  it("orders each policy group newest first and keeps missing policies out of both verification summaries", () => {
     const backups = [
       backupOf(1, 10, {}, "2026-12-13T00:00:00Z"),
       backupOf(2, 10, {}, "2026-12-14T00:00:00Z"),
@@ -48,7 +57,8 @@ describe("SC-13 helpers", () => {
       backupOf(4, 77),
     ];
     expect(backupsOfScope(backups, [cp, app], "cp").map((b) => b.metadata.name)).toEqual(["b2", "b1"]);
-    expect(backupsOfScope(backups, [cp, app], "app").map((b) => b.metadata.name).sort()).toEqual(["b3", "b4"]);
+    expect(backupsOfScope(backups, [cp, app], "app").map((b) => b.metadata.name)).toEqual(["b3"]);
+    expect(backupsOfScope(backups, [cp, app], undefined).map((b) => b.metadata.name)).toEqual(["b4"]);
   });
 
   it("finds the last verified and last completed backups", () => {
@@ -88,13 +98,17 @@ describe("SC-13 helpers", () => {
       backupOf(4, 10, { phase: "Running" }),
       backupOf(5, 10, { phase: "Verified" }),
       backupOf(6, 10, { phase: "Verified", artifactDigest: digest }),
+      backupOf(7, 10, { phase: "Verified", artifactDigest: "invalid" }),
+      backupOf(8, 10, { phase: "Verified", artifactDigest: `sha256:${"0".repeat(64)}` }),
+      backupOf(9, 10, { phase: "Verified", artifactDigest: digest, observedGeneration: 0 }),
+      backup(U(10), "other-target", U(10), { phase: "Verified", artifactDigest: digest }, T, U(98)),
     ];
     const data: BackupsData = {
       policies: { items: [cp, app], complete: true },
       backups: { items, complete: true },
       destinations: { items: [], complete: true },
     };
-    for (const n of [1, 2, 3, 4, 5]) expect(restoreSource(data, U(n))).toBeUndefined();
+    for (const n of [1, 2, 3, 4, 5, 7, 8, 9, 10]) expect(restoreSource(data, U(n))).toBeUndefined();
     expect(restoreSource(data, undefined)).toBeUndefined();
     expect(restoreSource(data, U(6))?.metadata.name).toBe("b6");
   });
@@ -104,6 +118,9 @@ describe("SC-13 helpers", () => {
     expect(destinationState(d(), NOW)).toBe("unverified");
     expect(destinationState(d("2026-12-14T00:00:00Z"), NOW)).toBe("verified");
     expect(destinationState(d("2026-12-01T00:00:00Z"), NOW)).toBe("stale");
+    expect(destinationState(d("invalid"), NOW)).toBe("unverified");
+    expect(destinationState(d("2026-12-16T00:00:00Z"), NOW)).toBe("unverified");
+    expect(destinationState(d("2026-12-08T00:00:00Z"), NOW)).toBe("verified");
   });
 
   it("lists which policies write to a destination and which use it as checkpoint", () => {

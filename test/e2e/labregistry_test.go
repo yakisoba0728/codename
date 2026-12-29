@@ -155,20 +155,21 @@ func TestLabRegistryPublisher(t *testing.T) {
 		Layers    []ociDescriptor `json:"layers"`
 	}
 	require(t, json.Unmarshal(manifest, &image))
-	if image.MediaType != ociManifestType || len(image.Layers) == 0 {
-		t.Fatalf("the layout's image %s is a %q with %d layers, not an OCI image manifest", job.Image, image.MediaType, len(image.Layers))
+	const dockerManifest = "application/vnd.docker.distribution.manifest.v2+json"
+	if (image.MediaType != ociManifestType && image.MediaType != dockerManifest) || len(image.Layers) == 0 {
+		t.Fatalf("the layout's image %s is a %q with %d layers, expected a single-platform image manifest", job.Image, image.MediaType, len(image.Layers))
 	}
 	for _, blob := range append([]ociDescriptor{image.Config}, image.Layers...) {
 		p.pushBlob(blob.Digest, p.layoutBlob(blob.Digest))
 	}
-	p.pushManifest(job.Tag, ociManifestType, manifest, job.Image)
+	p.pushManifest(job.Tag, image.MediaType, manifest, job.Image)
 
 	empty := []byte("{}")
 	emptyBlob := ociDescriptor{MediaType: ociEmptyType, Digest: digestOf(empty), Size: int64(len(empty))}
 	p.pushBlob(emptyBlob.Digest, empty)
 	approval, err := json.Marshal(map[string]any{"schemaVersion": 2, "mediaType": ociManifestType, "artifactType": approvalType,
 		"config": emptyBlob, "layers": []ociDescriptor{emptyBlob},
-		"subject":     ociDescriptor{MediaType: ociManifestType, Digest: job.Image, Size: int64(len(manifest))},
+		"subject":     ociDescriptor{MediaType: image.MediaType, Digest: job.Image, Size: int64(len(manifest))},
 		"annotations": map[string]string{approvalAnnotation: job.Approval}})
 	require(t, err)
 	approvalDigest := digestOf(approval)
@@ -183,8 +184,12 @@ func TestLabRegistryPublisher(t *testing.T) {
 		t.Fatalf("the registry answers the Referrers API with %d", status)
 	}
 	for reference, want := range map[string][]byte{job.Image: manifest, job.Tag: manifest, approvalDigest: approval} {
+		media := image.MediaType
+		if reference == approvalDigest {
+			media = ociManifestType
+		}
 		if status, body := p.call(http.MethodGet, p.base+"/manifests/"+reference, nil,
-			map[string]string{"Accept": ociManifestType}); status != http.StatusOK || !bytes.Equal(body, want) {
+			map[string]string{"Accept": media}); status != http.StatusOK || !bytes.Equal(body, want) {
 			t.Fatalf("the registry answers %s with %d and other bytes", reference, status)
 		}
 	}

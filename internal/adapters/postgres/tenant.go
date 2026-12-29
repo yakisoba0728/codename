@@ -133,7 +133,11 @@ func (store *Store) inTx(ctx context.Context, options pgx.TxOptions, fn func(pgx
 	if err != nil {
 		return databaseError("could not begin postgres transaction", err)
 	}
+	committed := false
 	defer func() {
+		if committed {
+			return
+		}
 		if err := rollback(ctx, conn, tx); err != nil {
 			result = errors.Join(result, err)
 		}
@@ -154,6 +158,7 @@ func (store *Store) inTx(ctx context.Context, options pgx.TxOptions, fn func(pgx
 	if err := tx.Commit(ctx); err != nil {
 		return databaseError("could not confirm postgres commit", err)
 	}
+	committed = true
 	return nil
 }
 

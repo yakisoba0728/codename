@@ -3,7 +3,6 @@ package docker
 import (
 	"archive/tar"
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -43,19 +42,11 @@ type UplinkOptions struct {
 }
 
 func (options UplinkOptions) validated() (UplinkOptions, error) {
-	repository, digest, hasDigest := strings.Cut(options.Image, "@sha256:")
-	decoded, digestErr := hex.DecodeString(digest)
-	if !options.Address.Is4() || !validate.PrivateBackendIP(options.Address) || len(options.Peers) == 0 ||
-		len(options.Peers) > 128 || !hasDigest || !validate.OCIRepository(repository) || digestErr != nil ||
-		len(decoded) != 32 || !filepath.IsAbs(options.Executable) {
+	uplink := validate.DockerUplink{Address: options.Address, Peers: options.Peers, Image: options.Image}
+	if uplink.InvalidField() != "" || !filepath.IsAbs(options.Executable) {
 		return UplinkOptions{}, policy()
 	}
 	options.Peers = slices.Clone(options.Peers)
-	for i, peer := range options.Peers {
-		if !peer.Is4() || !validate.PrivateBackendIP(peer) || slices.Contains(options.Peers[:i], peer) {
-			return UplinkOptions{}, policy()
-		}
-	}
 	slices.SortFunc(options.Peers, netip.Addr.Compare)
 	return options, nil
 }
@@ -214,45 +205,66 @@ func (e *Executor) findUplink(ctx context.Context, name string, labels map[strin
 	return container.InspectResponse{}, nil
 }
 
-func (e *Executor) observeUplink(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica) (netip.AddrPort, bool, error) {
-	if e.uplink == nil || item.State.Status != container.StateRunning {
-		return netip.AddrPort{}, false, nil
+// Keep the probe on the same immutable relay ID as the reported endpoint.
+// A non-nil empty inspection records a missing relay for this observation.
+func (e *Executor) observeUplink(ctx context.Context, item container.InspectResponse, replica *runtime.DockerReplica) (*container.InspectResponse, error) {
+	if e.uplink == nil || !replica.Running {
+		replica.InstanceID = ""
+		return nil, nil
 	}
 	relay, err := e.relayFor(ctx, item)
 	if err != nil {
-		return netip.AddrPort{}, false, err
+		return nil, err
 	}
-	published := publishedUplink(relay, e.uplink.Address)
-	return published, published.IsValid() && e.verifyServingInstance(ctx, item, relay, replica), nil
+	replica.Uplink = publishedUplink(relay, e.uplink.Address)
+	if !replica.Uplink.IsValid() || !e.verifyServingInstance(ctx, item, relay, *replica) {
+		replica.InstanceID = ""
+	}
+	return &relay, nil
 }
 
-func (e *Executor) verifyServingInstance(ctx context.Context, item, relay container.InspectResponse, replica runtime.DockerReplica) bool {
-	if replica.PlacementID == (work.ID{}) || replica.Slot == 0 || item.NetworkSettings == nil || len(item.NetworkSettings.Networks) != 1 {
-		return false
+// Resolve the observed private IP only on this application's owned, isolated bridge.
+func (e *Executor) observedWorkloadEndpoint(ctx context.Context, item container.InspectResponse, port uint16) (netip.AddrPort, string) {
+	if item.NetworkSettings == nil || len(item.NetworkSettings.Networks) != 1 {
+		return netip.AddrPort{}, ""
 	}
 	labels := item.Config.Labels
 	org, orgErr := work.ParseID(labels[orgLabel])
 	app, appErr := work.ParseID(labels[appLabel])
 	env, envErr := work.ParseID(labels[envLabel])
 	if orgErr != nil || appErr != nil || envErr != nil {
-		return false
+		return netip.AddrPort{}, ""
 	}
 	input := runtime.ResolvedPlacement{ApplicationID: app, Target: e.target, Docker: &runtime.DockerPlacement{
 		InstallationID: e.installation, OrganizationID: org, EnvironmentID: env,
 	}}
+	if !labelsMatch(labels, scope(input)) {
+		return netip.AddrPort{}, ""
+	}
 	network, err := e.inspectNetwork(ctx, input)
 	if err != nil || network.ID == "" {
+		return netip.AddrPort{}, ""
+	}
+	destination, err := workloadEndpoint(ctx, item, network.ID, port)
+	if err != nil {
+		return netip.AddrPort{}, ""
+	}
+	return destination, network.ID
+}
+
+func (e *Executor) verifyServingInstance(ctx context.Context, item, relay container.InspectResponse, replica runtime.DockerReplica) bool {
+	if replica.PlacementID == (work.ID{}) || replica.Slot == 0 {
 		return false
 	}
-	destination, err := workloadEndpoint(ctx, item, network.ID, replica.Port)
-	if err != nil {
+	destination, netID := e.observedWorkloadEndpoint(ctx, item, replica.Port)
+	if !destination.IsValid() {
 		return false
 	}
 	args := []string{"runtime-uplink", destination.String()}
 	for _, peer := range e.uplink.Peers {
 		args = append(args, peer.String())
 	}
-	if !validUplinkConfig(relay, network.ID, args) {
+	if !validUplinkConfig(relay, netID, args) {
 		return false
 	}
 	image, err := e.engine.ImageInspect(ctx, item.Image)
@@ -271,19 +283,26 @@ func (e *Executor) relayFor(ctx context.Context, item container.InspectResponse)
 	return e.findUplink(ctx, strings.TrimPrefix(item.Name, "/")+"-uplink", labels)
 }
 
-func (e *Executor) probeThroughUplink(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica, health runtime.BackendHealth) bool {
+func (e *Executor) probeThroughUplink(ctx context.Context, item container.InspectResponse, replica runtime.DockerReplica,
+	health runtime.BackendHealth, relay *container.InspectResponse) bool {
 	timeout := health.Timeout
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	relay, err := e.relayFor(ctx, item)
-	if err != nil || !publishedUplink(relay, e.uplink.Address).IsValid() {
+	if relay == nil {
+		inspected, err := e.relayFor(ctx, item)
+		if err != nil {
+			return false
+		}
+		relay = &inspected
+	}
+	if !publishedUplink(*relay, e.uplink.Address).IsValid() {
 		return false
 	}
 	address, err := netip.ParseAddr(replica.Address)
-	if err != nil {
+	if err != nil || !validate.PrivateBackendIP(address) {
 		return false
 	}
 	port := replica.Port
@@ -293,7 +312,7 @@ func (e *Executor) probeThroughUplink(ctx context.Context, item container.Inspec
 	exec, err := e.engine.ExecCreate(ctx, relay.ID, client.ExecCreateOptions{
 		Cmd: uplinkProbeCommand(netip.AddrPortFrom(address, port), health), AttachStdout: true, AttachStderr: true,
 	})
-	if err != nil {
+	if err != nil || exec.ID == "" {
 		return false
 	}
 	stream, err := e.engine.ExecAttach(ctx, exec.ID, client.ExecAttachOptions{})
@@ -301,6 +320,8 @@ func (e *Executor) probeThroughUplink(ctx context.Context, item container.Inspec
 		return false
 	}
 	defer stream.Close()
+	stop := context.AfterFunc(ctx, stream.Close)
+	defer stop()
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := stream.Conn.SetDeadline(deadline); err != nil {
 			return false
@@ -310,7 +331,8 @@ func (e *Executor) probeThroughUplink(ctx context.Context, item container.Inspec
 		return false
 	}
 	result, err := e.engine.ExecInspect(ctx, exec.ID, client.ExecInspectOptions{})
-	return err == nil && ctx.Err() == nil && !result.Running && result.ExitCode == 0
+	return err == nil && ctx.Err() == nil && result.ID == exec.ID && result.ContainerID == relay.ID &&
+		!result.Running && result.ExitCode == 0
 }
 
 func readinessStatusRange(health runtime.BackendHealth) (uint16, uint16) {
@@ -367,7 +389,7 @@ func validUplinkConfig(relay container.InspectResponse, netID string, args []str
 }
 
 func publishedUplink(relay container.InspectResponse, address netip.Addr) netip.AddrPort {
-	if relay.State == nil || relay.State.Status != container.StateRunning || relay.NetworkSettings == nil {
+	if relay.State == nil || !runningWorkload(relay.State) || relay.NetworkSettings == nil {
 		return netip.AddrPort{}
 	}
 	port, _ := network.PortFrom(uplink.Port, network.TCP)

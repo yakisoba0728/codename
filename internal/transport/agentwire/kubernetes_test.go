@@ -23,6 +23,7 @@ func TestKubernetesRevisionInputPreservesConnectorBinding(t *testing.T) {
 		{"prepare", runtime.KubernetesPrepare, work.ID{}, 0},
 		{"shift", runtime.KubernetesShift, work.ID{3}, 0},
 		{"restart", runtime.KubernetesRestart, revision, 7},
+		{"restore initial template", runtime.KubernetesRestart, revision, 0},
 	} {
 		t.Run(stage.name, func(t *testing.T) {
 			spec := runtime.KubernetesRevisionSpec{

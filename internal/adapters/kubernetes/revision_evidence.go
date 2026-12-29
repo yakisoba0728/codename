@@ -37,48 +37,71 @@ func (target servingTarget) valid() bool {
 }
 
 func (e *Executor) serving(ctx context.Context, service *core.Service, target servingTarget, host runtime.ApprovedHostname, expect runtime.ExpectedService) (bool, error) {
-	ready, _, err := e.servingCertificate(ctx, service, target, host, expect)
+	ready, _, err := e.servingHosts(ctx, service, target, []runtime.ApprovedHostname{host}, expect)
 	return ready, err
 }
 
-// servingCertificate is serving that also returns the leaf the host probe verified for host.
-func (e *Executor) servingCertificate(ctx context.Context, service *core.Service, target servingTarget, host runtime.ApprovedHostname,
+// servingHosts checks the same endpoints before and after every host probe.
+// Adjacent probes share their intervening snapshot, so a rollout with N hosts
+// needs N+1 snapshots. Only a single-host observation carries a certificate.
+func (e *Executor) servingHosts(ctx context.Context, service *core.Service, target servingTarget, hosts []runtime.ApprovedHostname,
 	expect runtime.ExpectedService) (bool, *runtime.ServingCertificate, error) {
+	if len(hosts) == 0 {
+		return false, nil, nil
+	}
 	before, err := e.servingPods(ctx, service, target, expect.Revision)
 	if err != nil || len(before) == 0 {
 		return false, nil, err
 	}
 	var served *runtime.ServingCertificate
-	if host != "" {
-		if e.config.Probe == nil {
-			return false, nil, nil
+	for _, host := range hosts {
+		if host != "" {
+			if e.config.Probe == nil {
+				return false, nil, nil
+			}
+			result, err := e.config.Probe.ProbePublic(ctx, host, expect)
+			if err != nil || !result.Reachable || !result.TLSValid || result.StatusCode < 200 || result.StatusCode >= 500 {
+				return false, nil, nil
+			}
+			if len(hosts) == 1 && result.Certificate != nil && result.Certificate.ServerName == host {
+				served = result.Certificate
+			}
 		}
-		result, err := e.config.Probe.ProbePublic(ctx, host, expect)
-		if err != nil || !result.Reachable || !result.TLSValid || result.StatusCode < 200 || result.StatusCode >= 500 {
-			return false, nil, nil
+		after, err := e.servingPods(ctx, service, target, expect.Revision)
+		if err != nil || !sameReadyPods(before, after) {
+			return false, nil, err
 		}
-		if result.Certificate != nil && result.Certificate.ServerName == host {
-			served = result.Certificate
-		}
-	}
-	after, err := e.servingPods(ctx, service, target, expect.Revision)
-	if err != nil || len(before) != len(after) {
-		return false, nil, err
-	}
-	for uid := range before {
-		if after[uid] == nil {
-			return false, nil, nil
-		}
+		before = after
 	}
 	return true, served, nil
+}
+
+func sameReadyPods(before, after map[types.UID]*core.Pod) bool {
+	if len(before) != len(after) {
+		return false
+	}
+	for uid, pod := range before {
+		if after[uid] == nil {
+			return false
+		}
+		// A Pod can lose and regain Ready during the public request without
+		// changing its UID. Both snapshots already require a Ready condition.
+		prior, _ := podReadySince(pod)
+		current, _ := podReadySince(after[uid])
+		if !prior.Equal(&current) {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *Executor) servingPods(ctx context.Context, service *core.Service, target servingTarget, revision runtime.ID) (map[types.UID]*core.Pod, error) {
 	if !target.valid() || service.UID == "" || len(service.Spec.Selector) == 0 || len(service.Spec.Ports) == 0 {
 		return nil, nil
 	}
-	pods, err := e.readyDeploymentPods(ctx, service.Namespace, target)
-	if err != nil || len(pods) < int(target.Replicas) {
+	selector := labels.SelectorFromSet(service.Spec.Selector)
+	pods, err := e.readyDeploymentPods(ctx, service.Namespace, target, selector)
+	if err != nil || len(pods) != int(target.Replicas) {
 		return nil, err
 	}
 	parts, err := e.kube.DiscoveryV1().EndpointSlices(service.Namespace).List(ctx, meta.ListOptions{
@@ -97,7 +120,7 @@ func (e *Executor) servingPods(ctx context.Context, service *core.Service, targe
 	if deployment.UID != target.UID || deployment.Generation != target.Generation || deployment.DeletionTimestamp != nil ||
 		deployment.Annotations[revisionKey] != revision.String() || !deploymentReady(deployment) ||
 		*deployment.Spec.Replicas != target.Replicas ||
-		!labels.SelectorFromSet(service.Spec.Selector).Matches(labels.Set(deployment.Spec.Template.Labels)) {
+		!selector.Matches(labels.Set(deployment.Spec.Template.Labels)) {
 		return nil, nil
 	}
 	if ready, err := matchingReadyEndpoints(service, portsForDeployment(deployment), parts.Items, pods); err != nil || !ready {
@@ -120,8 +143,9 @@ func (e *Executor) deploymentControllers(ctx context.Context, namespace string, 
 		return nil, err
 	}
 	controllers := make(map[types.UID]string)
-	for _, set := range sets.Items {
-		if set.DeletionTimestamp == nil && controlledBy(&set, apps.SchemeGroupVersion.String(), "Deployment", target.Name, target.UID) {
+	for i := range sets.Items {
+		set := &sets.Items[i]
+		if set.DeletionTimestamp == nil && controlledBy(set, apps.SchemeGroupVersion.String(), "Deployment", target.Name, target.UID) {
 			controllers[set.UID] = set.Name
 		}
 	}
@@ -134,12 +158,14 @@ func readyControlledPod(pod *core.Pod, controllers map[types.UID]string) bool {
 		controlledBy(pod, apps.SchemeGroupVersion.String(), "ReplicaSet", controllers[owner.UID], owner.UID) && readyPod(pod)
 }
 
-func (e *Executor) readyDeploymentPods(ctx context.Context, namespace string, target servingTarget) (map[types.UID]*core.Pod, error) {
+func (e *Executor) readyDeploymentPods(ctx context.Context, namespace string, target servingTarget, selector labels.Selector) (map[types.UID]*core.Pod, error) {
 	controllers, err := e.deploymentControllers(ctx, namespace, target)
-	if err != nil {
+	if err != nil || len(controllers) == 0 {
 		return nil, err
 	}
-	pods, err := e.kube.CoreV1().Pods(namespace).List(ctx, meta.ListOptions{})
+	// Scope frequent candidate polls and both sides of each public probe to
+	// this selection. Matching labels never replace the controller checks.
+	pods, err := e.kube.CoreV1().Pods(namespace).List(ctx, meta.ListOptions{LabelSelector: selector.String()})
 	if err != nil {
 		return nil, err
 	}
@@ -159,9 +185,20 @@ func controlledBy(object meta.Object, version, kind, name string, uid types.UID)
 }
 
 func readyPod(pod *core.Pod) bool {
-	return pod.UID != "" && pod.DeletionTimestamp == nil && slices.ContainsFunc(pod.Status.Conditions, func(c core.PodCondition) bool {
-		return c.Type == core.PodReady && c.Status == core.ConditionTrue
-	})
+	_, ready := podReadySince(pod)
+	return ready
+}
+
+func podReadySince(pod *core.Pod) (meta.Time, bool) {
+	if pod.UID == "" || pod.DeletionTimestamp != nil || pod.Status.Phase == core.PodFailed || pod.Status.Phase == core.PodSucceeded {
+		return meta.Time{}, false
+	}
+	for _, condition := range pod.Status.Conditions {
+		if condition.Type == core.PodReady {
+			return condition.LastTransitionTime, condition.Status == core.ConditionTrue
+		}
+	}
+	return meta.Time{}, false
 }
 
 func matchingReadyEndpoints(service *core.Service, deploymentPorts []core.ServicePort, parts []discovery.EndpointSlice, pods map[types.UID]*core.Pod) (bool, error) {

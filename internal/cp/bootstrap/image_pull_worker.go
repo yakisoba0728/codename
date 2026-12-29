@@ -27,6 +27,11 @@ func (d productReleaseDispatch) issuePrivateRevision(ctx context.Context, app ro
 		}
 		switch nextPrivatePull(stage, used, retry) {
 		case pullRetry:
+			if supersededDelivery(stage) {
+				if err := d.store.SettleSupersededRuntimeDelivery(ctx, delivery, false); err != nil {
+					return err
+				}
+			}
 			continue
 		case pullEnsure:
 			if source.RuntimeSecrets != "" {
@@ -42,14 +47,7 @@ func (d productReleaseDispatch) issuePrivateRevision(ctx context.Context, app ro
 		case pullWait:
 			return stagePending(time.Second)
 		case pullDeliver:
-			// Open the short-lived pull window only after all sealed runtime
-			// inputs are staged. A pending pull already owns the resource fence.
-			if stage.Phase == "" && source.RuntimeSecrets != "" {
-				if ready, err := d.prepareRuntimeSecretWindow(ctx, app, cmd, logical, ensure, source); !ready || err != nil {
-					return err
-				}
-			}
-			return d.requestPullDelivery(ctx, app, cmd, logical, delivery, ensure.Step, source)
+			return d.requestPullDelivery(ctx, app, cmd, logical, delivery, ensure, source, stage)
 		}
 	}
 	return errcode.WORK001
@@ -78,12 +76,21 @@ func nextPrivatePull(delivered, consumed postgres.ImagePullStage, retry bool) pr
 		return pullSettled
 	}
 	switch delivered.Phase {
-	case "", "pending":
+	case "":
 		return pullDeliver
-	case "ResultUnknown":
+	case "pending", "ResultUnknown":
+		if supersededDelivery(delivered) {
+			if retry {
+				return pullFailed
+			}
+			return pullRetry
+		}
 		if delivered.RetryApproved {
 			// A human released the held delivery; the step key takes a new attempt.
 			return pullDeliver
+		}
+		if delivered.Phase == "pending" && !delivered.Expired {
+			return pullWait
 		}
 		return pullUnknown
 	case "Rejected":
@@ -97,11 +104,11 @@ func nextPrivatePull(delivered, consumed postgres.ImagePullStage, retry bool) pr
 }
 
 func nextDeliveredPull(delivered postgres.ImagePullStage, retry bool) privatePullDecision {
-	report, err := agentwire.DecodeCommittedReceipt(delivered.Proof.SigningBytes, delivered.Proof.Signature)
-	if err != nil || delivered.Code != "" {
+	accepted, completed, ok := deliveryReceipts(delivered)
+	if !ok || delivered.Code != "" {
 		return pullFailed
 	}
-	sameSession := delivered.Session != (work.ID{}) && report.GetReportProof().GetSessionId() == delivered.Session.String()
+	sameSession := currentDeliverySession(delivered.Session, accepted, completed)
 	if delivered.Fresh && sameSession {
 		return pullEnsure
 	}
@@ -115,11 +122,18 @@ func nextDeliveredPull(delivered postgres.ImagePullStage, retry bool) privatePul
 }
 
 func (d productReleaseDispatch) requestPullDelivery(ctx context.Context, app rollout.Application, cmd releases.Command,
-	logical, delivery ports.StepKey, ensure work.StepNumber, source postgres.DockerStep) error {
+	logical, delivery, ensure ports.StepKey, source postgres.DockerStep, stage postgres.ImagePullStage) error {
+	// Open the short-lived pull window only after all sealed runtime inputs
+	// are staged. A pending pull already owns the resource fence.
+	if stage.Phase == "" && source.RuntimeSecrets != "" {
+		if ready, err := d.prepareRuntimeSecretWindow(ctx, app, cmd, logical, ensure, source); !ready || err != nil {
+			return err
+		}
+	}
 	if d.keys == nil || d.keys() == nil {
 		return d.settle(ctx, app, cmd, logical, releases.Failed)
 	}
-	if err := d.deliverPull(ctx, app.Scope.Ref(), delivery, ensure, source); err != nil {
+	if err := d.deliverPull(ctx, app.Scope.Ref(), delivery, ensure.Step, source); err != nil {
 		return err
 	}
 	return stagePending(time.Second)

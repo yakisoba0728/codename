@@ -18,10 +18,12 @@ import (
 	"time"
 
 	dockerexec "github.com/codename-dev/codename/internal/adapters/docker"
+	"github.com/codename-dev/codename/internal/adapters/traefik"
 	"github.com/codename-dev/codename/internal/agent/spool"
 	"github.com/codename-dev/codename/internal/platform/config"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/update"
+	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/platform/work"
 )
 
@@ -30,7 +32,7 @@ const nodeUsage = `usage: codename-agent install --state-dir DIR [--config FILE]
        codename-agent uninstall --state-dir DIR [--apply]`
 
 // Generated files must fit the same limit on the next config.ReadPrivate.
-const nodeFileLimit = 64 << 10
+const nodeFileLimit = config.MaxFileBytes
 
 var (
 	errNodeConfig = errors.New("invalid node configuration, runtime or trust pins")
@@ -38,6 +40,7 @@ var (
 	errNodeLock   = errors.New("cannot lock the private node directory; check permissions and other installers")
 	errNodeSocket = errors.New("cannot query Docker Engine on the configured Unix socket")
 	errNodeEngine = errors.New("unsupported Docker Engine; require Linux and API 1.57 or later")
+	errNodeRoutes = errors.New("cannot prepare the dedicated Traefik route directory, check the path and permissions")
 )
 
 // nodeInstallConfig carries public inputs only. The installer owns every local
@@ -49,9 +52,11 @@ type nodeInstallConfig struct {
 	SigningKeyID, SigningPublicKey           string
 	CA, CAFingerprint                        string
 	EnrollmentAddress, Gateway               string
-	DockerSocket                             string         `json:",omitempty"`
-	WorkloadLogBytes                         int            `json:",omitzero"`
-	Kubernetes                               jsontext.Value `json:",omitempty"`
+	DockerSocket                             string                 `json:",omitempty"`
+	DockerUplink                             *validate.DockerUplink `json:",omitempty"`
+	WorkloadLogBytes                         int                    `json:",omitzero"`
+	Kubernetes                               jsontext.Value         `json:",omitempty"`
+	Edge                                     *validate.EdgeInstall  `json:",omitempty"`
 }
 
 type nodeCommand struct {
@@ -164,6 +169,9 @@ func (n nodeCommand) finishEnvironment(state nodeState) error {
 }
 
 func (s nodeInstallConfig) preflight(ctx context.Context) error {
+	if s.Role == "edge" && (s.Edge == nil || traefik.PrepareDirectory(s.Edge.Directory) != nil) {
+		return errNodeRoutes
+	}
 	if s.Role == "workload" {
 		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
@@ -320,7 +328,18 @@ func (s nodeInstallConfig) valid(c sessionConfig) bool {
 	if !c.scoped() || !nodeOrigin(s.Gateway) || !nodeOrigin(s.EnrollmentAddress) || s.Gateway == s.EnrollmentAddress {
 		return false
 	}
+	if s.DockerUplink != nil && (s.Role != "workload" || s.DockerUplink.InvalidField() != "") {
+		return false
+	}
+	if s.Role != "edge" && s.Edge != nil {
+		return false
+	}
 	switch s.Role {
+	case "edge":
+		return s.DockerSocket == "" && s.WorkloadLogBytes == 0 && len(s.Kubernetes) == 0 &&
+			s.Edge != nil && s.Edge.InvalidField() == "" &&
+			!strings.HasPrefix(s.Edge.Directory+"/", c.ReturnDirectory+"/") &&
+			!strings.HasPrefix(c.ReturnDirectory+"/", s.Edge.Directory+"/")
 	case "workload":
 		return nodePath(s.DockerSocket) && len(s.Kubernetes) == 0 &&
 			(s.WorkloadLogBytes == 0 || s.WorkloadLogBytes == WorkloadLogsOff || s.WorkloadLogBytes >= spool.MinBytes && s.WorkloadLogBytes <= spool.MaxBytes)
@@ -344,7 +363,7 @@ func nodeOrigin(value string) bool {
 }
 
 // The existing workload startup reads a session path from the environment.
-// The connector instead reads enrollmentFile and forbids a second session.
+// Edge and Kubernetes agents read enrollmentFile and forbid a second session.
 func (s nodeInstallConfig) environment(c sessionConfig) ([]byte, error) {
 	session := filepath.Join(c.ReturnDirectory, "session.json")
 	registration := map[string]any{"role": c.Role, "installationId": c.InstallationID, "targetId": c.TargetID}
@@ -352,10 +371,15 @@ func (s nodeInstallConfig) environment(c sessionConfig) ([]byte, error) {
 	fmt.Fprintf(&env, "CODENAME_GATEWAY='%s'\nSTATE_DIRECTORY='%s'\n", s.Gateway, c.ReturnDirectory)
 	if c.workloadRole() {
 		registration["runtime"], registration["agentId"], registration["dockerSocket"] = "docker", c.AgentID, s.DockerSocket
+		if s.DockerUplink != nil {
+			registration["dockerUplink"] = s.DockerUplink
+		}
 		if s.WorkloadLogBytes != 0 {
 			registration["workloadLogBytes"] = s.WorkloadLogBytes
 		}
 		fmt.Fprintf(&env, "%s='%s'\n", sessionConfigEnv, session)
+	} else if c.Role == "edge" {
+		registration["runtime"], registration["enrollmentFile"], registration["edge"] = "docker", session, s.Edge
 	} else {
 		registration["runtime"], registration["enrollmentFile"], registration["kubernetes"] = "kubernetes", session, s.Kubernetes
 	}

@@ -279,10 +279,12 @@ LEFT JOIN source_connections src ON (src.org_id, src.id) = (app.org_id, app.sour
 WHERE app.org_id = $1 AND app.project_id = $2 AND app.environment_id = $3 AND app.id = $4 AND app.archived_at IS NULL
   AND ($5::uuid IS NULL OR registry.id = $5)
   AND (registry.pull_version_id IS NULL OR EXISTS (
-      SELECT FROM secret_versions s WHERE (s.org_id, s.id) = (registry.org_id, registry.pull_version_id)
+      SELECT FROM secret_versions s JOIN secret_refs ref ON (ref.org_id, ref.id) = (s.org_id, s.secret_id)
+      WHERE (s.org_id, s.id) = (registry.org_id, registry.pull_version_id) AND ref.archived_at IS NULL AND NOT ref.needs_review
           AND s.purpose = 'registry-pull' AND s.revoked_at IS NULL))
   AND (registry.push_version_id IS NULL OR EXISTS (
-      SELECT FROM secret_versions s WHERE (s.org_id, s.id) = (registry.org_id, registry.push_version_id)
+      SELECT FROM secret_versions s JOIN secret_refs ref ON (ref.org_id, ref.id) = (s.org_id, s.secret_id)
+      WHERE (s.org_id, s.id) = (registry.org_id, registry.push_version_id) AND ref.archived_at IS NULL AND NOT ref.needs_review
           AND s.purpose = 'registry-push' AND s.revoked_at IS NULL))
 `
 

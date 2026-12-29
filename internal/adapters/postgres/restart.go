@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/codename-dev/codename/internal/domain/plans/deploy"
@@ -116,6 +117,10 @@ func (DeploymentStore) ResolveRestart(ctx context.Context, transaction ports.Ten
 	if err != nil {
 		return nil, databaseError("could not resolve serving restart targets", err)
 	}
+	targets, err = tx.servingRestartTargets(ctx, resource.Resource.ID, targets)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]deploy.RestartTarget, 0, len(targets))
 	tx.restartGenerations = make(map[work.ID]work.Generation, len(targets))
 	for _, target := range targets {
@@ -149,6 +154,27 @@ func (DeploymentStore) ResolveRestart(ctx context.Context, transaction ports.Ten
 		return nil, err
 	}
 	return result, nil
+}
+
+// A Docker placement reduced to one replica can still have historical
+// Ready rows for removed hosts. Use the same current targets as the worker,
+// preserving older single-host deployments without a rollout checkpoint.
+func (tx *tenantTx) servingRestartTargets(ctx context.Context, app work.ID, targets []sqlgen.ReadRestartTargetsRow) ([]sqlgen.ReadRestartTargetsRow, error) {
+	single := func(t sqlgen.ReadRestartTargetsRow) bool {
+		return t.GRuntime == "docker" && t.Availability == "replicated" && t.DesiredReplicas == 1
+	}
+	if !slices.ContainsFunc(targets, single) {
+		return targets, nil
+	}
+	state, err := tx.readRolloutSnapshot(ctx, rolloutPosition(tx.session.scope.Ref(), app))
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(targets, func(t sqlgen.ReadRestartTargetsRow) bool {
+		active := state.Placements[t.PlacementID.Bytes].Targets
+		_, present := active[t.TargetID.Bytes]
+		return single(t) && len(active) != 0 && !present
+	}), nil
 }
 
 func (DeploymentStore) AcceptRestart(ctx context.Context, transaction ports.TenantTx, plan model.ChangePlan,

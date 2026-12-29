@@ -60,15 +60,22 @@ func (r *DockerRoutes) Apply(ctx context.Context, authority Authority, spec Rout
 	if err != nil {
 		return last, errcode.New(errcode.ROUTE002, err)
 	}
-	if _, err := renderer.Apply(ctx, envelope, prepared); err != nil {
+	if prepared.Resource != spec.Resource || prepared.Digest == (runtime.Digest{}) {
+		return last, errcode.ROUTE002
+	}
+	receipt, err := renderer.Apply(ctx, envelope, prepared)
+	if err != nil {
 		return last, errcode.New(errcode.ROUTE002, err)
+	}
+	if receipt.Resource != spec.Resource || receipt.AppliedAt.IsZero() {
+		return last, errcode.ROUTE002
 	}
 	if runtime.LastKnownRoute(prepared) == last.Route {
 		return last, nil
 	}
 	return DockerRouteEvidence{
 		Route: runtime.LastKnownRoute(prepared), Host: spec.Host, Ingress: spec.Path,
-		Certificate: plan.owner, ConfirmedAt: time.Now().UTC(),
+		Certificate: plan.owner, ConfirmedAt: receipt.AppliedAt.UTC(),
 	}, nil
 }
 
@@ -104,6 +111,9 @@ func (p RoutePlan) DockerIntent() (runtime.RouteIntent, error) {
 }
 
 func (p RoutePlan) verifiedIntent(envelope runtime.VerifiedEnvelope) (runtime.RouteIntent, error) {
+	if route, ok := envelope.Action().(work.EdgeRouteAction); ok && (route.Remove || route.Profile != string(p.spec.Path)) {
+		return runtime.RouteIntent{}, errcode.ROUTE002
+	}
 	action, ok := envelope.Action().(dockerAction)
 	if !ok || envelope.Action().Kind() != work.ActionApplyRoute ||
 		envelope.Key().InstallationID != p.spec.Installation || envelope.Key().OrganizationID != p.spec.Organization ||

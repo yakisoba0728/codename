@@ -410,7 +410,7 @@ func TestProductDockerHeldRetrySettlesEarlierCompletion(t *testing.T) {
 			if !afterSigning {
 				f.blockEdgeRetryLease()
 			}
-			f.applyProductHeldRetry(operation)
+			f.heldProductREST().applyProductHeldRetry(operation)
 			attempt := 1
 			if afterSigning {
 				attempt = 2
@@ -509,13 +509,13 @@ func (f *r2Fixture) heldProductREST() r4REST {
 	return prod
 }
 
-func (f *r2Fixture) applyProductHeldRetry(operation string) {
+func (prod r4REST) applyProductHeldRetry(operation string) {
+	f := prod.f
 	f.t.Helper()
-	prod := f.heldProductREST()
 	key := f.seedS3TOTP()
 	defer clear(key)
 	path := "/api/v1/operations/" + operation + "/resolve-held/plan"
-	plan := prod.plan(path, r2Config{"baseGeneration": 1, "resolution": "retry", "reason": "resume the same recorded shift"})
+	plan := prod.plan(path, r2Config{"baseGeneration": 1, "resolution": "retry", "reason": "retry the same approved action"})
 	headers := prod.s3ApplyHeaders(plan, operation, func() string { return r2TOTP(key, time.Now().Unix()/r2TOTPPeriod) })
 	var applied server.Operation
 	prod.callWithHeaders(http.MethodPost, s3ApplyPath(plan), r2Config{}, strconv.Quote(plan.Status.Digest), 202, &applied, headers)

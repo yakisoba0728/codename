@@ -4,6 +4,7 @@ package update
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,6 +29,9 @@ func TestReadFileRejectsUnsafeFiles(t *testing.T) {
 	}
 	if raw, err := ReadFile(name, 2); err != nil || string(raw) != "{}" {
 		t.Fatalf("safe file: %q %v", raw, err)
+	}
+	if raw, err := ReadFile(name, math.MaxInt64); err != nil || string(raw) != "{}" {
+		t.Fatalf("maximum limit: %q %v", raw, err)
 	}
 	if _, err := ReadFile(name, 1); !errors.Is(err, ErrPolicy) {
 		t.Fatalf("oversized file: %v", err)
@@ -55,6 +59,14 @@ func TestReadFileRejectsUnsafeFiles(t *testing.T) {
 	if err := os.Remove(hard); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestReleaseFileRejectsWritableFileAndDirectory(t *testing.T) {
+	dir := privateDir(t)
+	name := filepath.Join(dir, "config.json")
+	if err := WriteFile(name, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, mode := range []os.FileMode{0o664, 0o646} {
 		if err := os.Chmod(name, mode); err != nil {
 			t.Fatal(err)
@@ -77,6 +89,46 @@ func TestReadFileRejectsUnsafeFiles(t *testing.T) {
 	}
 }
 
+func TestUpdateMutationsPreserveUnmanagedEntries(t *testing.T) {
+	dir := privateDir(t)
+	original, hard, link, folder := filepath.Join(dir, "original"), filepath.Join(dir, "hard"), filepath.Join(dir, "link"), filepath.Join(dir, "dir")
+	if err := WriteFile(original, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(original, hard); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(original, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{hard, link, folder} {
+		info, err := os.Lstat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteFile(name, []byte("changed"), 0o600); !errors.Is(err, ErrPolicy) {
+			t.Fatalf("unexpected replacement of %s: %v", name, err)
+		}
+		if err := RemoveFile(name); !errors.Is(err, ErrPolicy) {
+			t.Fatalf("unexpected removal of %s: %v", name, err)
+		}
+		if current, err := os.Lstat(name); err != nil || !os.SameFile(info, current) {
+			t.Fatalf("changed an unmanaged entry %s", name)
+		}
+	}
+	if err := os.Remove(hard); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := RemoveFile(original); err != nil {
+			t.Fatalf("repeat removal: %v", err)
+		}
+	}
+}
+
 func TestLockRequiresPrivateTrustedDirectory(t *testing.T) {
 	dir := privateDir(t)
 	state := filepath.Join(dir, "state")
@@ -96,5 +148,31 @@ func TestLockRequiresPrivateTrustedDirectory(t *testing.T) {
 	}
 	if _, err := Lock("relative/state"); !errors.Is(err, ErrPolicy) {
 		t.Fatalf("relative state directory: %v", err)
+	}
+}
+
+func TestLockRefusesRedirectedStateAndUnmanagedLock(t *testing.T) {
+	dir := privateDir(t)
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(link, "state"), dir + "/./state", dir + "/bad\nname"} {
+		if _, err := Lock(path); !errors.Is(err, ErrPolicy) {
+			t.Fatalf("unexpected lock under %q: %v", path, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "state")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a refused lock created a state directory: %v", err)
+	}
+	original := filepath.Join(dir, "original")
+	if err := WriteFile(original, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(original, filepath.Join(dir, "lock")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Lock(dir); !errors.Is(err, ErrPolicy) {
+		t.Fatalf("accepted a lock with another name: %v", err)
 	}
 }

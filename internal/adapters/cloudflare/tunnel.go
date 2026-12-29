@@ -40,7 +40,7 @@ var _ ports.TunnelProvider = (*Tunnel)(nil)
 func (c *Client) Tunnel(binding TunnelBinding, rotation Rotation) (*Tunnel, error) {
 	if binding.Group == (ports.PlacementGroupRef{}) || binding.Owner.InstallationID != c.scope.InstallationID ||
 		binding.Owner.Marker == "" || validate.Text(binding.Owner.Marker, 128) != nil ||
-		(binding.Ref != "" && validate.UUID(string(binding.Ref)) != nil) {
+		(binding.Ref != "" && !remoteID(string(binding.Ref))) {
 		return nil, errcode.REQ006
 	}
 	hosts := make(map[ports.Hostname]bool, len(binding.Routes))
@@ -57,9 +57,12 @@ func (c *Client) Tunnel(binding TunnelBinding, rotation Rotation) (*Tunnel, erro
 func (t *Tunnel) AccountRef() ports.ProviderAccountRef { return t.client.AccountRef() }
 
 func validRoute(route IngressRoute) bool {
-	host, err := validate.DNSName(string(route.Host))
-	return err == nil && host == string(route.Host) && validIngressTarget(route.Target) &&
+	return validate.ApplicationHostname(string(route.Host)) && validIngressTarget(route.Target) &&
 		(route.HTTP01Target == (netip.AddrPort{}) || validIngressTarget(route.HTTP01Target))
+}
+
+func remoteID(value string) bool {
+	return validate.UUID(value) == nil && value != (ports.ID{}).String()
 }
 
 func validIngressTarget(target netip.AddrPort) bool {
@@ -119,7 +122,7 @@ type tunnelResource struct {
 }
 
 func (t *Tunnel) matches(remote tunnelResource) bool {
-	return validate.UUID(remote.ID) == nil && remote.Account == t.client.scope.AccountID &&
+	return remoteID(remote.ID) && remote.Account == t.client.scope.AccountID &&
 		remote.Name == t.name() && remote.Source == "cloudflare"
 }
 
@@ -132,6 +135,11 @@ func (t *Tunnel) readOwned(ctx context.Context, ref ports.ProviderTunnelRef) (tu
 	}
 	var remote tunnelResource
 	err := t.client.call(ctx, "GET", t.path()+"/"+string(ref), nil, &remote)
+	// Only a lookup of this bound tunnel can establish absence. A 404 from
+	// token verification or the connections endpoint is not deletion proof.
+	if notFound(err) {
+		return tunnelResource{}, errors.Join(errTunnelDeleted, err)
+	}
 	if err == nil && (remote.ID != string(ref) || !t.matches(remote)) {
 		err = errcode.PROVIDER001
 	}
@@ -160,7 +168,7 @@ func (t *Tunnel) EnsureBound(ctx context.Context, group ports.PlacementGroupRef,
 			return TunnelReceipt{}, err
 		}
 		if remote.DeletedAt != nil {
-			return TunnelReceipt{}, errcode.TUN001
+			return TunnelReceipt{}, errTunnelDeleted
 		}
 		return TunnelReceipt{Ref: t.binding.Ref}, nil
 	}
@@ -209,15 +217,18 @@ func (t *Tunnel) DeleteOwned(ctx context.Context, ref ports.ProviderTunnelRef, o
 		if isDeleted(current, checkErr) {
 			return nil
 		}
-		if err == nil {
-			return errors.Join(&Failure{unknown: true, code: errcode.PROVIDER002}, checkErr)
+		if checkErr != nil {
+			return uncertain(checkErr)
+		}
+		if err == nil || notFound(err) {
+			return &Failure{unknown: true, code: errcode.PROVIDER002}
 		}
 	}
 	return err
 }
 
 func isDeleted(remote tunnelResource, err error) bool {
-	return (err == nil && remote.DeletedAt != nil) || notFound(err)
+	return (err == nil && remote.DeletedAt != nil) || TunnelMissing(err)
 }
 
 type Connector struct {
@@ -229,6 +240,10 @@ type Connector struct {
 func (t *Tunnel) Connections(ctx context.Context, ref ports.ProviderTunnelRef) ([]Connector, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.connections(ctx, ref)
+}
+
+func (t *Tunnel) connections(ctx context.Context, ref ports.ProviderTunnelRef) ([]Connector, error) {
 	if err := t.requireLive(ctx, ref); err != nil {
 		return nil, err
 	}
@@ -241,8 +256,11 @@ func (t *Tunnel) Connections(ctx context.Context, ref ports.ProviderTunnelRef) (
 	}
 	var connectors []Connector
 	for _, client := range clients {
+		if !remoteID(client.ID) || client.Connections == nil {
+			return nil, errcode.PROVIDER002
+		}
 		for _, conn := range client.Connections {
-			if conn.ID != client.ID || validate.UUID(conn.ID) != nil || !conn.Origin.IsValid() {
+			if conn.ID != client.ID || !conn.Origin.IsGlobalUnicast() || conn.Origin.Is4In6() || conn.Origin.Zone() != "" {
 				return nil, errcode.PROVIDER002
 			}
 			connectors = append(connectors, conn)
@@ -269,7 +287,7 @@ func (t *Tunnel) Observe(ctx context.Context, ref ports.ProviderTunnelRef) (port
 	if err != nil {
 		return ports.ConnectorObservation{}, err
 	}
-	connected := slices.ContainsFunc(connections, func(c Connector) bool { return !c.Pending && validate.UUID(c.ID) == nil })
+	connected := slices.ContainsFunc(connections, func(c Connector) bool { return !c.Pending })
 	return ports.ConnectorObservation{Connected: connected, ObservedAt: time.Now().UTC()}, nil
 }
 
@@ -277,7 +295,7 @@ func (t *Tunnel) Observe(ctx context.Context, ref ports.ProviderTunnelRef) (port
 func (t *Tunnel) DisconnectOwned(ctx context.Context, ref ports.ProviderTunnelRef, owner ports.OwnerProof, connector string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if owner != t.binding.Owner || (connector != "" && validate.UUID(connector) != nil) {
+	if owner != t.binding.Owner || (connector != "" && !remoteID(connector)) {
 		return errcode.PROVIDER001
 	}
 	remote, err := t.readOwned(ctx, ref)
@@ -292,10 +310,22 @@ func (t *Tunnel) DisconnectOwned(ctx context.Context, ref ports.ProviderTunnelRe
 		target = query(target, url.Values{"client_id": {connector}})
 	}
 	err = t.client.call(ctx, "DELETE", target, nil, nil)
-	if notFound(err) {
+	if !notFound(err) && !unknown(err) {
+		return err
+	}
+	// A lost disconnect response must not trigger another disconnect. A new
+	// connector may already have taken over from the requested one.
+	connections, checkErr := t.connections(ctx, ref)
+	if TunnelMissing(checkErr) {
 		return nil
 	}
-	return err
+	if checkErr != nil {
+		return uncertain(checkErr)
+	}
+	if slices.ContainsFunc(connections, func(c Connector) bool { return connector == "" || c.ID == connector }) {
+		return uncertain(err)
+	}
+	return nil
 }
 
-func TunnelMissing(err error) bool { return notFound(err) || errors.Is(err, errTunnelDeleted) }
+func TunnelMissing(err error) bool { return errors.Is(err, errTunnelDeleted) }

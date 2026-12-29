@@ -4,10 +4,13 @@
 // screen has nowhere to show one. Setting, binding and revoking are CLI
 // commands, shown as next steps.
 import { KeyRound, ShieldCheck, TerminalSquare } from "lucide-react";
+import { useState } from "react";
 import type { SecretRef, SubjectRef } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
+import { Command } from "@/components/Command";
+import { CopyButton } from "@/components/CopyButton";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { Facts } from "@/components/Facts";
@@ -17,7 +20,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
 import { RefreshButton } from "@/components/RefreshButton";
-import { Section, SectionBody } from "@/components/Section";
+import { Section, SectionBody, SectionNote } from "@/components/Section";
 import { TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
@@ -25,10 +28,12 @@ import { Code, Dash } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { bindBody, cli, revokeBody, secretCli } from "@/lib/cli";
+import { bindBody, cli, isUuid, revokeBody, secretCli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
+import { secretMessages } from "./messages";
 import {
   loadSecrets,
+  runtimeSetExample,
   scopeOf,
   sortSecrets,
   summarize,
@@ -39,7 +44,7 @@ import {
 
 export function SecretsPage({ params }: PageProps<"secrets">) {
   const { client } = useAppContext();
-  const { t, formatNumber } = useI18n();
+  const { t, formatNumber, locale } = useI18n();
   const org = params.org;
   const data = useApi((signal) => loadSecrets(client, org, signal), [client, org]);
 
@@ -51,23 +56,22 @@ export function SecretsPage({ params }: PageProps<"secrets">) {
         description={t("secrets.description")}
         actions={<RefreshButton onClick={data.reload} />}
       />
-      <AsyncContent
-        state={data}
-        isEmpty={(d) => d.secrets.items.length === 0}
-        empty={
-          <EmptyState icon={KeyRound} command={secretCli.set({ org })}>
-            {t("secrets.empty")}
-          </EmptyState>
-        }
-      >
+      <AsyncContent state={data}>
         {(d) => (
           <>
             <ValueNote />
             {d.secrets.complete ? null : (
-              <PartialNote>{t("secrets.partialNote", { count: formatNumber(d.secrets.items.length) })}</PartialNote>
+              <>
+                <PartialNote>{t("secrets.partialNote", { count: formatNumber(d.secrets.items.length) })}</PartialNote>
+                <NextStep command={secretCli.list(org)}>{secretMessages[locale].partial}</NextStep>
+              </>
             )}
-            <SecretsTable org={org} data={d} />
-            <ChangeSteps org={org} />
+            {d.secrets.items.length > 0 ? (
+              <SecretsTable org={org} data={d} />
+            ) : d.secrets.complete ? (
+              <EmptyState icon={KeyRound}>{t("secrets.empty")}</EmptyState>
+            ) : null}
+            <ChangeSteps org={org} hasReferences={d.secrets.items.length > 0} />
           </>
         )}
       </AsyncContent>
@@ -86,7 +90,7 @@ function ValueNote() {
 }
 
 function SecretsTable({ org, data }: { org: string; data: SecretsData }) {
-  const { t, formatNumber } = useI18n();
+  const { t, formatNumber, locale } = useI18n();
   const rows = sortSecrets(data.secrets.items);
   const summary = summarize(rows);
   return (
@@ -106,6 +110,7 @@ function SecretsTable({ org, data }: { org: string; data: SecretsData }) {
             [t("secrets.summaryUnused"), formatNumber(summary.unused)],
           ]}
         />
+        <SectionNote>{secretMessages[locale].usage}</SectionNote>
       </SectionBody>
       <DataTable
         caption={t("secrets.listTitle")}
@@ -148,6 +153,7 @@ function SecretsTable({ org, data }: { org: string; data: SecretsData }) {
                 <PhaseBadge phase={secret.status.phase} />
                 {secret.status.needsReview === true ? <ToneBadge tone="warn">{t("secrets.needsReview")}</ToneBadge> : null}
               </div>
+              <ReferenceCommands secret={secret} org={org} />
             </TableCell>
           </TableRow>
         ))}
@@ -156,10 +162,50 @@ function SecretsTable({ org, data }: { org: string; data: SecretsData }) {
   );
 }
 
+function ReferenceCommands({ secret, org }: { secret: SecretRef; org: string }) {
+  const { t, locale } = useI18n();
+  const copy = secretMessages[locale];
+  const [open, setOpen] = useState(false);
+  const held = secret.status.needsReview === true;
+  const { uid, generation } = secret.metadata;
+  const review = secretCli.reviewRevoke(secret, org);
+  const example = open && !held ? runtimeSetExample(secret, org) : undefined;
+  return (
+    <details className="mt-2 max-w-sm text-sm whitespace-normal" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer font-medium">{held ? t("secrets.reviewTitle") : copy.inspect}</summary>
+      {open || held ? (
+        <div className="mt-2 flex min-w-64 flex-col items-start gap-2">
+          <span className="inline-flex max-w-full items-center gap-1">
+            <Code className="select-all [overflow-wrap:anywhere]">{uid}</Code>
+            {isUuid(uid) ? <CopyButton text={uid} /> : null}
+          </span>
+          <span>{copy.generation} <Code>{generation}</Code></span>
+          <p className="text-muted-foreground">{held ? t("secrets.reviewCheck") : copy.check}</p>
+          <Command>{secretCli.show(uid, org)}</Command>
+          {held ? <p className="text-warning">{copy.blocked}</p> : null}
+          {review ? (
+            <>
+              <p className="text-muted-foreground">{t("secrets.reviewRevoke")}</p>
+              <Command>{review}</Command>
+            </>
+          ) : null}
+          {example ? (
+            <>
+              <p className="text-muted-foreground">{copy.runtime}</p>
+              <Command>{example}</Command>
+            </>
+          ) : null}
+          <p className="text-muted-foreground">{copy.changed}</p>
+        </div>
+      ) : null}
+    </details>
+  );
+}
+
 function Version({ secret }: { secret: SecretRef }) {
-  const { t, formatNumber } = useI18n();
+  const { t } = useI18n();
   const version = versionOf(secret);
-  return version === undefined ? <Dash /> : <>{t("secrets.versionValue", { version: formatNumber(version) })}</>;
+  return version === undefined ? <Dash /> : <>{t("secrets.versionValue", { version })}</>;
 }
 
 /** The narrowest scope of the secret, with the project and environment names when they could be read. */
@@ -186,8 +232,8 @@ function ScopeCell({ org, secret, data }: { org: string; secret: SecretRef; data
           {projectNode}
           {envNode === null ? null : (
             <>
-              {" / "}
-              {project !== undefined && environment !== undefined && envName !== undefined ? (
+              {projectNode === null ? null : " / "}
+              {project !== undefined && environment !== undefined ? (
                 <TextLink to={{ name: "environment", params: { org, project, env: environment } }}>{envNode}</TextLink>
               ) : (
                 envNode
@@ -241,30 +287,43 @@ function Subject({ org, subject, data }: { org: string; subject: SubjectRef; dat
 /** A JSON request body for a plan command: text to write into the file, not a command to run. */
 function JsonBody({ children }: { children: string }) {
   return (
-    <code className="min-w-0 rounded-md border bg-muted/50 px-3 py-1.5 font-mono text-sm text-foreground [overflow-wrap:anywhere] select-all">
-      {children}
-    </code>
+    <div className="inline-flex min-w-0 items-start gap-1 rounded-md border bg-muted/50 px-3 py-1.5">
+      <code className="min-w-0 font-mono text-sm text-foreground [overflow-wrap:anywhere] select-all">{children}</code>
+      <CopyButton text={children} />
+    </div>
   );
 }
 
 /** The write-only flows as CLI commands (the web UI is read-only). */
-function ChangeSteps({ org }: { org: string }) {
-  const { t } = useI18n();
+function ChangeSteps({ org, hasReferences }: { org: string; hasReferences: boolean }) {
+  const { t, locale } = useI18n();
+  const copy = secretMessages[locale];
   return (
     <Section icon={TerminalSquare} title={t("secrets.changeTitle")} description={t("secrets.changeHint")}>
+      <SectionNote>{t("app.exampleNote")}</SectionNote>
       <NextSteps label={t("secrets.changeTitle")}>
-          <NextStep command={secretCli.set({ org })}>{t("secrets.nextSet")}</NextStep>
-          <NextStep command={secretCli.bind(undefined, { org })}>{t("secrets.nextBind")}</NextStep>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            {t("secrets.bodyBind")}
-            <JsonBody>{bindBody()}</JsonBody>
-          </div>
-          <NextStep command={secretCli.revoke(undefined, { org })}>{t("secrets.nextRevoke")}</NextStep>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            {t("secrets.bodyRevoke")}
-            <JsonBody>{revokeBody()}</JsonBody>
-          </div>
-          <NextStep command={cli.planApply()}>{t("secrets.nextApply")}</NextStep>
+        <NextStep command={secretCli.set({ org })}>
+          {t("secrets.nextSet")} {copy.newKey}
+        </NextStep>
+        <SectionNote>{copy.stdin}</SectionNote>
+        {hasReferences ? (
+          <>
+            <NextStep command={secretCli.bind(undefined, { org })}>{t("secrets.nextBind")} {copy.bind}</NextStep>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {t("secrets.bodyBind")}
+              <JsonBody>{bindBody()}</JsonBody>
+            </div>
+            <NextStep command={secretCli.revoke(undefined, { org })}>{t("secrets.nextRevoke")} {copy.revoke}</NextStep>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {t("secrets.bodyRevoke")}
+              <JsonBody>{revokeBody()}</JsonBody>
+            </div>
+          </>
+        ) : null}
+        <NextStep command={cli.planShow()}>
+          {copy.review} <TextLink to={{ name: "approvals", params: { org } }}>{t("screen.approvals")}</TextLink>
+        </NextStep>
+        <NextStep command={cli.planApply()}>{t("secrets.nextApply")} {copy.apply}</NextStep>
       </NextSteps>
     </Section>
   );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { json, problem } from "../../../test/fake-fetch";
-import { backup, backupDestination, backupPolicy } from "../../../test/fixtures";
+import { json, pageNumber, problem } from "../../../test/fake-fetch";
+import { access, backup, backupDestination, backupPolicy } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { BackupsPage } from "./BackupsPage";
 
@@ -48,6 +48,19 @@ const render = (routes: Parameters<typeof renderPage>[1]["routes"], query: Recor
   renderPage(<BackupsPage params={{}} query={query} />, { routes });
 
 describe("SC-13 backups and restore", () => {
+  it("guides an active recovery to its existing stage without suggesting a second restore or early unlock", async () => {
+    const page = await renderPage(<BackupsPage params={{}} query={{}} />, {
+      routes: ROUTES,
+      context: { access: access({
+        restoreLocked: true, recovery: { cause: "restore", stage: "awaiting-providers", emergency: false },
+      }) },
+    });
+    expect(page.text()).toContain("awaiting-providers");
+    expect(page.text()).toContain("codename-server restore status");
+    expect(page.text()).not.toContain("codename-server restore --from");
+    expect(page.text()).not.toContain("codename-server restore unlock");
+  });
+
   it("shows CP and app data apart, with last verification, destinations and the restore guidance", async () => {
     const page = await render(ROUTES);
     const text = page.text();
@@ -121,6 +134,80 @@ describe("SC-13 backups and restore", () => {
     expect(text).not.toContain(`--from sha256:${"ef".repeat(32)}`);
     expect(text).toContain("현재 검증된 컨트롤 플레인 백업이 아니라");
     expect(text).toContain(`codename backup verify ${U(23)} `);
+    expect(text).toContain("이전 검증 성공");
+    expect(text).toContain('{"baseGeneration":1}');
+  });
+
+  it("uses the detail for restore after a re-verification has invalidated the list snapshot", async () => {
+    const old = BACKUPS.items[0]!;
+    const failed = { ...old, status: { ...old.status, phase: "VerifyFailed" } };
+    const page = await render({ ...ROUTES, [`GET /api/v1/backups/${U(20)}`]: json(failed) }, { backup: U(20) });
+    expect(page.text()).not.toContain(`--from ${old.status.artifactDigest}`);
+    expect(page.text()).toContain("이전 검증 성공");
+    expect(page.text()).toContain(`codename backup verify ${U(20)} `);
+    expect(page.container.querySelectorAll(`tbody a[href="#/backups?backup=${U(20)}"]`)).toHaveLength(2);
+  });
+
+  it("does not bind restore commands to a mismatched detail, even when the list says verified", async () => {
+    const page = await render({ ...ROUTES, [`GET /api/v1/backups/${U(20)}`]: json(appBackup) }, { backup: U(20) });
+    expect(page.text()).toContain("응답이 API 계약과 다릅니다");
+    expect(page.text()).not.toContain("--from sha256:");
+    expect(page.text()).not.toContain(`codename backup verify ${U(22)}`);
+  });
+
+  it("lets an operator inspect a backup outside the list and keeps valid data if a destination read fails", async () => {
+    const page = await render({
+      ...withBackups([]),
+      "GET /api/v1/backup-destinations": problem(503, "E-PLATFORM-002"),
+      [`GET /api/v1/backups/${U(20)}`]: json(BACKUPS.items[0]),
+    }, { backup: U(20) });
+    expect(page.text()).toContain("E-PLATFORM-002");
+    expect(page.text()).toContain("백업 cp-verified");
+    expect(page.text()).toContain(`--from sha256:${"ab".repeat(32)} `);
+    expect(page.text()).not.toContain("등록된 백업 위치가 없습니다");
+    expect(page.calls.every((request) => request.method === "GET")).toBe(true);
+  });
+
+  it("keeps unresolved targets visible without implying app or CP verification", async () => {
+    const missing = backup(U(32), "unknown-policy", U(77), {
+      phase: "Verified", verifiedAt: T, artifactDigest: `sha256:${"ac".repeat(32)}`,
+    });
+    const page = await render({
+      ...withBackups([missing]), [`GET /api/v1/backups/${U(32)}`]: json(missing),
+    }, { backup: U(32) });
+    expect(page.text()).toContain("구분 미확인 백업");
+    expect(page.text()).toContain("unknown-policy");
+    expect(page.text()).not.toContain("--from sha256:");
+    expect(page.text()).not.toContain(`codename backup verify ${U(32)}`);
+  });
+
+  it("exposes held schedules and historical failures outside the first 20 rows without recommending a duplicate run", async () => {
+    const cp = POLICIES.items[0]!;
+    const policy = { ...cp, status: { ...cp.status, conditions: [
+      { type: "BackupSucceeded", status: "True", reason: "Succeeded", lastTransitionTime: hoursAgo(30) },
+      { type: "ScheduledBackup", status: "False", reason: "Held", message: "result-unknown", lastTransitionTime: hoursAgo(1) },
+    ] } };
+    const running = Array.from({ length: 21 }, (_, i) =>
+      backup(U(60 + i), `running-${i}`, U(10), { phase: "Running" }, hoursAgo(i), U(90)));
+    const failed = backup(U(58), "old-failure", U(10), { phase: "Failed" }, hoursAgo(40), U(90));
+    const page = await render({
+      ...withBackups([...running, failed]),
+      "GET /api/v1/backup-policies": json({ items: [policy] }),
+      [`GET /api/v1/backups/${U(60)}`]: json(running[0]),
+    }, { backup: U(60) });
+    expect(page.text()).toContain("result-unknown");
+    expect(page.text()).toContain("마지막 성공");
+    expect(page.text()).toContain("codename backup-policy list");
+    expect(page.text()).not.toContain(`codename backup verify ${U(60)}`);
+    expect(page.text()).not.toContain(`codename backup show ${U(58)}`);
+    expect(page.text()).not.toContain("old-failure");
+    await click([...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("실패만 보기"))!);
+    expect(page.text()).toContain("old-failure");
+    expect(page.text()).not.toContain("running-10");
+    await click(page.container.querySelector('button[aria-pressed="true"]')!);
+    await click([...page.container.querySelectorAll("button")].find((b) => b.textContent?.includes("더 보기"))!);
+    expect(page.text()).toContain("running-20");
+    expect(page.text()).toContain("old-failure");
   });
 
   it("shows the failure message of an unreadable backup id", async () => {
@@ -167,7 +254,7 @@ describe("SC-13 backups and restore", () => {
   it("says so when a list was cut off at the page cap", async () => {
     const page = await render({
       ...ROUTES,
-      "GET /api/v1/backups": (request) => json({ items: [], nextPageToken: `t${request.url.length}` }),
+      "GET /api/v1/backups": (request) => json({ items: [], nextPageToken: `t${pageNumber(request)}` }),
     });
     expect(page.text()).toContain("항목이 많아 앞쪽");
   });

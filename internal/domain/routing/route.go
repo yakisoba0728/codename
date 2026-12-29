@@ -169,7 +169,8 @@ func certificateOwner(spec RouteSpec, backend BackendBinding, now time.Time) (Ce
 			return "", runtime.ErrUnsupported
 		}
 	case work.RuntimeKubernetes:
-		if spec.Path != DirectEdge {
+		if spec.Path != DirectEdge || (backend.Capabilities.RoutingProfile != runtime.ProfileGateway &&
+			backend.Capabilities.RoutingProfile != runtime.ProfileIngress) {
 			break
 		}
 		tls := backend.TLS

@@ -15,6 +15,9 @@ type ResourceReport struct {
 	Route                              *AppliedResource
 	RouteTransition                    *RouteTransitionReport
 	DockerServing                      bool
+	// DockerWorkload binds a report without serving endpoints to the same
+	// workload authority. It cannot establish a serving instance.
+	DockerWorkload bool
 	// RouteReady marks a route report whose public probe passed.
 	RouteReady bool
 	// Certificate is the leaf the node's route probe verified for the route host (D-014, 2026-12-08).

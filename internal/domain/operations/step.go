@@ -24,11 +24,17 @@ func (h StepHandler) Handle(ctx context.Context, notice ports.DispatchNotice) er
 	if h.Leases == nil || h.Execute == nil || h.HolderID == (ports.ID{}) || h.RenewEvery <= 0 {
 		return errcode.REQ006
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fence, err := h.Leases.Acquire(ctx, ports.StepKey{
 		OrganizationID: notice.OrganizationID, OperationID: notice.OperationID, Step: notice.Step,
 		HolderID: h.HolderID, TrustGeneration: notice.TrustGeneration,
 	})
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	run, cancel := context.WithCancel(ctx)
@@ -38,10 +44,12 @@ func (h StepHandler) Handle(ctx context.Context, notice ports.DispatchNotice) er
 	receipt, err := h.Execute(run, fence)
 	cancel()
 	latest := <-heartbeats
-	if latest.err != nil {
-		if errors.Is(latest.err, errcode.WORK003) && err == nil && receipt.WorkDigest == latest.fence.WorkDigest {
-			return h.Leases.Complete(ctx, latest.fence, receipt)
-		}
+	// A stopped worker cannot commit a result. A live worker can still
+	// reconcile an observed effect when the operation itself was cancelled.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if latest.err != nil && (!errors.Is(latest.err, errcode.WORK003) || err != nil || receipt.WorkDigest != latest.fence.WorkDigest) {
 		return latest.err
 	}
 	if err != nil {
@@ -62,20 +70,20 @@ func (h StepHandler) renewUntilStopped(ctx, run context.Context, cancel context.
 	for {
 		select {
 		case <-run.Done():
-			result <- leaseUpdate{fence: fence}
-			return
 		case <-ticker.C:
-			budget, stop := context.WithTimeout(ctx, h.RenewEvery)
-			next, err := h.Leases.Renew(budget, fence)
-			stop()
-			if err != nil {
-				if errors.Is(err, context.Canceled) && ctx.Err() != nil {
-					err = ctx.Err()
-				}
-				result <- leaseUpdate{fence: fence, err: err}
-				return
-			}
-			fence = next
 		}
+		// Both the ticker and Done can be ready after Execute returns.
+		if run.Err() != nil {
+			break
+		}
+		budget, stop := context.WithTimeout(ctx, h.RenewEvery)
+		next, err := h.Leases.Renew(budget, fence)
+		stop()
+		if err != nil {
+			result <- leaseUpdate{fence: fence, err: err}
+			return
+		}
+		fence = next
 	}
+	result <- leaseUpdate{fence: fence}
 }

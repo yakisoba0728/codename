@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { endpoint, operation, progress, rolloutRelease, REV_NEW, REV_OLD } from "../../../test/fixtures";
 import {
+  applyProgress,
   buildTimeline,
   durationParts,
   elapsedMs,
+  filterOperations,
   filterQuery,
   formatDuration,
   isTerminal,
+  operationWindow,
   parseFilters,
   pushBounded,
   rollbackAdvice,
@@ -16,6 +19,17 @@ import {
 const units = { d: "d", h: "h", m: "m", s: "s" };
 
 describe("filters", () => {
+  it("combines kind with literal words across names, references, phases and failure evidence", () => {
+    const deploy = operation({ name: "한빛-API [1]", phase: "Failed", status: { failureClass: "user_build" } });
+    const other = operation({ name: "한빛-worker", type: "rollback", uid: "other" });
+    const rows = [deploy, other];
+    expect(filterOperations(rows, "한빛  API [1] user_build failed", "")).toEqual([deploy]);
+    expect(filterOperations(rows, deploy.spec.subjectRef.uid.toUpperCase(), "rollback")).toEqual([other]);
+    expect(filterOperations(rows, "한빛-API", "rollback")).toEqual([]);
+    expect(filterOperations(rows, ".*", "")).toEqual([]);
+    expect(filterOperations(rows, "   ", "")).toEqual(rows);
+  });
+
   it("reads org, app and the phase group from the query and ignores the rest", () => {
     expect(parseFilters({ org: "o1", app: "a1", phase: "attention", x: "y" })).toEqual({ org: "o1", app: "a1", group: "attention" });
     expect(parseFilters({ phase: "bogus", org: "" })).toEqual({ org: undefined, app: undefined, group: "all" });
@@ -29,6 +43,32 @@ describe("filters", () => {
 });
 
 describe("time", () => {
+  it("reads historical steps around the operation and bounds a long-running stream", () => {
+    const now = Date.parse("2026-12-20T00:00:00Z");
+    const times = { createdAt: "2026-12-15T00:00:00Z", updatedAt: "2026-12-15T04:00:00Z" };
+    expect(operationWindow(operation({ ...times, phase: "Succeeded" }), now)).toEqual({
+      from: "2026-12-15T00:00:00.000Z", until: "2026-12-15T04:00:01.000Z",
+    });
+    const running = operationWindow(operation({ ...times, phase: "Build" }), now);
+    expect(running.until).toBeUndefined();
+    expect(now - Date.parse(running.from!)).toBeLessThan(86_400_000);
+    expect(operationWindow(operation({ createdAt: "invalid" }), now)).toEqual({});
+  });
+
+  it("never rolls back a current snapshot when the stream replays older steps", () => {
+    const op = operation({ phase: "Build", status: { step: 2 }, updatedAt: "2026-12-15T00:01:00Z" });
+    const replay = progress("old", "Queued", "2026-12-15T00:00:00Z", 0);
+    const next = progress("now", "Prepare", "2026-12-15T00:02:00Z");
+    expect(applyProgress(op, replay)).toBe(op);
+    expect(applyProgress(op, { ...next, operationRef: "other" })).toBe(op);
+    const advanced = applyProgress(op, next);
+    expect(advanced.status.phase).toBe("Prepare");
+    expect(advanced.status.step).toBeUndefined();
+    expect(advanced.metadata.updatedAt).toBe(next.at);
+    const final = operation({ phase: "Failed", updatedAt: op.metadata.updatedAt });
+    expect(applyProgress(final, next)).toBe(final);
+  });
+
   it("measures a final operation to its last update and a running one to now", () => {
     const done = operation({ phase: "Succeeded", createdAt: "2026-12-15T00:00:00Z", updatedAt: "2026-12-15T00:02:30Z" });
     expect(elapsedMs(done, Date.parse("2026-12-16T00:00:00Z"))).toBe(150_000);
@@ -52,6 +92,13 @@ describe("buildTimeline", () => {
     progress("o2", "Publish", "t2"),
     progress("o3", "Prepare", "t3"),
   ];
+
+  it("stops on the latest attempt and discards timestamps for abandoned later steps", () => {
+    const retried = [...records, progress("o4", "RetryWait", "t4"), progress("o5", "Resolve", "t5")];
+    const { steps } = buildTimeline("Failed", retried);
+    expect(steps[1]).toEqual({ phase: "Resolve", state: "stopped", at: "t5" });
+    expect(steps[4]).toEqual({ phase: "Prepare", state: "pending" });
+  });
 
   it("marks the step in progress and the ones after it as waiting", () => {
     const { steps, aside } = buildTimeline("Prepare", records);

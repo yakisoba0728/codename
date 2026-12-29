@@ -30,6 +30,7 @@ type KubernetesStep struct {
 	RestartOrdinal, PreviousOrdinal                                                uint64
 	Limits                                                                         releases.Limits
 	RequiredNodeLabels                                                             []runtime.KubernetesNodeLabel
+	Readiness                                                                      work.HTTPReadiness
 }
 
 // connectorPlacementLabelsJoin reads the node labels declared by the revision being placed.
@@ -126,7 +127,7 @@ SELECT o.project_id, o.environment_id, application.id, service.id, revision.id, 
        binding.namespace::text, image.repository, artifact.digest::bytea, backend.number,
        o.policy_generation::bigint, application.generation::bigint, agent.enrollment_generation::bigint,
        coalesce(restart.issued_ordinal,0)::bigint, coalesce(restart.previous_ordinal,0)::bigint,
-       coalesce(rollout.min_ready,-1), coalesce(rollout.drain,-1), revision_placement.require, placement.desired_replicas
+       coalesce(rollout.min_ready,-1), coalesce(rollout.drain,-1), revision_placement.require, placement.desired_replicas, ` + revisionReadiness + `
 FROM operations AS o
 JOIN change_plans AS p ON (p.org_id, p.id, p.plan_digest) = (o.org_id, o.plan_id, o.plan_digest)` + approvedRolloutReleaseJoin + `
 JOIN applications AS application ON (application.org_id, application.id) = (o.org_id, ` + approvedRolloutApplication + `)
@@ -156,12 +157,13 @@ type PlacedRevision struct {
 	ImageDigest        work.Digest
 	Port               uint32
 	RequiredNodeLabels []runtime.KubernetesNodeLabel
+	Readiness          work.HTTPReadiness
 }
 
 // placedRevision reads a revision of the placement's service under the guards
 // of an approved one. A selector restoration returns to it.
 const placedRevision = `
-SELECT image.repository, artifact.digest::bytea, backend.number, revision_placement.require
+SELECT image.repository, artifact.digest::bytea, backend.number, revision_placement.require, ` + revisionReadiness + `
 FROM placements AS placement
 JOIN services AS service ON (service.org_id, service.id) = (placement.org_id, placement.service_id)
 JOIN revisions AS revision ON (revision.org_id, revision.application_id) = (placement.org_id, placement.application_id)
@@ -176,7 +178,7 @@ LIMIT 2`
 // loadPlacedRevision answers pgx.ErrNoRows unless exactly one shape qualifies.
 func loadPlacedRevision(ctx context.Context, tx pgx.Tx, org, placement, service, revision ports.ID) (PlacedRevision, error) {
 	placed := PlacedRevision{ID: revision}
-	var digest, require []byte
+	var digest, require, checks []byte
 	var port int32
 	rows, err := tx.Query(ctx, placedRevision, postgresID(org), postgresID(placement), postgresID(service), postgresID(revision))
 	if err != nil {
@@ -189,13 +191,16 @@ func loadPlacedRevision(ctx context.Context, tx pgx.Tx, org, placement, service,
 		}
 		return placed, pgx.ErrNoRows
 	}
-	if err := rows.Scan(&placed.Repository, &digest, &port, &require); err != nil {
+	if err := rows.Scan(&placed.Repository, &digest, &port, &require, &checks); err != nil {
 		return placed, err
 	}
 	if rows.Next() || len(digest) != len(placed.ImageDigest) || port <= 0 || port > 65535 {
 		return placed, pgx.ErrNoRows
 	}
 	placed.ImageDigest, placed.Port = work.Digest(digest), unsignedStepNumber(port)
+	if placed.Readiness, err = revisionHTTPReadiness(checks); err != nil {
+		return placed, pgx.ErrNoRows
+	}
 	if placed.RequiredNodeLabels, err = connectorNodeLabels(require); err != nil {
 		return placed, err
 	}
@@ -281,6 +286,7 @@ func loadSelectedStep(ctx context.Context, tx pgx.Tx, key ports.StepKey, placeme
 	if err != nil {
 		return source, databaseError("could not load the restored connector revision", err)
 	}
+	source.Readiness = placed.Readiness
 	source.Revision, source.Repository, source.ImageDigest, source.Port, source.RequiredNodeLabels =
 		placed.ID, placed.Repository, placed.ImageDigest, placed.Port, placed.RequiredNodeLabels
 	return source, nil
@@ -310,7 +316,7 @@ func (store *Store) KubernetesRolloutStep(ctx context.Context, key ports.StepKey
 func loadKubernetesStep(ctx context.Context, tx pgx.Tx, key ports.StepKey, placementID ports.ID) (KubernetesStep, error) {
 	var step KubernetesStep
 	var project, env, app, service, revision, placement, target, agent pgtype.UUID
-	var digest, require []byte
+	var digest, require, checks []byte
 	var port, minReady, drain int32
 	var policy, generation, enrollment, issued, previous int64
 	rows, err := tx.Query(ctx, kubernetesStepInput, postgresID(key.OrganizationID), postgresID(ports.ID(key.OperationID)),
@@ -326,7 +332,7 @@ func loadKubernetesStep(ctx context.Context, tx pgx.Tx, key ports.StepKey, place
 		return step, errcode.WORK001
 	}
 	if err := rows.Scan(&project, &env, &app, &service, &revision, &placement, &target, &agent, &step.Namespace, &step.Repository,
-		&digest, &port, &policy, &generation, &enrollment, &issued, &previous, &minReady, &drain, &require, &step.Replicas); err != nil {
+		&digest, &port, &policy, &generation, &enrollment, &issued, &previous, &minReady, &drain, &require, &step.Replicas, &checks); err != nil {
 		return step, databaseError("could not read planned connector step", err)
 	}
 	if rows.Next() || len(digest) != len(step.ImageDigest) || port <= 0 || port > 65535 {
@@ -338,6 +344,9 @@ func loadKubernetesStep(ctx context.Context, tx pgx.Tx, key ports.StepKey, place
 	step.Policy, step.Generation, step.Enrollment = unsignedCounter(policy), unsignedCounter(generation), unsignedCounter(enrollment)
 	step.RestartOrdinal, step.PreviousOrdinal = unsignedCounter(issued), unsignedCounter(previous)
 	if step.Limits, err = rolloutLimits(minReady, drain, releases.MaxConnectorDrainTimeout); err != nil {
+		return step, err
+	}
+	if step.Readiness, err = revisionHTTPReadiness(checks); err != nil {
 		return step, err
 	}
 	if step.RequiredNodeLabels, err = connectorNodeLabels(require); err != nil {

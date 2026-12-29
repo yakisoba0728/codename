@@ -2,12 +2,44 @@ package buildkit
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/platform/execargv"
 )
+
+func TestRecoveryOnlySweepsOwnedExportsAtStartup(t *testing.T) {
+	b := &Builder{artifactDir: t.TempDir(), prefix: "cn-prod-"}
+	suffix := strings.Repeat("b", 26) + ".oci.tar"
+	owned := b.prefix + suffix
+	preserve := []string{"other-" + suffix, b.prefix + "other-" + suffix, b.prefix + "manual.oci.tar", owned + ".bak"}
+	for _, name := range append(preserve, owned) {
+		if err := os.WriteFile(filepath.Join(b.artifactDir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.removeStaleFiles(t.Context(), "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(b.artifactDir, owned)); err != nil {
+		t.Fatalf("live upload removed during probe recovery: %v", err)
+	}
+	if err := b.removeStaleFiles(t.Context(), "", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(b.artifactDir, owned)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("orphaned export remains: %v", err)
+	}
+	for _, name := range preserve {
+		if _, err := os.Stat(filepath.Join(b.artifactDir, name)); err != nil {
+			t.Errorf("unrelated file %q: %v", name, err)
+		}
+	}
+}
 
 type recoveryDocker struct {
 	prefix, chain     string

@@ -3,7 +3,7 @@
 // hosts, log lines) is shown through <UntrustedText>.
 import { Ban, CircleCheck, CircleDashed, CircleMinus, CircleX, Globe, Loader, Network, Siren, Undo2, type LucideIcon } from "lucide-react";
 import { ApiError } from "@/api/errors";
-import type { LogRecord, Operation, Release, Route, Target } from "@/api/types";
+import type { Operation, Release, Route, Target } from "@/api/types";
 import { ConditionsTable } from "@/components/ConditionsTable";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
@@ -20,7 +20,8 @@ import { Code, Dash, YesNo } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
-import { cli } from "@/lib/cli";
+import { Command } from "@/components/Command";
+import { cli, heldCommands, isUuid, rollbackTarget, type HeldResolution } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { rollbackAdvice, summarizeTraffic, type Step, type StepState, type Timeline } from "./operations";
 
@@ -345,6 +346,46 @@ export function EvidenceBody({ op }: { op: Operation }) {
 // ---------------------------------------------------------------------------
 // Rollback path (read-only: the command is shown, never run)
 
+const HELD_LABELS: Record<HeldResolution, [MessageKey, MessageKey]> = {
+  retry: ["operation.heldRetry", "operation.heldRetryHint"],
+  skip: ["operation.heldSkip", "operation.heldSkipHint"],
+  rollback: ["operation.heldRollback", "operation.heldRollbackHint"],
+};
+
+export function HeldRecovery({ op }: { op: Operation }) {
+  const { t } = useI18n();
+  if (op.status.phase !== "Held") return null;
+  if (op.status.reason === "cp-history-regressed") {
+    return <NextStep icon={Ban}>{t("operation.heldHost")}</NextStep>;
+  }
+  const choices = heldCommands(op);
+  if (!choices.length) return <NextStep icon={Ban}>{t("operation.heldUnavailable")}</NextStep>;
+  const advice = op.status.reason === "result-unknown" ? "operation.heldUnknown"
+    : op.status.reason === "risk-escalated" ? "operation.heldRisk"
+    : op.status.reason === "policy-changed" ? "operation.heldPolicy"
+    : "operation.heldAccess";
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <NextStep icon={Ban}>{t(advice)}</NextStep>
+      <SectionNote>{t("operation.rollbackHeld")}</SectionNote>
+      <div className="divide-y rounded-lg border">
+        {choices.map(({ resolution, command }) => {
+          const [label, hint] = HELD_LABELS[resolution];
+          return (
+            <details key={resolution} className="min-w-0 px-4 text-sm">
+              <summary className="cursor-pointer py-3 font-medium">{t(label)}</summary>
+              <div className="flex min-w-0 flex-col items-start gap-2 pb-4">
+                <SectionNote>{t(hint)}</SectionNote>
+                <Command>{command}</Command>
+              </div>
+            </details>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function RollbackBody({ op, release }: { op: Operation; release: Release | undefined }) {
   const { t } = useI18n();
   const advice = rollbackAdvice(op);
@@ -357,12 +398,9 @@ export function RollbackBody({ op, release }: { op: Operation; release: Release 
       {advice === "wait" ? (
         <NextStep command={cli.operationWait(op.metadata.uid)}>{t("operation.rollbackWait")}</NextStep>
       ) : advice === "held" ? (
-        // A held operation is released by its own plan (retry, skip or roll back), not by a new rollback.
-        <NextStep icon={Ban} command={cli.operationResolveHeld(op.metadata.uid)}>
-          {t("operation.rollbackHeld")}
-        </NextStep>
+        <HeldRecovery op={op} />
       ) : advice === "review" ? (
-        <NextStep icon={Undo2} command={cli.releaseRollback(app, { org, project, environment })}>
+        <NextStep icon={Undo2}>
           {op.status.phase === "PartiallyApplied" ? t("operation.rollbackPartial") : t("operation.rollbackReview")}
         </NextStep>
       ) : (
@@ -377,60 +415,27 @@ export function RollbackBody({ op, release }: { op: Operation; release: Release 
             { label: t("operation.colPlacement") },
             { label: t("operation.colActive") },
             { label: t("operation.colLastHealthy") },
+            { label: t("release.colRollback") },
           ]}
         >
-          {placements.map((placement) => (
-            <TableRow key={placement.placementRef}>
-              <TableCell>
-                <PlacementRef uid={placement.placementRef} />
-              </TableCell>
-              <TableCell>
-                <Ident value={placement.activeRevision} />
-              </TableCell>
-              <TableCell>
-                <Ident value={placement.lastHealthyRevision} />
-              </TableCell>
-            </TableRow>
-          ))}
+          {placements.map((placement) => {
+            const target = rollbackTarget(placement);
+            return (
+              <TableRow key={placement.placementRef}>
+                <TableCell><PlacementRef uid={placement.placementRef} /></TableCell>
+                <TableCell><Ident value={placement.activeRevision} /></TableCell>
+                <TableCell><Ident value={placement.lastHealthyRevision} /></TableCell>
+                <TableCell>
+                  <Ident value={target?.revision} />
+                  {advice === "review" && target && isUuid(app) && isUuid(org) && isUuid(project) && isUuid(environment) ? (
+                    <Command>{cli.releaseRollback(app, { org, project, environment }, target)}</Command>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            );
+          })}
         </DataTable>
       ) : null}
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// The operation's own log lines
-
-export function OperationLog({ lines, dropped }: { lines: readonly LogRecord[]; dropped: number }) {
-  const { t, formatNumber } = useI18n();
-  if (lines.length === 0) return <SectionNote>{t("operation.logsEmpty")}</SectionNote>;
-  return (
-    <>
-      {dropped > 0 ? (
-        <SectionNote className="text-xs">
-          {t("operation.logsDropped", { count: formatNumber(lines.length), dropped: formatNumber(dropped) })}
-        </SectionNote>
-      ) : null}
-      <div
-        tabIndex={0}
-        role="region"
-        aria-label={t("operation.logsTitle")}
-        className="max-h-80 overflow-auto rounded-lg border bg-muted/30 p-3 font-mono text-xs leading-relaxed focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-      >
-        <ol className="flex flex-col gap-0.5">
-          {lines.map((line) => (
-            <li key={line.cursor} className="flex gap-3">
-              <time dateTime={line.at} title={line.at} className="shrink-0 text-muted-foreground tabular-nums">
-                {line.at.slice(11, 19)}
-              </time>
-              {line.stream ? (
-                <span className="w-14 shrink-0 text-muted-foreground">{line.stream}</span>
-              ) : null}
-              <UntrustedText block={line.entry} mono className="min-w-0" />
-            </li>
-          ))}
-        </ol>
-      </div>
     </>
   );
 }

@@ -3,13 +3,25 @@ import {
   attentionRank,
   certificateOf,
   dnsSummaryOf,
+  indexRoutes,
+  loadDomains,
+  loadRouteNames,
   ownershipOf,
   recordDiffers,
+  routeFacts,
+  routeFilters,
+  routeQuery,
   selectRoute,
   sortRoutes,
   tlsRowOf,
+  visibleRoutes,
 } from "./domains";
-import { condition, routeWith } from "../../../test/fixtures";
+import { createClient } from "../../api/client";
+import { createDevBearerSession } from "../../session/dev-bearer";
+import { fakeFetch, json } from "../../../test/fake-fetch";
+import {
+  APPS_PATH, application, condition, ENV_ID, ORG_ID, PROJECT_ID, ROUTE_ID, ROUTES_PATH, routeWith, TUNNEL_ID, tunnelWith,
+} from "../../../test/fixtures";
 
 const NOW = Date.parse("2026-12-15T00:00:00Z");
 const inDays = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
@@ -53,6 +65,15 @@ describe("certificate", () => {
     expect(certificateOf(routeWith({ status: { certificateExpiresAt: inDays(13) } }), NOW).kind).toBe("expiring");
     expect(certificateOf(routeWith({ status: { certificateExpiresAt: inDays(14) } }), NOW).kind).toBe("ready");
     expect(certificateOf(routeWith({ status: { certificateExpiresAt: inDays(-2) } }), NOW)).toMatchObject({ kind: "expired", days: -2 });
+  });
+
+  it("distinguishes a few hours in the past and future and expires at the exact boundary", () => {
+    const at = (days: number) => certificateOf(routeWith({ status: { certificateExpiresAt: inDays(days) } }), NOW);
+    expect(at(-0.5)).toMatchObject({ kind: "expired", days: 0 });
+    expect(at(0)).toMatchObject({ kind: "expired", days: 0 });
+    expect(at(0.5)).toMatchObject({ kind: "expiring", days: 0 });
+    expect(at(13.99).kind).toBe("expiring");
+    expect(at(-1.5)).toMatchObject({ kind: "expired", days: -1 });
   });
 
   it("trusts CertificateReady=True without an expiry, calls a tunnel route managed, and otherwise says unknown", () => {
@@ -101,11 +122,76 @@ describe("ordering and selection", () => {
     expect(sortRoutes([healthy, unknown, pending, failed], NOW).map((r) => r.metadata.uid)).toEqual(["r-bad", "r-pending", "r-unknown", "r-ok"]);
   });
 
-  it("selects the route named in the URL, else the first", () => {
+  it("defaults only without an explicit route and never redirects an absent ID to a different host", () => {
     const sorted = sortRoutes([healthy, failed], NOW);
     expect(selectRoute(sorted, "r-ok")?.metadata.uid).toBe("r-ok");
-    expect(selectRoute(sorted, "missing")?.metadata.uid).toBe("r-bad");
+    expect(selectRoute(sorted, "missing")).toBeUndefined();
     expect(selectRoute(sorted, undefined)?.metadata.uid).toBe("r-bad");
     expect(selectRoute([], undefined)).toBeUndefined();
+  });
+});
+
+describe("domain triage", () => {
+  it("marks an expired TXT as urgent even while the API is waiting for ownership", () => {
+    const challenge = { txtName: "_codename-verify.shop.example.com", txtValue: "v", expiresAt: inDays(0) };
+    const route = routeWith({ status: { ownershipChallenge: challenge } });
+    expect(routeFacts(route, NOW)).toMatchObject({ priority: 0, challengeExpired: true, ownership: { state: "pending" } });
+    expect(routeFacts(route, NOW - 1).challengeExpired).toBe(false);
+  });
+
+  it("filters by related names and DNS values, keeping filters in a selected route's link", () => {
+    const app = application();
+    const route = routeWith({
+      spec: { exposure: { mode: "tunnel", tunnelRef: TUNNEL_ID } },
+      status: { dnsRecords: [{ phase: "Verified", managedValue: "first", observedValue: "second" }] },
+    });
+    const index = indexRoutes([route, routeWith({ uid: "other" })], NOW, {
+      apps: new Map([[app.metadata.uid, app]]),
+      tunnels: new Map([[TUNNEL_ID, tunnelWith(TUNNEL_ID, "seoul", "Connected")]]),
+      incomplete: false,
+    });
+    const filters = routeFilters({ q: "API seoul SeCond", mode: "tunnel", status: "mismatch", sort: "host" });
+    expect(visibleRoutes(index, filters).map((row) => row.route.metadata.uid)).toEqual([ROUTE_ID]);
+    expect(routeFilters(routeQuery(ROUTE_ID, filters))).toEqual(filters);
+    expect(routeFilters({ sort: "bogus", mode: "bogus", status: "bogus" })).toEqual(routeFilters({}));
+  });
+
+  it("orders by timestamps instead of relative labels, with absent dates last", () => {
+    const index = indexRoutes([
+      routeWith({ uid: "unknown", host: "a.example.test" }),
+      routeWith({ uid: "soon", status: { certificateExpiresAt: inDays(2), lastProbeAt: inDays(-2) } }),
+      routeWith({ uid: "late", status: { certificateExpiresAt: inDays(30), lastProbeAt: inDays(-4) } }),
+    ], NOW);
+    const ids = (query: Record<string, string>) => visibleRoutes(index, routeFilters(query)).map((r) => r.route.metadata.uid);
+    expect(ids({ sort: "expiry" })).toEqual(["soon", "late", "unknown"]);
+    expect(ids({ sort: "probe" })).toEqual(["late", "soon", "unknown"]);
+    expect(ids({ status: "certificate" })).toEqual(["soon"]);
+    expect(ids({ status: "unprobed" })).toEqual(["unknown"]);
+  });
+});
+
+describe("route loading", () => {
+  const params = { org: ORG_ID, project: PROJECT_ID, env: ENV_ID };
+  it("skips the organization tunnel list for edge-only environments", async () => {
+    const faked = fakeFetch({ [APPS_PATH]: json({ items: [] }) });
+    const client = createClient({ session: createDevBearerSession(), fetch: faked.fetch });
+    const names = await loadRouteNames(client, params, [routeWith()], new AbortController().signal);
+    expect(faked.calls).toHaveLength(1);
+    expect(names.incomplete).toBe(false);
+  });
+
+  it("recovers a linked route beyond the page limit only when its full scope matches", async () => {
+    const linked = routeWith();
+    let cursor = 0;
+    const faked = fakeFetch({
+      [ROUTES_PATH]: () => json({ items: [], nextPageToken: `route-page-${++cursor}` }),
+      [`${ROUTES_PATH}/${ROUTE_ID}`]: () => json(linked),
+    });
+    const client = createClient({ session: createDevBearerSession(), fetch: faked.fetch });
+    const read = () => loadDomains(client, params, new AbortController().signal, ROUTE_ID);
+    expect(await read()).toMatchObject({ complete: false, items: [linked] });
+    linked.metadata.environment = "another-environment";
+    expect(await read()).toMatchObject({ complete: false, items: [] });
+    expect(faked.calls.every((call) => call.method === "GET")).toBe(true);
   });
 });

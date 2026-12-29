@@ -17,7 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { MessageKey } from "../i18n/messages";
-import type { RouteRef } from "../router/routes";
+import type { ParsedRoute, RouteRef } from "../router/routes";
 import type { NavKey } from "./screens";
 
 export interface NavEntry {
@@ -33,13 +33,19 @@ export interface NavGroup {
   items: NavEntry[];
 }
 
+/** Operations links carry their organization in the query instead of the path. */
+export function routeOrganization(route: ParsedRoute): string | undefined {
+  if (route.name === "operations") return route.query.org || undefined;
+  return "org" in route.params ? route.params.org : undefined;
+}
+
 /**
  * The sidebar's groups (final/05 §9: home, infrastructure, operations,
  * settings, help), in order. Organization screens point at `orgId`.
  */
 export function navGroups(orgId: string | undefined): NavGroup[] {
   const inOrg = (to: (org: string) => RouteRef): RouteRef | undefined => (orgId ? to(orgId) : undefined);
-  return [
+  const groups: NavGroup[] = [
     {
       heading: "nav.groupHome",
       items: [
@@ -75,6 +81,7 @@ export function navGroups(orgId: string | undefined): NavGroup[] {
     },
     { heading: "nav.groupHelp", items: [{ key: "setup", label: "nav.setup", icon: BookOpen, to: { name: "setup" } }] },
   ];
+  return groups.filter((group) => group.items.some((entry) => entry.to));
 }
 
 /** The entries that can be opened now, flat and in the sidebar's order. */
@@ -82,4 +89,11 @@ export function navEntries(orgId: string | undefined): (NavEntry & { to: RouteRe
   return navGroups(orgId)
     .flatMap((group) => group.items)
     .filter((entry): entry is NavEntry & { to: RouteRef } => entry.to !== undefined);
+}
+
+/** Stay in the same section across organizations, dropping object IDs and filters. */
+export function organizationTarget(org: string, current: NavKey | null): RouteRef {
+  const target = navEntries(org).find((entry) => entry.key === current)?.to;
+  if (target && (target.params || target.name === "operations")) return target;
+  return { name: "projects", params: { org } };
 }

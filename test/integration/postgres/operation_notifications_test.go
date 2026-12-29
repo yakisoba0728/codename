@@ -19,10 +19,13 @@ import (
 	"github.com/codename-dev/codename/internal/adapters/queue"
 	"github.com/codename-dev/codename/internal/cp/bootstrap"
 	"github.com/codename-dev/codename/internal/domain/observability"
+	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
+	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const notificationURL = "https://receiver.example.test/events"
@@ -222,6 +225,15 @@ func checkNotificationAttempts(t *testing.T, ctx context.Context, admin *pgx.Con
 	receiver.status.Store(503)
 	deliver("retry", 10*time.Second)
 	body := receiver.receive(t, op, failed)
+	history := func(channel string) []sqlgen.ReadNotificationDeliveryHistoryRow {
+		t.Helper()
+		return notificationHistoryAsAPI(t, ctx, admin, refs[channel].OrganizationID, channel)
+	}
+	first := history("retry")
+	if len(first) != 1 || first[0].FailureCode != "http-503" || !first[0].NextRetryAt.Valid ||
+		!first[0].NextRetryAt.Time.After(first[0].CreatedAt.Time) || first[0].EventType != failed {
+		t.Fatalf("missing retry backoff: %+v", first)
+	}
 	// The same event can be in backoff on two channels independently.
 	receiver.status.Store(429)
 	deliver("limit", 10*time.Second)
@@ -236,6 +248,12 @@ func checkNotificationAttempts(t *testing.T, ctx context.Context, admin *pgx.Con
 	deliver("retry", 0)
 	if !bytes.Equal(body, receiver.receive(t, op, failed)) {
 		t.Fatal("retry changed the event")
+	}
+	completed := history("retry")
+	if len(completed) != 2 || completed[0].Outcome != "delivered" || completed[0].FailureCode != "" ||
+		completed[0].EventID != first[0].EventID || completed[1].FailureCode != "http-503" ||
+		completed[0].NextRetryAt.Valid || completed[1].NextRetryAt.Valid {
+		t.Fatalf("stale retry after redelivery: %+v", completed)
 	}
 	deliver("retry", 0)
 	receiver.status.Store(429)
@@ -261,6 +279,9 @@ func checkNotificationAttempts(t *testing.T, ctx context.Context, admin *pgx.Con
 
 	claim, _, err := worker.BeginOperationNotification(ctx, refs["crash"])
 	require(t, err)
+	if rows := history("crash"); len(rows) != 1 || rows[0].Outcome != "pending" || rows[0].NextRetryAt.Valid {
+		t.Fatalf("claim lease shown as retry: %+v", rows)
+	}
 	if delay, err := handler.Deliver(ctx, refs["crash"]); err != nil || delay <= 0 || len(receiver.bodies) != 0 {
 		t.Fatalf("live claim ignored: %v %v", delay, err)
 	}
@@ -269,7 +290,7 @@ func checkNotificationAttempts(t *testing.T, ctx context.Context, admin *pgx.Con
 	require(t, err)
 	deliver("crash", time.Minute)
 	deliver("crash", time.Minute)
-	if _, err := worker.FinishOperationNotification(ctx, claim, true, false); !errors.Is(err, postgres.ErrFenceLost) {
+	if _, err := worker.FinishOperationNotification(ctx, claim, postgres.NotificationResult{Outcome: runtime.OutcomeObserved}); !errors.Is(err, postgres.ErrFenceLost) {
 		t.Fatalf("accepted expired acknowledgement while waiting for unlock: %v", err)
 	}
 	deliver("retry", 0)
@@ -280,13 +301,36 @@ func checkNotificationAttempts(t *testing.T, ctx context.Context, admin *pgx.Con
 	_, err = admin.Exec(ctx, "UPDATE codename.installations SET restore_locked=false")
 	require(t, err)
 	deliver("crash", 0)
+	if rows := history("crash"); len(rows) != 2 || rows[1].FailureCode != "lease-expired" || rows[1].NextRetryAt.Valid {
+		t.Fatalf("lost lease history: %+v", rows)
+	}
 	if !bytes.Equal(body, receiver.receive(t, op, failed)) {
 		t.Fatal("rescue changed the event")
 	}
-	if _, err := worker.FinishOperationNotification(ctx, claim, true, false); !errors.Is(err, postgres.ErrFenceLost) {
+	if _, err := worker.FinishOperationNotification(ctx, claim, postgres.NotificationResult{Outcome: runtime.OutcomeObserved}); !errors.Is(err, postgres.ErrFenceLost) {
 		t.Fatalf("expired claim accepted: %v", err)
 	}
 	checkConcurrentNotification(t, ctx, handler, receiver, refs["race"], op, failed)
+}
+
+func notificationHistoryAsAPI(t *testing.T, ctx context.Context, admin *pgx.Conn, org work.ID, channel string) []sqlgen.ReadNotificationDeliveryHistoryRow {
+	t.Helper()
+	tx, err := admin.Begin(ctx)
+	require(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	var id pgtype.UUID
+	var installation string
+	require(t, tx.QueryRow(ctx, `SELECT c.id,z.installation_id::text FROM codename.notification_channels c
+		JOIN codename.organizations z ON z.id=c.org_id WHERE c.org_id=$1 AND c.name=$2`, org, channel).Scan(&id, &installation))
+	_, err = tx.Exec(ctx, "SET LOCAL ROLE codename_api; SET LOCAL search_path=codename,pg_catalog")
+	require(t, err)
+	_, err = tx.Exec(ctx, "SELECT set_config('app.org_id',$1,true),set_config('app.installation_id',$2,true)", org.String(), installation)
+	require(t, err)
+	rows, err := sqlgen.New(tx).ReadNotificationDeliveryHistory(ctx, sqlgen.ReadNotificationDeliveryHistoryParams{
+		OrgID: pgtype.UUID{Bytes: org, Valid: true}, ChannelID: id, MaxAttempts: 3, HistoryLimit: ports.NotificationDeliveryHistoryLimit,
+	})
+	require(t, err)
+	return rows
 }
 
 func checkConcurrentNotification(t *testing.T, ctx context.Context, handler bootstrap.OperationNotifications,

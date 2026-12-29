@@ -11,7 +11,10 @@ interface Props {
 /** A labelled list of facts (definition list). Rows with an undefined value are skipped. */
 export function Facts({ items, label, className }: Props) {
   return (
-    <dl aria-label={label} className={cn("grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3", className)}>
+    <dl
+      aria-label={label}
+      className={cn("grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-x-6 gap-y-4", className)}
+    >
       {items
         .filter(([, value]) => value !== undefined)
         .map(([term, value]) => (

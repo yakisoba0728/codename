@@ -1,6 +1,7 @@
+import { act } from "react";
 import { describe, expect, it } from "vitest";
 import { json, problem } from "../../../test/fake-fetch";
-import { click, renderPage } from "../../../test/render";
+import { click, renderPage, typeInto } from "../../../test/render";
 import { AppPage } from "./AppPage";
 import {
   APP_ID,
@@ -17,11 +18,13 @@ import {
   placementGroup,
   PROJECT_ID,
   RELEASE_NEW,
+  release,
   REV_NEW,
   REV_OLD,
   revision,
   server,
   SERVER_ID,
+  T0,
 } from "../../../test/fixtures";
 
 const PARAMS = { org: ORG_ID, project: PROJECT_ID, env: ENV_ID, app: APP_ID };
@@ -36,6 +39,13 @@ const routes = (over: Record<string, Response | (() => Response | Promise<Respon
 });
 
 const page = (over?: Parameters<typeof routes>[0]) => renderPage(<AppPage params={PARAMS} query={{}} />, { routes: routes(over) });
+
+async function choose(select: HTMLSelectElement, value: string) {
+  await act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
 
 describe("SC-03 app", () => {
   it("shows revision, release, replicas, health, declarations and the placement review", async () => {
@@ -135,11 +145,73 @@ describe("SC-03 app", () => {
     expect(p.text()).not.toContain("codename release rollback");
   });
 
-  it("is read-only: no control other than refresh, copy and navigation", async () => {
+  it("keeps plan preparation local and offers no form submission", async () => {
     const p = await page();
-    const buttons = [...p.container.querySelectorAll("button")].map((b) => b.textContent);
-    expect(buttons.filter((b) => b && !/새로 고침|복사/.test(b))).toEqual([]);
+    const actions = [...p.container.querySelectorAll("button[aria-pressed]")];
+    expect(actions.map((b) => b.textContent)).toEqual(["배포", "복제 수 조절", "재시작", "이전 버전 복귀"]);
+    expect(actions.every((b) => b.getAttribute("type") === "button")).toBe(true);
+    expect(p.container.querySelector('button[type="submit"]')).toBeNull();
     expect(p.container.querySelector("form")).toBeNull();
+  });
+
+  it("compares the chosen revision, rejects image pin mismatches and clears a filtered-out choice", async () => {
+    const pin = `sha256:${"a".repeat(64)}`;
+    const other = `sha256:${"b".repeat(64)}`;
+    const latest = revision(REV_NEW, "v2");
+    const older = revision(REV_OLD, "v1");
+    older.spec.artifactRefs = ["00000000-0000-4000-8000-0000000000e2"];
+    const p = await page({
+      [`GET ${APP_PATH}`]: json(application({}, { source: { image: `registry.example/api@${pin}` } })),
+      [`GET ${APP_PATH}/revisions`]: json({ items: [latest, older] }),
+      [`GET ${ENV_PATH}/artifacts`]: json({ items: [latest, older].map((r, i) => ({
+        ...r, kind: "Artifact", metadata: { ...r.metadata, uid: r.spec.artifactRefs[0] },
+        spec: { digest: i ? other : pin, platforms: ["linux/amd64"] },
+      })) }),
+    });
+    const requests = p.calls.filter((c) => c.path.endsWith("/artifacts"));
+    expect(requests).toHaveLength(1);
+    expect(new URL(requests[0]!.url, "http://test").searchParams.get("applicationRef")).toBe(APP_ID);
+    const initialRequests = p.calls.length;
+    const plan = p.container.querySelector("button[aria-pressed]")!.closest("section")!;
+    expect(plan.textContent).toContain(`--digest ${pin}`);
+    await choose(plan.querySelector("select")!, "revision");
+    const choices = plan.querySelectorAll("select")[1]!;
+    await choose(choices, REV_OLD);
+    expect(plan.textContent).toContain("이미지 변경");
+    expect(plan.textContent).toContain("앱에 고정된 다이제스트와 다릅니다");
+    expect(plan.textContent).not.toContain("codename app deploy");
+    await choose(choices, REV_NEW);
+    expect(plan.textContent).toContain(`--revision-id ${REV_NEW} --base-generation 3 --dry-run`);
+    expect(plan.textContent).toContain("모든 배치가 이미");
+    await typeInto(plan.querySelector("input")!, other.toUpperCase());
+    expect(choices.options.length).toBe(2);
+    expect(choices.value).toBe("");
+    expect(plan.textContent).not.toContain("codename app deploy");
+    expect(p.calls).toHaveLength(initialRequests);
+    expect(p.calls.every((c) => c.method === "GET")).toBe(true);
+  });
+
+  it("pages the entire loaded release history and searches beyond the first ten without more requests", async () => {
+    const items = Array.from({ length: 21 }, (_, i) => release(
+      `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      `history-${i}`, i === 20 ? REV_OLD : REV_NEW, T0, { phase: i === 20 ? "Degraded" : "Ready" },
+    ));
+    const p = await page({ [`GET ${APP_PATH}/releases`]: json({ items }) });
+    const initialRequests = p.calls.length;
+    const search = p.container.querySelector<HTMLInputElement>('input[aria-label^="릴리스"]')!;
+    const history = search.closest("section")!;
+    expect(history.querySelectorAll("tbody tr")).toHaveLength(10);
+    await click([...history.querySelectorAll("button")].find((b) => b.textContent === "다음 페이지")!);
+    expect(history.textContent).toContain("history-19");
+    await typeInto(search, "API-V1");
+    expect(history.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(history.textContent).toContain("history-20");
+    await choose(history.querySelector("select")!, "Ready");
+    expect(history.textContent).toContain("조건에 맞는 항목을 찾지 못했습니다");
+    expect(history.textContent).not.toContain("첫 배포");
+    await click([...history.querySelectorAll("button")].find((b) => b.textContent === "검색 조건 지우기")!);
+    expect(history.textContent).toContain("history-0");
+    expect(p.calls).toHaveLength(initialRequests);
   });
 
   it("explains an app that was never deployed and keeps the declared placements", async () => {
@@ -168,9 +240,14 @@ describe("SC-03 app", () => {
   });
 
   it("notes a partial release list", async () => {
+    let pageNumber = 0;
     const p = await page({
-      [`GET ${APP_PATH}/releases`]: () => json({ items: [newRelease()], nextPageToken: "more" }),
+      [`GET ${APP_PATH}/releases`]: () => json({
+        items: [pageNumber === 0 ? newRelease() : oldRelease()],
+        nextPageToken: `page-${++pageNumber}`,
+      }),
     });
+    expect(pageNumber).toBe(2);
     expect(p.text()).toContain("릴리스가 많아 앞쪽");
   });
 

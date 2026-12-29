@@ -172,7 +172,9 @@ func TestOnlyFailedCandidatesAreReclaimed(t *testing.T) {
 	serving := residue(base, 0)
 	own := residue(revision(6), 0)
 	own.Operation = work.ID{2}
-	withRetained(&state, 20, previous, oldFormat, serving, own)
+	unnamed := residue(revision(7), 0)
+	unnamed.Operation = work.ID{}
+	withRetained(&state, 20, previous, oldFormat, serving, own, unnamed)
 	start(t, &state, dockerPlan(2, next, 20))
 	if state.Reclaiming() {
 		t.Fatalf("a reclaim for %+v", retainedOf(state, 20))

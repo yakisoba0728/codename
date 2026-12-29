@@ -65,7 +65,7 @@ func (credentials credentialStore) store(ctx context.Context, entry contextEntry
 
 func credentialBound(entry contextEntry, getenv func(string) string) bool {
 	server, err := rest.Origin(getenv("CODENAME_SERVER"))
-	return err == nil && server == entry.Server && strings.EqualFold(getenv("CODENAME_ORG"), entry.Organization)
+	return err == nil && server == entry.Server && strings.EqualFold(getenv("CODENAME_ORG"), entry.scopeOrganization())
 }
 
 func (credentials credentialStore) forgetSession(entry contextEntry) error {

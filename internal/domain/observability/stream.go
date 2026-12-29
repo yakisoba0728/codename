@@ -145,7 +145,9 @@ func (s *Stream) WriteNDJSON(ctx context.Context, sink LineSink) error {
 // newRun starts reading at the request cursor. A follow stream has no upper
 // bound; otherwise it stops at the head seen when the stream opened.
 func (s *Stream) newRun() streamRun {
-	run := streamRun{stream: s, cursor: s.start, through: s.head, heartbeatAt: s.opened.Add(Heartbeat)}
+	// A resumed connection can end before writing any new data. Preserve
+	// the accepted cursor without extending its lifetime or advancing it.
+	run := streamRun{stream: s, cursor: s.start, lastCursor: s.request.Cursor, through: s.head, heartbeatAt: s.opened.Add(Heartbeat)}
 	if s.request.Follow {
 		run.through = math.MaxUint64
 	}

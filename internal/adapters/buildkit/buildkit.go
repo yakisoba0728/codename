@@ -374,16 +374,22 @@ func (session buildSession) ready(ctx context.Context) error {
 	defer cancel()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
-	for {
-		if _, err := session.docker(ctx, nil, "exec", session.name, "buildctl", "debug", "workers"); err == nil {
-			return nil
+	var last error
+	for ctx.Err() == nil {
+		_, err := session.docker(ctx, nil, "exec", session.name, "buildctl", "debug", "workers")
+		if err == nil {
+			return ctx.Err()
+		}
+		if ctx.Err() == nil || last == nil {
+			last = err
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return errors.Join(ctx.Err(), last)
 		case <-tick.C:
 		}
 	}
+	return errors.Join(ctx.Err(), last)
 }
 
 func (session buildSession) removeNamed(ctx context.Context, name string) error {

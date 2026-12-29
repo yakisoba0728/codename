@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { APP_ID, ENV_ID, OP_ID, ORG_ID, PLAN_ID, PROJECT_ID } from "../../test/fixtures";
+import { APP_ID, ENV_ID, OP_ID, ORG_ID, PLAN_ID, PROJECT_ID, operation, secretRef } from "../../test/fixtures";
 import {
+  appChangeCommand,
   approvalCli,
   backupCli,
   bindBody,
   cli,
   domainCli,
   envCreateBody,
+  heldCommands,
   isUuid,
   notificationCli,
   projectCreateBody,
   restoreCli,
   revokeBody,
-  rollbackBody,
   rotateBody,
   routeScope,
   secretCli,
@@ -23,14 +24,59 @@ import {
   testBody,
 } from "./cli";
 
+describe("first administrator guide", () => {
+  it("keeps registration, verification and token replacement separate", () => {
+    expect(cli.setupStatus()).toBe("sudo /usr/local/bin/codename setup --status -o json");
+    expect(cli.setupBegin()).toBe("sudo /usr/local/bin/codename setup --account owner");
+    expect(cli.setupResume()).toBe("sudo /usr/local/bin/codename setup --resume");
+    expect(cli.setupRenew()).toContain('codename-server init --resume --installation "$installation_id"');
+    expect(cli.setupRenew()).toContain("--setup-token-file /etc/codename/setup-token");
+  });
+});
+
 const SCOPE = { org: ORG_ID, project: PROJECT_ID, environment: ENV_ID };
 const FLAGS = `--org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID}`;
 
 describe("cli commands", () => {
+  it("pins previews to a single app generation and placement", () => {
+    const suffix = `--base-generation 7 --dry-run ${FLAGS}`;
+    const make = (change: Parameters<typeof appChangeCommand>[3]) => appChangeCommand(SCOPE, APP_ID, 7, change);
+    const digest = `sha256:${"a".repeat(64)}`;
+    const commit = "b".repeat(40);
+    const placement = "00000000-0000-4000-8000-000000000031";
+    const revision = "00000000-0000-4000-8000-000000000032";
+    expect(make({ kind: "image", digest })).toBe(`codename app deploy ${APP_ID} --digest ${digest} ${suffix}`);
+    expect(make({ kind: "git", commit })).toBe(`codename app deploy ${APP_ID} --source-sha ${commit} ${suffix}`);
+    expect(make({ kind: "revision", revision })).toBe(`codename app deploy ${APP_ID} --revision-id ${revision} ${suffix}`);
+    expect(make({ kind: "scale", placement, replicas: "100" })).toBe(
+      `codename app scale ${APP_ID} --placement-id ${placement} --replicas 100 ${suffix}`,
+    );
+    expect(make({ kind: "restart", placement })).toBe(`codename app restart ${APP_ID} --placement-id ${placement} ${suffix}`);
+    expect(make({ kind: "rollback", placement, revision })).toBe(
+      `codename release rollback ${APP_ID} --placement-id ${placement} --revision-id ${revision} ${suffix}`,
+    );
+  });
+
+  it("omits incomplete or malformed commands", () => {
+    const make = (change: Parameters<typeof appChangeCommand>[3]) => appChangeCommand(SCOPE, APP_ID, 7, change);
+    const change = { kind: "restart", placement: APP_ID } as const;
+    expect(appChangeCommand({ org: ORG_ID }, APP_ID, 7, change)).toBeUndefined();
+    expect(appChangeCommand(SCOPE, APP_ID, 0, change)).toBeUndefined();
+    expect(appChangeCommand(SCOPE, APP_ID, 2 ** 54, change)).toBeUndefined();
+    expect(appChangeCommand(SCOPE, "x;echo", 7, change)).toBeUndefined();
+    for (const replicas of ["", "0", "01", "1.0", "1e1", "101", "1|cat"]) {
+      expect(make({ kind: "scale", placement: APP_ID, replicas })).toBeUndefined();
+    }
+    expect(make({ kind: "restart", placement: APP_ID + "; echo" })).toBeUndefined();
+    expect(make({ kind: "rollback", placement: APP_ID, revision: "" })).toBeUndefined();
+    expect(make({ kind: "image", digest: `sha256:${"0".repeat(64)}` })).toBeUndefined();
+    expect(make({ kind: "git", commit: "main" })).toBeUndefined();
+    expect(make({ kind: "revision", revision: "--all" })).toBeUndefined();
+  });
   it("builds the plan-apply commands with the scope and a JSON body from stdin", () => {
     expect(cli.appDeploy(APP_ID, SCOPE)).toBe(`codename app deploy ${APP_ID} --dry-run --from-stdin ${FLAGS} < deploy.json`);
-    expect(cli.releaseRollback(APP_ID, SCOPE)).toBe(
-      `codename release rollback ${APP_ID} --dry-run --from-stdin ${FLAGS} < rollback.json`,
+    expect(cli.releaseRollback(APP_ID, SCOPE, { placement: PLAN_ID, revision: OP_ID })).toBe(
+      `codename release rollback ${APP_ID} --placement-id ${PLAN_ID} --revision-id ${OP_ID} --dry-run ${FLAGS}`,
     );
     expect(cli.specApply(SCOPE)).toBe(`codename spec apply --dry-run --from-stdin ${FLAGS} < spec-plan.json`);
     expect(cli.envCreate({ org: ORG_ID, project: PROJECT_ID })).toBe(
@@ -40,10 +86,10 @@ describe("cli commands", () => {
     expect(routeScope({ org: ORG_ID, project: PROJECT_ID, env: ENV_ID })).toEqual(SCOPE);
   });
 
-  it("puts the plan digest in --if-match", () => {
+  it("puts the plan digest in --plan-digest", () => {
     const digest = `sha256:${"0f".repeat(32)}`;
-    expect(cli.planApply(PLAN_ID, digest)).toBe(`codename plan apply ${PLAN_ID} --if-match '"${digest}"'`);
-    expect(cli.planApply()).toBe(`codename plan apply <plan-id> --if-match '"<digest>"'`);
+    expect(cli.planApply(PLAN_ID, digest)).toBe(`codename plan apply ${PLAN_ID} --plan-digest ${digest}`);
+    expect(cli.planApply()).toBe(`codename plan apply <plan-id> --plan-digest <digest>`);
   });
 
   it("follows logs, with the service only when it is a plain name", () => {
@@ -59,9 +105,50 @@ describe("cli commands", () => {
       "codename app deploy <app-id> --dry-run --from-stdin --org <org-id> --project <project-id> --environment <environment-id> < deploy.json",
     );
     expect(cli.operationWait(hostile)).toBe("codename operation wait <operation-id>");
-    expect(cli.operationResolveHeld(OP_ID)).toBe(`codename operation resolve-held ${OP_ID} --dry-run --from-stdin < resolve.json`);
-    expect(cli.planApply(PLAN_ID, `sha256:x' ; rm -rf ~ '`)).toBe(`codename plan apply ${PLAN_ID} --if-match '"<digest>"'`);
-    expect(rollbackBody(hostile)).toBe('{"baseGeneration":<n>,"placementRef":"<placement-id>"}');
+    expect(cli.planApply(PLAN_ID, `sha256:x' ; rm -rf ~ '`)).toBe(`codename plan apply ${PLAN_ID} --plan-digest <digest>`);
+    expect(cli.releaseRollback(APP_ID, SCOPE, { placement: hostile, revision: hostile })).toContain("--placement-id <placement-id> --revision-id <revision-id>");
+  });
+});
+
+describe("review commands for holds", () => {
+  const held = operation({ type: "planAppDeploy", phase: "Held", status: { reason: "result-unknown", releaseRef: PLAN_ID } });
+  const decisions = (op: typeof held) => heldCommands(op).map((c) => c.resolution);
+
+  it("offers only applicable previews and pins the reviewed generation", () => {
+    const op = { ...held, metadata: { ...held.metadata, generation: 7 } };
+    expect(decisions(op)).toEqual(["retry", "skip", "rollback"]);
+    expect(heldCommands(op)[0]?.command).toBe(
+      `codename operation resolve-held ${OP_ID} --org ${ORG_ID} --base-generation 7 --resolution retry --reason "$REASON" --dry-run`,
+    );
+    expect(decisions({ ...op, status: { ...op.status, reason: "policy-changed" } })).toEqual(["skip", "rollback"]);
+    expect(decisions({ ...op, status: { ...op.status, releaseRef: "" } })).toEqual(["retry", "skip"]);
+    expect(decisions(operation({ type: "planResolveHeldOperation", phase: "Held", subject: { kind: "Operation", uid: OP_ID },
+      status: { reason: "policy-changed" } }))).toEqual(["skip"]);
+    for (const reason of ["risk-escalated", "ai-disabled", "principal-revoked"] as const) {
+      expect(decisions({ ...op, status: { ...op.status, reason } })).toContain("retry");
+    }
+  });
+
+  it("omits remote actions for host recovery, unrelated work and malformed identities", () => {
+    expect(decisions({ ...held, status: { ...held.status, reason: "cp-history-regressed" } })).toEqual([]);
+    expect(decisions({ ...held, status: { ...held.status, phase: "Succeeded" } })).toEqual([]);
+    expect(decisions({ ...held, spec: { ...held.spec, type: "planBackup" } })).toEqual([]);
+    expect(decisions(operation({ type: "planAppDeploy", phase: "Held" }))).toEqual([]);
+    for (const patch of [{ uid: "bad-id" }, { org: "bad-id" }, { generation: 0 }, { generation: 1.2 }, { generation: 2 ** 54 }]) {
+      expect(decisions({ ...held, metadata: { ...held.metadata, ...patch } })).toEqual([]);
+    }
+  });
+
+  it("makes a secret recovery preview only for a live reference under review in this org", () => {
+    const secret = secretRef(PLAN_ID, "untrusted label", "DATABASE_URL", { needsReview: true }, { generation: 5 });
+    expect(secretCli.reviewRevoke(secret, ORG_ID)).toBe(
+      `codename secret revoke ${PLAN_ID} --org ${ORG_ID} --base-generation 5 --dry-run`,
+    );
+    expect(secretCli.reviewRevoke(secret, PROJECT_ID)).toBeUndefined();
+    expect(secretCli.reviewRevoke(secretRef(PLAN_ID, "normal"), ORG_ID)).toBeUndefined();
+    expect(secretCli.reviewRevoke({ ...secret, status: { ...secret.status, phase: "Decommissioned" } }, ORG_ID)).toBeUndefined();
+    expect(secretCli.reviewRevoke({ ...secret, metadata: { ...secret.metadata, generation: -2 } }, ORG_ID)).toBeUndefined();
+    expect(secretCli.reviewRevoke({ ...secret, metadata: { ...secret.metadata, uid: "x;bad" } }, ORG_ID)).toBeUndefined();
   });
 });
 
@@ -167,14 +254,16 @@ describe("SC-14 approvals", () => {
   const DIGEST = `sha256:${"ab".repeat(32)}`;
 
   describe("approval CLI commands", () => {
-    it("builds approve and deny with the reviewed digest as a strong ETag", () => {
+    it("uses the same unquoted reviewed digest for both decisions and the approved apply", () => {
       expect(approvalCli.approve(APPROVAL_ID, ORG_ID, DIGEST)).toBe(
-        `codename approval approve ${APPROVAL_ID} --org-id ${ORG_ID} --if-match '"${DIGEST}"'`,
+        `codename approval approve ${APPROVAL_ID} --org-id ${ORG_ID} --plan-digest ${DIGEST}`,
       );
-      expect(approvalCli.deny(APPROVAL_ID, ORG_ID, DIGEST)).toContain("codename approval deny ");
+      expect(approvalCli.deny(APPROVAL_ID, ORG_ID, DIGEST)).toBe(
+        `codename approval deny ${APPROVAL_ID} --org-id ${ORG_ID} --plan-digest ${DIGEST}`,
+      );
       expect(approvalCli.show(APPROVAL_ID, ORG_ID)).toBe(`codename approval show ${APPROVAL_ID} --org-id ${ORG_ID} -o json`);
       expect(approvalCli.applyWithApproval("00000000-0000-4000-8000-000000000902", APPROVAL_ID, DIGEST)).toBe(
-        `codename plan apply 00000000-0000-4000-8000-000000000902 --if-match '"${DIGEST}"' --approval-ref ${APPROVAL_ID}`,
+        `codename plan apply 00000000-0000-4000-8000-000000000902 --plan-digest ${DIGEST} --approval-ref ${APPROVAL_ID}`,
       );
       expect(approvalCli.list(ORG_ID)).toBe(`codename approval list --org-id ${ORG_ID}`);
     });
@@ -182,8 +271,13 @@ describe("SC-14 approvals", () => {
     it("replaces anything that is not a UUID or digest with a placeholder", () => {
       const hostile = "x'; rm -rf / #";
       const command = approvalCli.approve(hostile, hostile, hostile);
-      expect(command).toBe(`codename approval approve <approval-id> --org-id <org-id> --if-match '"<digest>"'`);
-      expect(approvalCli.applyWithApproval(hostile, hostile, "sha256:short")).toContain("<plan-id>");
+      expect(command).toBe("codename approval approve <approval-id> --org-id <org-id> --plan-digest <digest>");
+      expect(approvalCli.deny(hostile, hostile, `"${DIGEST}"`)).toBe("codename approval deny <approval-id> --org-id <org-id> --plan-digest <digest>");
+      expect(approvalCli.approve(APPROVAL_ID, ORG_ID, `sha256:${"0".repeat(64)}`)).toContain("--plan-digest <digest>");
+      expect(approvalCli.applyWithApproval(hostile, hostile, "sha256:short")).toBe(
+        "codename plan apply <plan-id> --plan-digest <digest> --approval-ref <approval-id>",
+      );
+      expect(cli.planShow(hostile)).toBe("codename plan show <plan-id> -o json");
     });
   });
 });
@@ -234,6 +328,8 @@ describe("settings: notifications", () => {
     it("builds set and test as plan-apply commands", () => {
       expect(notificationCli.set(ORG)).toBe(`codename notification set --dry-run --from-stdin --org ${ORG} < notification.json`);
       expect(notificationCli.test(ID, ORG)).toBe(`codename notification test ${ID} --dry-run --from-stdin --org ${ORG} < test.json`);
+      expect(notificationCli.test(ID, ORG, 5)).toBe(`codename notification test ${ID} --base-generation 5 --dry-run --org ${ORG}`);
+      expect(notificationCli.test(ID, ORG, -1)).not.toContain("--base-generation");
       expect(notificationCli.list(ORG)).toBe(`codename notification list --org ${ORG}`);
       expect(notificationCli.show(ID, ORG)).toBe(`codename notification show ${ID} --org-id ${ORG} -o json`);
     });

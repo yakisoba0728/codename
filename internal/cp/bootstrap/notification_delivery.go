@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,11 +56,11 @@ func (n NotificationTests) Handle(ctx context.Context, notice ports.DispatchNoti
 	if err != nil || !claimed {
 		return err
 	}
-	outcome := n.deliver(bounded, lease, delivery)
-	return n.Store.FinishNotificationTest(bounded, lease, outcome)
+	result := n.deliver(bounded, lease, delivery)
+	return n.Store.FinishNotificationTest(bounded, lease, result)
 }
 
-func (n NotificationTests) deliver(ctx context.Context, lease ports.LeaseFence, delivery postgres.NotificationTestDelivery) runtime.Outcome {
+func (n NotificationTests) deliver(ctx context.Context, lease ports.LeaseFence, delivery postgres.NotificationTestDelivery) postgres.NotificationResult {
 	op := ports.ID(lease.Key.OperationID)
 	event := observability.CloudEvent{
 		SpecVersion: "1.0", ID: op, Time: delivery.At, Type: "example.codename.notification.test",
@@ -72,8 +73,9 @@ func (n NotificationTests) deliver(ctx context.Context, lease ports.LeaseFence, 
 			return n.Credential(ctx, ports.ApprovedStepRef{Key: lease.Key, Fence: lease}, delivery.Credential, use)
 		}
 	}
-	outcome, _ := sendNotification(ctx, n.Egress, delivery.NotificationTarget, event, open)
-	return outcome
+	result := sendNotification(ctx, n.Egress, delivery.NotificationTarget, event, open)
+	result.Retry = false
+	return result
 }
 
 type OperationNotifications struct {
@@ -91,8 +93,8 @@ func (n OperationNotifications) Deliver(ctx context.Context, ref ports.DispatchR
 	bounded, cancel := context.WithDeadline(ctx, delivery.ExpiresAt)
 	defer cancel()
 	open := channelCredential(n.Keys, n.Installation, ref.OrganizationID, delivery.NotificationTarget)
-	outcome, retry := sendNotification(bounded, n.Egress, delivery.NotificationTarget, delivery.Event, open)
-	return n.Store.FinishOperationNotification(ctx, delivery, outcome == runtime.OutcomeObserved, retry)
+	result := sendNotification(bounded, n.Egress, delivery.NotificationTarget, delivery.Event, open)
+	return n.Store.FinishOperationNotification(ctx, delivery, result)
 }
 
 type openNotificationCredential func(func(secretvalue.Value) error) error
@@ -108,42 +110,42 @@ func channelCredential(keys func() *secrets.StorageKeyring, installation, org po
 }
 
 func sendNotification(ctx context.Context, egress ports.Egress, target postgres.NotificationTarget,
-	event observability.CloudEvent, open openNotificationCredential) (runtime.Outcome, bool) {
+	event observability.CloudEvent, open openNotificationCredential) postgres.NotificationResult {
 	destination, err := ports.ApproveDestination(target.Endpoint)
 	if err != nil || egress == nil {
-		return runtime.OutcomeRejected, false
+		return postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "destination"}
 	}
 	payload, err := json.Marshal(event)
 	if err != nil {
-		return runtime.OutcomeRejected, false
+		return postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "invalid-request"}
 	}
 	request := ports.BoundedRequest{
 		Method: "POST", URL: target.Endpoint, Body: payload,
 		Header: map[string][]string{"Content-Type": {"application/cloudevents+json"}},
 	}
-	outcome, retry, sent := runtime.OutcomeRejected, false, false
+	result := postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "credential"}
+	sent := false
 	send := func() {
-		if sent || ctx.Err() != nil {
+		if sent {
 			return
 		}
 		sent = true
-		response, err := egress.Do(ctx, destination, request)
-		switch {
-		case response.Status >= 200 && response.Status < 300:
-			outcome = runtime.OutcomeObserved
-		case response.Status == 408 || response.Status == 429 || response.Status >= 500 && response.Status < 600:
-			retry = true
-		case err != nil && response.Status == 0:
-			outcome = runtime.OutcomeUnknown
-			retry = !errors.Is(err, ports.ErrDestination) && !errors.Is(err, errcode.REQ006)
+		if ctx.Err() != nil {
+			result.FailureCode = "result-unknown"
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				result.FailureCode = "timeout"
+			}
+			return
 		}
+		response, err := egress.Do(ctx, destination, request)
+		result = notificationResponseResult(response.Status, err)
 	}
 	if target.Credential.VersionID == (ports.ID{}) {
 		send()
-		return outcome, retry
+		return result
 	}
 	if open == nil {
-		return outcome, false
+		return result
 	}
 	_ = open(func(credential secretvalue.Value) error {
 		return credential.Reveal(func(raw []byte) error {
@@ -156,5 +158,25 @@ func sendNotification(ctx context.Context, egress ports.Egress, target postgres.
 			return nil
 		})
 	})
-	return outcome, retry
+	return result
+}
+
+func notificationResponseResult(status int, err error) postgres.NotificationResult {
+	switch {
+	case status >= 200 && status < 300:
+		return postgres.NotificationResult{Outcome: runtime.OutcomeObserved}
+	case status >= 100 && status < 600:
+		return postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "http-" + strconv.Itoa(status),
+			Retry: status == 408 || status == 429 || status >= 500}
+	case status != 0 || err == nil:
+		return postgres.NotificationResult{Outcome: runtime.OutcomeRejected, FailureCode: "invalid-request"}
+	case errors.Is(err, ports.ErrDestination):
+		return postgres.NotificationResult{Outcome: runtime.OutcomeUnknown, FailureCode: "destination"}
+	case errors.Is(err, errcode.REQ006):
+		return postgres.NotificationResult{Outcome: runtime.OutcomeUnknown, FailureCode: "invalid-request"}
+	case errors.Is(err, context.DeadlineExceeded):
+		return postgres.NotificationResult{Outcome: runtime.OutcomeUnknown, FailureCode: "timeout", Retry: true}
+	default:
+		return postgres.NotificationResult{Outcome: runtime.OutcomeUnknown, FailureCode: "network", Retry: true}
+	}
 }

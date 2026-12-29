@@ -23,6 +23,7 @@ FROM approved_registry_pulls approval
 JOIN registry_accounts r ON (r.org_id,r.id,r.generation,r.pull_version_id)
     =(approval.org_id,approval.registry_id,approval.registry_generation,approval.version_id)
 JOIN secret_versions v ON (v.org_id,v.id)=(approval.org_id,approval.version_id)
+JOIN secret_refs ref ON (ref.org_id,ref.id)=(v.org_id,v.secret_id) AND ref.archived_at IS NULL AND NOT ref.needs_review
 JOIN secret_payloads payload ON (payload.org_id,payload.version_id)=(v.org_id,v.id)
 JOIN agent_sealing_keys s ON s.org_id=v.org_id AND s.agent_id=$4 AND s.enrollment_generation=$5 AND s.key_id=$6
 JOIN agents a ON (a.org_id,a.id,a.enrollment_generation,a.trust_generation)=(s.org_id,s.agent_id,s.enrollment_generation,$7)
@@ -40,12 +41,15 @@ WHERE (approval.org_id,approval.operation_id,approval.version_id,v.secret_id)=($
 }
 
 type ImagePullStage struct {
-	Proof          RestartReceipt
-	Session        work.ID
-	Phase, Code    string
-	Fresh, Expired bool
-	Attempt        uint32
-	WorkDigest     work.Digest
+	Accepted, Proof RestartReceipt
+	Session         work.ID
+	Phase, Code     string
+	Fresh, Expired  bool
+	Attempt         uint32
+	WorkDigest      work.Digest
+	// Unaccepted requires a journal proof after expiry and no receipt for
+	// this signed sequence. Both worker and signer read it independently.
+	Unaccepted bool
 	// RetryApproved is set only by the worker's read: a human retry release is
 	// applied for this attempt, so the step key takes a new attempt.
 	RetryApproved bool
@@ -82,14 +86,18 @@ func readImagePullStage(ctx context.Context, tx pgx.Tx, key ports.StepKey, stage
 	err := tx.QueryRow(ctx, `
 SELECT i.canonical_input,r.report_signing_bytes,r.report_signature,c.active_session_id,
        CASE WHEN i.step_no IS NULL THEN '' ELSE coalesce(r.phase,'pending') END,coalesce(r.result_code,''),
-       coalesce(r.committed_at>statement_timestamp()-interval '120 seconds',false),
+       coalesce(accepted.committed_at>statement_timestamp()-interval '120 seconds',false),
        coalesce(i.expires_at<=statement_timestamp()-interval '120 seconds',false),
-       coalesce(i.attempt,0),coalesce(i.work_digest::bytea,''::bytea)
+       coalesce(i.attempt,0),coalesce(i.work_digest::bytea,''::bytea),
+       accepted.report_signing_bytes,accepted.report_signature,
+       coalesce(i.delivery_purpose='registry-pull' AND (`+provedUnacceptedIntent+`),false)
 FROM (SELECT 1) AS result LEFT JOIN LATERAL (
     SELECT intent.* FROM step_signing_intents intent JOIN signed_envelopes USING (org_id,operation_id,step_no,sequence_no)
     WHERE (intent.org_id,intent.operation_id,intent.step_no,intent.trust_generation)=($1,$2,$3,$4)
       AND intent.role='workload' AND intent.authorized_action=$5 ORDER BY intent.sequence_no DESC LIMIT 1
 ) i ON true
+LEFT JOIN work_receipts accepted ON (accepted.org_id,accepted.operation_id,accepted.step_no,accepted.sequence_no)
+  =(i.org_id,i.operation_id,i.step_no,i.sequence_no) AND accepted.phase='Accepted'
 LEFT JOIN work_receipts r ON (r.org_id,r.operation_id,r.step_no,r.sequence_no)=(i.org_id,i.operation_id,i.step_no,i.sequence_no)
   AND r.phase IN ('Completed','Rejected','ResultUnknown')
 LEFT JOIN agent_progress_checkpoints c ON (c.org_id,c.agent_id,c.enrollment_generation,c.trust_generation)
@@ -97,7 +105,7 @@ LEFT JOIN agent_progress_checkpoints c ON (c.org_id,c.agent_id,c.enrollment_gene
 		postgresID(key.OrganizationID), postgresID(work.ID(key.OperationID)), signedStepNumber(uint32(stage)),
 		signedStepGeneration(uint64(key.TrustGeneration)), action).
 		Scan(&row.Proof.Input, &row.Proof.SigningBytes, &row.Proof.Signature, &session, &row.Phase, &row.Code, &row.Fresh, &row.Expired,
-			&attempt, &digest)
+			&attempt, &digest, &row.Accepted.SigningBytes, &row.Accepted.Signature, &row.Unaccepted)
 	row.Session, row.Attempt, row.WorkDigest = session.Bytes, unsignedStepNumber(attempt), digestValue(digest)
 	return row, databaseError("could not read private pull stage", err)
 }

@@ -1,10 +1,12 @@
 // Data loading and pure helpers for SC-03 (app detail and release). Keeping the
 // arithmetic here makes it testable without rendering.
 import type { ApiClient } from "../../api/client";
+import { rollbackTarget, type RollbackTarget } from "../../lib/cli";
 import { collectPages, type Collected } from "../../api/paging";
 import { isAbortError } from "../../api/errors";
 import { loadGroupNames, loadServerNames, loadTargets, type Names } from "../../api/names";
-import type { Application, Assignment, Release, Revision, ServiceObservation, Target } from "../../api/types";
+import type { Application, Assignment, Release, Schemas, ServiceObservation, Target } from "../../api/types";
+import { indexVersions, inEnvironment, validRef, type Versions } from "./versions";
 
 export interface EnvScope {
   org: string;
@@ -60,6 +62,21 @@ function listRevisions(client: ApiClient, scope: AppScope, signal: AbortSignal) 
   );
 }
 
+async function loadVersions(client: ApiClient, scope: AppScope, signal: AbortSignal) {
+  const [revisions, artifacts] = await Promise.all([
+    optional(listRevisions(client, scope, signal), signal),
+    optional(collectPages(
+      (pageToken) => client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/artifacts", {
+        path: envPath(scope),
+        query: { applicationRef: scope.app, pageSize: PAGE, pageToken },
+        signal,
+      }),
+      3,
+    ), signal),
+  ]);
+  return indexVersions(scope, revisions, artifacts);
+}
+
 /** The app's assignments only (applicationRef), not the whole environment's. */
 function listAssignments(client: ApiClient, scope: AppScope, signal: AbortSignal) {
   return collectPages(
@@ -84,8 +101,7 @@ export interface AppDetail {
   app: Application;
   /** Newest first, as listRelease returns them. */
   releases: Collected<Release>;
-  /** Undefined when the list could not be read. */
-  revisions: Collected<Revision> | undefined;
+  versions: Versions;
   assignments: Collected<Assignment> | undefined;
   /** Server UID → name (listServer); empty when the list could not be read: the screen then shows UIDs. */
   serverNames: Names;
@@ -94,20 +110,19 @@ export interface AppDetail {
 }
 
 /**
- * getApp and listRelease are required; listRevision, listAssignment, listServer
- * and listPlacementGroup only add names and placement detail (one request per
- * list, not per UID).
+ * getApp and listRelease are required. Additional lists are bounded and
+ * optional, including artifact metadata for the image comparison.
  */
 export async function loadAppDetail(client: ApiClient, scope: AppScope, signal: AbortSignal): Promise<AppDetail> {
-  const [app, releases, revisions, assignments, serverNames, groupNames] = await Promise.all([
+  const [app, releases, versions, assignments, serverNames, groupNames] = await Promise.all([
     getApplication(client, scope, signal),
     listReleases(client, scope, signal, 2),
-    optional(listRevisions(client, scope, signal), signal),
+    loadVersions(client, scope, signal),
     optional(listAssignments(client, scope, signal), signal),
     loadServerNames(client, scope.org, signal),
     loadGroupNames(client, scope.org, signal),
   ]);
-  return { app, releases, revisions, assignments, serverNames, groupNames };
+  return { app, releases, versions, assignments, serverNames, groupNames };
 }
 
 export interface ReleaseScope extends AppScope {
@@ -118,32 +133,23 @@ export interface ReleaseDetail {
   release: Release;
   /** The app, for its name in the summary. */
   app: Application | undefined;
-  revision: Revision | undefined;
+  versions: Versions;
   /** Targets by UID, to link an endpoint to its server or cluster. */
   targets: ReadonlyMap<string, Target>;
-  /** All revisions' names by UID (active and last healthy revisions can differ from the release's own). */
-  revisionNames: ReadonlyMap<string, string>;
 }
 
-/** getRelease is required; the app, revisions and targets only add names and links. */
+/** The release is required. Missing supporting lists still leave its UIDs and observations readable. */
 export async function loadReleaseDetail(client: ApiClient, scope: ReleaseScope, signal: AbortSignal): Promise<ReleaseDetail> {
   const release = await client.get(
     "/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}/releases/{releaseId}",
     { path: { ...envPath(scope), appId: scope.app, releaseId: scope.release }, signal },
   );
-  const [app, revisions, targets] = await Promise.all([
+  const [app, versions, targets] = await Promise.all([
     optional(getApplication(client, scope, signal), signal),
-    optional(listRevisions(client, scope, signal), signal),
+    loadVersions(client, scope, signal),
     loadTargets(client, scope.org, signal),
   ]);
-  const revisionList = revisions?.items ?? [];
-  return {
-    release,
-    app,
-    revision: revisionList.find((r) => r.metadata.uid === release.spec.revisionRef),
-    targets,
-    revisionNames: new Map(revisionList.map((r) => [r.metadata.uid, r.metadata.name])),
-  };
+  return { release, app, versions, targets };
 }
 
 /**
@@ -170,12 +176,15 @@ export interface PlacementRow {
   assignments: Assignment[];
   activeRevision: string | undefined;
   lastHealthyRevision: string | undefined;
+  rollbackRevision: string | undefined;
+  releaseRef: string;
 }
 
 /**
  * The placement review: one row per placement UID the app's releases carry,
  * with its declared name, where it is placed (assignments) and which revision
- * the current release says is active and last healthy.
+ * the most recent release covering that placement reports as active and last
+ * healthy. A single-placement rollback need not cover the other placements.
  *
  * Names come from ApplicationStatus.placements, which pairs each declared
  * placement name with its UID. A UID only older releases carry, for a
@@ -183,23 +192,39 @@ export interface PlacementRow {
  */
 export function placementReview(app: Application, releases: readonly Release[], assignments: readonly Assignment[]): PlacementRow[] {
   const names = placementNames(app);
-  const latest = currentRelease(releases);
-  const current = new Set(latest?.spec.placementRefs ?? []);
-  const refs: string[] = [...current];
-  for (const release of releases) {
-    for (const ref of release.spec.placementRefs) if (!refs.includes(ref)) refs.push(ref);
+  const current = new Set(currentRelease(releases)?.spec.placementRefs);
+  const slots = new Map<string, Assignment[]>();
+  for (const assignment of assignments) {
+    const ref = assignment.spec.placementRef;
+    const group = slots.get(ref);
+    if (group) group.push(assignment);
+    else slots.set(ref, [assignment]);
   }
-  return refs.map((ref) => {
-    const state = latest?.status.placements?.find((p) => p.placementRef === ref);
-    return {
-      ref,
-      name: names.get(ref),
-      inCurrentRelease: current.has(ref),
-      assignments: assignments.filter((a) => a.spec.placementRef === ref).sort(bySlot),
-      activeRevision: state?.activeRevision,
-      lastHealthyRevision: state?.lastHealthyRevision,
-    };
-  });
+  const rows = new Map<string, PlacementRow>();
+  const scope = { org: app.metadata.org, project: app.metadata.project, env: app.metadata.environment };
+  for (const release of releases) {
+    if (!release.spec.placementRefs.some((ref) => !rows.has(ref))) continue;
+    const scoped = release.kind === "Release" && inEnvironment(release, scope);
+    const states = new Map(release.status.placements?.map((state) => [state.placementRef, state]));
+    const targets = new Map(rollbackCandidates(release, app).map((target) => [target.placement, target.revision]));
+    for (const ref of release.spec.placementRefs) {
+      if (rows.has(ref)) continue;
+      // Never fill in missing state from an older release for the same placement.
+      const declared = names.has(ref) || (app.status.placements === undefined && current.has(ref));
+      const state = scoped && declared ? states.get(ref) : undefined;
+      rows.set(ref, {
+        ref,
+        name: names.get(ref),
+        inCurrentRelease: current.has(ref),
+        assignments: (slots.get(ref) ?? []).sort(bySlot),
+        activeRevision: state?.activeRevision,
+        lastHealthyRevision: state?.lastHealthyRevision,
+        rollbackRevision: state ? targets.get(ref) : undefined,
+        releaseRef: release.metadata.uid,
+      });
+    }
+  }
+  return [...rows.values()];
 }
 
 function bySlot(a: Assignment, b: Assignment): number {
@@ -222,8 +247,10 @@ export interface ServiceHealth {
 
 export function serviceHealth(app: Application): ServiceHealth[] {
   const observed = new Map((app.status.services ?? []).map((s) => [s.name, s]));
+  const requested = new Map<string, number>();
+  for (const p of app.spec.placements) requested.set(p.service, (requested.get(p.service) ?? 0) + p.replicas);
   return Object.entries(app.spec.services).map(([name, service]) => {
-    const desired = app.spec.placements.filter((p) => p.service === name).reduce((sum, p) => sum + p.replicas, 0);
+    const desired = requested.get(name) ?? 0;
     const observation = observed.get(name);
     const ready = observation?.readyReplicas;
     const state: ServiceHealth["state"] =
@@ -264,10 +291,11 @@ export interface CurrentRevisions {
 }
 
 export function currentRevisions(release: Release | undefined): CurrentRevisions {
-  const active: string[] = [];
-  for (const placement of release?.status.placements ?? []) {
-    if (placement.activeRevision !== undefined && !active.includes(placement.activeRevision)) active.push(placement.activeRevision);
-  }
+  return activeRevisions(release?.status.placements ?? []);
+}
+
+export function activeRevisions(placements: readonly { activeRevision?: string }[]): CurrentRevisions {
+  const active = [...new Set(placements.flatMap((p) => p.activeRevision ? [p.activeRevision] : []))];
   return { active, mixed: active.length > 1 };
 }
 
@@ -279,9 +307,38 @@ export function envSummary(env: Record<string, string | { secretRef: string }> |
   return { values: values.sort(), secrets: secrets.sort() };
 }
 
-/** The placements whose last healthy revision differs from the active one: the rollback candidates. */
-export function rollbackCandidates(release: Release): string[] {
-  return (release.status.placements ?? [])
-    .filter((p) => p.lastHealthyRevision !== undefined && p.lastHealthyRevision !== p.activeRevision)
-    .map((p) => p.placementRef);
+/** Bind a plan to the exact revision shown when the operator copies the command. */
+export function rollbackCandidates(release: Release, app?: Application): RollbackTarget[] {
+  const included = new Set(release.spec.placementRefs);
+  const declared = app?.status.placements && placementNames(app);
+  const states = new Map<string, Schemas["ReleasePlacementState"] | undefined>();
+  for (const state of release.status.placements ?? []) {
+    const ref = state.placementRef;
+    if (!included.has(ref) || (declared && !declared.has(ref))) continue;
+    // Conflicting rows cannot safely identify one destination.
+    states.set(ref, states.has(ref) ? undefined : state);
+  }
+  const candidates: RollbackTarget[] = [];
+  for (const state of states.values()) {
+    if (!state || (state.activeRevision !== undefined && !validRef(state.activeRevision))) continue;
+    const target = rollbackTarget(state);
+    if (target && validRef(target.placement) && validRef(target.revision)) candidates.push(target);
+  }
+  return candidates;
+}
+
+export function servingOther(endpoint: Schemas["ReleaseEndpoint"], desired: string): boolean {
+  return endpoint.serving === true && endpoint.revisionRef !== undefined && endpoint.revisionRef !== desired;
+}
+
+/** Ready and serving are independent. Older reports may omit traffic state entirely. */
+export function endpointSummary(release: Release) {
+  const totals = { ready: 0, serving: 0, unknown: 0, other: 0 };
+  for (const endpoint of release.status.targets ?? []) {
+    if (endpoint.ready) totals.ready++;
+    if (endpoint.serving) totals.serving++;
+    if (endpoint.serving === undefined) totals.unknown++;
+    if (servingOther(endpoint, release.spec.revisionRef)) totals.other++;
+  }
+  return totals;
 }

@@ -1,8 +1,8 @@
 // SC-02 environment (docs/design/05-ux.md §9): the apps and services of one
 // environment with their phase and current release. An empty environment
 // points at connecting a server and deploying with the CLI (final/05 §5.2–§5.3).
-import { Boxes, Globe, Info, Layers, PackageOpen } from "lucide-react";
-import type { Application } from "@/api/types";
+import { Boxes, Globe, Info, Layers, PackageOpen, RotateCw, Server } from "lucide-react";
+import { useMemo, useState } from "react";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -15,19 +15,27 @@ import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
+import { ProblemCard } from "@/components/ProblemCard";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section, SectionBody } from "@/components/Section";
 import { HeaderLink, RowLink, TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Code } from "@/components/Values";
+import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cli, routeScope, specApplyBody } from "@/lib/cli";
 import { ProductionBadge, ProtectedBadge } from "./badges";
-import { countApps, loadEnvironment, serviceLines, type EnvironmentView, type ReleaseInfo } from "./environment";
+import {
+  appRows, belowTarget, countApps, filterApps, loadEnvironment, loadReleases,
+  type AppFilter, type AppRowData, type EnvironmentPath, type EnvironmentView, type ReleaseInfo,
+} from "./environment";
+import { projectCopy } from "./copy";
+import { ListFilters, MoreRows, ROW_BATCH } from "./ListFilters";
 import { isProduction } from "./projects";
+import { NewApplication } from "./NewApplication";
 
 export function EnvironmentPage({ params }: PageProps<"environment">) {
   const { client } = useAppContext();
@@ -54,6 +62,9 @@ export function EnvironmentPage({ params }: PageProps<"environment">) {
         back={{ to: { name: "projects", params: { org } }, label: t("screen.projects") }}
         actions={
           <>
+            <HeaderLink to={{ name: "servers", params: { org } }} icon={Server}>
+              {t("screen.servers")}
+            </HeaderLink>
             <HeaderLink to={{ name: "domains", params: { org, project, env } }} icon={Globe}>
               {t("screen.domains")}
             </HeaderLink>
@@ -65,11 +76,13 @@ export function EnvironmentPage({ params }: PageProps<"environment">) {
         {(data) => (
           <>
             <EnvironmentInfo org={org} view={data} />
+            {data.apps.items.length ? <AppsSection path={params} view={data} retry={view.reload} /> : null}
             <ConditionsSection
               conditions={data.environment.status.conditions}
               title={t("environment.conditions")}
             />
-            <AppsSection org={org} project={project} env={env} view={data} />
+            <NewApplication key={env} path={params} view={data} />
+            {data.apps.items.length ? null : <AppsSection path={params} view={data} retry={view.reload} />}
           </>
         )}
       </AsyncContent>
@@ -104,27 +117,18 @@ function EnvironmentInfo({ org, view }: { org: string; view: EnvironmentView }) 
   );
 }
 
-function AppsSection({
-  org,
-  project,
-  env,
-  view,
-}: {
-  org: string;
-  project: string;
-  env: string;
-  view: EnvironmentView;
-}) {
-  const { t, formatNumber } = useI18n();
+function AppsSection({ path, view, retry }: { path: EnvironmentPath; view: EnvironmentView; retry: () => void }) {
+  const { t, locale, formatNumber } = useI18n();
+  const { org, project, env } = path;
+  const copy = projectCopy[locale];
   const apps = view.apps.items;
   const counts = countApps(apps);
-
   return (
     <Section
       icon={Boxes}
       title={t("environment.appsTitle")}
       description={t("environment.appsDescription")}
-      count={counts.total}
+      count={view.apps.complete || counts.total ? counts.total : undefined}
       countLabel={t("environment.appCount", { count: formatNumber(counts.total) })}
       aside={
         counts.attention > 0 ? (
@@ -135,7 +139,17 @@ function AppsSection({
       }
       flush
     >
-      {apps.length === 0 ? (
+      {view.apps.complete ? null : (
+        <SectionBody className="border-b py-3">
+          <PartialNote>
+            {view.apps.failure ? copy.partial : t("environment.partialApps", { count: formatNumber(apps.length) })}
+          </PartialNote>
+          {view.apps.failure ? <ProblemCard headingLevel={3} error={view.apps.failure.error} onRetry={retry} /> : null}
+        </SectionBody>
+      )}
+      {apps.length ? (
+        <AppList path={path} view={view} />
+      ) : view.apps.complete ? (
         <SectionBody>
           <EmptyState
             compact
@@ -147,31 +161,69 @@ function AppsSection({
           </EmptyState>
           <NextStep command={cli.serverAdd({ org })}>{t("environment.nextServer")}</NextStep>
         </SectionBody>
-      ) : (
-        <>
-          {view.apps.complete ? null : (
-            <SectionBody className="border-b py-3">
-              <PartialNote>{t("environment.partialApps", { count: formatNumber(apps.length) })}</PartialNote>
-            </SectionBody>
-          )}
-          <AppsTable org={org} project={project} env={env} apps={apps} releases={view.releases} />
-        </>
-      )}
+      ) : null}
     </Section>
   );
 }
 
-function AppsTable({
-  org,
-  project,
-  env,
-  apps,
-  releases,
-}: {
-  org: string;
-  project: string;
-  env: string;
-  apps: readonly Application[];
+function AppList({ path, view }: { path: EnvironmentPath; view: EnvironmentView }) {
+  const { client } = useAppContext();
+  const { t, locale, formatNumber } = useI18n();
+  const copy = projectCopy[locale];
+  const apps = view.apps.items;
+  const [retained, setRetained] = useState<ReadonlyMap<string, ReleaseInfo>>(() => new Map());
+  const state = useApi(
+    (signal) => loadReleases(client, path, apps, signal, retained),
+    [client, path.org, path.project, path.env, apps, retained],
+  );
+  const releases = state.status === "ready" ? state.data : retained;
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<AppFilter>("all");
+  const [shown, setShown] = useState(ROW_BATCH);
+  const { rows, counts } = useMemo(() => appRows(apps, releases), [apps, releases]);
+  const matches = useMemo(() => filterApps(rows, query, filter), [rows, query, filter]);
+  const options: { value: AppFilter; label: string; count: number }[] = [
+    { value: "all", label: t("operations.groupAll"), count: counts.all },
+    { value: "attention", label: copy.appIssue, count: counts.attention },
+    { value: "short", label: copy.observedShort, count: counts.short },
+    { value: "unobserved", label: copy.unobserved, count: counts.unobserved },
+    { value: "oom", label: t("appDetail.oomKilled"), count: counts.oom },
+    { value: "release", label: copy.releaseIssue, count: counts.release },
+    { value: "unavailable", label: copy.releaseError, count: counts.unavailable },
+  ];
+  return (
+    <>
+      <SectionBody className="border-b py-4">
+        <ListFilters<AppFilter>
+          label={copy.appSearch}
+          query={query}
+          onQuery={(value) => { setQuery(value); setShown(ROW_BATCH); }}
+          filter={filter}
+          onFilter={(value) => { setFilter(value); setShown(ROW_BATCH); }}
+          options={options.filter(({ value, count }) => count || filter === value)}
+          results={matches.length ? `${copy.results} · ${t("environment.appCount", { count: formatNumber(matches.length) })}` : copy.noResults}
+        />
+        {state.status === "error" ? (
+          <ProblemCard headingLevel={3} error={state.error} onRetry={state.reload} />
+        ) : state.status === "loading" ? (
+          <span role="status" className="text-xs text-muted-foreground">{retained.size ? copy.retrying : copy.releaseLoading}</span>
+        ) : counts.unavailable ? (
+          <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => setRetained(state.data)}>
+            <RotateCw />{copy.retryReleases}
+          </Button>
+        ) : null}
+      </SectionBody>
+      {matches.length ? (
+        <AppsTable path={path} rows={matches.slice(0, shown)} releases={releases} />
+      ) : null}
+      <MoreRows shown={shown} total={matches.length} onMore={() => setShown(shown + ROW_BATCH)} />
+    </>
+  );
+}
+
+function AppsTable({ path, rows, releases }: {
+  path: EnvironmentPath;
+  rows: readonly AppRowData[];
   releases: ReadonlyMap<string, ReleaseInfo>;
 }) {
   const { t } = useI18n();
@@ -188,37 +240,23 @@ function AppsTable({
         { label: t("environment.openApp"), hidden: true },
       ]}
     >
-      {apps.map((app) => (
-        <AppRow
-          key={app.metadata.uid}
-          org={org}
-          project={project}
-          env={env}
-          app={app}
-          release={releases.get(app.metadata.uid)}
-        />
+      {rows.map((row) => (
+        <AppRow key={row.app.metadata.uid} path={path} row={row} release={releases.get(row.app.metadata.uid)} />
       ))}
     </DataTable>
   );
 }
 
-function AppRow({
-  org,
-  project,
-  env,
-  app,
-  release,
-}: {
-  org: string;
-  project: string;
-  env: string;
-  app: Application;
+function AppRow({ path, row, release }: {
+  path: EnvironmentPath;
+  row: AppRowData;
   release: ReleaseInfo | undefined;
 }) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
+  const { app, lines } = row;
   const appId = app.metadata.uid;
-  const to = { name: "app", params: { org, project, env, app: appId } } as const;
-  const lines = serviceLines(app);
+  const params = { ...path, app: appId };
+  const to = { name: "app", params } as const;
   return (
     <TableRow>
       <TableCell>
@@ -233,31 +271,52 @@ function AppRow({
         {lines.length === 0 ? (
           <span className="text-muted-foreground">{t("environment.noServices")}</span>
         ) : (
-          <ul className="flex min-w-40 flex-col gap-1">
-            {lines.map((line) => (
-              <li key={line.name} className="flex flex-wrap items-baseline gap-x-2">
-                <UntrustedText text={line.name} source="service" className="font-medium" />
-                <Code muted className="text-xs">
-                  {line.type}
-                </Code>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {line.ready === undefined
-                    ? t("environment.replicasUnknown", { desired: line.desired })
-                    : t("environment.replicas", { ready: line.ready, desired: line.desired })}
-                </span>
-              </li>
-            ))}
+          <ul className="flex min-w-40 flex-col gap-2">
+            {lines.map((line) => {
+              const short = belowTarget(line);
+              const unknown = line.ready === undefined && line.desired > 0;
+              const replicas = line.ready === undefined
+                ? t("environment.replicasUnknown", { desired: formatNumber(line.desired) })
+                : t("environment.replicas", { ready: formatNumber(line.ready), desired: formatNumber(line.desired) });
+              return (
+                <li key={line.name} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <UntrustedText text={line.name} source="service" className="font-medium" />
+                  <Code muted className="text-xs">{line.type}</Code>
+                  {short ? (
+                    <ToneBadge tone={line.ready === 0 ? "bad" : "warn"}>{replicas}</ToneBadge>
+                  ) : (
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {replicas}{unknown ? ` · ${t("app.notObserved")}` : ""}
+                    </span>
+                  )}
+                  {line.oomKilled ? (
+                    <ToneBadge tone="warn">{t("appDetail.colLastExit")} · {t("appDetail.oomKilled")}</ToneBadge>
+                  ) : null}
+                  {short || unknown || line.oomKilled ? (
+                    <TextLink className="text-xs" to={{ name: "logs", params, query: { service: line.name } }}>
+                      <span className="sr-only">{line.name} </span>{t("appDetail.openServiceLogs")}
+                    </TextLink>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         )}
       </TableCell>
       <TableCell className="whitespace-normal">
-        <ReleaseCell org={org} project={project} env={env} app={appId} info={release} />
+        <ReleaseCell {...params} info={release} />
       </TableCell>
       <TableCell className="text-muted-foreground">
         <Time value={app.metadata.updatedAt} mode="relative" />
       </TableCell>
       <TableCell className="text-right">
-        <RowLink to={to}>{t("environment.openApp")}</RowLink>
+        <span className="flex flex-col items-end gap-1">
+          <RowLink to={to}>{t("environment.openApp")}</RowLink>
+          <span className="flex gap-3 text-xs">
+            <TextLink to={{ name: "logs", params }}>{t("appDetail.openLogs")}</TextLink>
+            <TextLink to={{ name: "operations", query: { org: path.org, app: appId } }}>{t("appDetail.openOperations")}</TextLink>
+          </span>
+        </span>
       </TableCell>
     </TableRow>
   );
@@ -277,7 +336,8 @@ function ReleaseCell({
   info: ReleaseInfo | undefined;
 }) {
   const { t } = useI18n();
-  if (info === undefined || info.status === "none") {
+  if (info === undefined) return <span className="text-muted-foreground">{t("app.loading")}</span>;
+  if (info.status === "none") {
     return <span className="text-muted-foreground">{t("environment.noRelease")}</span>;
   }
   if (info.status === "unavailable") {

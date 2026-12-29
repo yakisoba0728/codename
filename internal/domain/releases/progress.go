@@ -37,6 +37,10 @@ func (s *State) Next(operation work.ID) (Command, bool, error) {
 		ordinal = r.RestartOrdinals[deployment.PlacementID]
 	} else if previous == deployment.Revision {
 		ordinal = previousOrdinal
+	} else if previous == (Revision{}) && target.Ref.Kind == work.RuntimeDocker {
+		// On scale-up a new slot joins the instance approved for the
+		// placement. Existing slots always keep their own applied ordinal.
+		ordinal = deployment.RestartOrdinal
 	}
 	ref := work.ResourceRef{ID: target.ResourceID, Generation: r.Plan.Generation, Fence: r.Plan.Fence}
 	command := Command{
@@ -104,7 +108,7 @@ func (s *State) nextReclaim(phase Phase, sequence work.StepNumber) (RetainedInst
 // reclaimable reports a failed candidate of an earlier run that neither serves
 // nor is the instance this run created.
 func (r RetainedInstance) reclaimable(kind work.RuntimeKind, target TargetState, operation work.ID) bool {
-	if !r.Candidate || r.Operation == operation || !r.valid() {
+	if !r.Candidate || r.Operation == (work.ID{}) || r.Operation == operation || !r.valid() {
 		return false
 	}
 	if kind == work.RuntimeKubernetes {
@@ -289,7 +293,9 @@ func (s *State) recordCurrent(result Result) {
 	if reissuable(command, result) {
 		// The node refused the envelope without running it, such as for a
 		// policy generation that moved on. Nothing is settled: the same step
-		// is issued once more, bound to a new receipt.
+		// is issued once more, bound to a new receipt. A fresh rejection
+		// can also resolve an earlier unknown result for this attempt.
+		r.Status, r.UncertainAt = Pending, time.Time{}
 		r.Current.Reissued, r.Current.Receipt = true, nil
 		return
 	}
@@ -448,7 +454,9 @@ func (s *State) advance(command Command) {
 	case RestoreSelector:
 		s.updateTarget(command, func(target *TargetState) {
 			retain(target, RetainedInstance{Revision: target.Serving}, target.AppliedOrdinal)
-			target.Serving = command.Previous
+			// Restoring the selector brings back the same Deployment, including
+			// the last restart it completed before the failed replacement.
+			target.Serving, target.AppliedOrdinal = command.Previous, command.PreviousOrdinal
 		})
 		s.Run.Shifted--
 	case Drain:

@@ -109,7 +109,11 @@ WHERE org_id=$1 AND application_id=$2 AND name='default'`, s.org, r.application)
 			Delivery: mode, Service: "web", Version: i + 1,
 		})
 		s.waitProductOperation(t, bind.Metadata.Uid, server.OperationPhaseSucceeded)
-		op = r.releaseImage(t, digest)
+		if mode == "file" {
+			op = r.releaseAfterMissedDelivery(t, digest)
+		} else {
+			op = r.releaseImage(t, digest)
+		}
 		s.waitProductOperation(t, op.Metadata.Uid, server.OperationPhaseSucceeded)
 		r.checkRuntimeDeliveryOrder(t, op.Metadata.Uid, env, secretRef, i+1, mode == "compat")
 		container, revision := r.checkRuntimeSecret(t, env, canary, string(mode))
@@ -159,6 +163,64 @@ WHERE org_id=$1 AND application_id=$2 AND name='default'`, s.org, r.application)
 	}
 	assertRoleCanaries(t, s)
 	r.checkRuntimeReceiptCanaries(t)
+}
+
+// Let the first signed delivery expire offline. Until a new journal proof
+// arrives neither an automatic reissue nor a human retry is justified.
+func (r *deployTenant) releaseAfterMissedDelivery(t *testing.T, digest string) server.Operation {
+	t.Helper()
+	s, n := r.stack, r.node
+	session := n.sessionID(t)
+	if session == "" {
+		t.Fatal("runtime secret node has no active session")
+	}
+	n.session.stop()
+	op := r.releaseImage(t, digest)
+	id := op.Metadata.Uid.String()
+	held := s.waitProductOperation(t, op.Metadata.Uid, server.OperationPhaseHeld)
+	if held.Status.Reason == nil || *held.Status.Reason != server.OperationStatusReasonResultUnknown {
+		t.Fatalf("missed delivery was held for %v", held.Status.Reason)
+	}
+	var first work.StepNumber
+	require(t, s.admin.QueryRow(t.Context(), `
+SELECT i.step_no FROM codename.step_signing_intents i JOIN codename.signed_envelopes USING (org_id,operation_id,step_no,sequence_no)
+WHERE i.org_id=$1 AND i.operation_id=$2 AND i.authorized_action='DeliverSecret' AND i.delivery_purpose='runtime'
+  AND i.attempt=1 AND i.expires_at<statement_timestamp()
+  AND NOT EXISTS (SELECT FROM codename.work_receipts WHERE org_id=$1 AND operation_id=$2)
+  AND (SELECT count(*) FROM codename.step_signing_intents WHERE org_id=$1 AND operation_id=$2)=1`, s.org, id).Scan(&first))
+	next, ok := work.NextDockerSecretStep(first)
+	if !ok {
+		t.Fatal("missing first runtime delivery step")
+	}
+	reply := s.api.call(t, http.MethodPost, "/api/v1/operations/"+id+"/resolve-held/plan", s.owner.session,
+		map[string]any{"baseGeneration": held.Metadata.Generation, "resolution": "retry", "reason": "no journal proof yet"}, idempotent())
+	refused(t, reply, http.StatusUnprocessableEntity, "E-REQ-006")
+
+	s.wait("original dispatch to finish on the held operation", "worker", func() bool {
+		var drained bool
+		require(t, s.admin.QueryRow(t.Context(), `SELECT count(*)>0 AND bool_and(finalized_at IS NOT NULL)
+FROM codename_queue.river_job WHERE kind='operation.step' AND args->>'operation_id'=$1`, id).Scan(&drained))
+		return drained
+	})
+	n.startWorkload(t)
+	n.session.until(t, "automatic runtime delivery after journal confirmation", func() bool {
+		var resumed bool
+		require(t, s.admin.QueryRow(t.Context(), `
+SELECT EXISTS (
+  SELECT FROM codename.step_signing_intents old
+  JOIN codename.step_signing_intents fresh USING (org_id,operation_id,agent_id,target_id,enrollment_generation,trust_generation,
+    delivery_secret_version_id,delivery_key_id)
+  JOIN codename.agent_progress_checkpoints c USING (org_id,agent_id,enrollment_generation,trust_generation)
+  JOIN codename.work_receipts r ON (r.org_id,r.operation_id,r.step_no,r.sequence_no)=(fresh.org_id,fresh.operation_id,fresh.step_no,fresh.sequence_no)
+  WHERE old.org_id=$1 AND old.operation_id=$2 AND old.step_no=$3 AND fresh.step_no=$4 AND fresh.attempt=1
+    AND c.active_session_id<>$5 AND c.journal_proven_at>old.expires_at+interval '5 seconds'
+    AND r.phase='Completed' AND r.result_code IS NULL
+    AND NOT EXISTS (SELECT FROM codename.work_receipts WHERE org_id=$1 AND operation_id=$2 AND step_no=$3)
+    AND NOT EXISTS (SELECT FROM codename.operations WHERE org_id=$1 AND subject_id=$2 AND action='planResolveHeldOperation')
+)`, s.org, id, first, next, session).Scan(&resumed))
+		return resumed
+	})
+	return op
 }
 
 func (r *deployTenant) checkRuntimeSecret(t *testing.T, key, value, mode string) (id, revision string) {

@@ -42,10 +42,12 @@ func (s workEvidenceStore) approvePrivatePrepare(ctx context.Context, tx *postgr
 	switch {
 	case e.PullVersion == (work.ID{}) || len(e.Signature) != 0:
 		return nil
-	case e.PullDelivery && e.Lease.Attempt > 1:
-		// A new attempt on a delivery step needs the signer's attempt rule: a
-		// Rejected receipt or an applied human retry release it recomputes.
-		return nil
+	case e.PullDelivery && e.Lease.Attempt > 1 && !e.UnsignedPredecessors:
+		prior, err := tx.ImagePullStage(ctx, e.Lease.Key.Step, "DeliverSecret")
+		if err != nil {
+			return err
+		}
+		return checkDeliveryAttempt(e.Lease.Attempt, e.Lease.WorkDigest, prior, node.PublicKey)
 	case !e.PullDelivery:
 		return s.verifyPullDelivery(ctx, tx, e, node)
 	case work.DockerPullRetry(e.Lease.Key.Step):
@@ -74,7 +76,8 @@ func (s workEvidenceStore) verifyPullDelivery(ctx context.Context, tx *postgres.
 		return trust.ErrDenied
 	}
 	report, ok := s.pullDeliveryReport(e, node, stage, delivery, ensure)
-	if !ok || !succeeded(report) || report.GetReportProof().GetSessionId() != stage.Session.String() {
+	current, valid := signedPullSession(stage, node.PublicKey)
+	if !ok || !succeeded(report) || !valid || !current {
 		return trust.ErrDenied
 	}
 	return nil
@@ -103,6 +106,12 @@ func (s workEvidenceStore) approvePullRetry(ctx context.Context, tx *postgres.Si
 	if err != nil {
 		return err
 	}
+	if signerConfirmsSuperseded(stage, node.PublicKey) {
+		if !matchesPullInput(e, node, stage, ensure) {
+			return trust.ErrDenied
+		}
+		return matchPriorDelivery(ctx, tx, e, delivery, stage.Attempt)
+	}
 	report, ok := s.pullDeliveryReport(e, node, stage, delivery, ensure)
 	if !ok {
 		return trust.ErrDenied
@@ -110,30 +119,40 @@ func (s workEvidenceStore) approvePullRetry(ctx context.Context, tx *postgres.Si
 	if report.ReceiptPhase == agentwire.Rejected && report.Code == string(errcode.RUN002) {
 		return nil
 	}
-	if succeeded(report) && (stage.Expired || stage.Session != (work.ID{}) && report.GetReportProof().GetSessionId() != stage.Session.String()) {
+	current, valid := signedPullSession(stage, node.PublicKey)
+	if succeeded(report) && valid && (stage.Expired || stage.Session != (work.ID{}) && !current) {
 		return nil
 	}
 	return trust.ErrDenied
 }
 
+func signedPullSession(stage postgres.ImagePullStage, key [32]byte) (current, valid bool) {
+	accepted, completed, valid := deliveryReceipts(stage)
+	if !valid || !ed25519.Verify(key[:], stage.Accepted.SigningBytes, stage.Accepted.Signature) {
+		return false, false
+	}
+	return currentDeliverySession(stage.Session, accepted, completed), true
+}
+
 func (s workEvidenceStore) pullDeliveryReport(e postgres.ManagedStepEvidence, node postgres.AgentIdentityRow,
 	stage postgres.ImagePullStage, delivery, ensure work.StepNumber) (*agentwire.Receipt, bool) {
 	report, ok := s.pullStageReport(e, node.PublicKey, stage, delivery)
-	if !ok {
-		return nil, false
-	}
+	return report, ok && matchesPullInput(e, node, stage, ensure)
+}
+
+func matchesPullInput(e postgres.ManagedStepEvidence, node postgres.AgentIdentityRow, stage postgres.ImagePullStage, ensure work.StepNumber) bool {
 	input, err := agentwire.DecodeEnvelopeInput(stage.Proof.Input)
 	if err != nil || input.GetDeliverSecret() == nil {
-		return nil, false
+		return false
 	}
 	image, err := agentwire.PullImageDigest(e.Repository, e.ImageDigest, e.PullVersion)
 	if err != nil {
-		return nil, false
+		return false
 	}
 	approved, err := agentwire.EncodeImagePullDelivery(ensure, image, agentwire.BuildDeliveryInput{
 		Secret: e.PullSecret, Version: e.PullVersion, KeyID: node.SealID, Sealed: input.GetDeliverSecret().GetSealedValue(),
 	})
-	return report, err == nil && bytes.Equal(approved, stage.Proof.Input)
+	return err == nil && bytes.Equal(approved, stage.Proof.Input)
 }
 
 func (s workEvidenceStore) pullStageReport(e postgres.ManagedStepEvidence, key [32]byte,

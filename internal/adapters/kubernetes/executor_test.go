@@ -639,6 +639,20 @@ func TestRetriesResourceVersionConflict(t *testing.T) {
 	}
 }
 
+func TestConflictDoesNotReplayAnAlreadyRecoveredOrUnknownMutation(t *testing.T) {
+	conflict := apierrors.NewConflict(schema.GroupResource{Group: "gateway.networking.k8s.io", Resource: "httproutes"}, "fixture", errors.New("changed resourceVersion"))
+	for _, code := range []errcode.Code{errcode.ROUTE002, errcode.WORK002} {
+		attempts := 0
+		retried, err := retryConflict(t.Context(), func(context.Context) error {
+			attempts++
+			return errcode.New(code, errcode.New(errcode.RUN002, conflict))
+		})
+		if retried || attempts != 1 || errcode.Of(err) != code || !errors.Is(err, conflict) {
+			t.Fatalf("replayed recovery outcome %s: attempts=%d, err=%v", code, attempts, err)
+		}
+	}
+}
+
 func revisionAction(t *testing.T, spec runtime.KubernetesRevisionSpec) runtime.KubernetesRevision {
 	t.Helper()
 	action, err := runtime.NewKubernetesRevision(spec)

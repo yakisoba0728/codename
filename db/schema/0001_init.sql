@@ -4316,6 +4316,19 @@ GRANT SELECT (report_signing_bytes) ON work_receipts TO codename_api;
 ALTER TABLE agent_progress_checkpoints
     ADD COLUMN docker_volume_capable boolean NOT NULL DEFAULT false;
 
+-- 0175 · 알림 전송 원인과 재시도 당시의 채널·신뢰 세대
+ALTER TABLE notification_deliveries
+    ADD COLUMN failure_code text,
+    ADD COLUMN channel_generation bigint CHECK (channel_generation > 0),
+    ADD COLUMN trust_generation bigint CHECK (trust_generation > 0),
+    ADD CONSTRAINT notification_failure_code CHECK (
+        failure_code IS NULL OR (outcome <> 'delivered' AND (
+            failure_code IN ('credential', 'destination', 'invalid-request', 'network', 'timeout', 'lease-expired', 'result-unknown')
+            OR failure_code ~ '^http-[1345][0-9]{2}$'
+        ))
+    );
+CREATE INDEX notification_delivery_history ON notification_deliveries (org_id, channel_id, created_at DESC, id DESC);
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;

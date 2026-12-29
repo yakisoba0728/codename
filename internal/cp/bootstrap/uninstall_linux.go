@@ -2,13 +2,10 @@ package bootstrap
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
-	"os"
-	"path/filepath"
 
 	local "github.com/codename-dev/codename/internal/cp/local/install"
 	"github.com/codename-dev/codename/internal/platform/update"
@@ -39,12 +36,7 @@ func runPlaneUninstall(ctx context.Context, args []string, stdout, output io.Wri
 }
 
 func installedForRemoval(dir string, id work.ID) (planeState, error) {
-	var recorded planeState
-	body, err := readSecretKeyFile(filepath.Join(dir, planeRecord), os.Geteuid(), 64<<10)
-	if err != nil || json.Unmarshal(body, &recorded, json.RejectUnknownMembers(true)) != nil || recorded.Options.ID != id {
-		return planeState{}, errors.New("installation record missing or UUID does not match")
-	}
-	state, err := readPlaneState(dir, recorded.Options)
+	state, err := readPlaneForID(dir, id)
 	if err != nil {
 		return planeState{}, err
 	}

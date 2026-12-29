@@ -106,11 +106,11 @@ func TestRestartProbeUsesContainerHealthWithoutUplink(t *testing.T) {
 	e := fakeExecutor(t)
 	item := container.InspectResponse{State: &container.State{Running: true}}
 	replica := runtime.DockerReplica{Address: "10.0.0.2", Port: 8080}
-	if e.probeRevision(t.Context(), item, replica, runtime.BackendHealth{}) {
+	if e.probeRevision(t.Context(), item, replica, runtime.BackendHealth{}, nil) {
 		t.Fatal("container without readiness evidence was accepted")
 	}
 	item.State.Health = &container.Health{Status: container.Healthy}
-	if !e.probeRevision(t.Context(), item, replica, runtime.BackendHealth{}) {
+	if !e.probeRevision(t.Context(), item, replica, runtime.BackendHealth{}, nil) {
 		t.Fatal("healthy container was rejected")
 	}
 }
@@ -280,6 +280,22 @@ func TestRestoreRevisionRequiresCandidateRemovalAndRunningWriter(t *testing.T) {
 				t.Fatalf("후보 정리와 기존 인스턴스 복구 결과 = %v, 기대 = %v", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestRestartRequiresAnExplicitlyInactiveWriter(t *testing.T) {
+	in := testPlacement()
+	for _, status := range []container.ContainerState{"", container.StateRunning, container.StateRestarting, container.StatePaused} {
+		item := healthyContainer(t, in)
+		item.State = &container.State{Status: status}
+		inspect := get("/containers/current/json", encode(item))
+		e := fakeExecutor(t, containerList(in, "current"), inspect, mutate("POST", "/containers/current/stop", ""), inspect)
+		if _, err := e.volumeWriter(t.Context(), in, "claim", ""); !errors.Is(err, errcode.WORK002) {
+			t.Fatalf("writer with ambiguous state %q was ignored: %v", status, err)
+		}
+		if err := e.restoreRevision(t.Context(), in, "current", "prior"); !errors.Is(err, errcode.WORK002) {
+			t.Fatalf("rollback accepted ambiguous state %q: %v", status, err)
+		}
 	}
 }
 

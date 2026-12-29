@@ -1,22 +1,38 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+type CopyStatus = "idle" | "pending" | "copied" | "failed";
 
 /**
- * Writes text to the clipboard and reports `copied` for a moment afterwards.
- * Uses the async Clipboard API only, so it needs no CSP exception; a refused
- * write (no permission, insecure context) leaves `copied` false.
+ * Clipboard permissions can take longer than a second click or a change to
+ * the command. Only the most recent attempt for the current text counts.
  */
-export function useCopy(): { copied: boolean; copy: (text: string) => void } {
-  const [copied, setCopied] = useState(false);
+export function useCopy(text: string) {
+  const [status, setStatus] = useState<CopyStatus>("idle");
+  const attempt = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  const copy = (text: string) => {
-    navigator.clipboard?.writeText(text).then(
-      () => setCopied(true),
-      () => undefined,
-    );
+    setStatus("idle");
+    return () => {
+      attempt.current++;
+      window.clearTimeout(timer.current);
+    };
+  }, [text]);
+
+  const copy = async () => {
+    const id = ++attempt.current;
+    window.clearTimeout(timer.current);
+    setStatus("pending");
+    try {
+      // An insecure context may have no Clipboard API at all.
+      await navigator.clipboard.writeText(text);
+    } catch {
+      if (id === attempt.current) setStatus("failed");
+      return;
+    }
+    if (id !== attempt.current) return;
+    setStatus("copied");
+    timer.current = window.setTimeout(() => setStatus("idle"), 2000);
   };
-  return { copied, copy };
+  return { status, copy };
 }

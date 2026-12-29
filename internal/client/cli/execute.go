@@ -35,16 +35,16 @@ func validCursor(value string) bool {
 func (s *session) addOperationFlags(cmd *cobra.Command, op operation) {
 	flags := cmd.Flags()
 	for _, name := range op.paths {
-		flags.String(name, "", s.t("ui.required-resource-id"))
+		flags.Var(new(singleSelector), name, s.t("ui.required-resource-id"))
 	}
-	for _, query := range op.query {
-		label := s.t("ui.filter") + " (" + query.wire + ")"
-		if query.kind == "bool" {
-			flags.Bool(query.flag, false, label)
-		} else {
-			flags.String(query.flag, "", label)
+	if slices.Contains(op.paths, "app-id") || slices.ContainsFunc(op.query, func(q queryFlag) bool { return q.wire == "applicationRef" }) {
+		label := s.message("Exact application name in the selected environment", "선택한 환경의 앱 이름")
+		if len(op.paths) == 4 && op.paths[3] == "app-id" {
+			label += s.message(", also accepted as a positional argument", ", 위치 인자로도 지정 가능")
 		}
+		flags.Var(new(singleSelector), "app-name", label)
 	}
+	s.addQueryFlags(cmd, op)
 	s.addRequestInputFlags(cmd, op)
 	if network := networkFlag(op); network != "" {
 		flags.String(network, "", s.t("ui.network-provider"))
@@ -54,6 +54,43 @@ func (s *session) addOperationFlags(cmd *cobra.Command, op operation) {
 		s.addConfirmationFlags(cmd)
 	}
 	s.addOperationSpecificFlags(cmd, op.ID)
+}
+
+func (s *session) addQueryFlags(cmd *cobra.Command, op operation) {
+	flags := cmd.Flags()
+	for _, q := range op.query {
+		label := s.t("ui.filter") + " (" + q.wire + ")"
+		switch q.wire {
+		case "action":
+			if op.ID == "listAudit" {
+				label = s.t("audit.action")
+			}
+		case "pageSize":
+			label = s.t("query.page-size")
+		case "limit":
+			label = s.t("query.log-limit")
+		case "pageToken":
+			label = s.message("Use nextPageToken from the previous page with the same filters", "이전 페이지의 nextPageToken을 같은 조건으로 사용")
+		case "cursor":
+			label = s.message("Resume after the last complete record with the same filters", "같은 조회 조건으로 마지막 온전한 레코드 다음부터 재개")
+		case "from":
+			label = s.message("Inclusive start time (RFC 3339)", "시작 시각 포함 (RFC 3339)")
+		case "until":
+			label = s.message("Exclusive end time (RFC 3339)", "종료 시각 제외 (RFC 3339)")
+		case "follow":
+			label = s.message("Follow logs as NDJSON, resuming from the last complete record", "마지막 온전한 레코드부터 이어서 NDJSON 로그 추적")
+		}
+		switch q.kind {
+		case "bool":
+			flags.Bool(q.flag, false, label)
+		case "strings":
+			flags.StringArray(q.flag, nil, label+s.message(" (repeat or separate with commas)", " (반복하거나 쉼표로 구분)"))
+		case "uid":
+			flags.Var(new(singleSelector), q.flag, label)
+		default:
+			flags.String(q.flag, "", label)
+		}
+	}
 }
 
 // addRequestInputFlags registers the flags that supply request input: stdin
@@ -67,7 +104,7 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 		flags.String("idempotency-key", "", s.t("ui.reuse-a-request-key"))
 	}
 	if slices.Contains(op.headers, "If-Match") {
-		flags.String("if-match", "", s.t("ui.strong-digest-of-the-reviewed-plan"))
+		s.addPlanDigestFlags(cmd)
 	}
 	if op.body && (automaticMFA(op.ID) || op.Flow == "plan-apply" || slices.Contains(op.headers, "Codename-Step-Up")) {
 		flags.String("request-file", "", s.t("ui.read-request-input-from-file"))
@@ -85,6 +122,15 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
 	flags := cmd.Flags()
 	switch id {
+	case "planNotificationTest":
+		flags.Int("base-generation", 0, s.message("Channel generation from notification show", "notification show에서 확인한 채널 세대"))
+	case "approveEnrollment":
+		flags.String("fingerprint", "", s.t("enrollment.fingerprint"))
+		flags.String("return-request-file", "", s.t("enrollment.return-file"))
+		flags.Uint64("trust-generation", 0, s.t("enrollment.trust-generation"))
+		flags.String("target-id", "", s.t("ui.enrollment-target-id"))
+		flags.String("target-kind", "Server", s.t("ui.enrollment-target-kind"))
+		flags.Bool("totp-stdin", false, s.t("ui.read-totp-code-from-stdin"))
 	case "releaseAgentQuarantine":
 		flags.String("incident-id", "", s.message("Required quarantine incident ID", "필수 격리 사건 ID"))
 	case "diffSpec":
@@ -96,6 +142,7 @@ func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
 	case "planSecretSet":
 		s.addSecretFlags(cmd)
 	case "createToken":
+		s.addNodeConfigFlags(cmd)
 		flags.String("credential-ref", "", s.message("Keyring credential name", "키링 자격 이름"))
 		flags.String("kind", "", s.t("ui.token-kind"))
 		flags.String("target-kind", "", s.t("ui.enrollment-target-kind"))
@@ -104,9 +151,18 @@ func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
 		flags.Duration("ttl", 0, s.t("ui.enrollment-ttl"))
 		flags.String("credential-file", "", s.t("ui.write-credential-file"))
 	case "startLogin":
+		flags.Bool("local", false, s.t("auth.local"))
 		s.addSSHFlags(cmd)
 	case "planServerAdd":
 		s.addTailnetFlags(cmd)
+		flags.String("name", "", s.t("fleet.name"))
+		flags.StringSlice("roles", []string{"workload"}, s.t("ui.enrollment-roles"))
+		flags.String("private-address", "", s.t("fleet.address"))
+	case "planServerRemove":
+		flags.String("name", "", s.t("fleet.retire-name"))
+	case "planAgentRevoke":
+		flags.String("server-id", "", s.t("fleet.retire-server"))
+		flags.Bool("compromised", false, s.t("fleet.compromised"))
 	case "reauthenticate":
 		flags.String("proof-file", "", s.t("ui.write-proof-file"))
 	}
@@ -122,7 +178,7 @@ func (s *session) execute(ctx context.Context, cmd *cobra.Command, args []string
 			return err
 		}
 	}
-	saved, err := s.selected(ctx)
+	saved, err := s.commandContext(ctx, cmd, op.ID == "startLogin")
 	if err != nil {
 		return err
 	}
@@ -153,6 +209,9 @@ func (s *session) execute(ctx context.Context, cmd *cobra.Command, args []string
 	}
 	defer link.Credential.Destroy()
 	guard := guardFor(link)
+	if op.ID == "planNotificationSet" {
+		guard = protectNotificationEndpoint(guard, input.body)
+	}
 	if s.NewClient == nil {
 		return issue(errcode.PLATFORM001, "connection", "")
 	}
@@ -177,6 +236,40 @@ func (s *session) checkTokenCredentialRef(cmd *cobra.Command, op operation, body
 
 func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface,
 	link Connection, saved SavedContext, input request, guard protector) error {
+	if len(input.names) > 0 {
+		if err := s.resolveNames(ctx, api, link, &input, guard); err != nil {
+			return err
+		}
+	}
+	if input.prepare != nil {
+		body, err := input.prepare()
+		if err != nil {
+			return err
+		}
+		if err = input.encodePlan(body); err != nil {
+			return err
+		}
+		defer clear(input.body)
+	}
+	if input.appPlan != nil {
+		data, err := s.resolveAppPlan(ctx, api, link, input, guard)
+		if err != nil {
+			return err
+		}
+		defer clear(data)
+		input.body = data
+	}
+	if input.enrollment != nil {
+		return s.approveEnrollment(ctx, cmd, api, input, guard)
+	}
+	if input.retirement != nil {
+		body, err := input.retirement.body(ctx, api, s.language, guard)
+		if err != nil {
+			return err
+		}
+		defer clear(body)
+		input.body = body
+	}
 	if op.ID == "reauthenticate" && cmd.Flags().Changed("proof-file") {
 		return s.actionProof(ctx, cmd, api, input.body, guard)
 	}
@@ -194,7 +287,7 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 }
 
 func (s *session) operationConnection(ctx context.Context, cmd *cobra.Command, op operation, saved SavedContext, scopes map[string]string, accept string) (Connection, error) {
-	if sessionCommand(op.ID) && !cmd.Flags().Changed("proof-file") && (saved.CredentialRef == "" || s.SaveSession == nil) {
+	if sessionCommand(op.ID) && !cmd.Flags().Changed("proof-file") && (s.SaveSession == nil || op.ID != "startLogin" && saved.CredentialRef == "") {
 		return Connection{}, issue(errcode.CLI001, "session-context", "--context")
 	}
 	if op.ID == "startLogin" {
@@ -210,12 +303,24 @@ func (s *session) parameters(cmd *cobra.Command, op operation, scopes map[string
 			return nil, err
 		}
 	}
+	from, start := params["from"].(time.Time)
+	until, end := params["until"].(time.Time)
+	if start && end && !from.Before(until) {
+		return nil, issue(errcode.CLI001, "query.time-range", "--from / --until")
+	}
+	if start && end && op.Flow == "stream" && until.Sub(from) > 24*time.Hour {
+		return nil, issue(errcode.CLI001, "query.stream-window", "--from / --until")
+	}
+	return params, validateScopes(scopes)
+}
+
+func validateScopes(scopes map[string]string) error {
 	for _, scope := range []string{"org-id", "project-id", "environment-id"} {
-		if value := scopes[scope]; value != "" && validate.UUID(value) != nil {
-			return nil, issue(errcode.CLI001, "invalid", "--"+scope)
+		if value := scopes[scope]; value != "" && (validate.UUID(value) != nil || value == (client.UID{}).String()) {
+			return issue(errcode.CLI001, "invalid", "--"+scope)
 		}
 	}
-	return params, nil
+	return nil
 }
 
 // queryParameter reads one query flag, falling back to the saved scope, and
@@ -227,10 +332,13 @@ func queryParameter(cmd *cobra.Command, query queryFlag, scopes map[string]strin
 	scope := queryScope(query.wire)
 	value := scopes[scope]
 	changed := cmd.Flags().Changed(query.flag)
-	if changed {
+	if changed && query.kind == "strings" {
+		values, _ := cmd.Flags().GetStringArray(query.flag)
+		value = strings.Join(values, ",")
+	} else if changed {
 		value = cmd.Flags().Lookup(query.flag).Value.String()
 	}
-	if query.wire == "If-Match" && !digestPattern.MatchString(value) {
+	if query.wire == "If-Match" && !validPlanETag(value) {
 		return issue(errcode.CLI001, "invalid", "--if-match")
 	}
 	if value == "" && !changed {
@@ -267,28 +375,57 @@ func parseFlag(flag queryFlag, value string) (any, error) {
 	}
 	switch flag.kind {
 	case "int":
-		number, err := strconv.Atoi(value)
-		if err != nil || number < 1 || flag.wire == "limit" && number > 1000 {
-			return nil, invalid
-		}
-		return number, nil
+		return parseCount(flag, value)
 	case "bool":
 		return value == "true", nil
 	case "uid":
-		if validate.UUID(value) != nil {
+		if validate.UUID(value) != nil || value == (client.UID{}).String() {
 			return nil, invalid
 		}
 	case "timestamp":
-		if _, err := time.Parse(time.RFC3339, value); err != nil {
+		at, err := time.Parse(time.RFC3339, value)
+		if err != nil || at.IsZero() || at.UTC().Year() < 1 || at.UTC().Year() > 9999 {
 			return nil, invalid
 		}
+		return at, nil
 	case "strings":
-		return strings.Split(value, ","), nil
+		values := strings.Split(value, ",")
+		if flag.wire == "phase" && !validPhases(values) {
+			return nil, invalid
+		}
+		return values, nil
+	case "string":
+		if flag.wire == "service" && !resourceName.MatchString(value) {
+			return nil, invalid
+		}
 	}
 	return value, nil
 }
 
+func parseCount(flag queryFlag, value string) (int, error) {
+	number, err := strconv.Atoi(value)
+	if flag.wire == "pageSize" && (err != nil || number < 1 || number > 100) {
+		return 0, issue(errcode.CLI001, "query.page-size", "--"+flag.flag)
+	}
+	if flag.wire == "limit" && (err != nil || number < 1 || number > 1000) {
+		return 0, issue(errcode.CLI001, "query.log-limit", "--"+flag.flag)
+	}
+	if err != nil || number < 1 {
+		return 0, invalidOption(flag.flag)
+	}
+	return number, nil
+}
+
+func validPhases(values []string) bool {
+	return len(values) <= 16 && !slices.ContainsFunc(values, func(phase string) bool {
+		return !client.OperationPhase(phase).Valid()
+	})
+}
+
 func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes map[string]string, params map[string]any) (request, error) {
+	if s.StdinTTY && (sessionCommand(op.ID) && cmd.Flags().Changed("from-stdin") || cmd.Flags().Changed("step-up-stdin")) {
+		return request{}, issue(errcode.CLI001, "secret-terminal", "")
+	}
 	if op.ID == "applyChangePlan" {
 		return s.applyRequest(cmd, args)
 	}
@@ -302,19 +439,45 @@ func (s *session) input(cmd *cobra.Command, args []string, op operation, scopes 
 	if err != nil {
 		return request{}, err
 	}
-	if err := setRequestHeaders(cmd, op, &input, params); err != nil {
+	if op.ID == "approveEnrollment" && reviewedEnrollment(cmd) {
+		return enrollmentRequest(cmd, input)
+	}
+	if err := fillRequest(cmd, op, &input, params); err != nil {
+		clear(input.body)
 		return request{}, err
+	}
+	if cmd.Flags().Lookup("application-ref") != nil && cmd.Flags().Changed("app-name") {
+		if err := input.filterByAppName(cmd, scopes, params); err != nil {
+			return request{}, err
+		}
+		return input, nil
+	}
+	input.params, err = json.Marshal(params)
+	return input, err
+}
+
+func fillRequest(cmd *cobra.Command, op operation, input *request, params map[string]any) error {
+	if op.ID == "listAudit" {
+		var err error
+		input.auditAction, err = auditActionFilter(params)
+		if err != nil {
+			return err
+		}
+	}
+	if err := setRequestHeaders(cmd, op, input, params); err != nil {
+		return err
 	}
 	if op.ID == "logout" && !cmd.Flags().Changed("from-stdin") {
 		input.body = []byte("{}")
 	} else if op.body || sessionCommand(op.ID) {
-		if err := readOperationBody(cmd, op, &input); err != nil {
-			clear(input.body)
-			return request{}, err
+		if err := readOperationBody(cmd, op, input); err != nil {
+			return err
 		}
 	}
-	input.params, err = json.Marshal(params)
-	return input, err
+	if len(input.names) != 0 && cmd.Flags().Changed("idempotency-key") {
+		return issue(errcode.CLI001, "ref.retry", "--"+input.names[0].kind+"-id")
+	}
+	return nil
 }
 
 func setRequestHeaders(cmd *cobra.Command, op operation, input *request, params map[string]any) error {
@@ -327,10 +490,11 @@ func setRequestHeaders(cmd *cobra.Command, op operation, input *request, params 
 		params["Idempotency-Key"] = key
 	}
 	if slices.Contains(op.headers, "If-Match") {
-		match, _ := cmd.Flags().GetString("if-match")
-		if !digestPattern.MatchString(match) {
-			return issue(errcode.CLI001, "invalid", "--if-match")
+		match, err := reviewedPlanMatch(cmd)
+		if err != nil {
+			return err
 		}
+		input.planMatch = match
 		params["If-Match"] = match
 	}
 	if slices.Contains(op.headers, "Codename-Step-Up") && (!automaticMFA(op.ID) || cmd.Flags().Changed("step-up-file") || cmd.Flags().Changed("step-up-stdin")) {
@@ -348,27 +512,40 @@ func setRequestHeaders(cmd *cobra.Command, op operation, input *request, params 
 }
 
 func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
-	if op.ID == "createToken" {
-		body, err := tokenInput(cmd)
+	if op.ID == "planNotificationTest" && cmd.Flags().Changed("base-generation") {
+		body, err := notificationTestBody(cmd)
 		input.body = body
 		return err
 	}
-	if op.ID == "releaseAgentQuarantine" && cmd.Flags().Changed("incident-id") {
-		if cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin") {
-			return issue(errcode.CLI001, "arguments", "")
+	raw := cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin")
+	if op.form != nil && (op.form.active() || !raw && slices.Contains(op.paths, "app-id")) {
+		if raw {
+			return usageIssue(cmd)
 		}
-		incident, _ := cmd.Flags().GetString("incident-id")
-		id, err := requiredID(incident, "--incident-id")
-		if err != nil {
-			return err
+		return op.form.read(input)
+	}
+	if fleetOptions(cmd, op.ID) {
+		return readFleetOptions(cmd, op, input)
+	}
+	if op.ID == "createToken" {
+		body, err := tokenInput(cmd)
+		input.body = body
+		if err == nil && nodeConfigSelected(cmd) {
+			input.nodeConfig, err = readNodeConfig(cmd, input.ids[0], body)
 		}
-		input.body, err = json.Marshal(client.AgentQuarantineReleaseInput{IncidentId: id})
 		return err
 	}
-	if emptyHumanBody(op.ID) && !cmd.Flags().Changed("request-file") && !cmd.Flags().Changed("from-stdin") {
+	if op.ID == "releaseAgentQuarantine" && cmd.Flags().Changed("incident-id") {
+		return quarantineRequest(cmd, input)
+	}
+	if emptyHumanBody(op.ID) && !raw {
 		input.body = []byte("{}")
 		return nil
 	}
+	return readJSONOperationBody(cmd, op, input)
+}
+
+func readJSONOperationBody(cmd *cobra.Command, op operation, input *request) error {
 	body, err := requestBody(cmd)
 	if err != nil {
 		return err
@@ -382,6 +559,19 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 		return serverNetworkInput(cmd, op, input)
 	}
 	return nil
+}
+
+func quarantineRequest(cmd *cobra.Command, input *request) error {
+	if cmd.Flags().Changed("request-file") || cmd.Flags().Changed("from-stdin") {
+		return issue(errcode.CLI001, "arguments", "")
+	}
+	incident, _ := cmd.Flags().GetString("incident-id")
+	id, err := requiredID(incident, "--incident-id")
+	if err != nil {
+		return err
+	}
+	input.body, err = json.Marshal(client.AgentQuarantineReleaseInput{IncidentId: id})
+	return err
 }
 
 func serverNetworkInput(cmd *cobra.Command, op operation, input *request) error {
@@ -408,10 +598,40 @@ func serverNetworkInput(cmd *cobra.Command, op operation, input *request) error 
 	return nil
 }
 
+func applicationPathName(cmd *cobra.Command, args, paths []string) (string, error) {
+	if !slices.Contains(paths, "app-id") || cmd.Flags().Lookup("app-name") == nil {
+		return "", nil
+	}
+	// For release/revision show the positional argument is the child ID.
+	if paths[len(paths)-1] != "app-id" {
+		args = nil
+	}
+	appName, _ := cmd.Flags().GetString("app-name")
+	explicit := cmd.Flags().Changed("app-name")
+	if explicit && (len(args) != 0 || !resourceName.MatchString(appName)) {
+		return "", invalidOption("app-name")
+	}
+	if !explicit && len(args) == 1 && validate.UUID(args[0]) != nil && resourceName.MatchString(args[0]) {
+		appName = args[0]
+	}
+	if appName != "" && cmd.Flags().Changed("app-id") {
+		return "", issue(errcode.CLI001, "app.name-conflict", "--app-id")
+	}
+	return appName, nil
+}
+
 func pathInputs(cmd *cobra.Command, args, paths []string, scopes map[string]string) (request, error) {
 	input := request{ids: make([]client.UID, len(paths))}
+	appName, err := applicationPathName(cmd, args, paths)
+	if err != nil {
+		return request{}, err
+	}
 	for i, name := range paths {
 		value, _ := cmd.Flags().GetString(name)
+		if name == "app-id" && appName != "" {
+			input.names = append(input.names, namedReference{"app", appName, &input.ids[i]})
+			continue
+		}
 		if i == len(paths)-1 && len(args) == 1 {
 			if value != "" {
 				return request{}, issue(errcode.CLI001, "arguments", "")
@@ -447,7 +667,7 @@ func requiredID(value, label string) (client.UID, error) {
 		}
 		return id, missing
 	}
-	if validate.UUID(value) != nil || id.UnmarshalText([]byte(value)) != nil {
+	if validate.UUID(value) != nil || id.UnmarshalText([]byte(value)) != nil || !nonzeroID(id) {
 		return id, issue(errcode.CLI001, "invalid", label)
 	}
 	return id, nil
@@ -494,9 +714,6 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 	if op.ID == "streamOperation" {
 		return s.wait(ctx, cmd, api, link, input, guard)
 	}
-	if op.ID == "createToken" && !cmd.Flags().Changed("credential-ref") {
-		return s.createToken(ctx, cmd, op, api, input, guard)
-	}
 	if input.join != nil {
 		return s.resumeTailnet(ctx, cmd, api, *input.join, guard)
 	}
@@ -510,12 +727,49 @@ func (s *session) invoke(ctx context.Context, cmd *cobra.Command, op operation, 
 	if op.ID == "createToken" {
 		return s.tokenIssued(ctx, cmd, link, response, guard)
 	}
+	if op.ID == "getAppLogs" && response.status == 410 {
+		defer func() { _ = response.body.Close() }()
+		return readProblemWithGone(response, guard, errcode.STREAM001)
+	}
 	data, err := readJSON(response, guard)
 	if err != nil {
 		return err
 	}
 	if op.Flow == "plan-apply" {
+		if input.retirement != nil {
+			if err := input.retirement.checkPlan(data); err != nil {
+				return err
+			}
+		}
 		return s.completePlan(ctx, cmd, api, link, data, input, guard)
+	}
+	return s.showResult(cmd, op, link, input, data, guard)
+}
+
+func (s *session) showResult(cmd *cobra.Command, op operation, link Connection, input request, data []byte, guard protector) error {
+	var err error
+	if op.ID == "getChangePlan" {
+		return s.showPlan(data, guard, link, &input.ids[0])
+	}
+	if s.output == "table" {
+		switch op.ID {
+		case "getApproval", "approveApproval":
+			return s.showApproval(data, guard, input)
+		case "getOperation":
+			return s.showOperation(data, guard, link, input.ids[0])
+		case "getApp":
+			return s.showApp(data, guard, input.ids)
+		case "getSecret":
+			return s.showSecret(data, guard, input.ids)
+		case "getRelease":
+			return s.showRelease(data, guard, input.ids)
+		}
+	}
+	if input.auditAction != "" {
+		data, err = filterAuditPage(data, input.auditAction)
+		if err != nil {
+			return err
+		}
 	}
 	if err := s.show(data, guard); err != nil {
 		return err

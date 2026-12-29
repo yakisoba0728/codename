@@ -50,7 +50,7 @@ SELECT o.project_id, o.environment_id, p.id, o.actor_id, coalesce(h.id, token.id
        intent.enrollment_generation::bigint, intent.nonce, intent.issued_at, intent.expires_at, signed.signature, signed.key_id, o.phase::text, o.action,
        binding.namespace::text, intent.authorized_action = 'RetireRevision',
        coalesce(restart.issued_ordinal,0)::bigint, coalesce(restart.previous_ordinal,0)::bigint,
-       coalesce(rollout.min_ready,-1), coalesce(rollout.drain,-1), revision_placement.require, placement.desired_replicas,
+       coalesce(rollout.min_ready,-1), coalesce(rollout.drain,-1), revision_placement.require, placement.desired_replicas, ` + revisionReadiness + `,
        NOT EXISTS (
            SELECT FROM signed_envelopes AS previous
            JOIN step_signing_intents AS prior USING (org_id, operation_id, step_no, sequence_no)
@@ -123,7 +123,7 @@ func (tx *SigningStepTx) KubernetesEvidence(ctx context.Context) (KubernetesStep
 func (tx *SigningStepTx) kubernetesEvidence(ctx context.Context) (KubernetesStepEvidence, error) {
 	var e KubernetesStepEvidence
 	var project, env, plan, principal, credential, group, app, resource, placement, service, revision, holder, target, agent pgtype.UUID
-	var planDigest, imageDigest, nonce, digest, require []byte
+	var planDigest, imageDigest, nonce, digest, require, checks []byte
 	var policy, generation, lease, fence, enrollment, issued, previous int64
 	var attempt, minReady, drain int32
 	var signedKey pgtype.Text
@@ -159,7 +159,7 @@ func (tx *SigningStepTx) kubernetesEvidence(ctx context.Context) (KubernetesStep
 		&planDigest, &imageDigest, &resource, &e.Repository, &e.Port, &policy, &generation, &e.ActorKind,
 		&holder, &lease, &attempt, &expires, &digest, &target, &agent, &e.Input, &fence, &enrollment, &nonce,
 		&e.Issued, &e.Expires, &e.Signature, &signedKey, &e.Phase, &e.Action, &e.Namespace, &e.Retire,
-		&issued, &previous, &minReady, &drain, &require, &e.Replicas, &e.UnsignedPredecessors)
+		&issued, &previous, &minReady, &drain, &require, &e.Replicas, &checks, &e.UnsignedPredecessors)
 	if err != nil {
 		return e, err
 	}
@@ -174,6 +174,9 @@ func (tx *SigningStepTx) kubernetesEvidence(ctx context.Context) (KubernetesStep
 	e.RestartOrdinal, e.PreviousOrdinal = unsignedCounter(issued), unsignedCounter(previous)
 	if e.Limits, err = rolloutLimits(minReady, drain, releases.MaxConnectorDrainTimeout); err != nil {
 		return e, err
+	}
+	if e.Readiness, err = revisionHTTPReadiness(checks); err != nil {
+		return e, pgx.ErrNoRows
 	}
 	if e.RequiredNodeLabels, err = connectorNodeLabels(require); err != nil {
 		return e, err

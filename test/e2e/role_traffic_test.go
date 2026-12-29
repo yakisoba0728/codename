@@ -102,6 +102,58 @@ func writeTrafficEvidence(t *testing.T, name string, value any) {
 	}
 }
 
+type roleWorkload struct {
+	Container, Instance, Revision string
+}
+
+func (r *deployTenant) servingWorkload(t *testing.T, node *stackNode, digest string) roleWorkload {
+	t.Helper()
+	running := r.runningOn(t, node)
+	if len(running) != 1 || running[0].Labels["codename.example/digest"] != strings.TrimPrefix(digest, "sha256:") {
+		t.Fatalf("server %s must have one running workload at %s, found %d", node.server, digest, len(running))
+	}
+	engine, err := node.daemon.NewClient()
+	require(t, err)
+	defer func() { require(t, engine.Close()) }()
+	live, err := engine.ContainerInspect(t.Context(), running[0].ID, client.ContainerInspectOptions{})
+	require(t, err)
+	return roleWorkload{running[0].ID, live.Container.Config.Hostname, running[0].Labels["codename.example/revision"]}
+}
+
+func (s *fullStack) nodeBackend(t *testing.T, node *stackNode, backends []string) string {
+	t.Helper()
+	address, _ := s.nodeRouteNetwork(t, node.daemon)
+	for _, backend := range backends {
+		endpoint, err := url.Parse(backend)
+		require(t, err)
+		if endpoint.Hostname() == address.String() {
+			return backend
+		}
+	}
+	t.Fatalf("server %s has no approved endpoint in the route", node.server)
+	return ""
+}
+
+// Sample the same TLS listener and Host throughout. The fixture answers with
+// its Docker hostname, so two configured backends alone cannot pass this check.
+func (r *roleEdge) checkReplicas(t *testing.T, a, b roleWorkload, samples *[]roleRequestSample) {
+	t.Helper()
+	seen := make(map[string]bool)
+	for range roleStableSamples {
+		sample := r.sample(t.Context())
+		*samples = append(*samples, sample)
+		if sample.Status != http.StatusOK || sample.Error != "" || sample.Variant != "replicated" ||
+			(sample.Instance != a.Instance && sample.Instance != b.Instance) {
+			t.Fatal("unexpected response from the replicated route")
+		}
+		seen[sample.Instance] = true
+		time.Sleep(roleTrafficPeriod)
+	}
+	if len(seen) != 2 {
+		t.Fatal("the same HTTPS route did not serve both running replicas")
+	}
+}
+
 func TestE2E05(t *testing.T) {
 	r, edge, nodes, key := prepareRoutedApp(t, 2)
 	s := r.stack
@@ -109,27 +161,32 @@ func TestE2E05(t *testing.T) {
 	op := r.releaseImage(t, digest)
 	s.waitProductOperation(t, op.Metadata.Uid, server.OperationPhaseSucceeded)
 	route := r.checkRouteGeneration(t, op.Metadata.Uid)
-	if len(r.runningOn(t, nodes[0])) != 1 || len(r.runningOn(t, nodes[1])) != 1 {
-		t.Fatal("the two Docker nodes must each serve one instance before the outage")
+	first, survivor := r.servingWorkload(t, nodes[0], digest), r.servingWorkload(t, nodes[1], digest)
+	if first.Instance == "" || survivor.Instance == "" || first.Instance == survivor.Instance ||
+		first.Revision == "" || first.Revision != survivor.Revision {
+		t.Fatal("the two Docker nodes must serve distinct instances of the same revision")
 	}
 	before, err := edge.servingBackends(t.Context(), route)
 	require(t, err)
 	if len(before) != 2 {
 		t.Fatal("the edge must initially serve both Docker nodes")
 	}
-	address, _ := s.nodeRouteNetwork(t, nodes[0].daemon)
-	failed := 0
-	for _, backend := range before {
-		endpoint, err := url.Parse(backend)
-		require(t, err)
-		if endpoint.Hostname() == address.String() {
-			failed++
-		}
+	failed, healthy := s.nodeBackend(t, nodes[0], before), s.nodeBackend(t, nodes[1], before)
+	if failed == healthy {
+		t.Fatal("the two servers share a backend address")
 	}
-	if failed != 1 {
-		t.Fatal("the edge never served the approved endpoint of the node that will fail")
-	}
-	started := time.Now()
+	var started, excluded, stable, resumed time.Time
+	var baseline, samples, recovered []roleRequestSample
+	defer func() {
+		writeTrafficEvidence(t, "e2e-05-traffic.json", map[string]any{
+			"url": "https://" + roleRouteHost + "/", "route": route, "replicas": []roleWorkload{first, survivor},
+			"baseline": baseline, "injected": started, "excluded": excluded, "stable": stable, "requests": samples,
+			"resumed": resumed, "recovered": recovered,
+		})
+	}()
+	r.waitSlotServing(t, map[work.ID]bool{nodes[0].server: true, nodes[1].server: true}, 2)
+	edge.checkReplicas(t, first, survivor, &baseline)
+	started = time.Now()
 	_, err = s.engine.ContainerPause(t.Context(), nodes[0].daemon.Name, client.ContainerPauseOptions{})
 	require(t, err)
 	paused := true
@@ -141,28 +198,17 @@ func TestE2E05(t *testing.T) {
 			require(t, err)
 		}
 	})
-	var excluded, stable time.Time
-	var samples []roleRequestSample
-	defer func() {
-		writeTrafficEvidence(t, "e2e-05-traffic.json", map[string]any{
-			"injected": started, "excluded": excluded, "stable": stable, "requests": samples,
-		})
-	}()
 	streak := 0
 	deadline := started.Add(30 * time.Second)
 	for time.Now().Before(deadline) && (streak < roleStableSamples || excluded.IsZero()) {
 		if excluded.IsZero() {
-			if backends, err := edge.servingBackends(t.Context(), route); err == nil && len(backends) == 1 {
-				backend, err := url.Parse(backends[0])
-				require(t, err)
-				if backend.Hostname() != address.String() {
-					excluded = time.Now()
-				}
+			if backends, err := edge.servingBackends(t.Context(), route); err == nil && len(backends) == 1 && backends[0] == healthy {
+				excluded = time.Now()
 			}
 		}
 		sample := edge.sample(t.Context())
 		samples = append(samples, sample)
-		if !excluded.IsZero() && sample.Status == http.StatusOK && sample.Variant == "replicated" && sample.Instance != "" {
+		if !excluded.IsZero() && sample.Status == http.StatusOK && sample.Error == "" && sample.Variant == "replicated" && sample.Instance == survivor.Instance {
 			streak++
 			if streak == 1 {
 				stable = sample.Finished
@@ -179,17 +225,23 @@ func TestE2E05(t *testing.T) {
 	// The operator sees the excluded slot and the serving count, and Docker
 	// does not refill the slot on the surviving node.
 	r.waitSlotServing(t, map[work.ID]bool{nodes[0].server: false, nodes[1].server: true}, 1)
-	if len(r.runningOn(t, nodes[1])) != 1 {
-		t.Fatal("Docker refilled the excluded slot on the surviving node")
+	if r.servingWorkload(t, nodes[1], digest) != survivor {
+		t.Fatal("Docker replaced the surviving instance during the outage")
 	}
 	_, err = s.engine.ContainerUnpause(t.Context(), nodes[0].daemon.Name, client.ContainerUnpauseOptions{})
 	require(t, err)
 	paused = false
+	resumed = time.Now()
 	s.wait("the original two healthy nodes to serve again", "public-edge", func() bool {
 		backends, err := edge.servingBackends(s.ctx, route)
-		return err == nil && len(backends) == len(before)
+		return err == nil && len(backends) == 2 && slices.Contains(backends, failed) && slices.Contains(backends, healthy)
 	})
 	r.waitSlotServing(t, map[work.ID]bool{nodes[0].server: true, nodes[1].server: true}, 2)
+	if r.servingWorkload(t, nodes[0], digest) != first || r.servingWorkload(t, nodes[1], digest) != survivor {
+		t.Fatal("recovery did not preserve both original Docker instances")
+	}
+	edge.checkReplicas(t, first, survivor, &recovered)
+	t.Logf("QR-07 backend excluded in %s, stable in %s, original replicas restored on the same HTTPS route", excluded.Sub(started), stable.Sub(started))
 	assertRoleCanaries(t, s)
 }
 
@@ -204,9 +256,10 @@ func (r *deployTenant) waitSlotServing(t *testing.T, want map[work.ID]bool, serv
 		var page server.AssignmentPage
 		decode(t, r.owner.get(t, "read the slot serving view", r.environment+"/assignments?pageSize=50"), http.StatusOK, "assignment list", &page)
 		last = page.Items
-		matched := 0
+		matched := make(map[work.ID]bool)
 		for _, item := range page.Items {
-			ready, listed := want[work.ID(item.Spec.ServerRef)]
+			id := work.ID(item.Spec.ServerRef)
+			ready, listed := want[id]
 			if !listed || item.Spec.PlacementRef.String() != r.placement || item.Status == nil ||
 				len(item.Status.Conditions) != 1 {
 				continue
@@ -218,10 +271,10 @@ func (r *deployTenant) waitSlotServing(t *testing.T, want map[work.ID]bool, serv
 			}
 			if condition.Type == "Ready" && condition.Reason == reason && condition.Message != nil && *condition.Message == message &&
 				(item.Status.Phase == phase || (ready && item.Status.Phase == server.CommonPhasePending)) {
-				matched++
+				matched[id] = true
 			}
 		}
-		if matched == len(want) {
+		if len(matched) == len(want) && len(page.Items) == len(want) {
 			return
 		}
 		time.Sleep(time.Second)
@@ -230,25 +283,31 @@ func (r *deployTenant) waitSlotServing(t *testing.T, want map[work.ID]bool, serv
 }
 
 type roleRollout struct {
-	Variant, Digest, Instance string
-	Revision                  work.ID
-	Requested, Settled        time.Time
-	Drained                   time.Time
+	Variant, Digest, Instance, Container string
+	Revision                             work.ID
+	Requested, Settled                   time.Time
+	Drained                              time.Time
+}
+
+func (r *deployTenant) approvedRevision(t *testing.T, op server.Operation, digest string) work.ID {
+	t.Helper()
+	s := r.stack
+	var revision work.ID
+	require(t, s.admin.QueryRow(s.ctx, `SELECT r.revision_id FROM codename.releases r
+JOIN codename.revision_artifacts ra ON (ra.org_id,ra.revision_id)=(r.org_id,r.revision_id)
+JOIN codename.artifact_submissions a ON (a.org_id,a.id)=(ra.org_id,ra.artifact_id)
+WHERE r.org_id=$1 AND r.id=$2 AND a.digest=decode(substr($3,8),'hex')`, s.org, op.Metadata.Uid, digest).Scan(&revision))
+	return revision
 }
 
 func (r *deployTenant) rolloutResult(t *testing.T, op server.Operation, variant, digest string, started time.Time) roleRollout {
 	t.Helper()
 	s := r.stack
 	s.waitProductOperation(t, op.Metadata.Uid, server.OperationPhaseSucceeded)
-	var revision work.ID
-	require(t, s.admin.QueryRow(s.ctx, `SELECT r.revision_id FROM codename.releases r
-JOIN codename.revision_artifacts ra ON (ra.org_id,ra.revision_id)=(r.org_id,r.revision_id)
-JOIN codename.artifact_submissions a ON (a.org_id,a.id)=(ra.org_id,ra.artifact_id)
-WHERE r.org_id=$1 AND r.id=$2 AND a.digest=decode(substr($3,8),'hex')`, s.org, op.Metadata.Uid, digest).Scan(&revision))
-	running := r.runningOn(t, r.node)
-	if len(running) != 1 || running[0].Labels["codename.example/revision"] != revision.String() ||
-		running[0].Labels["codename.example/digest"] != strings.TrimPrefix(digest, "sha256:") {
-		t.Fatalf("the serving engine did not converge to revision %s at %s, found %d running workloads", revision, digest, len(running))
+	revision := r.approvedRevision(t, op, digest)
+	live := r.servingWorkload(t, r.node, digest)
+	if live.Revision != revision.String() || live.Instance == "" {
+		t.Fatalf("the serving engine did not converge to revision %s at %s", revision, digest)
 	}
 	var readyEvidence bool
 	require(t, s.admin.QueryRow(s.ctx, `SELECT EXISTS (SELECT FROM codename.rollout_workload_evidence
@@ -256,12 +315,7 @@ WHERE org_id=$1 AND operation_id=$2)`, s.org, op.Metadata.Uid).Scan(&readyEviden
 	if !readyEvidence {
 		t.Fatal("the product rollout reached success without workload readiness evidence")
 	}
-	engine, err := r.node.daemon.NewClient()
-	require(t, err)
-	defer func() { require(t, engine.Close()) }()
-	live, err := engine.ContainerInspect(t.Context(), running[0].ID, client.ContainerInspectOptions{})
-	require(t, err)
-	return roleRollout{Variant: variant, Digest: digest, Revision: revision, Instance: live.Container.Config.Hostname,
+	return roleRollout{Variant: variant, Digest: digest, Revision: revision, Instance: live.Instance, Container: live.Container,
 		Requested: started, Settled: time.Now()}
 }
 
@@ -283,8 +337,9 @@ WHERE i.org_id=$1 AND i.operation_id=$2 AND i.authorized_action='RetireRevision'
 }
 
 func TestE2E09(t *testing.T) {
-	r, edge, _, key := prepareRoutedApp(t, 1)
+	r, edge, _, key := prepareRoutedApp(t, 1, prepareRolloutReceiver)
 	s := r.stack
+	s.subscribeRollouts(t)
 	initial := r.installRoleImage(t, "baseline", key)
 	started := time.Now()
 	rollouts := []roleRollout{r.rolloutResult(t, r.releaseImage(t, initial), "baseline", initial, started)}
@@ -320,12 +375,13 @@ func TestE2E09(t *testing.T) {
 		current.Drained = r.drainTime(t, op, previous.Revision)
 		rollouts = append(rollouts, current)
 	}
-	failed := r.releaseImage(t, bad)
-	ended := s.waitProductOperation(t, failed.Metadata.Uid, server.OperationPhaseFailed)
 	previous, stable := rollouts[len(rollouts)-2], rollouts[len(rollouts)-1]
-	r.assertCandidateDiscarded(t, failed, stable.Revision)
+	failed := r.releaseWithRetry(t, bad)
+	ended := s.waitProductOperation(t, failed.Metadata.Uid, server.OperationPhaseFailed)
+	r.assertCandidateDiscarded(t, failed, bad, stable)
 	assertUserHealthFailure(t, ended)
 	var returned roleRollout
+	var recovery server.UID
 	for i := 0; i < 10; i++ {
 		if i > 0 {
 			started := time.Now()
@@ -341,6 +397,9 @@ func TestE2E09(t *testing.T) {
 			"baseGeneration": r.appGeneration(t), "placementRef": r.placement, "revisionRef": previous.Revision.String(),
 		})
 		accepted := time.Now()
+		if i == 0 {
+			recovery = rollback.Metadata.Uid
+		}
 		returned = r.rolloutResult(t, rollback, previous.Variant, previous.Digest, started)
 		returned.Drained = r.drainTime(t, rollback, stable.Revision)
 		rollouts = append(rollouts, returned)
@@ -349,6 +408,7 @@ func TestE2E09(t *testing.T) {
 	close(stop)
 	samples = <-requests
 	assertRoleRolloutTraffic(t, samples, rollouts)
+	s.checkRolloutNotifications(t, failed.Metadata.Uid, recovery)
 	// For ten measurements the nearest-rank p95 is the largest observation.
 	p95 := slices.Max(rollbackSeconds)
 	if p95 > 60 {
@@ -358,22 +418,77 @@ func TestE2E09(t *testing.T) {
 	assertRoleCanaries(t, s)
 }
 
+// Exercise both a retransmission after the apply response was lost and
+// an independent attempt to deploy the same image while it is being verified.
+func (r *deployTenant) releaseWithRetry(t *testing.T, digest string) server.Operation {
+	t.Helper()
+	s := r.stack
+	reply := s.plan(t, r.appPath()+"/releases/plan", map[string]any{
+		"baseGeneration": r.appGeneration(t), "oci": map[string]string{"digest": digest},
+	})
+	var plan server.ChangePlan
+	decode(t, reply, http.StatusCreated, "plan the unready candidate", &plan)
+	path := "/api/v1/change-plans/" + plan.Metadata.Uid.String() + "/apply"
+	headers := idempotent()
+	headers["If-Match"] = reply.etag
+	apply := func() server.Operation {
+		var op server.Operation
+		decode(t, s.api.call(t, http.MethodPost, path, s.owner.session, map[string]any{}, headers),
+			http.StatusAccepted, "apply the unready candidate", &op)
+		return op
+	}
+	op := apply()
+	r.waitReleaseAccepted(t, op)
+	if repeated := apply(); repeated.Metadata.Uid != op.Metadata.Uid {
+		t.Fatal("retransmitting the same approval created a second operation")
+	}
+	refused(t, r.applyRelease(t, digest), http.StatusConflict, "E-RES-002")
+	return op
+}
+
 // assertCandidateDiscarded checks that a failed rollout retired its own
 // candidate before it ended, so only the serving instance still runs.
-func (r *deployTenant) assertCandidateDiscarded(t *testing.T, failed server.Operation, serving work.ID) {
+func (r *deployTenant) assertCandidateDiscarded(t *testing.T, failed server.Operation, digest string, serving roleRollout) {
 	t.Helper()
-	running := r.runningOn(t, r.node)
-	if len(running) != 1 || running[0].Labels["codename.example/revision"] != serving.String() {
-		t.Fatalf("the failed rollout left %d running workloads, want only revision %s", len(running), serving)
+	candidate := r.approvedRevision(t, failed, digest)
+	live := r.servingWorkload(t, r.node, serving.Digest)
+	if live.Container != serving.Container || live.Instance != serving.Instance || live.Revision != serving.Revision.String() || candidate == serving.Revision {
+		t.Fatal("the failed rollout did not preserve the serving instance")
 	}
-	var input []byte
-	require(t, r.stack.admin.QueryRow(t.Context(), `SELECT i.canonical_input FROM codename.step_signing_intents i
-JOIN codename.work_receipts w USING (org_id,operation_id,step_no,sequence_no)
-WHERE i.org_id=$1 AND i.operation_id=$2 AND i.authorized_action='RetireRevision' AND w.phase='Completed' AND w.result_code IS NULL`,
-		r.stack.org, failed.Metadata.Uid).Scan(&input))
-	decoded, err := agentwire.DecodeEnvelopeInput(input)
+	engine, err := r.node.daemon.NewClient()
 	require(t, err)
-	if retired := decoded.GetRetireRevision(); retired == nil || retired.RevisionId == serving.String() {
+	defer func() { require(t, engine.Close()) }()
+	remaining, err := engine.ContainerList(t.Context(), client.ContainerListOptions{
+		All: true, Filters: client.Filters{}.Add("label", "codename.example/revision="+candidate.String()),
+	})
+	require(t, err)
+	if len(remaining.Items) != 0 {
+		t.Fatalf("the failed revision left %d containers behind", len(remaining.Items))
+	}
+	// RetireRevision binds the application, service, revision and ordinal.
+	// Get the placement and slot from EnsureRevision on that same agent.
+	var inputs [][]byte
+	var sameNode bool
+	require(t, r.stack.admin.QueryRow(t.Context(), `SELECT array_agg(i.canonical_input ORDER BY i.step_no),
+ bool_and((i.target_id,i.agent_id)=($3::uuid,$4::uuid)) FROM codename.step_signing_intents i
+JOIN codename.signed_envelopes e USING (org_id,operation_id,step_no,sequence_no)
+JOIN codename.work_receipts w USING (org_id,operation_id,step_no,sequence_no)
+WHERE i.org_id=$1 AND i.operation_id=$2 AND w.phase='Completed' AND w.result_code IS NULL`,
+		r.stack.org, failed.Metadata.Uid, r.node.target, r.node.agent).Scan(&inputs, &sameNode))
+	if len(inputs) != 2 || !sameNode {
+		t.Fatalf("expected two completed actions on the candidate node, got %d (same node %t)", len(inputs), sameNode)
+	}
+	prepare, err := agentwire.DecodeEnvelopeInput(inputs[0])
+	require(t, err)
+	created := prepare.GetEnsureRevision()
+	if created == nil || created.ApplicationId != r.application || created.PlacementId != r.placement ||
+		created.Slot != 1 || created.RevisionId != candidate.String() || "sha256:"+fmt.Sprintf("%x", created.GetImage().GetDigest()) != digest {
+		t.Fatal("the prepared instance did not match the failed release")
+	}
+	discard, err := agentwire.DecodeEnvelopeInput(inputs[1])
+	require(t, err)
+	if retired := discard.GetRetireRevision(); retired == nil || retired.RevisionId != created.RevisionId ||
+		retired.ApplicationId != created.ApplicationId || retired.ServiceId != created.ServiceId || retired.RestartOrdinal != created.RestartOrdinal {
 		t.Fatal("the failed rollout did not retire its own candidate")
 	}
 }

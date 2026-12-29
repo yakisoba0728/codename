@@ -356,6 +356,11 @@ func (a r4REST) declareApplication(name string, minReady int, ports ...[]r2Confi
 }
 
 func (a r4REST) declareApplicationWithImage(name, reference string, minReady int, ports ...[]r2Config) server.Application {
+	a.f.t.Helper()
+	return a.declareR4Service(name, reference, "replicated", minReady, ports...)
+}
+
+func (a r4REST) declareR4Service(name, reference, availability string, minReady int, ports ...[]r2Config) server.Application {
 	t := a.f.t
 	t.Helper()
 	servicePorts := []r2Config{{"name": "http", "port": 8080, "protocol": "http"}}
@@ -364,7 +369,7 @@ func (a r4REST) declareApplicationWithImage(name, reference string, minReady int
 	}
 	spec := r2Config{
 		"source": r2Config{"image": reference},
-		"services": r2Config{"web": r2Config{"type": "web", "availability": "replicated",
+		"services": r2Config{"web": r2Config{"type": "web", "availability": availability,
 			"ports": servicePorts}},
 		"placements": []r2Config{{"name": "primary", "service": "web", "replicas": 1,
 			"groupRef": "00000000-0000-4000-8000-0000000000e3",

@@ -27,6 +27,31 @@ func TestLookupRejectsUnsolicitedAndMismatched304(t *testing.T) {
 	}
 }
 
+func TestMalformedHeadCompletesLookupAsFailed(t *testing.T) {
+	for _, head := range []PolledHead{
+		{Commit: strings.Repeat("0", 40)}, {Commit: "short"},
+		{Commit: strings.Repeat("a", 40), ETag: "bad\nvalidator"},
+	} {
+		var recorded ports.GitHubHeadObservation
+		lookup := GitHubLookup{
+			Intake: lookupIntake{
+				begin: func(context.Context, ports.GitHubLookupKey) (ports.GitHubLookupFence, error) {
+					return ports.GitHubLookupFence{Number: 7, ExpiresAt: time.Now().Add(time.Minute)}, nil
+				},
+				complete: func(_ context.Context, obs ports.GitHubHeadObservation) (ports.GitHubLookupResult, error) {
+					recorded = obs
+					return ports.GitHubLookupResult{Accepted: true}, nil
+				},
+			},
+			Poll: func(context.Context, GitHubBranch, string) (PolledHead, error) { return head, nil },
+		}
+		err := lookup.Observe(t.Context(), GitHubBranch{}, ports.ID{})
+		if !errors.Is(err, errcode.RUN002) || recorded != (ports.GitHubHeadObservation{Fence: 7, Failed: true}) {
+			t.Fatalf("malformed head %+v produced %+v, %v", head, recorded, err)
+		}
+	}
+}
+
 type lookupIntake struct {
 	begin    func(context.Context, ports.GitHubLookupKey) (ports.GitHubLookupFence, error)
 	complete func(context.Context, ports.GitHubHeadObservation) (ports.GitHubLookupResult, error)

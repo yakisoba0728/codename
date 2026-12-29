@@ -5,6 +5,7 @@ import "net/netip"
 type RouteWorkBackend struct {
 	Server, Revision, Placement, Target ID
 	Address                             netip.AddrPort
+	Health                              BackendHealth
 }
 
 type RouteWorkInput struct {

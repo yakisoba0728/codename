@@ -123,6 +123,15 @@ Completed steps are preserved. Run preflight to check this host.
 	return 0
 }
 
+func readPlaneForID(dir string, id work.ID) (planeState, error) {
+	var recorded planeState
+	body, err := readSecretKeyFile(filepath.Join(dir, planeRecord), os.Geteuid(), 64<<10)
+	if err != nil || json.Unmarshal(body, &recorded, json.RejectUnknownMembers(true)) != nil || recorded.Options.ID != id {
+		return planeState{}, errors.New("installation record missing or UUID does not match")
+	}
+	return readPlaneState(dir, recorded.Options)
+}
+
 func readPlaneState(dir string, opts planeOptions) (planeState, error) {
 	if absent(dir) {
 		return planeState{Options: opts}, nil

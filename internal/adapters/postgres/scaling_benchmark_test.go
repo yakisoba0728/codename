@@ -61,7 +61,8 @@ func (apiTrace *scalingTrace) historyPages(b *testing.B, ctx context.Context, ad
 				}
 			}
 			b.Run(fmt.Sprintf("%s/%d/offset-%d", kind.name, size, offset), func(b *testing.B) {
-				apiTrace.measure(b, 5, func() {
+				// BEGIN, combined installation and organization binding, page, COMMIT.
+				apiTrace.measure(b, 4, func() {
 					rows, err := history.ReadHistory(ctx, page)
 					if err != nil || len(rows) != int(page.Limit) || cap(rows) != len(rows) {
 						b.Fatalf("%s page: %d/%d rows, %v", kind.name, len(rows), cap(rows), err)

@@ -48,10 +48,13 @@ type Options struct {
 	Stdout, Stderr   io.Writer
 	Getenv           func(string) string
 	Contexts         ContextStore
+	PrepareLogin     func(context.Context, string) (SavedContext, error)
+	SaveScope        func(context.Context, SavedContext, SavedContext) error
 	LoadCredential   func(context.Context, string) (secretvalue.Value, error)
 	NewClient        func(context.Context, Connection) (client.ClientInterface, error)
 	CanPrompt        bool
-	ReadSecret       func(string) ([]byte, error)
+	StdinTTY         bool
+	ReadSecret       func(context.Context, string) ([]byte, error)
 	ReadConfirmation func(string) (string, error)
 	SaveSession      func(context.Context, SavedContext, Connection, secretvalue.Value) error
 	ClearSession     func(context.Context, SavedContext) error
@@ -62,12 +65,13 @@ type Options struct {
 	// Version overrides the module build version (linker-provided); empty or "dev" keeps the build info.
 	Version       string
 	ReadBuildInfo func() (*debug.BuildInfo, bool)
-	// Now supplies the wait clock for progress lines; nil uses time.Now.
+	// Now supplies the clock for progress and enrollment expiry checks.
 	Now func() time.Time
 }
 
 type Connection struct {
 	Origin, Organization, Project, Environment, Language, Accept string
+	CAFile                                                       string
 	Credential                                                   secretvalue.Value
 	SSH                                                          SSHConnection
 }
@@ -96,6 +100,7 @@ type operation struct {
 	headers []string
 	query   []queryFlag
 	body    bool
+	form    *planForm
 	call    func(context.Context, client.ClientInterface, request) (reply, error)
 }
 
@@ -104,9 +109,18 @@ type queryFlag struct{ flag, wire, kind string }
 type request struct {
 	ids          []client.UID
 	planKey      string
+	planMatch    string
 	stepUp       string
 	tailnet      bool
 	join         *tailnetClaim
+	enrollment   *enrollmentReview
+	retirement   *retirementReview
+	nodeConfig   *nodeInstallConfig
+	auditAction  string
+	appPlan      *appPlanInput
+	names        []namedReference
+	namedQuery   map[string]any
+	prepare      func() (any, error)
 	params, body []byte
 }
 
@@ -165,6 +179,7 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 		SilenceUsage:      true,
 		SilenceErrors:     true,
 		Args:              noArgs,
+		PersistentPreRunE: validateSelectors,
 		RunE:              func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
@@ -191,7 +206,11 @@ func newCommand(ctx context.Context, args []string, options Options) (*cobra.Com
 		state.bind(ctx, ensureCommand(root, name), groups[name])
 	}
 	state.addContexts(ctx, root)
+	root.AddCommand(state.setupCommand(ctx, installedSetupHost))
 	state.addHumanCommands(ctx, root)
+	state.addAppCreate(ctx, root, groups["spec apply"])
+	state.addPlacementApply(ctx, root, groups["spec apply"])
+	state.addArtifactSigning(root)
 	state.addVersion(root)
 	state.addLocalCommands(root)
 	state.addCompletion(root)
@@ -261,6 +280,7 @@ func (s *session) bind(ctx context.Context, cmd *cobra.Command, group []operatio
 		return
 	}
 	s.addOperationFlags(cmd, primary)
+	primary.form = s.planOptions(cmd, primary.ID)
 	cmd.Args = func(cmd *cobra.Command, args []string) error {
 		if len(args) > 1 {
 			return argumentIssue(cmd, args[1])

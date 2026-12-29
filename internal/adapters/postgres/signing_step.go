@@ -44,6 +44,7 @@ type ManagedStepEvidence struct {
 	Shift                                                                                            DockerRouteShift
 	HasShift                                                                                         bool
 	Volumes                                                                                          DockerVolumes
+	Readiness                                                                                        work.HTTPReadiness
 	// CurrentAuthority reports that the principal and operation phase still
 	// allow a new effect. Without it only a discard may be signed.
 	CurrentAuthority bool
@@ -162,7 +163,7 @@ SELECT o.project_id, o.environment_id, p.id, o.actor_id, coalesce(h.id, token.id
            WHERE (prior.org_id, prior.operation_id, prior.step_no) = (step.org_id, step.operation_id, step.step_no)
              AND prior.attempt < step.attempt
        ) AS unsigned_predecessors,pull.version_id,pull_version.secret_id,stage.pull_delivery,placement.desired_replicas,
-       coalesce(` + currentStepAuthority + `, false), stage.reclaim
+       coalesce(` + currentStepAuthority + `, false), stage.reclaim, ` + revisionReadiness + `
 FROM operations AS o
 JOIN operation_steps AS step ON (step.org_id, step.operation_id, step.step_no) = (o.org_id, o.id, $3)
 JOIN operation_authorizations AS a ON (a.org_id, a.operation_id, a.authority) = (o.org_id, o.id, o.authority)
@@ -279,7 +280,7 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_genera
   AND intent.resource_fence = fence.fence_token AND fence.resource_generation = intent.resource_generation
   AND fence.work_digest = step.work_digest AND intent.lease_fence = step.lease_fence
   AND intent.trust_generation = o.trust_generation
-  AND (intent.policy_generation = o.policy_generation OR ((stage.phase = 3 OR stage.reclaim) AND intent.policy_generation > o.policy_generation))
+  AND (intent.policy_generation = o.policy_generation OR ((stage.phase = 3 OR stage.reclaim) AND intent.policy_generation = org.policy_generation))
   AND intent.role = CASE WHEN stage.phase = 2 THEN 'edge'::agent_role ELSE 'workload'::agent_role END AND intent.sequence_no = intent.attempt
   AND intent.authorized_action = CASE WHEN stage.pull_delivery OR $7::boolean THEN 'DeliverSecret'
       ELSE CASE stage.phase WHEN 0 THEN CASE WHEN stage.reclaim THEN 'RetireRevision' ELSE 'EnsureRevision' END
@@ -318,6 +319,7 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 	var signedKey pgtype.Text
 	var pullVersion, pullSecret pgtype.UUID
 	var expires time.Time
+	var checks []byte
 	if err := tx.bindSigningIssuer(ctx); err != nil {
 		return e, err
 	}
@@ -342,11 +344,14 @@ func (tx *SigningStepTx) evidence(ctx context.Context) (ManagedStepEvidence, err
 		&stage, &minReady, &drain, &routes,
 		&e.HasShift, &shift.ID, &shift.Group, &shift.Target, &shift.Agent, &shift.Generation, &shift.Enrollment, &shift.Host, &shift.Profile,
 		&shift.Step, &logicalStep, &e.UnsignedPredecessors, &pullVersion, &pullSecret, &e.PullDelivery, &replicas,
-		&e.CurrentAuthority, &e.Reclaim)
+		&e.CurrentAuthority, &e.Reclaim, &checks)
 	if err != nil {
 		return e, err
 	}
 	if rows.Next() || len(planDigest) != 32 || len(imageDigest) != 32 || len(digest) != 32 || len(nonce) != 32 {
+		return e, pgx.ErrNoRows
+	}
+	if e.Readiness, err = revisionHTTPReadiness(checks); err != nil {
 		return e, pgx.ErrNoRows
 	}
 	e.Project, e.Environment, e.Plan, e.Principal, e.Credential = project.Bytes, env.Bytes, plan.Bytes, principal.Bytes, credential.Bytes

@@ -122,7 +122,7 @@ func (tx *tenantTx) RecordResourceObservation(ctx context.Context, report runtim
 	err := tx.raw.QueryRow(ctx, resourceObservationAuthority, tx.org(), postgresID(report.Agent), postgresID(report.Resource),
 		signedStepGeneration(uint64(report.Generation)), postgresID(report.Session), postgresID(tx.store.installation),
 		report.Route != nil || report.RouteTransition != nil, postgresID(applied.OperationID), signedStepNumber(uint32(applied.Step)),
-		applied.WorkDigest[:], group, hostname, report.DockerServing).
+		applied.WorkDigest[:], group, hostname, report.DockerServing || report.DockerWorkload).
 		Scan(&target, &trust, &der, &fingerprint, &targetRuntime)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -135,11 +135,16 @@ func (tx *tenantTx) RecordResourceObservation(ctx context.Context, report runtim
 		return errcode.AGENT003
 	}
 	digest := sha256.Sum256(signed.SigningBytes)
-	_, err = tx.raw.Exec(ctx, saveResourceObservation, tx.org(), target, postgresID(report.Agent), postgresID(report.Resource),
+	saved, err := tx.raw.Exec(ctx, saveResourceObservation, tx.org(), target, postgresID(report.Agent), postgresID(report.Resource),
 		timestamp(report.ObservedAt), trust, signed.Observation, signedStepGeneration(report.Counter), signed.ContentDigest[:],
 		digest[:], signed.SigningBytes, signed.KeyID, signed.Signature, postgresID(report.Session))
 	if err != nil {
 		return databaseError("could not record resource observation", err)
+	}
+	// A replay or a regressed session counter rejected by the upsert must
+	// not advance a route probe or replace the certificate expiry either.
+	if saved.RowsAffected() == 0 {
+		return nil
 	}
 	if targetRuntime == "kubernetes" && report.Route != nil && report.RouteReady || report.Certificate != nil {
 		return tx.probeRoute(ctx, report)

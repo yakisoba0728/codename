@@ -5,10 +5,10 @@
 // older examples in the design:
 // - IDs are UUIDs, never names. The last path ID is the positional argument;
 //   the scope comes from --org, --project and --environment.
-// - Every plan-apply command (server add, app deploy, release rollback, ...)
-//   reads its JSON body from stdin. --dry-run makes the plan only.
-// - `plan apply` needs the plan digest in --if-match.
-// - Apps are created with `spec apply`; `app deploy` needs an existing app.
+// - Direct options and JSON request bodies share the plan and approval flow.
+//   --dry-run makes the plan only.
+// - Approval decisions and plan apply take the same bare --plan-digest.
+// - Apps are created with `app create` or `spec apply` before `app deploy`.
 //
 // An ID, digest or name that does not have the expected shape becomes its
 // <placeholder>, so text from the URL or an API response never reaches the
@@ -18,13 +18,15 @@
 // and one object per v0.3 area (securityCli, domainCli, backupCli/restoreCli,
 // approvalCli, secretCli, notificationCli) whose flags differ per command.
 
+import type { Operation, SecretRef } from "@/api/types";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 /** A service name: a DNS label (the CLI's --service). */
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export function isUuid(value: string | undefined): value is string {
-  return value !== undefined && UUID.test(value);
+  return typeof value === "string" && UUID.test(value);
 }
 
 function id(value: string | undefined, placeholder: string): string {
@@ -32,12 +34,12 @@ function id(value: string | undefined, placeholder: string): string {
 }
 
 function digestOr(value: string | undefined, placeholder: string): string {
-  return value !== undefined && DIGEST.test(value) ? value : `<${placeholder}>`;
+  return typeof value === "string" && DIGEST.test(value) ? value : `<${placeholder}>`;
 }
 
-/** `--if-match` takes the reviewed plan digest as a strong ETag: the digest in double quotes. */
-function ifMatch(digest: string | undefined): string {
-  return `--if-match '"${digestOr(digest, "digest")}"'`;
+function planDigest(digest: string | undefined): string {
+  const value = digestOr(digest, "digest");
+  return `--plan-digest ${/^sha256:0+$/.test(value) ? "<digest>" : value}`;
 }
 
 /** The scope IDs a screen knows; missing ones become placeholders. */
@@ -65,8 +67,14 @@ function environment(scope: CliScope): string {
 }
 
 export const cli = {
-  /** On the install host (a separate binary). The other required flags are in the install guide. */
-  serverInit: () => "codename-server init --access <local|lan|tailscale>",
+  /** Local setup uses the standard Linux installation paths. No registration data enters the console. */
+  setupStatus: () => "sudo /usr/local/bin/codename setup --status -o json",
+  setupBegin: () => "sudo /usr/local/bin/codename setup --account owner",
+  setupResume: () => "sudo /usr/local/bin/codename setup --resume",
+  setupRenew: () =>
+    'sudo /usr/local/bin/codename-server init --resume --installation "$installation_id" ' +
+    "--recovery-dsn-file /etc/codename/db/initial/recovery.dsn " +
+    "--identity-key-file /etc/codename/identity.key --setup-token-file /etc/codename/setup-token",
 
   // Servers and clusters
   serverAdd: (scope: CliScope) => `codename server add --dry-run --from-stdin ${org(scope)} < server.json`,
@@ -85,23 +93,47 @@ export const cli = {
   specApply: (scope: CliScope) => `codename spec apply --dry-run --from-stdin ${environment(scope)} < spec-plan.json`,
   appDeploy: (app: string | undefined, scope: CliScope) =>
     `codename app deploy ${id(app, "app-id")} --dry-run --from-stdin ${environment(scope)} < deploy.json`,
-  /** The placement to roll back goes in the body: {"baseGeneration":<n>,"placementRef":"<placement-id>"}. */
-  releaseRollback: (app: string | undefined, scope: CliScope) =>
-    `codename release rollback ${id(app, "app-id")} --dry-run --from-stdin ${environment(scope)} < rollback.json`,
+  appDeployHelp: () => "codename app deploy --help",
+  releaseRollback: (app: string | undefined, scope: CliScope, target: RollbackTarget) =>
+    `codename release rollback ${id(app, "app-id")} --placement-id ${id(target.placement, "placement-id")} --revision-id ${id(target.revision, "revision-id")} --dry-run ${environment(scope)}`,
   appLogs: (app: string | undefined, scope: CliScope, service?: string) =>
     `codename app logs ${id(app, "app-id")} --follow${service !== undefined && NAME.test(service) ? ` --service ${service}` : ""} ${environment(scope)}`,
 
   // Plans, approvals and operations
-  planApply: (plan?: string, digest?: string) => `codename plan apply ${id(plan, "plan-id")} ${ifMatch(digest)}`,
+  planShow: (plan?: string) => `codename plan show ${id(plan, "plan-id")} -o json`,
+  planApply: (plan?: string, digest?: string) => `codename plan apply ${id(plan, "plan-id")} ${planDigest(digest)}`,
   approvalList: (orgId: string | undefined) => `codename approval list --org-id ${id(orgId, "org-id")}`,
   operationWait: (operation: string) => `codename operation wait ${id(operation, "operation-id")}`,
-  operationResolveHeld: (operation: string) =>
-    `codename operation resolve-held ${id(operation, "operation-id")} --dry-run --from-stdin < resolve.json`,
 };
 
-/** The JSON body of `release rollback`, with the placement filled in when it is a UUID. */
-export function rollbackBody(placement?: string): string {
-  return `{"baseGeneration":<n>,"placementRef":"${id(placement, "placement-id")}"}`;
+function resourceId(value: string | undefined): value is string {
+  return isUuid(value) && value !== "00000000-0000-0000-0000-000000000000";
+}
+
+const DEPLOYMENT_PLANS = new Set([
+  "planAppDeploy", "planAppRestart", "planAppScale", "planReleaseRollback", "planAppDelete", "planSecretBind", "planSpecApply",
+]);
+const RECOVERABLE_REASONS = new Set(["result-unknown", "risk-escalated", "principal-revoked", "ai-disabled", "policy-changed"]);
+
+export type HeldResolution = "retry" | "skip" | "rollback";
+
+// The API rechecks the actor, receipts, risk and target at plan time. Here we
+// only offer choices that the known operation shape could actually support.
+export function heldCommands(op: Operation): { resolution: HeldResolution; command: string }[] {
+  const { uid, org, generation } = op.metadata;
+  const { phase, reason, releaseRef } = op.status;
+  const { type, subjectRef } = op.spec;
+  const supported = type === "planResolveHeldOperation"
+    ? subjectRef.kind === "Operation"
+    : subjectRef.kind === "Application" && DEPLOYMENT_PLANS.has(type);
+  if (op.kind !== "Operation" || !supported || phase !== "Held" || !reason || !RECOVERABLE_REASONS.has(reason)) return [];
+  if (!resourceId(uid) || !resourceId(org) || !Number.isSafeInteger(generation) || generation < 1) return [];
+  const choices: HeldResolution[] = reason === "policy-changed" ? ["skip"] : ["retry", "skip"];
+  if (resourceId(releaseRef)) choices.push("rollback");
+  return choices.map((resolution) => ({
+    resolution,
+    command: `codename operation resolve-held ${uid} --org ${org} --base-generation ${generation} --resolution ${resolution} --reason "$REASON" --dry-run`,
+  }));
 }
 
 // The minimal valid JSON bodies of the commands the empty states show, built
@@ -272,12 +304,12 @@ export const approvalCli = {
     `codename approval show ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} -o json`,
   /** The CLI asks for a fresh MFA code bound to this approval and plan digest. */
   approve: (approval: string | undefined, orgId: string | undefined, digest: string | undefined) =>
-    `codename approval approve ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${ifMatch(digest)}`,
+    `codename approval approve ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${planDigest(digest)}`,
   deny: (approval: string | undefined, orgId: string | undefined, digest: string | undefined) =>
-    `codename approval deny ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${ifMatch(digest)}`,
+    `codename approval deny ${id(approval, "approval-id")} --org-id ${id(orgId, "org-id")} ${planDigest(digest)}`,
   /** Applies the reviewed plan with the approved request. The apply, not the approval, starts the operation. */
   applyWithApproval: (plan: string | undefined, approval: string | undefined, digest: string | undefined) =>
-    `codename plan apply ${id(plan, "plan-id")} ${ifMatch(digest)} --approval-ref ${id(approval, "approval-id")}`,
+    `${cli.planApply(plan, digest)} --approval-ref ${id(approval, "approval-id")}`,
 };
 
 // Org settings: secrets. `secret set KEY` reads the value from stdin (it never
@@ -303,6 +335,12 @@ export const secretCli = {
     `codename secret set ${key !== undefined && SECRET_KEY.test(key) ? key : "<KEY>"} ${scopeFlags(scope)} --purpose runtime --base-generation ${Number.isInteger(generation) && generation >= 0 ? generation : 0} --from-stdin --dry-run < secret.txt`,
   bind: (secret: string | undefined, scope: CliScope) =>
     `codename secret bind ${id(secret, "secret-ref-id")} --dry-run --from-stdin ${org(scope)} < bind.json`,
+  reviewRevoke: (secret: SecretRef, orgId: string) => {
+    const { uid, org, generation } = secret.metadata;
+    if (secret.kind !== "SecretRef" || secret.status.needsReview !== true || secret.status.phase === "Decommissioned") return;
+    if (!resourceId(uid) || !resourceId(org) || org !== orgId || !Number.isSafeInteger(generation) || generation < 1) return;
+    return `codename secret revoke ${uid} --org ${org} --base-generation ${generation} --dry-run`;
+  },
   revoke: (secret: string | undefined, scope: CliScope) =>
     `codename secret revoke ${id(secret, "secret-ref-id")} --dry-run --from-stdin ${org(scope)} < revoke.json`,
 };
@@ -325,8 +363,10 @@ export const notificationCli = {
     `codename notification show ${id(notification, "notification-id")} --org-id ${id(orgId, "org-id")} -o json`,
   set: (orgId: string | undefined) =>
     `codename notification set --dry-run --from-stdin --org ${id(orgId, "org-id")} < notification.json`,
-  test: (notification: string | undefined, orgId: string | undefined) =>
-    `codename notification test ${id(notification, "notification-id")} --dry-run --from-stdin --org ${id(orgId, "org-id")} < test.json`,
+  test: (notification: string | undefined, orgId: string | undefined, generation?: number) =>
+    generation !== undefined && Number.isSafeInteger(generation) && generation > 0
+      ? `codename notification test ${id(notification, "notification-id")} --base-generation ${generation} --dry-run --org ${id(orgId, "org-id")}`
+      : `codename notification test ${id(notification, "notification-id")} --dry-run --from-stdin --org ${id(orgId, "org-id")} < test.json`,
 };
 
 /** The JSON body of `notification set`; event types look like example.codename.<area>.<event>. */
@@ -337,4 +377,157 @@ export function setBody(): string {
 /** The JSON body of `notification test`. */
 export function testBody(): string {
   return '{"baseGeneration":<n>}';
+}
+
+export type NewApp = {
+  name: string;
+  repository: string;
+  registry: { id: string; generation?: number | undefined } | { name: string };
+  group: { id: string } | { name: string; server: string; edge?: string };
+  digest: string;
+  port: string;
+  replicas: string;
+  health: string;
+  hostname: string;
+};
+
+export type FirstStep = "register" | "group" | "create" | "submit" | "deploy" | "route";
+type ImageApproval =
+  | { action: "lookup"; command: string }
+  | { action: "sign"; command: string; trustPreview: string; publish: string };
+
+type FirstAppResult =
+  | { error: "scope" | "name" | "image" | "port" | "health" | "replicas" | "digest" | "hostname" | "group" | "registry" }
+  | { steps: { kind: FirstStep; command: string }[]; status: string; approval: ImageApproval };
+
+const portNumber = (raw: string) => /^[1-9][0-9]{0,4}$/.test(raw) && Number(raw) <= 65535;
+const dns = (raw: string) => raw.length <= 253 && raw.split(".").every((part) => NAME.test(part));
+
+/** A tag-free registry host and repository. The immutable digest is selected separately. */
+export function isRepository(value: string): boolean {
+  if (value.length > 255) return false;
+  const [authority, ...parts] = value.split("/");
+  const [host, port, ...rest] = (authority ?? "").split(":");
+  if (!host || !dns(host) || !parts.length || rest.length) return false;
+  if (port !== undefined ? !portNumber(port) || port === "443" : !host.includes(".")) return false;
+  return parts.every((part) => /^[a-z0-9]+(?:(?:[.]|_{1,2}|-+)[a-z0-9]+)*$/.test(part));
+}
+
+/** Each command previews exactly one change. The next one requires the preceding plan to have been applied. */
+export function firstAppCommands(scope: CliScope, form: NewApp): FirstAppResult {
+  if (!resourceId(scope.org) || !resourceId(scope.project) || !resourceId(scope.environment)) return { error: "scope" };
+  if (!NAME.test(form.name)) return { error: "name" };
+  if (!isRepository(form.repository)) return { error: "image" };
+  if (!portNumber(form.port)) return { error: "port" };
+  if (form.health && (!/^\/[a-zA-Z0-9._\/-]{0,1023}$/.test(form.health) ||
+    form.health.includes("//") || form.health.split("/").some((part) => part === "." || part === ".."))) {
+    return { error: "health" };
+  }
+  if (!/^(?:[1-9][0-9]?|100)$/.test(form.replicas)) return { error: "replicas" };
+  if (!DIGEST.test(form.digest) || /^sha256:0+$/.test(form.digest)) return { error: "digest" };
+  const host = form.hostname;
+  if (host && (!dns(host) || !host.includes(".") || /\.(?:[0-9]+|0x[0-9a-f]*)$/.test(host))) return { error: "hostname" };
+  const steps: { kind: FirstStep; command: string }[] = [];
+  const add = (kind: FirstStep, cmd: string, flags: string) => {
+    steps.push({ kind, command: `codename ${cmd} --dry-run ${flags}` });
+  };
+  const { registry, group, name, repository, digest } = form;
+  let registryFlag: string;
+  if ("id" in registry) {
+    if (!resourceId(registry.id)) return { error: "registry" };
+    registryFlag = `--registry-id ${registry.id}`;
+  } else {
+    if (!NAME.test(registry.name)) return { error: "registry" };
+    registryFlag = `--registry-name ${registry.name}`;
+    add("register", `registry set --name ${registry.name} --image ${repository}`, org(scope));
+  }
+  let groupFlag: string;
+  if ("id" in group) {
+    if (!resourceId(group.id)) return { error: "group" };
+    groupFlag = `--group-id ${group.id}`;
+  } else {
+    if (!NAME.test(group.name) || !resourceId(group.server) || (group.edge !== undefined && !resourceId(group.edge))) return { error: "group" };
+    if (form.replicas !== "1") return { error: "replicas" };
+    if (host && !group.edge) return { error: "group" };
+    const edge = group.edge ? ` --edge-server-id ${group.edge}` : "";
+    groupFlag = `--group-name ${group.name}`;
+    add("group", `placement-group apply --name ${group.name} --server-id ${group.server}${edge}`, environment(scope));
+  }
+  const flags = environment(scope);
+  const health = form.health ? ` --health-path ${form.health}` : "";
+  add("create", `app create ${name} --image ${repository} ${groupFlag} --port ${form.port} --replicas ${form.replicas}${health}`, flags);
+  add("submit", `artifact submit --app-name ${name} ${registryFlag} --digest ${digest}`, flags);
+  add("deploy", `app deploy --app-name ${name} ${registryFlag} --digest ${digest}`, flags);
+  if (host) add("route", `route set --name ${name} --host ${host} --app-name ${name} ${groupFlag}`, flags);
+  const approval = "id" in registry && Number.isSafeInteger(registry.generation) && (registry.generation ?? 0) > 0
+    ? {
+      action: "sign" as const,
+      command: `codename artifact sign ${org(scope)} --registry-id ${registry.id} --registry-generation ${registry.generation}` +
+        ` --image ${repository} --digest ${digest} --platform "$TARGET_PLATFORM" --ci-key-file "$CI_KEY_FILE"` +
+        ' --annotation-file "$ANNOTATION_FILE" --trust-file "$TRUST_FILE" -o json',
+      trustPreview: 'sudo /usr/local/bin/codename-server install oci-trust --installation "$INSTALLATION_ID"' +
+        ' --trust-file "$TRUST_FILE" --sha256 "$TRUST_FILE_SHA256"',
+      publish: 'oras attach --artifact-type application/vnd.codename.oci-approval.v1+json' +
+        ` --annotation-file "$ANNOTATION_FILE" ${repository}@${digest}`,
+    }
+    : {
+      action: "lookup" as const,
+      command: "id" in registry
+        ? `codename registry show ${org(scope)} --registry-id ${registry.id} -o json`
+        : `codename registry list ${org(scope)} -o json`,
+    };
+  return { steps, status: `codename app status --app-name ${name} ${flags}`, approval };
+}
+
+export type RollbackTarget = { placement: string; revision: string };
+
+/** Older servers only expose lastHealthyRevision, which is also the active revision after a healthy switch. */
+export function rollbackTarget(state: {
+  placementRef: string;
+  activeRevision?: string;
+  lastHealthyRevision?: string;
+  rollbackRevision?: string;
+}): RollbackTarget | undefined {
+  const revision = state.rollbackRevision ?? state.lastHealthyRevision;
+  if (!isUuid(state.placementRef) || !isUuid(revision) || revision === state.activeRevision) return;
+  return { placement: state.placementRef, revision };
+}
+
+export type AppChange =
+  | { kind: "image"; digest: string }
+  | { kind: "git"; commit: string }
+  | { kind: "revision"; revision: string }
+  | { kind: "scale"; placement: string; replicas: string }
+  | { kind: "restart"; placement: string }
+  | { kind: "rollback"; placement: string; revision: string };
+
+/** Preview only. No command is offered for incomplete, stale or untrusted operands. */
+export function appChangeCommand(
+  scope: CliScope,
+  app: string,
+  generation: number,
+  change: AppChange,
+): string | undefined {
+  if (!isUuid(app) || !isUuid(scope.org) || !isUuid(scope.project) || !isUuid(scope.environment)) return;
+  if (!Number.isSafeInteger(generation) || generation < 1) return;
+  if ("placement" in change && !isUuid(change.placement)) return;
+  if ("revision" in change && !isUuid(change.revision)) return;
+  const suffix = `--base-generation ${generation} --dry-run ${environment(scope)}`;
+  switch (change.kind) {
+    case "image":
+      if (!DIGEST.test(change.digest) || /^sha256:0+$/.test(change.digest)) return;
+      return `codename app deploy ${app} --digest ${change.digest} ${suffix}`;
+    case "git":
+      if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(change.commit) || /^0+$/.test(change.commit)) return;
+      return `codename app deploy ${app} --source-sha ${change.commit} ${suffix}`;
+    case "revision":
+      return `codename app deploy ${app} --revision-id ${change.revision} ${suffix}`;
+    case "scale":
+      if (!/^(?:[1-9][0-9]?|100)$/.test(change.replicas)) return;
+      return `codename app scale ${app} --placement-id ${change.placement} --replicas ${change.replicas} ${suffix}`;
+    case "restart":
+      return `codename app restart ${app} --placement-id ${change.placement} ${suffix}`;
+    case "rollback":
+      return `codename release rollback ${app} --placement-id ${change.placement} --revision-id ${change.revision} ${suffix}`;
+  }
 }

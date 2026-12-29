@@ -1,3 +1,4 @@
+import { act } from "react";
 import { describe, expect, it } from "vitest";
 import { json, problem } from "../../../test/fake-fetch";
 import { click, renderPage } from "../../../test/render";
@@ -10,6 +11,7 @@ import {
   newRelease,
   ORG_ID,
   PLACEMENT_API,
+  PLACEMENT_WORKER,
   PROJECT_ID,
   RELEASE_NEW,
   REV_NEW,
@@ -17,6 +19,7 @@ import {
   revision,
   SERVER_ID,
   target,
+  TARGET_ID,
 } from "../../../test/fixtures";
 
 const PARAMS = { org: ORG_ID, project: PROJECT_ID, env: ENV_ID, app: APP_ID, release: RELEASE_NEW };
@@ -48,12 +51,10 @@ describe("SC-03 release", () => {
     expect(text).toContain("활성과 마지막 정상이 다름");
     expect(text).toContain("Shift");
     expect(text).toContain("받는 중");
-    // The CLI takes the app ID and reads the placement from the body (IDs, not names).
-    expect(text).toContain(`codename release rollback ${APP_ID} --dry-run --from-stdin --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID} < rollback.json`);
-    expect(text).toContain(`{"baseGeneration":<n>,"placementRef":"${PLACEMENT_API}"}`);
-    expect(text).toContain(`codename plan apply <plan-id> --if-match '"<digest>"'`);
-    expect(text).toContain("rolling");
-    expect(text).toContain("safe");
+    expect(text).toContain(`codename release rollback ${APP_ID} --placement-id ${PLACEMENT_API} --revision-id ${REV_OLD} --dry-run --org ${ORG_ID} --project ${PROJECT_ID} --environment ${ENV_ID}`);
+    expect(text).not.toContain("rollback.json");
+    expect(text).toContain(`codename plan apply <plan-id> --plan-digest <digest>`);
+    expect(text).toContain("위험 등급과 승인 요건");
     expect(text).toContain("롤백 후보입니다");
     const hrefs = [...p.container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toContain(`#/orgs/${ORG_ID}/servers/${SERVER_ID}`);
@@ -67,6 +68,54 @@ describe("SC-03 release", () => {
     expect(buttons.filter((b) => b && !/새로 고침|복사/.test(b))).toEqual([]);
   });
 
+  it("requires a single placement when several can roll back, and binds its exact previous revision", async () => {
+    const p = await page({
+      [`GET ${RELEASE_PATH}`]: json(newRelease({
+        placements: [
+          { placementRef: PLACEMENT_API, activeRevision: REV_NEW, lastHealthyRevision: REV_OLD },
+          { placementRef: PLACEMENT_WORKER, activeRevision: REV_OLD, lastHealthyRevision: REV_OLD, rollbackRevision: REV_NEW },
+        ],
+      })),
+    });
+    const initialRequests = p.calls.length;
+    expect(p.text()).not.toContain("codename release rollback");
+    expect(p.text()).not.toContain("codename plan apply");
+    const choice = p.container.querySelector<HTMLOptionElement>(`option[value="${PLACEMENT_WORKER}"]`)!.closest("select")!;
+    await act(async () => {
+      choice.value = PLACEMENT_WORKER;
+      choice.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(p.text()).toContain(`--placement-id ${PLACEMENT_WORKER} --revision-id ${REV_NEW} --dry-run`);
+    expect(p.text()).not.toContain(`--placement-id ${PLACEMENT_API}`);
+    expect(p.text()).toContain("이미지 비교 불가");
+    expect(p.calls).toHaveLength(initialRequests);
+    expect(p.calls.every((c) => c.method === "GET")).toBe(true);
+  });
+
+  it("keeps unknown traffic and unknown placement health separate from explicit negative observations", async () => {
+    const p = await page({
+      [`GET ${RELEASE_PATH}`]: json(newRelease({
+        placements: [{ placementRef: PLACEMENT_API, activeRevision: REV_NEW }],
+        targets: [
+          { targetRef: TARGET_ID, ready: true },
+          { targetRef: TARGET_ID, ready: false, serving: true, phase: "Verify", revisionRef: REV_OLD },
+        ],
+      })),
+    });
+    expect(p.text()).toContain("2개 중 1개 준비됨");
+    expect(p.text()).toContain("1개 트래픽 관측 없음");
+    expect(p.text()).toContain("1개가 목표와 다른 리비전에서 트래픽을 받습니다");
+    expect(p.text()).not.toContain("같음");
+  });
+
+  it("suppresses rollback commands for a response outside the requested scope", async () => {
+    const release = newRelease();
+    release.metadata.environment = ORG_ID;
+    const p = await page({ [`GET ${RELEASE_PATH}`]: json(release) });
+    expect(p.text()).toContain("범위가 일치하지 않아");
+    expect(p.text()).not.toContain("codename release rollback");
+  });
+
   it("says when there is nothing to roll back to and no target is observed", async () => {
     const p = await page({
       [`GET ${RELEASE_PATH}`]: json(
@@ -78,6 +127,7 @@ describe("SC-03 release", () => {
     });
     expect(p.text()).toContain("되돌릴 이전 정상 리비전이 없습니다");
     expect(p.text()).toContain("관측된 대상이 없습니다");
+    expect(p.text()).not.toContain("codename release rollback");
   });
 
   it("falls back to UIDs when the secondary lists fail", async () => {

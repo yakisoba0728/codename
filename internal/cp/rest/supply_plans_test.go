@@ -12,6 +12,19 @@ import (
 	"github.com/codename-dev/codename/internal/ports"
 )
 
+func TestRegistrySummaryIncludesCurrentTrustGeneration(t *testing.T) {
+	r := ports.RegistryRecord{SupplyMetadata: ports.SupplyMetadata{Generation: 26}}
+	if got := registryView(r); got.Generation == nil || *got.Generation != 26 {
+		t.Fatal("missing generation for OCI approvals")
+	}
+	for _, invalid := range []work.Generation{0, ^work.Generation(0)} {
+		r.Generation = invalid
+		if got := registryView(r); got.Generation != nil {
+			t.Fatal("published a generation outside the API range")
+		}
+	}
+}
+
 var errSupplyReached = errors.New("registry plan reached the store")
 
 type reachedSupply struct{ ports.SupplyReader }

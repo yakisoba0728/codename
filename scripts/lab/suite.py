@@ -18,6 +18,7 @@ import stat
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import uuid
 
@@ -40,7 +41,7 @@ def tests(*names):
 
 # Whole-stack user journeys (test/e2e/README.md). The release smoke runs TestE2E05 as e2e-traffic.
 JOURNEYS = ("TestE2E02", "TestE2E03", "TestE2E06", "TestE2E08DockerPostgresRestore", "TestE2E09", "TestE2E10",
-            "TestE2E14", "TestE2E15", "TestE2E23", "TestE2E25DisablesStartedAIDeployment")
+            "TestE2E14", "TestE2E15", "TestE2E15DefaultWorkloadLogs", "TestE2E23", "TestE2E25DisablesStartedAIDeployment")
 
 # One entry per group of tests. A test belongs to exactly one suite.
 SUITES = {
@@ -141,6 +142,9 @@ SUITES = {
     "e2e-web": {"path": "test/e2e", "labs": ["postgres"], "fixtures": ["browser"], "tags": "e2e,integration",
                 "run": tests("TestWebUIBrowser"), "timeout": "10m", "about": "웹 UI 실제 브라우저 보안 (R-6 5~7)"},
     # Manual only: each journey starts the whole stack. Pick one with --run.
+    "e2e-hello": {"path": "test/e2e", "labs": ["postgres", "dind"], "fixtures": ["goose", "hello"],
+                  "tags": "deploy,integration", "run": tests("TestRoutedHelloCLI"), "timeout": "15m",
+                  "about": "Hello 빌드, 설치형 CLI 배포, HTTPS 교체·복귀 (수동)"},
     "e2e-journeys": {"path": "test/e2e", "labs": ["postgres", "dind", "buildkit"],
                      "fixtures": ["goose", "host-builder-images"], "tags": "deploy,integration",
                      "run": tests(*JOURNEYS), "timeout": "3h", "about": "E2E 여정 (수동, --run으로 하나씩)"},
@@ -192,6 +196,33 @@ def browser(scratch):
     return str(target / source.name)
 
 
+def hello_layout(scratch):
+    """Build the documented example under run-owned tags and keep only its saved layout."""
+    example = ROOT / "docs/examples/hello"
+    repository = "codename-lab/hello-" + uuid.uuid4().hex
+    archive = scratch / "hello.tar"
+    layout = scratch / "hello"
+    layout.mkdir()
+    with ExitStack() as tags:
+        images = []
+        for version in ("v1", "v2"):
+            image = f"{repository}:{version}"
+            run("docker", "build", "--platform=linux/amd64", "--network=none", "--provenance=false",
+                "--load", "--build-arg", f"RELEASE={version}", "--tag", image, example, timeout=300)
+            tags.callback(run, "docker", "image", "rm", "--no-prune", image, stdout=subprocess.DEVNULL)
+            run("bash", example / "check.sh", image, version, timeout=60)
+            images.append(image)
+        run("docker", "image", "save", "--output", archive, *images, timeout=120)
+    # The lab publisher needs only the two descriptors and content-addressed blobs.
+    with tarfile.open(archive, "r:") as saved:
+        for member in saved:
+            if member.isfile() and re.fullmatch(r"index\.json|blobs/sha256/[0-9a-f]{64}", member.name):
+                saved.extract(member, path=layout, filter="data")
+    if not (layout / "index.json").is_file() or not (layout / "blobs/sha256").is_dir():
+        sys.exit("Hello 시험에는 OCI 레이아웃으로 저장할 수 있는 Docker 이미지 저장소가 필요합니다.")
+    return str(layout)
+
+
 @contextmanager
 def fixtures(names, scratch):
     """Yield the environment the named fixtures add."""
@@ -207,6 +238,8 @@ def fixtures(names, scratch):
             run("go", "test", "-race", "-c", "-o", adapter, "./internal/adapters/postgres")
             run("go", "build", "-o", api, "./cmd/codename-server")
             env |= {"CN_TEST_PG_ADAPTER_BINARY": str(adapter), "CN_TEST_API_BINARY": str(api)}
+        elif name == "hello":
+            env["CN_E2E_HELLO_LAYOUT"] = hello_layout(scratch)
         elif name == "checkpoint":
             binary = scratch / "checkpoint.test"
             run("go", "test", "-race", "-c", "-o", binary, "./internal/cp/local/recovery")

@@ -61,7 +61,19 @@ func (e *Failure) Status() int               { return e.status }
 func (e *Failure) RetryAfter() time.Duration { return e.retryAfter }
 func (e *Failure) OutcomeUnknown() bool      { return e.unknown }
 func (e *Failure) Retryable() bool {
-	return !e.unknown && (e.status == 429 || e.status >= 500 || (e.status == 0 && e.code == errcode.PROVIDER002))
+	return !e.unknown && (e.status == 408 || e.status == 429 || e.status >= 500 || (e.status == 0 && e.code == errcode.PROVIDER002))
+}
+
+// A failed verification after a DELETE cannot establish whether it took
+// effect. Keep the response classification without exposing provider text.
+func unconfirmedDelete(err error) error {
+	var failure *Failure
+	if errors.As(err, &failure) {
+		result := *failure
+		result.unknown = true
+		return &result
+	}
+	return &Failure{unknown: true, code: errcode.PROVIDER002}
 }
 
 func (c *Client) exchange(ctx context.Context, scope string) (secretvalue.Value, error) {
@@ -173,18 +185,30 @@ func (c *Client) joinAccess(ctx context.Context) (secretvalue.Value, []listedKey
 		return secretvalue.Value{}, nil, err
 	}
 	// OAuth grants the requested scope and tag; listing keys binds it to this tailnet.
+	keys, err := c.listKeys(ctx, token)
+	if err != nil {
+		token.Destroy()
+		return secretvalue.Value{}, nil, err
+	}
+	return token, keys, nil
+}
+
+func (c *Client) listKeys(ctx context.Context, token secretvalue.Value) ([]listedKey, error) {
 	var access struct {
 		Keys []listedKey `json:"keys"`
 	}
 	if err := c.authorized(ctx, token, "GET", c.keysPath(), nil, &access); err != nil {
-		token.Destroy()
-		return secretvalue.Value{}, nil, err
+		return nil, err
 	}
 	if access.Keys == nil {
-		token.Destroy()
-		return secretvalue.Value{}, nil, errcode.PROVIDER001
+		return nil, errcode.PROVIDER001
 	}
-	return token, access.Keys, nil
+	for _, key := range access.Keys {
+		if !keyID(key.ID) {
+			return nil, errcode.PROVIDER002
+		}
+	}
+	return access.Keys, nil
 }
 
 func approvedTags(tags []string) bool { return len(tags) == 1 && tags[0] == serverTag }

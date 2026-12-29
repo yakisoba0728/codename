@@ -5,16 +5,19 @@
 // applied (SC-05). Read-only: approving and denying are CLI actions, shown as
 // commands. An approval is never shown as "executed"; the operation is linked.
 import { Ban, ClipboardCheck, Clock, GitCompare, KeyRound, ListChecks, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { ChangePlan } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
 import { ConditionsSection } from "@/components/ConditionsTable";
+import { CopyButton } from "@/components/CopyButton";
 import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { NextStep, NextSteps } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
+import { ProblemCard } from "@/components/ProblemCard";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Section, SectionNote } from "@/components/Section";
 import { TextLink } from "@/components/TextLink";
@@ -29,8 +32,13 @@ import {
   DIFF_PREVIEW,
   digestMatches,
   expiryInstants,
+  filterQuery,
+  isReviewDigest,
   isSettled,
   loadApproval,
+  parseFilter,
+  planExpiresFirst,
+  reviewStep,
   secondsToExpiry,
   stateOf,
   subjectLink,
@@ -38,10 +46,11 @@ import {
   type ApprovalState,
 } from "./approvals";
 import { approvalKindLabel, expiryText, IMPACT_LABEL, RiskBadge, Target } from "./parts";
-import { useExpiryClock } from "./useExpiryClock";
-import { approvalCli } from "@/lib/cli";
+import { approvalMessages } from "./messages";
+import { useExpiryClock } from "@/hooks/useExpiryClock";
+import { approvalCli, cli, isUuid } from "@/lib/cli";
 
-export function ApprovalPage({ params }: PageProps<"approval">) {
+export function ApprovalPage({ params, query }: PageProps<"approval">) {
   const { client } = useAppContext();
   const { t } = useI18n();
   const { org, approval: approvalId } = params;
@@ -49,6 +58,29 @@ export function ApprovalPage({ params }: PageProps<"approval">) {
   const loaded = detail.status === "ready" ? detail.data : undefined;
   const now = useExpiryClock(loaded ? expiryInstants([loaded]) : []);
   const state = loaded ? stateOf(loaded.approval, loaded.plan, now) : undefined;
+  // A reviewer often leaves this tab to run the CLI. Re-read the two
+  // records on return instead of leaving the old decision commands in view.
+  const reload = detail.reload;
+  useEffect(() => {
+    if (!state || isSettled(state)) return;
+    let away = document.hidden;
+    const onLeave = () => { away = true; };
+    const onReturn = () => {
+      if (away && !document.hidden) {
+        away = false;
+        reload();
+      }
+    };
+    const visibility = () => { if (document.hidden) onLeave(); else onReturn(); };
+    window.addEventListener("blur", onLeave);
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("blur", onLeave);
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [state, reload]);
 
   return (
     <>
@@ -58,22 +90,25 @@ export function ApprovalPage({ params }: PageProps<"approval">) {
         screen="SC-14"
         icon={ClipboardCheck}
         description={t("approval.description")}
-        back={{ to: { name: "approvals", params: { org } }, label: t("approval.back") }}
+        back={{ to: { name: "approvals", params: { org }, query: filterQuery(parseFilter(query)) }, label: t("approval.back") }}
         actions={<RefreshButton onClick={detail.reload} />}
       />
-      <AsyncContent state={detail}>{(data) => <ApprovalView org={org} detail={data} now={now} />}</AsyncContent>
+      <AsyncContent state={detail}>
+        {(data) => <ApprovalView org={org} detail={data} now={now} reload={reload} />}
+      </AsyncContent>
     </>
   );
 }
 
-function ApprovalView({ org, detail, now }: { org: string; detail: ApprovalDetail; now: number }) {
+function ApprovalView({ org, detail, now, reload }: { org: string; detail: ApprovalDetail; now: number; reload: () => void }) {
   const { approval, plan } = detail;
   const state = stateOf(approval, plan, now);
   return (
     <>
       {/* Same order as SC-08: what it is, then what to do, then the details. */}
       <Summary detail={detail} state={state} now={now} />
-      <Next org={org} detail={detail} state={state} />
+      {detail.planError !== undefined ? <ProblemCard error={detail.planError} onRetry={reload} /> : null}
+      <Next org={org} detail={detail} now={now} state={state} />
       {plan ? <DiffSummary plan={plan} /> : null}
       {plan ? <Requirements requirements={plan.status.requiredApprovals} /> : null}
       <OperationSection plan={plan} state={state} />
@@ -82,25 +117,35 @@ function ApprovalView({ org, detail, now }: { org: string; detail: ApprovalDetai
   );
 }
 
-function Next({ org, detail, state }: { org: string; detail: ApprovalDetail; state: ApprovalState }) {
-  const { t } = useI18n();
+function Next({ org, detail, state, now }: { org: string; detail: ApprovalDetail; state: ApprovalState; now: number }) {
+  const { t, locale } = useI18n();
+  const copy = approvalMessages[locale];
   const { approval, plan } = detail;
   const id = approval.metadata.uid;
   const digest = approval.spec.planDigest;
+  const step = reviewStep(detail, now);
+  if (step !== "settled" && detail.planError !== undefined) return null;
+  if (step === "invalid") {
+    return <NextStep icon={TriangleAlert} command={approvalCli.show(id, org)}>{copy.invalid}</NextStep>;
+  }
+  if (step === "refresh") {
+    return (
+      <NextStep icon={RefreshCw} command={cli.planShow(approval.spec.planRef)}>
+        {state === "Pending" ? copy.pending : copy.approved}
+      </NextStep>
+    );
+  }
+  if (step === "external") {
+    return <ExternalReview org={org} detail={detail} />;
+  }
   switch (state) {
     case "Pending":
-      return (
-        <NextSteps label={t("approval.nextTitle")}>
-          <NextStep icon={KeyRound} command={approvalCli.approve(id, org, digest)}>
-            {t("approval.nextPending")}
-          </NextStep>
-          <NextStep command={approvalCli.deny(id, org, digest)}>{t("approval.nextDeny")}</NextStep>
-        </NextSteps>
-      );
+      return <DecisionCommands org={org} detail={detail} />;
     case "Approved":
       return (
         <NextStep icon={ShieldCheck} command={approvalCli.applyWithApproval(approval.spec.planRef, id, digest)}>
           {t("approval.nextApproved")}
+          {plan?.status.risk === "destructive" ? ` ${copy.destructive}` : null}
         </NextStep>
       );
     case "Consumed":
@@ -134,19 +179,52 @@ function Next({ org, detail, state }: { org: string; detail: ApprovalDetail; sta
   }
 }
 
-function Summary({ detail, state, now }: { detail: ApprovalDetail; state: ApprovalState; now: number }) {
+function DecisionCommands({ org, detail }: { org: string; detail: ApprovalDetail }) {
   const { t } = useI18n();
+  const id = detail.approval.metadata.uid;
+  const digest = detail.approval.spec.planDigest;
+  return (
+    <NextSteps label={t("approval.nextTitle")}>
+      <NextStep icon={KeyRound} command={approvalCli.approve(id, org, digest)}>{t("approval.nextPending")}</NextStep>
+      <NextStep command={approvalCli.deny(id, org, digest)}>{t("approval.nextDeny")}</NextStep>
+    </NextSteps>
+  );
+}
+
+function ExternalReview({ org, detail }: { org: string; detail: ApprovalDetail }) {
+  const { locale } = useI18n();
+  const copy = approvalMessages[locale];
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <NextStep command={approvalCli.show(detail.approval.metadata.uid, org)}>{copy.checkRequest}</NextStep>
+      <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary className="mb-3 cursor-pointer text-sm font-medium">{copy.reviewed}</summary>
+        {open ? <DecisionCommands org={org} detail={detail} /> : null}
+      </details>
+    </>
+  );
+}
+
+function Summary({ detail, state, now }: { detail: ApprovalDetail; state: ApprovalState; now: number }) {
+  const { t, locale, formatRelative } = useI18n();
+  const copy = approvalMessages[locale];
   const { approval, plan } = detail;
   const { status, metadata } = approval;
   const seconds = secondsToExpiry(approval, now);
-  const expiry = isSettled(state) && state !== "Expired" ? undefined : expiryText(t, seconds);
+  const earlier = !isSettled(state) && planExpiresFirst(detail);
+  const expiry = (isSettled(state) && state !== "Expired") || (state === "Expired" && seconds !== undefined && seconds > 0) || earlier
+    ? undefined
+    : seconds !== undefined && Math.abs(seconds) < 60
+      ? formatRelative(status.expiresAt, now)
+      : expiryText(t, seconds);
 
   return (
     <Section icon={ClipboardCheck} title={t("approval.summaryTitle")}>
       {plan === undefined ? (
         <p role="note" className="flex items-start gap-2 text-sm text-warning">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-          <span>{t("approval.planMissing")}</span>
+          <span>{detail.planError !== undefined ? copy.retryPlan : t("approval.planMissing")}</span>
         </p>
       ) : null}
       {plan && !digestMatches(approval, plan) ? (
@@ -174,7 +252,9 @@ function Summary({ detail, state, now }: { detail: ApprovalDetail; state: Approv
           [
             t("approval.plan"),
             <span key="plan" className="flex flex-col items-start gap-1">
-              {plan ? <UntrustedText text={plan.metadata.name} source="change-plan" /> : <Ident value={approval.spec.planRef} />}
+              {plan && plan.metadata.name !== approval.spec.planRef ? <UntrustedText text={plan.metadata.name} source="change-plan" /> : null}
+              {plan ? <PhaseBadge phase={plan.status.phase} /> : null}
+              <ReviewValue value={approval.spec.planRef} label={t("changePlan.id")} />
               <TextLink to={{ name: "changePlan", params: { plan: approval.spec.planRef } }}>{t("approval.openPlan")}</TextLink>
             </span>,
           ],
@@ -182,7 +262,7 @@ function Summary({ detail, state, now }: { detail: ApprovalDetail; state: Approv
           [t("approval.risk"), plan ? <RiskFact key="risk" plan={plan} /> : undefined],
           [t("approval.impact"), plan ? t(IMPACT_LABEL[plan.status.impact]) : undefined],
           [
-            t("approval.expires"),
+            plan && plan.status.expiresAt !== status.expiresAt ? copy.requestExpires : t("approval.expires"),
             <span key="expires" className="flex flex-col gap-0.5">
               <Time value={status.expiresAt} />
               {expiry ? (
@@ -192,6 +272,15 @@ function Summary({ detail, state, now }: { detail: ApprovalDetail; state: Approv
                 </span>
               ) : null}
             </span>,
+          ],
+          [
+            copy.planExpires,
+            plan && plan.status.expiresAt !== status.expiresAt ? (
+              <span key="plan-expiry" className="flex flex-col gap-1">
+                <Time value={plan.status.expiresAt} mode={earlier ? "both" : "absolute"} />
+                {earlier ? <span className="text-xs text-warning">{copy.earlier}</span> : null}
+              </span>
+            ) : undefined,
           ],
           [t("approval.created"), <Time key="created" value={metadata.createdAt} mode="both" />],
           [t("approval.decided"), status.decidedAt ? <Time key="decided" value={status.decidedAt} mode="both" /> : undefined],
@@ -204,7 +293,7 @@ function Summary({ detail, state, now }: { detail: ApprovalDetail; state: Approv
               </span>
             ) : undefined,
           ],
-          [t("approval.id"), <Ident key="id" value={metadata.uid} />],
+          [t("approval.id"), <ReviewValue key="id" value={metadata.uid} label={t("approval.id")} />],
         ]}
       />
       <Facts
@@ -213,13 +302,23 @@ function Summary({ detail, state, now }: { detail: ApprovalDetail; state: Approv
           [
             t("approval.digest"),
             <span key="digest" className="flex flex-col gap-1">
-              <Code className="[overflow-wrap:anywhere] select-all">{approval.spec.planDigest}</Code>
+              <ReviewValue value={approval.spec.planDigest} label={t("approval.digest")} digest />
               <span className="text-xs font-normal text-muted-foreground">{t("approval.digestHint")}</span>
             </span>,
           ],
         ]}
       />
     </Section>
+  );
+}
+
+function ReviewValue({ value, label, digest }: { value: string; label: string; digest?: boolean }) {
+  const valid = digest ? isReviewDigest(value) : isUuid(value);
+  return (
+    <span role="group" aria-label={label} className="inline-flex max-w-full items-start gap-1">
+      <Code className="min-w-0 select-all [overflow-wrap:anywhere]">{value}</Code>
+      {valid ? <CopyButton text={value} /> : null}
+    </span>
   );
 }
 

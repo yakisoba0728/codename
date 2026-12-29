@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadSecrets, MAX_PROJECTS, needsAttention, scopeOf, sortSecrets, summarize, usedByOf, versionOf } from "./secrets";
+import { loadSecrets, MAX_PROJECTS, needsAttention, runtimeSetExample, scopeOf, sortSecrets, summarize, usedByOf, versionOf } from "./secrets";
 import { createClient } from "../../api/client";
 import type { SecretRef } from "../../api/types";
 import { createDevBearerSession } from "../../session/dev-bearer";
@@ -15,6 +15,17 @@ const secret = (name: string, extra: Partial<SecretRef["status"]> = {}, metadata
   secretRef(SECRET, name, key, extra, metadata);
 
 describe("secret helpers", () => {
+  it("uses the secret generation and full scope, never an ambiguous target or a held reference", () => {
+    const metadata = { project: PROJECT, environment: ENV, generation: 9 };
+    const example = runtimeSetExample(secret("a", { version: 3 }, metadata), ORG_ID);
+    expect(example).toContain(`DATABASE_URL --org ${ORG_ID} --project ${PROJECT} --environment ${ENV}`);
+    expect(example).toContain("--base-generation 9 --from-stdin --dry-run");
+    expect(runtimeSetExample(secret("a", { needsReview: true }, metadata), ORG_ID)).toBeUndefined();
+    expect(runtimeSetExample(secret("a", {}, { environment: ENV }), ORG_ID)).toBeUndefined();
+    expect(runtimeSetExample(secret("a", {}, metadata), PROJECT)).toBeUndefined();
+    expect(runtimeSetExample(secret("a", {}, metadata, "not a key"), ORG_ID)).toBeUndefined();
+  });
+
   it("takes the narrowest scope the secret carries", () => {
     expect(scopeOf(secret("a"))).toBe("org");
     expect(scopeOf(secret("a", {}, { project: PROJECT }))).toBe("project");
@@ -50,6 +61,21 @@ describe("secret helpers", () => {
 });
 
 describe("loadSecrets", () => {
+  it("discards unrecognized data and skips environment reads for project-only references", async () => {
+    const row = secret("a", {}, { project: PROJECT });
+    const fake = fakeFetch({
+      [`GET /api/v1/organizations/${ORG_ID}/secret-refs`]: json({
+        items: [{ ...row, value: "extra", spec: { ...row.spec, value: "extra" }, status: { ...row.status, plaintext: "extra" } }],
+      }),
+      [`GET /api/v1/organizations/${ORG_ID}/projects`]: json({ items: [project(PROJECT, "site")] }),
+    });
+    const client = createClient({ session: createDevBearerSession(), fetch: fake.fetch });
+    const data = await loadSecrets(client, ORG_ID, new AbortController().signal);
+    expect(JSON.stringify(data.secrets.items)).not.toContain("extra");
+    expect(data.projects.get(PROJECT)).toBe("site");
+    expect(fake.calls).toHaveLength(2);
+  });
+
   it("bounds the requests in flight and still names the first projects", async () => {
     const orgPath = `/api/v1/organizations/${ORG_ID}`;
     const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

@@ -130,7 +130,7 @@ func (t tool) handler(session context.Context, api *openapi.ClientWithResponses,
 			raw = json.RawMessage("{}")
 		}
 		args := decodeObject(raw)
-		if args == nil || !validSchema(t.input, args) {
+		if args == nil || !validSchema(t.input, args) || t.ID == "getAppLogs" && !validLogWindow(args) {
 			return nil, invalidParams()
 		}
 		ctx, cancel := context.WithTimeout(ctx, restTimeout)

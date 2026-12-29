@@ -3,8 +3,6 @@ package attestation
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
-	"slices"
 
 	"github.com/codename-dev/codename/internal/adapters/registry"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -38,36 +36,36 @@ func (keys OCIKeys) VerifyOCI(job ports.SupplyJob, approval ports.OCIApproval) e
 
 func OCIApprovalMessage(job ports.SupplyJob, platforms []string) ([]byte, error) {
 	src := job.Source
-	if src.Git != nil || src.Image == (work.Digest{}) || src.Registry == (work.ID{}) ||
-		src.RegistryGeneration == 0 || job.Ref.Organization == (work.ID{}) || src.Repository == "" ||
-		len(platforms) == 0 || len(platforms) > 2 {
+	if src.Git != nil {
 		return nil, errcode.REQ006
 	}
-	canonical := slices.Clone(platforms)
-	slices.Sort(canonical)
-	preimage, err := json.Marshal(struct {
-		Organization, Registry work.ID
-		Generation             work.Generation
-		Repository             string
-		Digest                 work.Digest
-		Platforms              []string
-	}{job.Ref.Organization, src.Registry, src.RegistryGeneration, src.Repository, src.Image, canonical})
-	if err != nil {
-		return nil, err
+	subject := work.OCIApprovalSubject{
+		Organization: job.Ref.Organization, Registry: src.Registry, Generation: src.RegistryGeneration,
+		Repository: src.Repository, Digest: src.Image, Platforms: platforms,
 	}
-	return append([]byte("codename/registry-image/v1\x00"), preimage...), nil
+	message, err := subject.SigningInput()
+	if err != nil {
+		return nil, errcode.REQ006
+	}
+	return message, nil
 }
 
 // VerifyPinned resolves the exact bytes before requesting their signed provenance.
 func VerifyPinned(ctx context.Context, client *registry.Client, job ports.SupplyJob, credential secretvalue.Value,
 	proof func(context.Context, registry.PinnedImage) (ports.OCIApproval, error)) (ports.OCIApproval, error) {
-	if client == nil || proof == nil || job.Source.Git != nil ||
-		job.Source.Repository != client.Repository() || job.Source.Image == (work.Digest{}) {
+	if proof == nil {
 		return ports.OCIApproval{}, registry.ErrReference
 	}
-	image, err := client.Resolve(ctx, "sha256:"+job.Source.Image.String(), credential)
+	manifest, err := inspectSubject(ctx, client, job, credential)
 	if err != nil {
 		return ports.OCIApproval{}, err
 	}
-	return proof(ctx, image)
+	return proof(ctx, manifest.Image())
+}
+
+func inspectSubject(ctx context.Context, client *registry.Client, job ports.SupplyJob, credential secretvalue.Value) (registry.PinnedManifest, error) {
+	if client == nil || job.Source.Git != nil || job.Source.Repository != client.Repository() {
+		return registry.PinnedManifest{}, registry.ErrReference
+	}
+	return client.InspectPinned(ctx, job.Source.Image, credential)
 }

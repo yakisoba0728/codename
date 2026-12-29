@@ -104,6 +104,22 @@ func (s planeState) roleFiles(dir string) ([]planeFile, error) {
 			GatewaySocket: peer("session/agent.sock", "signer"), EdgeRelay: &relay,
 		},
 	}
+	files := []planeFile{{planeLogins, inventory, 0o400, 0}}
+	files = append(files, s.roleEnvironment(dir)...)
+	for role, cfg := range configs {
+		cfg.Installation = s.Options.ID
+		cfg.DatabaseDSNFile = filepath.Join(db.Directory, "initial", role+".dsn")
+		data, err := json.Marshal(cfg, json.OmitZeroStructFields(true))
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, planeFile{role + "/server.json", data, 0o400, int(s.UIDs[role])})
+	}
+	return files, nil
+}
+
+func (s planeState) roleEnvironment(dir string) []planeFile {
+	addresses := s.Options.listeners()
 	peers := fmt.Sprintf(`CODENAME_API_UID=%[1]d
 CODENAME_WORKER_UID=%[2]d
 CODENAME_GATEWAY_UID=%[3]d
@@ -144,23 +160,12 @@ CODENAME_EDGE_SIGNER_WORKER_UID=%d
 	workerEnv := fmt.Sprintf(`CODENAME_EDGE_SIGNER_SOCKET=/run/codename/sign/edge.sock
 CODENAME_EDGE_SIGNER_UID=%d
 `, s.UIDs["signer"])
-	files := []planeFile{
-		{planeLogins, inventory, 0o400, 0},
+	return []planeFile{
 		{"peers.env", []byte(peers), 0o644, 0},
 		{"api/environment", []byte(api), 0o400, int(s.UIDs["api"])},
 		{"signer/environment", []byte(signer), 0o400, int(s.UIDs["signer"])},
 		{"worker/environment", []byte(workerEnv), 0o400, int(s.UIDs["worker"])},
 	}
-	for role, cfg := range configs {
-		cfg.Installation = s.Options.ID
-		cfg.DatabaseDSNFile = filepath.Join(db.Directory, "initial", role+".dsn")
-		data, err := json.Marshal(cfg, json.OmitZeroStructFields(true))
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, planeFile{role + "/server.json", data, 0o400, int(s.UIDs[role])})
-	}
-	return files, nil
 }
 
 func serverPair(ip string, from, until time.Time, parent *x509.Certificate, signer ed25519.PrivateKey) ([]byte, []byte, error) {

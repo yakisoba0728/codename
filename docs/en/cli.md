@@ -37,6 +37,14 @@ In `codename/contexts.json` in the user configuration directory (default `~/.con
 
 To check the configuration before connecting to the management API, use `codename doctor` and `codename support-bundle` from [local diagnostics and the support bundle](../local-diagnostics.md) (Korean).
 
+### Saving a default scope
+
+After saving a human session in the keyring, run `codename context set-scope --org-name default --project-name storefront --environment-name production` and check `codename context show`. Supply one exact name or UUID per level. The UUID flags are `--org`, `--project` and `--environment`. Each selection must resolve to one resource within its parent.
+
+- With just `--environment-name staging`, the CLI verifies the saved organization and project again. Selecting just a project clears the environment. Selecting just an organization clears both the project and environment.
+- Unset `CODENAME_TOKEN` and conflicting scope variables. To switch organizations, log in with a separate context.
+- If you logged in without an organization, `defaultOrganization` stores the selected ID and preserves the original keyring account. Use a separate configuration for older clients that do not recognize this field.
+
 ## Checking the management connection
 
 `codename status` queries `GET /api/v1/access` for the management access profile, whether it is public, the listen addresses and ports, the management TLS termination, the administrator MFA and the login rate limit state. If `publicExposure` in the response is `true`, it writes a public-exposure warning to stderr. Query the app state with `codename app status` and the human session with `codename auth status`.
@@ -79,7 +87,7 @@ $ codename org list -o json
 
 ## Reviewing and applying a plan
 
-A change command first creates a `ChangePlan`. Review the diff, the risk and the digest with `codename plan show`, then apply with `codename plan apply`, passing the reviewed digest, double quotes included, to `--if-match`. Just before applying, the plan is queried again, and if the digest differs the command ends with `E-PLAN-001` (exit 5) without sending an apply request.
+A change command first creates a `ChangePlan`. Review the diff, the risk and the digest with `codename plan show`, then copy `status.digest` into `codename plan apply "$PLAN" --plan-digest "$DIGEST"`. The CLI adds the required double quotes. If you already have a quoted value, pass it to `--if-match` instead. The flags are mutually exclusive. Just before applying, the plan is queried again, and if the digest differs the command ends with `E-PLAN-001` (exit 5) without sending an apply request.
 
 ```console
 $ codename plan show 00000000-0000-4000-8000-000000000041
@@ -89,7 +97,7 @@ kind        ChangePlan
 metadata    {"createdAt":"2026-12-03T00:00:00Z","environment":"00000000-0000-4000-8000-000000000003","generation":1,"name":"deploy-web","org":"00000000-0000-4000-8000-000000000001","project":"00000000-0000-4000-8000-000000000002","resourceVersion":"rv-1","uid":"00000000-0000-4000-8000-000000000041","updatedAt":"2026-12-03T00:00:00Z"}
 spec        {"subjectRef":{"kind":"Application","uid":"00000000-0000-4000-8000-000000000042"}}
 status      {"baseGeneration":7,"conditions":[],"diff":[],"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expiresAt":"2026-12-03T00:15:00Z","impact":"rolling","irreversible":false,"observedGeneration":1,"phase":"Ready","requiredApprovals":[],"risk":"change"}
-$ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' --yes --no-wait 2>&1
+$ codename plan apply 00000000-0000-4000-8000-000000000041 --plan-digest sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --yes --no-wait 2>&1
 Review change plan 00000000-0000-4000-8000-000000000041 sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 Management origin https://manage.codename.example
 Organization 00000000-0000-4000-8000-000000000001
@@ -110,7 +118,13 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 - `operation wait -o ndjson` prints the progress record one line at a time. `-o json` and `-o yaml` print the one final Operation on success. If a hold event arrives, query the Operation again to check its current state.
 - If a `Failed` Operation has a registered error code, that code's exit value is used. For example, `E-BUILD-001` and `E-RUN-002` exit with 1. If there is no code or it is unknown, it exits with 8, and JSON and YAML print the received Operation as is.
 - `PartiallyApplied` and `Held` end with `E-WORK-002`, and `Cancelled` with `E-WORK-003` (exit 8).
-- A plan that needs someone else's approval has `status.phase` of `AwaitingApproval` and a `person` entry in `requiredApprovals`. A `skip` or `rollback` of a hold resolution created by a person is also covered. For such a plan, MFA is not asked for and no apply request is sent. The command that creates the plan prints the plan, and `plan apply` prints `E-APPROVAL-001`. Both exit with 7 and leave the plan ID, the number of approvals required and the resume command on stderr. After approval, apply the same plan with `codename plan apply <plan ID> --if-match '"<digest>"'`.
+- A plan that needs someone else's approval has `status.phase` of `AwaitingApproval` and a `person` entry in `requiredApprovals`. A `skip` or `rollback` of a hold resolution created by a person is also covered. For such a plan, MFA is not asked for and no apply request is sent. The command that creates the plan prints the plan, and `plan apply` prints `E-APPROVAL-001`. Both exit with 7 and leave the plan ID, the number of approvals required and the resume command on stderr. Share the plan ID, changes and risks with the reviewer. The reviewer checks the plan ID and digest with `codename approval list` and `codename approval show "$APPROVAL"`. After approval, the original requester checks the plan again and runs `codename plan apply "$PLAN" --plan-digest "$DIGEST" --approval-ref "$APPROVAL"`.
+
+### Resolving a held deployment
+
+In a human session, run `codename operation show "$OP"` and check the reason, effects already applied and current `metadata.generation`. Set `GEN` to that generation, choose one of the displayed values for `RESOLUTION` and document the decision in `REASON` without credentials. Review the plan created by `codename operation resolve-held "$OP" --base-generation "$GEN" --resolution "$RESOLUTION" --reason "$REASON" --dry-run`.
+
+A policy change rules out `retry`. A `rollback` requires a release. Both `skip` and `rollback` require another person's approval, and applying any resolution requires MFA. Restore the history on the installation host for `cp-history-regressed`. Check the operation again if its state changes.
 
 ### Changing the replica count of a running app
 
@@ -131,7 +145,7 @@ Unsupported changes are rejected before the desired state is stored. After a req
 - For scripts, add `--non-interactive` or `CODENAME_NONINTERACTIVE=1` and read the result with `-o json`.
 
 ```console
-$ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' --non-interactive -o json; echo $?
+$ codename plan apply 00000000-0000-4000-8000-000000000041 --plan-digest sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --non-interactive -o json; echo $?
 {"code":"E-CLI-001","detail":"Required input is missing (--yes / --confirm)","retryable":false,"title":"Invalid flags, conflicting context, or missing confirmation","type":"https://docs.codename.example/problems/E-CLI-001"}
 2
 ```
@@ -188,7 +202,7 @@ Request 00000000-0000-4000-8000-000000000005
 ## Human sessions and per-action MFA
 
 - `auth login --from-stdin` reads JSON containing `account`, `password` and `totp`. The login session is kept in the keyring of the selected context.
-- Pass the reviewed `--if-match` to `approval approve` and `approval deny`. The CLI requests MFA bound to the approval ID and the plan digest.
+- For `approval approve` and `approval deny`, pass the reviewed value using `--plan-digest "$DIGEST"` or a quoted `--if-match`. The CLI requests MFA bound to the approval ID and the plan digest.
 - `token create` and `token revoke` bind the MFA to the digest of the JSON body to be sent. Save the issued token to a new private file with `--credential-file`.
 - Issue an enrollment token with `token create --kind enrollment --target-kind Server --target-id <server UUID> --roles workload --ttl 2m --credential-file <new file>`. For a cluster, use `--target-kind Cluster --roles cluster-connector`. The default validity is 10 minutes, and you can specify from 1 to 10 minutes. Use the enrollment URL and the CA fingerprint from the issue response for the agent installation.
 - For non-interactive MFA, specify the JSON body with `--request-file` and pass one line with the code via `--totp-stdin`. In interactive use, the CLI asks for the code on the TTY.

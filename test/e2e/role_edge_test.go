@@ -61,6 +61,19 @@ const roleACMEResolver = "fixture"
 // Traefik serves a lab certificate issued before the route exists.
 func (s *fullStack) startRoleEdge(t *testing.T, ranges []map[string]any) *roleEdge {
 	t.Helper()
+	r, root, caPath := s.startRoleTraefik(t)
+	r.node = s.registerNode(t, "serving-edge", testkit.DinDNode{}, "edge")
+	r.node.startSession(t, map[string]any{
+		"role": "edge", "runtime": "docker", "installationId": s.installation, "targetId": r.node.target,
+		"enrollmentFile": filepath.Join(r.node.dir, "session.json"),
+		"edge": map[string]any{"directory": root, "listener": r.public, "traefikApi": r.management,
+			"entryPoint": "websecure", "acmeResolver": roleACMEResolver, "probeTimeoutSeconds": 10, "peerRanges": ranges},
+	}, []string{"SSL_CERT_FILE=" + caPath})
+	return r
+}
+
+func (s *fullStack) startRoleTraefik(t *testing.T) (*roleEdge, string, string) {
+	t.Helper()
 	root := filepath.Join(s.dir, "public-edge")
 	require(t, os.MkdirAll(filepath.Join(root, "dynamic"), 0o755))
 	r := &roleEdge{management: net.JoinHostPort(s.address.String(), "8081"), public: net.JoinHostPort(s.address.String(), "8444")}
@@ -98,19 +111,12 @@ func (s *fullStack) startRoleEdge(t *testing.T, ranges []map[string]any) *roleEd
 	trusted := pemBlock("CERTIFICATE", roots.Raw)
 	pool.AddCert(roots)
 	require(t, os.WriteFile(caPath, trusted, 0o644))
-	r.node = s.registerNode(t, "serving-edge", testkit.DinDNode{}, "edge")
-	r.node.startSession(t, map[string]any{
-		"role": "edge", "runtime": "docker", "installationId": s.installation, "targetId": r.node.target,
-		"enrollmentFile": filepath.Join(r.node.dir, "session.json"),
-		"edge": map[string]any{"directory": root, "listener": r.public, "traefikApi": r.management,
-			"entryPoint": "websecure", "acmeResolver": roleACMEResolver, "probeTimeoutSeconds": 10, "peerRanges": ranges},
-	}, []string{"SSL_CERT_FILE=" + caPath})
 	r.tls = &tls.Config{RootCAs: pool, ServerName: roleRouteHost, MinVersion: tls.VersionTLS12}
 	transport := &http.Transport{TLSClientConfig: r.tls, DisableCompression: true}
 	t.Cleanup(transport.CloseIdleConnections)
 	r.client = &http.Client{Transport: transport, Timeout: 2 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return r
+	return r, root, caPath
 }
 
 func (s *fullStack) nodeRouteNetwork(t *testing.T, daemon testkit.DinDNode) (address, gateway netip.Addr) {
@@ -153,9 +159,9 @@ func roleProbeImage(t *testing.T) string {
 
 // prepareRoutedApp uses a fixture-owned host, like the preverified host in the product lifecycle fixture. The rollout
 // still has to publish and confirm the route over the edge session for every serving revision.
-func prepareRoutedApp(t *testing.T, count int) (*deployTenant, *roleEdge, []*stackNode, ed25519.PrivateKey) {
+func prepareRoutedApp(t *testing.T, count int, extra ...func(*fullStack)) (*deployTenant, *roleEdge, []*stackNode, ed25519.PrivateKey) {
 	t.Helper()
-	s := startStackProfile(t, "standard", prepareRoleEdge)
+	s := startStackProfile(t, "standard", append([]func(*fullStack){prepareRoleEdge}, extra...)...)
 	r := prepareDeployTenant(t, s, "e2e/role-routed")
 	key := newRoleDeploy(t, s, r)
 	daemons := s.daemons()
@@ -173,18 +179,24 @@ func prepareRoutedApp(t *testing.T, count int) (*deployTenant, *roleEdge, []*sta
 		servers = append(servers, node.server.String())
 	}
 	r.node = nodes[0]
-	env, group := s.deployGroup(t, edge.node.server, servers...)
+	r.declareRoutedApp(t, edge.node.server, servers...)
+	return r, edge, nodes, key
+}
+
+func (r *deployTenant) declareRoutedApp(t *testing.T, edge work.ID, servers ...string) {
+	t.Helper()
+	s := r.stack
+	env, group := s.deployGroup(t, edge, servers...)
 	r.environment, r.group = env, group.String()
 	spec := r.appSpec()
 	placement := spec["placements"].([]map[string]any)[0]
-	placement["replicas"] = count
+	placement["replicas"] = len(servers)
 	placement["rollout"] = map[string]any{"minReadySeconds": 2, "drainTimeout": 5}
 	s.applyDeclaration(t, env, "Application", "deploy-app", spec)
 	r.application = s.namedUID(t, env+"/applications", "deploy-app").String()
 	require(t, s.admin.QueryRow(s.ctx, `SELECT id::text FROM codename.placements WHERE org_id=$1 AND application_id=$2 AND name='default'`,
 		s.org, r.application).Scan(&r.placement))
 	r.seedApprovedRoute(t)
-	return r, edge, nodes, key
 }
 
 func (r *deployTenant) seedApprovedRoute(t *testing.T) {

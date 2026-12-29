@@ -209,6 +209,17 @@ func (c sessionConfig) session(client *agentwire.Client, j *journal.Journal, rt 
 func supportedDockerRevision(revision *workcodec.DockerRevision) bool {
 	settings := revision.GetSettings()
 	ports := revision.GetPorts()
-	return revision.GetSlot() != 0 && len(ports) == 1 && ports[0].GetProtocol() == "tcp" &&
-		(settings == nil || workcodec.Equal(settings, &workcodec.WorkloadSettings{}))
+	if revision.GetSlot() == 0 || len(ports) != 1 || ports[0].GetProtocol() != "tcp" {
+		return false
+	}
+	// Accept the signer's exact settings shape. The binder checks the
+	// signature, HTTP path and port, probe timing, target pins and mounts.
+	allowed := &workcodec.WorkloadSettings{Readiness: settings.GetReadiness()}
+	if len(revision.GetVolumes()) == 0 {
+		return settings == nil || workcodec.Equal(settings, allowed)
+	}
+	allowed.Availability = settings.GetAvailability()
+	return revision.GetSlot() == 1 && revision.GetPlacementId() != "" && len(revision.GetSecrets()) == 0 &&
+		(allowed.Availability == "stateful" || allowed.Availability == "singleton") &&
+		workcodec.Equal(settings, allowed)
 }

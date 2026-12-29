@@ -27,11 +27,21 @@ type resourceFence struct {
 	Owner            map[string]string
 	Retired          []work.ID
 	RetiredInstances []revisionInstance
+	Removed          revisionInstance `json:",omitzero"`
 }
 
 type revisionInstance struct {
 	Revision work.ID
 	Ordinal  uint64
+}
+
+// Scale-down removes the applied instance in a separate operation. A
+// rolling drain removes a predecessor, and a discard belongs to the
+// candidate's own operation.
+func (i revisionInstance) removesApplied(key work.WorkKey, applied runtime.AppliedResource) bool {
+	_, _, reclaim := work.ParseDockerReclaimStep(key.Step)
+	return !reclaim && applied.OperationID != key.OperationID &&
+		i.Revision == applied.RevisionID && i.Ordinal == applied.RestartOrdinal
 }
 
 func stateDirectory(socket string) (string, error) {
@@ -122,7 +132,7 @@ func (e *Executor) readFence(root *os.Root, id work.ID) (resourceFence, error) {
 	return fence, nil
 }
 
-func (e *Executor) recordFence(root *os.Root, input runtime.ResolvedPlacement) error {
+func (e *Executor) recordWorkFence(root *os.Root, input runtime.ResolvedPlacement, key work.WorkKey, applied runtime.AppliedResource) error {
 	stamp, err := e.readFence(root, input.Resource.ID)
 	if err != nil {
 		return err
@@ -136,8 +146,17 @@ func (e *Executor) recordFence(root *os.Root, input runtime.ResolvedPlacement) e
 	if stamp.Resource.Generation > next.Generation || stamp.Resource.Fence > next.Fence {
 		return errcode.AGENT003
 	}
+	// The removed identity stays fenced across generations until another
+	// instance has actually been applied.
+	if input.Docker.Operation == runtime.DockerEnsure && applied.RevisionID == (work.ID{}) &&
+		stamp.Removed.Revision == instance.Revision && instance.Ordinal <= stamp.Removed.Ordinal {
+		return errcode.AGENT003
+	}
 	if stamp.Resource != next {
-		stamp = resourceFence{Resource: next, Owner: expected, Applied: stamp.Applied, Predecessor: stamp.Predecessor}
+		stamp = resourceFence{Resource: next, Owner: expected, Applied: stamp.Applied, Predecessor: stamp.Predecessor, Removed: stamp.Removed}
+		if applied.RevisionID != (work.ID{}) {
+			stamp.Removed = revisionInstance{}
+		}
 	} else if slices.Contains(stamp.RetiredInstances, instance) ||
 		(instance.Ordinal == 0 && slices.Contains(stamp.Retired, instance.Revision)) {
 		if input.Docker.Operation == runtime.DockerEnsure {
@@ -149,6 +168,9 @@ func (e *Executor) recordFence(root *os.Root, input runtime.ResolvedPlacement) e
 	}
 	if input.Docker.Operation == runtime.DockerRetire {
 		stamp.RetiredInstances = append(stamp.RetiredInstances, instance)
+		if instance.removesApplied(key, applied) {
+			stamp.Removed = instance
+		}
 	}
 	if err := writeFence(root, e.fencePath(next.ID), stamp); err != nil {
 		return errcode.WORK002

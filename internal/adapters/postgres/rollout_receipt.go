@@ -200,7 +200,7 @@ func (release *rolloutReceipt) finishChangedShift(ctx context.Context, tx *tenan
 			return err
 		}
 	case release.state.Run.Current != nil:
-		if err := publishRolloutStep(ctx, tx, child, 1); err != nil {
+		if err := tx.store.publishRolloutStep(ctx, tx.raw, child, 1); err != nil {
 			return err
 		}
 	default:
@@ -313,18 +313,18 @@ func enqueueRolloutStep(ctx context.Context, tx *tenantTx, state *releases.State
 	if _, _, reclaimed := work.ParseDockerReclaimStep(completed.Step); cmd.Remove || cmd.Discard || cmd.Reclaim || reclaimed {
 		step = cmd.Token.Sequence - 1
 	}
-	return publishRolloutStep(ctx, tx, completed, step)
+	return tx.store.publishRolloutStep(ctx, tx.raw, completed, step)
 }
 
-func publishRolloutStep(ctx context.Context, tx *tenantTx, completed ports.StepKey, step work.StepNumber) error {
-	if tx.store.rolloutEnqueue == nil {
+func (store *Store) publishRolloutStep(ctx context.Context, tx pgx.Tx, completed ports.StepKey, step work.StepNumber) error {
+	if store.rolloutEnqueue == nil {
 		return nil
 	}
 	notice, err := (id.Random{}).New()
 	if err != nil {
 		return err
 	}
-	return databaseError("could not enqueue the next rollout stage", tx.store.rolloutEnqueue(ctx, tx.raw, ports.DispatchNotice{
+	return databaseError("could not enqueue the next rollout stage", store.rolloutEnqueue(ctx, tx, ports.DispatchNotice{
 		DispatchRef: ports.DispatchRef{OrganizationID: completed.OrganizationID, OutboxID: notice},
 		OperationID: completed.OperationID, Step: step, TrustGeneration: completed.TrustGeneration,
 	}))

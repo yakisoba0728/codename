@@ -1,8 +1,9 @@
 // SC-05 operation list (docs/design/05-ux.md §9): every operation with its
 // phase, kind, target and timing. `?org=` and `?app=` narrow it; the phase
 // group chips are links that set `?phase=`. Each row opens the operation.
-import { ListChecks, X } from "lucide-react";
-import { useId } from "react";
+import { ListChecks, Search, X } from "lucide-react";
+import { useDeferredValue, useId, useMemo, useState } from "react";
+import type { Operation } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -13,6 +14,8 @@ import { PartialNote } from "@/components/PartialNote";
 import { RefreshButton } from "@/components/RefreshButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
@@ -20,6 +23,7 @@ import { cli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { Link } from "@/router/Link";
 import {
+  filterOperations,
   filterQuery,
   loadOperations,
   parseFilters,
@@ -42,6 +46,8 @@ export function OperationsPage({ query }: PageProps<"operations">) {
   const { t, formatNumber } = useI18n();
   const filters = parseFilters(query);
   const unfiltered = filters.group === "all" && !filters.app;
+  const [search, setSearch] = useState("");
+  const [kind, setKind] = useState("");
   const list = useApi(
     (signal) => loadOperations(client, filters, signal),
     [client, filters.org, filters.app, filters.group],
@@ -72,14 +78,91 @@ export function OperationsPage({ query }: PageProps<"operations">) {
             {data.complete ? null : (
               <PartialNote>{t("operations.partial", { count: formatNumber(data.items.length) })}</PartialNote>
             )}
-            <OperationTable
+            <OperationResults
               items={data.items}
-              title={t("operations.tableTitle")}
-              description={t("operations.tableHint")}
+              filters={filters}
+              search={search}
+              setSearch={setSearch}
+              kind={kind}
+              setKind={setKind}
             />
           </>
         )}
       </AsyncContent>
+    </>
+  );
+}
+
+interface ResultsProps {
+  items: readonly Operation[];
+  filters: OperationFilters;
+  search: string;
+  setSearch: (value: string) => void;
+  kind: string;
+  setKind: (value: string) => void;
+}
+
+function OperationResults({ items, filters, search, setSearch, kind, setKind }: ResultsProps) {
+  const { t, locale, formatNumber } = useI18n();
+  const searchId = useId();
+  const kindId = useId();
+  const needle = useDeferredValue(search);
+  const listQuery = useMemo(() => filterQuery(filters), [filters.org, filters.app, filters.group]);
+  const kinds = useMemo(() => Array.from(new Set(items.map((op) => op.spec.type))).sort(), [items]);
+  const visible = useMemo(() => filterOperations(items, needle, kind), [items, needle, kind]);
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-2">
+          <Label htmlFor={searchId}>{locale === "ko" ? "불러온 작업 검색" : "Search loaded operations"}</Label>
+          <Input
+            id={searchId}
+            type="search"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={locale === "ko" ? "작업 이름, ID, 대상, 상태 또는 오류 코드" : "Name, ID, target, phase or error code"}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-2">
+          <Label htmlFor={kindId}>{t("operations.colKind")}</Label>
+          <select
+            id={kindId}
+            value={kind}
+            className="h-9 max-w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            onChange={(event) => setKind(event.target.value)}
+          >
+            <option value="">{t("operations.groupAll")}</option>
+            {kind && !kinds.includes(kind) ? <option value={kind}>{kind}</option> : null}
+            {kinds.map((type) => <option key={type} value={type}>{type}</option>)}
+          </select>
+        </div>
+        {search || kind ? (
+          <>
+            <span role="status" className="py-2 text-sm text-muted-foreground tabular-nums">
+              {formatNumber(visible.length)} / {formatNumber(items.length)}
+            </span>
+            <Button type="button" variant="ghost" onClick={() => {
+              setSearch("");
+              setKind("");
+            }}>
+              <X />
+              {locale === "ko" ? "검색과 종류 초기화" : "Clear search and kind"}
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {visible.length ? (
+        <OperationTable
+          items={visible}
+          title={t("operations.tableTitle")}
+          description={t("operations.tableHint")}
+          listQuery={listQuery}
+        />
+      ) : (
+        <EmptyState icon={Search}>{t("operations.emptyFiltered")}</EmptyState>
+      )}
     </>
   );
 }

@@ -30,7 +30,12 @@ func GooseDSN(dsn, role string) (string, error) {
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") || strings.ContainsAny(dsn, " \t\r\n'\"`#$\\") {
 		return "", ErrMigrationDSN
 	}
-	query := parsed.Query()
+	// URL.Query silently drops malformed fields. Do not run migrations
+	// against a connection with different options from the supplied DSN.
+	query, err := url.ParseQuery(parsed.RawQuery)
+	if err != nil {
+		return "", ErrMigrationDSN
+	}
 	query.Set("options", "-crole="+role)
 	query.Set("lock_timeout", ports.MigrationLockTimeout)
 	base, _, _ := strings.Cut(dsn, "?")

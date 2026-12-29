@@ -1,7 +1,10 @@
 package bootstrap
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -34,19 +37,32 @@ type contextFile struct {
 }
 
 type contextEntry struct {
-	SSH           *cli.SSHConnection `json:"ssh,omitempty"`
-	Server        string             `json:"server"`
-	Organization  string             `json:"organization,omitempty"`
-	Project       string             `json:"project,omitempty"`
-	Environment   string             `json:"environment,omitempty"`
-	Output        string             `json:"output,omitempty"`
-	CredentialRef string             `json:"credentialRef,omitempty"`
-	CAFile        string             `json:"caFile,omitempty"`
+	SSH    *cli.SSHConnection `json:"ssh,omitempty"`
+	Server string             `json:"server"`
+	// Organization is part of the keyring account. A scope selected after an
+	// unscoped login must leave that account and its credential untouched.
+	Organization        string `json:"organization,omitempty"`
+	DefaultOrganization string `json:"defaultOrganization,omitempty"`
+	Project             string `json:"project,omitempty"`
+	Environment         string `json:"environment,omitempty"`
+	Output              string `json:"output,omitempty"`
+	CredentialRef       string `json:"credentialRef,omitempty"`
+	CAFile              string `json:"caFile,omitempty"`
 }
 
 type contextStore struct {
 	dir      string
 	selected contextEntry
+	// The exact CA bytes passed to the transport, never a second read
+	// from the caller's potentially short-lived provisioning path.
+	sessionCA []byte
+}
+
+func (entry contextEntry) scopeOrganization() string {
+	if entry.Organization != "" {
+		return entry.Organization
+	}
+	return entry.DefaultOrganization
 }
 
 func (entry contextEntry) saved(name string) cli.SavedContext {
@@ -55,7 +71,7 @@ func (entry contextEntry) saved(name string) cli.SavedContext {
 		ssh = *entry.SSH
 	}
 	return cli.SavedContext{SSH: ssh,
-		Name: name, Server: entry.Server, Organization: entry.Organization, Project: entry.Project,
+		Name: name, Server: entry.Server, Organization: entry.scopeOrganization(), Project: entry.Project,
 		Environment: entry.Environment, Output: entry.Output, CredentialRef: entry.CredentialRef,
 	}
 }
@@ -76,6 +92,18 @@ func (store *contextStore) Load(ctx context.Context, name string) (cli.SavedCont
 	}
 	store.selected = entry
 	return entry.saved(name), nil
+}
+
+func (store *contextStore) prepareLogin(ctx context.Context, name string) (cli.SavedContext, error) {
+	if !validContextKey(name) {
+		return cli.SavedContext{}, errContext
+	}
+	file, err := store.read(ctx)
+	if err != nil {
+		return cli.SavedContext{}, err
+	}
+	store.selected = file.Contexts[name]
+	return store.selected.saved(name), nil
 }
 
 func (store *contextStore) List(ctx context.Context) ([]cli.SavedContext, error) {
@@ -119,6 +147,30 @@ func (store *contextStore) saveSSH(ctx context.Context, saved cli.SavedContext, 
 	if store.selected.SSH != nil && *store.selected.SSH == ssh {
 		return nil
 	}
+	entry := store.selected
+	entry.SSH = &ssh
+	return store.replaceSelected(ctx, saved, entry)
+}
+
+// Save only resource defaults. Never replace the login, CA, SSH settings,
+// credential reference, active context or another command's newer selection.
+func (store *contextStore) saveScope(ctx context.Context, saved, next cli.SavedContext) error {
+	entry := store.selected
+	if next.Organization == "" || next.Project == "" && next.Environment != "" ||
+		saved.Organization != "" && !strings.EqualFold(saved.Organization, next.Organization) {
+		return errContext
+	}
+	if entry.Organization == "" {
+		entry.DefaultOrganization = next.Organization
+	}
+	entry.Project, entry.Environment = next.Project, next.Environment
+	if !entry.valid() || entry.saved(saved.Name) != next {
+		return errContext
+	}
+	return store.replaceSelected(ctx, saved, entry)
+}
+
+func (store *contextStore) replaceSelected(ctx context.Context, saved cli.SavedContext, replacement contextEntry) error {
 	root, err := store.open()
 	if err != nil {
 		return err
@@ -126,11 +178,10 @@ func (store *contextStore) saveSSH(ctx context.Context, saved cli.SavedContext, 
 	defer func() { _ = root.Close() }()
 	file, err := readContexts(ctx, root)
 	entry, found := file.Contexts[saved.Name]
-	if err != nil || !found || !reflect.DeepEqual(entry, store.selected) {
+	if err != nil || !found || !reflect.DeepEqual(entry, store.selected) || entry.saved(saved.Name) != saved {
 		return errContext
 	}
-	entry.SSH = &ssh
-	file.Contexts[saved.Name] = entry
+	file.Contexts[saved.Name] = replacement
 	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil || len(data)+1 > maxContextBytes {
 		return errContext
@@ -146,8 +197,7 @@ func (store *contextStore) open() (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := root.Stat(".")
-	if err != nil || !owned(info) || info.Mode().Perm()&0o022 != 0 {
+	if !validate.AllowsDirectory(root, validate.UserConfigDir) {
 		_ = root.Close()
 		return nil, errContext
 	}
@@ -196,7 +246,10 @@ func (entry contextEntry) valid() bool {
 	if entry.CredentialRef != "" && !validContextKey(entry.CredentialRef) {
 		return false
 	}
-	for _, scope := range []string{entry.Organization, entry.Project, entry.Environment} {
+	if entry.Organization != "" && entry.DefaultOrganization != "" {
+		return false
+	}
+	for _, scope := range []string{entry.scopeOrganization(), entry.Project, entry.Environment} {
 		if scope != "" && validate.UUID(scope) != nil {
 			return false
 		}
@@ -213,7 +266,7 @@ func readFile(root *os.Root, name string, limit int64, mode os.FileMode) ([]byte
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, os.ErrNotExist
 	}
-	if err != nil || !fileAllowed(info, mode, limit) {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
 		return nil, errContext
 	}
 	file, err := root.OpenFile(name, readFlags, 0)
@@ -221,8 +274,12 @@ func readFile(root *os.Root, name string, limit int64, mode os.FileMode) ([]byte
 		return nil, errContext
 	}
 	defer func() { _ = file.Close() }()
+	access := validate.IntegrityFile
+	if mode == 0o600 {
+		access = validate.UserConfigFile
+	}
 	opened, err := file.Stat()
-	if err != nil || !fileAllowed(opened, mode, limit) || !os.SameFile(info, opened) {
+	if err != nil || opened.Size() > limit || !os.SameFile(info, opened) || !validate.AllowsFile(file, access) {
 		return nil, errContext
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
@@ -232,17 +289,11 @@ func readFile(root *os.Root, name string, limit int64, mode os.FileMode) ([]byte
 	return data, nil
 }
 
-func fileAllowed(info os.FileInfo, mode os.FileMode, limit int64) bool {
-	if !info.Mode().IsRegular() || info.Size() > limit {
-		return false
-	}
-	if mode == 0o600 {
-		return info.Mode() == mode && owned(info)
-	}
-	return info.Mode().Perm()&0o022 == 0 && trustedCA(info)
+func writeContexts(ctx context.Context, root *os.Root, data []byte) error {
+	return writePrivate(ctx, root, data, func(name string) error { return root.Rename(name, contextsName) })
 }
 
-func writeContexts(ctx context.Context, root *os.Root, data []byte) error {
+func writePrivate(ctx context.Context, root *os.Root, data []byte, publish func(string) error) error {
 	key, _ := (id.Random{}).New()
 	name := ".contexts-" + key.String()
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -251,6 +302,9 @@ func writeContexts(ctx context.Context, root *os.Root, data []byte) error {
 	}
 	defer func() { _ = root.Remove(name) }()
 	writeErr := file.Chmod(0o600)
+	if writeErr == nil && !validate.AllowsFile(file, validate.UserConfigFile) {
+		writeErr = errContext
+	}
 	if writeErr == nil {
 		_, writeErr = file.Write(data)
 	}
@@ -258,10 +312,43 @@ func writeContexts(ctx context.Context, root *os.Root, data []byte) error {
 		writeErr = file.Sync()
 	}
 	closeErr := file.Close()
-	if writeErr != nil || closeErr != nil || ctx.Err() != nil || root.Rename(name, contextsName) != nil {
+	if writeErr != nil || closeErr != nil || ctx.Err() != nil || publish(name) != nil {
 		return errContext
 	}
 	return nil
+}
+
+func saveCA(ctx context.Context, root *os.Root, ca []byte) (string, error) {
+	digest := sha256.Sum256(ca)
+	name := "management-ca-" + hex.EncodeToString(digest[:]) + ".pem"
+	err := writePrivate(ctx, root, ca, func(tmp string) error {
+		if err := root.Link(tmp, name); !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		existing, err := readFile(root, name, maxCABytes, 0)
+		if err != nil || !bytes.Equal(existing, ca) {
+			return errContext
+		}
+		return nil
+	})
+	return name, err
+}
+
+func (store *contextStore) connectionCA(link cli.Connection, getenv func(string) string) ([]byte, error) {
+	if link.CAFile == "" {
+		return store.ca(link.Origin, getenv)
+	}
+	installed, err := readAbsoluteCA(link.CAFile)
+	if err != nil {
+		return nil, err
+	}
+	if store.selected.CAFile != "" {
+		saved, err := store.ca(link.Origin, getenv)
+		if err != nil || !bytes.Equal(installed, saved) {
+			return nil, errContext
+		}
+	}
+	return installed, nil
 }
 
 func (store *contextStore) ca(server string, getenv func(string) string) ([]byte, error) {
@@ -278,7 +365,14 @@ func (store *contextStore) ca(server string, getenv func(string) string) ([]byte
 		return nil, nil
 	}
 	bound, err := rest.Origin(getenv("CODENAME_SERVER"))
-	if err != nil || bound != server || !filepath.IsAbs(path) {
+	if err != nil || bound != server {
+		return nil, errContext
+	}
+	return readAbsoluteCA(path)
+}
+
+func readAbsoluteCA(path string) ([]byte, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, errContext
 	}
 	root, err := os.OpenRoot(filepath.Dir(path))
@@ -310,18 +404,13 @@ func (store *contextStore) saveSession(ctx context.Context, saved cli.SavedConte
 		file.Contexts = make(map[string]contextEntry)
 	}
 	entry := file.Contexts[name]
-	if entry.Server != "" && (entry.Server != link.Origin || entry.Organization != "" && !strings.EqualFold(entry.Organization, link.Organization)) {
+	if !validContextKey(name) || !reflect.DeepEqual(entry, store.selected) {
 		return errContext
 	}
-	entry.Server, entry.Organization = link.Origin, link.Organization
-	if link.SSH.Endpoint != "" {
-		ssh, err := storedSSH(link.SSH)
-		if err != nil {
-			return err
-		}
-		entry.SSH = &ssh
+	entry, err = store.sessionEntry(ctx, root, link)
+	if err != nil {
+		return err
 	}
-	entry.CredentialRef = "session"
 	file.Contexts[name], file.Active = entry, name
 	data, err := json.Marshal(file)
 	if err != nil || len(data)+1 > maxContextBytes {
@@ -330,7 +419,44 @@ func (store *contextStore) saveSession(ctx context.Context, saved cli.SavedConte
 	if err := credentials.store(ctx, entry, value); err != nil {
 		return err
 	}
-	return writeContexts(ctx, root, append(data, '\n'))
+	err = writeContexts(ctx, root, append(data, '\n'))
+	if err != nil && entry.CredentialRef != store.selected.CredentialRef && credentials.delete != nil {
+		_ = credentials.delete(credentialService, entry.account())
+	}
+	return err
+}
+
+func (store *contextStore) sessionEntry(ctx context.Context, root *os.Root, link cli.Connection) (contextEntry, error) {
+	entry := store.selected
+	if entry.Server != "" && (entry.Server != link.Origin || entry.scopeOrganization() != "" && !strings.EqualFold(entry.scopeOrganization(), link.Organization)) {
+		return contextEntry{}, errContext
+	}
+	entry.Server = link.Origin
+	if entry.DefaultOrganization == "" {
+		entry.Organization = link.Organization
+	}
+	if link.SSH.Endpoint != "" {
+		ssh, err := storedSSH(link.SSH)
+		if err != nil {
+			return contextEntry{}, err
+		}
+		entry.SSH = &ssh
+	}
+	if entry.CAFile == "" && len(store.sessionCA) != 0 {
+		name, err := saveCA(ctx, root, store.sessionCA)
+		if err != nil {
+			return contextEntry{}, err
+		}
+		entry.CAFile = name
+	}
+	// Distinct installations can share an HTTPS loopback origin. A new
+	// context must not replace another context's keyring credential.
+	suffix, prefixed := strings.CutPrefix(entry.CredentialRef, "session-")
+	if entry.CredentialRef != "session" && (!prefixed || validate.UUID(suffix) != nil) {
+		key, _ := (id.Random{}).New()
+		entry.CredentialRef = "session-" + key.String()
+	}
+	return entry, nil
 }
 
 func storedSSH(ssh cli.SSHConnection) (cli.SSHConnection, error) {

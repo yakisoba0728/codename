@@ -33,6 +33,17 @@ func recordResourceObservationFrame(ctx context.Context, tx ports.TenantTx, payl
 	if err != nil || !bytes.Equal(report.GetReportProof().GetSessionChallenge(), challenge[:]) {
 		return errcode.AGENT003
 	}
+	if err := storeResourceObservation(ctx, tx, report, seen); err != nil || !seen.DockerServing {
+		return err
+	}
+	proof, err := agentwire.ParseWorkloadEvidence(report, time.Now())
+	if err != nil {
+		return nil
+	}
+	return recordVerifiedWorkloadEvidence(ctx, tx, report, proof)
+}
+
+func storeResourceObservation(ctx context.Context, tx ports.TenantTx, report *agentwire.Observation, seen runtime.ResourceReport) error {
 	signed, err := agentwire.SignedResourceObservation(report)
 	if err != nil {
 		return errcode.AGENT003
@@ -41,14 +52,7 @@ func recordResourceObservationFrame(ctx context.Context, tx ports.TenantTx, payl
 	if !ok {
 		return errcode.PLATFORM001
 	}
-	if err := rows.RecordResourceObservation(ctx, seen, signed, func(public [32]byte) bool {
+	return rows.RecordResourceObservation(ctx, seen, signed, func(public [32]byte) bool {
 		return ed25519.Verify(public[:], signed.SigningBytes, signed.Signature)
-	}); err != nil || !seen.DockerServing {
-		return err
-	}
-	proof, err := agentwire.ParseWorkloadEvidence(report, time.Now())
-	if err != nil {
-		return nil
-	}
-	return recordVerifiedWorkloadEvidence(ctx, tx, report, proof)
+	})
 }

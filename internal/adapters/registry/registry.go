@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
@@ -10,9 +11,10 @@ import (
 )
 
 var (
-	ErrReference = ociregistry.ErrReference
-	ErrManifest  = ociregistry.ErrManifest
-	ErrNotFound  = ociregistry.ErrNotFound
+	ErrReference   = ociregistry.ErrReference
+	ErrManifest    = ociregistry.ErrManifest
+	ErrNotFound    = ociregistry.ErrNotFound
+	ErrUnavailable = errors.New("registry temporarily unavailable")
 )
 
 type PinnedImage = ociregistry.PinnedImage
@@ -23,11 +25,35 @@ type Client struct {
 }
 
 func New(origin, name string, send scopedCall) (*Client, error) {
+	if send != nil {
+		send = registryRequests(send)
+	}
 	client, err := ociregistry.New(origin, name, send)
 	if err != nil {
 		return nil, err
 	}
 	return &Client{Client: client}, nil
+}
+
+// Preserve transient failures of registry reads for the worker's retry
+// policy. A throttled or unavailable registry provides no manifest evidence.
+func registryRequests(send scopedCall) scopedCall {
+	return func(ctx context.Context, scope, method, address string, headers map[string][]string, body []byte) (int, map[string][]string, []byte, error) {
+		if err := ctx.Err(); err != nil {
+			return 0, nil, nil, err
+		}
+		status, response, data, err := send(ctx, scope, method, address, headers, body)
+		if err != nil || (method != "GET" && method != "HEAD") {
+			return status, response, data, err
+		}
+		if err := ctx.Err(); err != nil {
+			return 0, nil, nil, err
+		}
+		if status == 408 || status == 429 || (status >= 500 && status < 600) {
+			return 0, nil, nil, fmt.Errorf("%w: status %d", ErrUnavailable, status)
+		}
+		return status, response, data, nil
+	}
 }
 
 // Deleter binds GC to the configured registry repository and its write credential.

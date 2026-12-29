@@ -2,8 +2,9 @@
 // data path, support tier, why the server is left out of placement, and its
 // conditions. A server that needs attention gets the CLI commands to look
 // further; the web UI changes nothing.
+import { useMemo, useState } from "react";
 import { Cable, Cpu, Info, Network, Server, Tags } from "lucide-react";
-import type { UntrustedBlock } from "@/api/types";
+import type { Schemas, UntrustedBlock } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -11,6 +12,7 @@ import { ConditionsSection } from "@/components/ConditionsTable";
 import { DataTable } from "@/components/DataTable";
 import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
+import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { RefreshButton } from "@/components/RefreshButton";
@@ -18,10 +20,13 @@ import { Section, SectionBody, SectionNote } from "@/components/Section";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Code, Dash, NotObserved, YesNo } from "@/components/Values";
+import { Input } from "@/components/ui/input";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
+import { cli } from "@/lib/cli";
+import { inventoryText } from "./inventoryText";
 import { CapabilitiesTable, ExclusionsList, NextSteps, RoleBadges } from "./parts";
 import {
   exclusionReasons,
@@ -42,7 +47,8 @@ const NEXT_TEXT: Readonly<Record<NextCommand["purpose"], MessageKey>> = {
 
 export function ServerPage({ params }: PageProps<"server">) {
   const { client } = useAppContext();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = inventoryText[locale];
   const { org, server: serverId } = params;
   const detail = useApi((signal) => loadServer(client, org, serverId, signal), [client, org, serverId]);
   const loaded = detail.status === "ready" ? detail.data : undefined;
@@ -72,8 +78,14 @@ export function ServerPage({ params }: PageProps<"server">) {
                 label={t("server.nextTitle")}
                 steps={steps.map((step) => ({ command: step.command, text: t(NEXT_TEXT[step.purpose]) }))}
               />
+              {status.phase === "Pending" ? (
+                <NextStep command={cli.enrollmentList({ org: metadata.org })}>{copy.pending}</NextStep>
+              ) : null}
 
               <Section icon={Info} title={t("server.overviewTitle")} description={t("server.rolesHint")}>
+                {status.observedGeneration > 0 && status.observedGeneration < metadata.generation ? (
+                  <SectionNote className="text-warning">{copy.lag}</SectionNote>
+                ) : null}
                 <Facts
                   items={[
                     [t("server.roles"), <RoleBadges key="roles" roles={spec.roles} />],
@@ -91,6 +103,7 @@ export function ServerPage({ params }: PageProps<"server">) {
               </Section>
 
               <Section icon={Network} title={t("server.connectionTitle")} description={t("server.connectionHint")}>
+                {spec.openTailnetAccepted ? <SectionNote className="text-warning">{copy.open}</SectionNote> : null}
                 <Facts
                   items={[
                     [t("server.network"), <Code key="network">{spec.network.provider}</Code>],
@@ -109,6 +122,8 @@ export function ServerPage({ params }: PageProps<"server">) {
               </Section>
 
               <Section icon={Cpu} title={t("server.resourcesTitle")} description={t("server.resourcesHint")}>
+                {metrics && ["Lost", "Unknown", "Decommissioned"].includes(status.phase)
+                  ? <SectionNote className="text-warning">{copy.stale}</SectionNote> : null}
                 {metrics ? (
                   <Facts
                     items={[
@@ -165,7 +180,7 @@ export function ServerPage({ params }: PageProps<"server">) {
 
 /** A measured amount, with the exact number in the tooltip. */
 function Measured({ value, format = formatBytes }: { value: number | undefined; format?: (value: number) => string }) {
-  if (value === undefined) return <Dash />;
+  if (value === undefined) return <NotObserved />;
   return (
     <span className="tabular-nums" title={format === formatBytes ? `${value} B` : undefined}>
       {format(value)}
@@ -177,21 +192,44 @@ function PortsTable({
   ports = [],
 }: {
   /** Undefined or empty: the platform has not observed any port (an empty list is not "all ports free"). */
-  ports?: ReadonlyArray<{ port: number; protocol: string; occupied: boolean; serviceRef?: string | undefined }> | undefined;
+  ports?: readonly Schemas["PortObservation"][];
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = inventoryText[locale];
+  const [search, setSearch] = useState("");
+  const [occupied, setOccupied] = useState("");
+  const rows = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return ports.filter((p) => (!occupied || String(p.occupied) === occupied)
+      && [p.port, p.protocol, p.serviceRef].join(" ").toLowerCase().includes(needle))
+      .sort((a, b) => a.port - b.port || a.protocol.localeCompare(b.protocol));
+  }, [ports, search, occupied]);
   return (
     <Section
       icon={Cable}
       title={t("server.portsTitle")}
       description={t("server.portsHint")}
-      count={ports.length > 0 ? ports.length : undefined}
+      count={ports.length > 0 ? rows.length : undefined}
       flush
     >
+      {ports.length > 1 ? (
+        <SectionBody className="flex-row flex-wrap gap-2">
+          <Input className="basis-56 flex-1" type="search" autoComplete="off" aria-label={copy.portSearch}
+            placeholder={copy.portSearch} value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
+          <select className="h-9 rounded-md border border-input bg-background px-2.5 text-sm" aria-label={t("server.colOccupied")}
+            value={occupied} onChange={(e) => setOccupied(e.currentTarget.value)}>
+            <option value="">{copy.allPorts}</option>
+            <option value="true">{copy.occupied}</option>
+            <option value="false">{copy.free}</option>
+          </select>
+        </SectionBody>
+      ) : null}
       {ports.length === 0 ? (
         <SectionBody>
           <SectionNote>{t("server.portsNone")}</SectionNote>
         </SectionBody>
+      ) : rows.length === 0 ? (
+        <SectionBody><SectionNote>{copy.noResults}</SectionNote></SectionBody>
       ) : (
         <DataTable
           caption={t("server.portsTitle")}
@@ -203,7 +241,7 @@ function PortsTable({
             { label: t("server.colService") },
           ]}
         >
-          {ports.map((port) => (
+          {rows.map((port) => (
             <TableRow key={`${port.protocol}:${port.port}`}>
               <TableCell className="text-right">
                 <Code>{port.port}</Code>

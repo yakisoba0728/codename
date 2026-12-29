@@ -32,7 +32,7 @@ func (s workEvidenceStore) shifting(ctx context.Context, tx *postgres.SigningSte
 	if err != nil {
 		return nil, err
 	}
-	backend := runtime.RouteWorkBackend{Server: item.Server, Address: uplink}
+	backend := runtime.RouteWorkBackend{Server: item.Server, Address: uplink, Health: e.Readiness.EdgeHealth()}
 	bound, err := shiftBinding(ctx, tx, e, item.Server)
 	if err != nil {
 		return nil, err

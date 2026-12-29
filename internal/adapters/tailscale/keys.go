@@ -60,14 +60,14 @@ func (c *Client) Issue(ctx context.Context, ref ports.EnrollmentRef, tags ports.
 		return nil, KeyBinding{}, err
 	}
 	defer token.Destroy()
+	return c.issue(ctx, token, ref, expires, existing)
+}
+
+func (c *Client) issue(ctx context.Context, token secretvalue.Value, ref ports.EnrollmentRef, expires time.Time, existing []listedKey) (*ports.JoinMaterial, KeyBinding, error) {
 	seconds := int64(time.Until(expires) / time.Second)
 	if seconds < 1 {
 		return nil, KeyBinding{}, errcode.REQ006
 	}
-	return c.issue(ctx, token, ref, seconds, existing)
-}
-
-func (c *Client) issue(ctx context.Context, token secretvalue.Value, ref ports.EnrollmentRef, seconds int64, existing []listedKey) (*ports.JoinMaterial, KeyBinding, error) {
 	var req struct {
 		Capabilities  keyCapabilities `json:"capabilities"`
 		ExpirySeconds int64           `json:"expirySeconds"`
@@ -89,7 +89,7 @@ func (c *Client) issue(ctx context.Context, token secretvalue.Value, ref ports.E
 		return nil, KeyBinding{}, &Failure{unknown: true, code: errcode.PROVIDER002}
 	}
 	binding := KeyBinding{Account: c.scope.Account, Enrollment: ref, ID: result.ID}
-	material, err := bindMaterial(result, ref, time.Duration(seconds)*time.Second)
+	material, err := bindMaterial(result, ref, time.Duration(seconds)*time.Second, expires)
 	if err == nil {
 		return material, binding, nil
 	}
@@ -101,10 +101,11 @@ func (c *Client) issue(ctx context.Context, token secretvalue.Value, ref ports.E
 	return nil, KeyBinding{}, err
 }
 
-func bindMaterial(result issuedResponse, ref ports.EnrollmentRef, lifetime time.Duration) (*ports.JoinMaterial, error) {
+func bindMaterial(result issuedResponse, ref ports.EnrollmentRef, lifetime time.Duration, expires time.Time) (*ports.JoinMaterial, error) {
 	caps := result.Capabilities.Devices.Create
 	if caps.Reusable || !caps.Preauthorized || caps.Ephemeral || !approvedTags(caps.Tags) ||
-		result.Created.IsZero() || !result.Expires.After(time.Now()) || !result.Expires.After(result.Created) || result.Expires.Sub(result.Created) > lifetime {
+		result.Created.IsZero() || !result.Expires.After(time.Now()) || result.Expires.After(expires) ||
+		!result.Expires.After(result.Created) || result.Expires.Sub(result.Created) > lifetime {
 		return nil, errcode.PROVIDER001
 	}
 	value, err := jsonSecret(result.Key)
@@ -133,10 +134,18 @@ func (c *Client) Revoke(ctx context.Context, ref ports.EnrollmentRef, binding Ke
 
 func (c *Client) revoke(ctx context.Context, token secretvalue.Value, id string) error {
 	err := c.authorized(ctx, token, "DELETE", c.keysPath()+"/"+id, nil, nil)
-	if isStatus(err, 404) {
-		return nil
+	var failure *Failure
+	if !isStatus(err, 404) && (!errors.As(err, &failure) || !failure.OutcomeUnknown()) {
+		return err
 	}
-	return err
+	keys, checkErr := c.listKeys(ctx, token)
+	if checkErr != nil {
+		return unconfirmedDelete(checkErr)
+	}
+	if slices.Contains(keys, listedKey{ID: id}) {
+		return unconfirmedDelete(err)
+	}
+	return nil
 }
 
 func keyID(id string) bool {

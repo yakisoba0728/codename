@@ -63,12 +63,7 @@ func (s *session) issueProof(ctx context.Context, api client.ClientInterface, in
 	return credentialResponse[client.StepUpProofIssued](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
 }
 
-func (s *session) createToken(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface, input request, guard protector) error {
-	output, err := newSecretOutput(cmd, "credential-file")
-	if err != nil {
-		return err
-	}
-	defer output.close()
+func (s *session) createToken(ctx context.Context, output tokenOutput, op operation, api client.ClientInterface, input request, guard protector) error {
 	response, err := op.call(ctx, api, input)
 	if err != nil {
 		return executionError(err)
@@ -81,7 +76,8 @@ func (s *session) createToken(ctx context.Context, cmd *cobra.Command, op operat
 	if !issuedTokenPattern.MatchString(issued.Token) || !nonzeroID(issued.Metadata.Uid) {
 		return issue(errcode.PLATFORM001, "response", "")
 	}
-	if err := output.write(issued.Token); err != nil {
+	guard = append(guard, issued.Token)
+	if err := output.write(issued, input.nodeConfig, guard, s.Now); err != nil {
 		return err
 	}
 	fields := map[string]any{"metadata": issued.Metadata, "publicExposure": issued.PublicExposure}
@@ -93,13 +89,13 @@ func (s *session) createToken(ctx context.Context, cmd *cobra.Command, op operat
 	if err != nil {
 		return issue(errcode.PLATFORM001, "response", "")
 	}
-	return s.show(encoded, append(guard, issued.Token))
+	return s.show(encoded, guard)
 }
 
 func tokenInput(cmd *cobra.Command) ([]byte, error) {
 	flags := cmd.Flags()
 	kind, _ := flags.GetString("kind")
-	if flags.Changed("target-kind") || flags.Changed("target-id") || flags.Changed("roles") || flags.Changed("ttl") {
+	if flags.Changed("target-kind") || flags.Changed("target-id") || flags.Changed("roles") || flags.Changed("ttl") || nodeConfigSelected(cmd) {
 		if kind != "enrollment" || flags.Changed("request-file") || flags.Changed("from-stdin") {
 			return nil, issue(errcode.CLI001, "arguments", "")
 		}
@@ -133,6 +129,14 @@ func enrollmentTokenInput(cmd *cobra.Command) ([]byte, error) {
 	target, _ := flags.GetString("target-id")
 	roles, _ := flags.GetStringSlice("roles")
 	ttl, _ := flags.GetDuration("ttl")
+	if nodeConfigSelected(cmd) {
+		if !flags.Changed("target-kind") {
+			kind = "Server"
+		}
+		if !flags.Changed("roles") {
+			roles = []string{"workload"}
+		}
+	}
 	id, err := work.ParseID(target)
 	if err != nil || id == (work.ID{}) {
 		return nil, issue(errcode.CLI001, "invalid", "--target-id")

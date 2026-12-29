@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"errors"
+	"math"
 	"sync"
 	"time"
 
@@ -33,7 +34,26 @@ type Client struct {
 
 // New receives the scoped egress call from composition.
 func New(send scopedCall) *Client {
-	return &Client{send: send, reader: githubread.New(send), pollTokens: make(map[pollIdentity]*pollToken)}
+	client := &Client{send: send, pollTokens: make(map[pollIdentity]*pollToken)}
+	client.reader = githubread.New(client.sendRequest)
+	return client
+}
+
+// A checkout or branch comparison can span many requests. Do not start
+// another call or consume a late response once its parent has stopped.
+func (c *Client) sendRequest(ctx context.Context, scope, method, address string, headers map[string][]string, body []byte) (int, map[string][]string, []byte, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, nil, nil, err
+	}
+	if c == nil || c.send == nil {
+		return 0, nil, nil, ErrInput
+	}
+	status, response, data, err := c.send(ctx, scope, method, address, headers, body)
+	if err != nil || ctx.Err() != nil {
+		clear(data)
+		return 0, nil, nil, errors.Join(err, ctx.Err())
+	}
+	return status, response, data, nil
 }
 
 type Source struct {
@@ -65,12 +85,19 @@ func (c *Client) Poll(ctx context.Context, source Source, appJWT secretvalue.Val
 	reader := githubread.New(c.sendPoll)
 	key := pollIdentity{source.InstallationID, source.RepositoryID}
 	if cached, token := c.pollToken(key); cached != nil {
-		defer token.Destroy()
-		result, err := reader.Poll(ctx, source.Branch, cached.endpoint, token, etag)
-		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			c.evictPollToken(key, cached)
+		result, err := func() (PollResult, error) {
+			defer token.Destroy()
+			return reader.Poll(ctx, source.Branch, cached.endpoint, token, etag)
+		}()
+		if !invalidatesPollToken(err) {
+			return result, err
 		}
-		return result, err
+		c.evictPollToken(key, cached)
+		// A cached token may have been revoked before its advertised
+		// expiry. Refresh once, rechecking the same repository and scope.
+		if !errors.Is(err, pollStatus(401)) || appJWT == (secretvalue.Value{}) {
+			return result, err
+		}
 	}
 	var result PollResult
 	err := c.withReadToken(ctx, source, appJWT, func(repo Repository, token secretvalue.Value, expires time.Time) error {
@@ -103,6 +130,9 @@ func (c *Client) VerifyCommit(ctx context.Context, source Source, appJWT secretv
 // PullRequest re-reads a pull request of the approved repository for preview
 // admission with a token that can read pull requests only.
 func (c *Client) PullRequest(ctx context.Context, source Source, appJWT secretvalue.Value, number int) (PullRequest, error) {
+	if number <= 0 || number > math.MaxInt32 {
+		return PullRequest{}, ErrInput
+	}
 	var pull PullRequest
 	err := c.withScopedToken(ctx, source, appJWT, "pull_requests", func(repo Repository, token secretvalue.Value, _ time.Time) error {
 		var err error

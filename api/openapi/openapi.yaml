@@ -10513,6 +10513,9 @@ components:
           $ref: '#/components/schemas/UID'
         lastHealthyRevision:
           $ref: '#/components/schemas/UID'
+        rollbackRevision:
+          description: 현재 배치에서 직전 정상 버전으로 복귀할 때 검토할 리비전. 계획 생성 시 다시 확인한다.
+          $ref: '#/components/schemas/UID'
     ReleaseSpec:
       type: object
       additionalProperties: false
@@ -12562,6 +12565,8 @@ components:
           $ref: '#/components/schemas/UID'
         name:
           $ref: '#/components/schemas/Name'
+        generation:
+          $ref: '#/components/schemas/Generation'
         origin:
           $ref: '#/components/schemas/HTTPSURL'
         repository:
@@ -12690,6 +12695,47 @@ components:
           - pending
           - delivered
           - failed
+        recentDeliveries:
+          description: 채널 상세 조회에서 최근 전송 시도를 시작 시각 내림차순으로 최대 10건 제공한다. 같은 사건을 다시 보낼 때 eventId는 유지된다.
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/NotificationDeliveryAttempt'
+    NotificationDeliveryAttempt:
+      type: object
+      additionalProperties: false
+      required:
+      - eventId
+      - eventType
+      - attempt
+      - attemptedAt
+      - status
+      properties:
+        eventId:
+          $ref: '#/components/schemas/UID'
+        eventType:
+          type: string
+          maxLength: 128
+        attempt:
+          type: integer
+          minimum: 1
+        attemptedAt:
+          $ref: '#/components/schemas/Timestamp'
+        status:
+          type: string
+          enum:
+          - pending
+          - delivered
+          - failed
+        failureCode:
+          description: HTTP 응답 코드 또는 전송 실패 분류. 오류 원문이나 수신기 응답 본문은 포함하지 않는다.
+          type: string
+          pattern: '^(http-[1345][0-9]{2}|credential|destination|invalid-request|network|timeout|lease-expired|result-unknown)$'
+          maxLength: 16
+        nextRetryAt:
+          description: 자동 재시도가 남은 사건의 다음 시도가 가능한 가장 이른 시각. 전송 중인 요청의 임대 만료 시각은 제외한다.
+          type: string
+          format: date-time
     AuditEntry:
       type: object
       additionalProperties: false

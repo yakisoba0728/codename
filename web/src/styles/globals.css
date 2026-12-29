@@ -28,13 +28,13 @@
   --secondary: oklch(0.967 0.001 286.375);
   --secondary-foreground: oklch(0.21 0.006 285.885);
   --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
+  --muted-foreground: oklch(0.525 0.016 285.938);
   --accent: oklch(0.967 0.001 286.375);
   --accent-foreground: oklch(0.21 0.006 285.885);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.53 0.217 27.325);
   --border: oklch(0.92 0.004 286.32);
   --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.705 0.015 286.067);
+  --ring: oklch(0.5 0.016 285.938);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.141 0.005 285.823);
   --sidebar-primary: oklch(0.21 0.006 285.885);
@@ -42,10 +42,11 @@
   --sidebar-accent: oklch(0.967 0.001 286.375);
   --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
   --sidebar-border: oklch(0.92 0.004 286.32);
-  --sidebar-ring: oklch(0.705 0.015 286.067);
-  --success: oklch(0.596 0.145 163.225);
-  --warning: oklch(0.666 0.179 58.318);
-  --info: oklch(0.546 0.245 262.881);
+  --sidebar-ring: var(--ring);
+  /* Small status labels also sit on a 10% tint of their own color. */
+  --success: oklch(0.49 0.119 163.225);
+  --warning: oklch(0.51 0.135 58.318);
+  --info: oklch(0.51 0.227 262.881);
 }
 
 .dark {
@@ -66,7 +67,7 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.552 0.016 285.938);
+  --ring: oklch(0.75 0.015 286.067);
   --sidebar: oklch(0.21 0.006 285.885);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
@@ -74,7 +75,7 @@
   --sidebar-accent: oklch(0.274 0.006 286.033);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.552 0.016 285.938);
+  --sidebar-ring: var(--ring);
   --success: oklch(0.765 0.177 163.223);
   --warning: oklch(0.828 0.189 84.429);
   --info: oklch(0.707 0.165 254.624);
@@ -143,5 +144,76 @@
     /* Korean wraps between words, not inside them; long IDs may still break. */
     word-break: keep-all;
     overflow-wrap: anywhere;
+  }
+  :where(a[href], button, input, textarea, select, summary, [tabindex="0"]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* Leave room for the shell header, including its wrapped breadcrumb row. */
+  main :where(a[href], button, input, textarea, select, summary, [tabindex="0"]) {
+    scroll-margin-block-start: 6rem;
+  }
+}
+
+@layer components {
+  /* Keep compact IDs in lists and navigation. A definition list has room to
+     show the complete value, wrapped even on touch screens without hover. */
+  [data-slot="ident"]:not(dd *) {
+    display: inline-block;
+    overflow: hidden;
+    vertical-align: bottom;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  [data-slot="ident"]:not(dd *) > span {
+    display: inline-block;
+    max-inline-size: calc(100% - 6ch);
+    overflow: hidden;
+    vertical-align: bottom;
+    text-overflow: ellipsis;
+  }
+  [data-slot="table-cell"] [data-slot="machine-value"] {
+    display: inline-block;
+    max-inline-size: 32ch;
+    vertical-align: middle;
+    white-space: normal;
+  }
+  /* A copy button can also live beside a value in a single-line flex row. */
+  :where(span, div):has(> [data-slot="copy-fallback"]) {
+    max-inline-size: 100%;
+    flex-wrap: wrap;
+  }
+  /* Local covers move with the table, revealing the stationary shadow only
+     on sides where there are more columns. No scroll events or overlays. */
+  [data-slot="table-container"] {
+    --edge: color-mix(in oklab, var(--foreground) 14%, transparent);
+    background:
+      linear-gradient(to right, var(--card) 30%, transparent) left / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, var(--card) 30%, transparent) right / 2.5rem 100% no-repeat local,
+      linear-gradient(to right, var(--edge), transparent) left / 0.75rem 100% no-repeat scroll,
+      linear-gradient(to left, var(--edge), transparent) right / 0.75rem 100% no-repeat scroll;
+  }
+  [data-slot="table-container"]:has(> table > tbody > tr:nth-child(10)) {
+    max-block-size: max(22rem, 70svh);
+  }
+  [data-slot="table-container"]:focus-visible {
+    outline-offset: -3px;
+  }
+}
+
+/* Complete animations promptly so components waiting for animationend can
+   still clean up, including dialogs and sheets. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
+  }
+}
+
+@media (forced-colors: active) {
+  :where(a[href], button, input, textarea, select, summary, [tabindex="0"]):focus-visible {
+    outline: 2px solid Highlight;
   }
 }

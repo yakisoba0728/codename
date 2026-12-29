@@ -396,6 +396,45 @@ func TestRejectedKubernetesDiscardIsReissuedOnce(t *testing.T) {
 	assertCandidateRetired(t, state, base, candidate)
 }
 
+func TestFreshRejectionReopensAnUnknownRetirementOnlyOnce(t *testing.T) {
+	for _, reclaim := range []bool{false, true} {
+		base, candidate := revision(1), revision(2)
+		state := servedCluster(t, base)
+		start(t, &state, kubernetesPlan(2, candidate))
+		step(t, &state, Prepare, Succeeded)
+		step(t, &state, Verify, Failed)
+		phase := Retire
+		if reclaim {
+			step(t, &state, Retire, Failed)
+			step(t, &state, Retire, Failed)
+			start(t, &state, kubernetesPlan(3, revision(3)))
+			phase = Prepare
+		}
+		unknown := step(t, &state, phase, Unknown)
+		if unknown.Reclaim != reclaim || !unknown.Discard || state.Run.Status != EffectUnknown {
+			t.Fatalf("unexpected retirement: %+v", unknown)
+		}
+		rejected := Result{Token: unknown.Token, Effect: Failed, ObservedAt: state.Run.UncertainAt.Add(time.Second)}
+		if err := state.Record(rejected); err != nil {
+			t.Fatal(err)
+		}
+		if !state.Reissuing(unknown.Token) || !state.Run.UncertainAt.IsZero() || !state.ProtectsDigest(candidate.Digest) {
+			t.Fatalf("confirmed rejection left the retirement held or unprotected: %+v", state.Run)
+		}
+		again, ok, err := state.Next(state.Run.Plan.OperationID)
+		if err != nil || !ok || !again.Reissued || again.Token != unknown.Token {
+			t.Fatalf("unexpected reissue: %+v, %v", again, err)
+		}
+		rejected.ObservedAt = rejected.ObservedAt.Add(time.Second)
+		if err := state.Record(rejected); err != nil {
+			t.Fatal(err)
+		}
+		if state.Reissuing(again.Token) || state.Run.Current != nil {
+			t.Fatalf("unexpected reissue after the second rejection: %+v", state.Run)
+		}
+	}
+}
+
 // A second rejection settles the Kubernetes discard Failed and keeps the
 // candidate for the next rollout's reclaim.
 func TestSecondRejectionSettlesTheKubernetesDiscardFailed(t *testing.T) {

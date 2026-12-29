@@ -92,6 +92,32 @@ func TestFollowWorkloadLogsIgnoresReplacedContainer(t *testing.T) {
 	if err := fakeExecutor(t, inspect).FollowWorkloadLogs(t.Context(), src, nil, nil); err == nil {
 		t.Fatal("followed a replacement with the wrong application")
 	}
+	renamed := input
+	renamed.RestartOrdinal++
+	wrongName := inspectFixture(renamed, "renamed", "running", containerLabels(input))
+	wrongName.path = inspect.path
+	if err := fakeExecutor(t, wrongName).FollowWorkloadLogs(t.Context(), src, nil, nil); err == nil {
+		t.Fatal("followed a different instance name with matching labels")
+	}
+}
+
+func TestDemultiplexLogsKeepsFragmentedUTF8AndFollowingLines(t *testing.T) {
+	const stamp = "2026-12-08T03:00:00Z "
+	var source bytes.Buffer
+	for _, b := range []byte(stamp + "첫 줄\r") {
+		source.Write(logFrame(1, string([]byte{b})))
+	}
+	source.Write(logFrame(2, stamp+"error\n"))
+	source.Write(logFrame(1, "\n"+stamp+"next\n"+stamp+"last"))
+	var got []LogLine
+	err := demultiplexLogs(bufio.NewReaderSize(&source, 16), func(batch []LogLine) error {
+		got = append(got, batch...)
+		return nil
+	})
+	if err != nil || len(got) != 4 || !got[0].Stderr || got[0].Text != "error" || got[1].Text != "첫 줄" ||
+		got[2].Text != "next" || got[3].Text != "last" {
+		t.Fatalf("fragmented log frames = %+v, err = %v", got, err)
+	}
 }
 
 func TestDemultiplexLogsNeverCommitsCutFrame(t *testing.T) {

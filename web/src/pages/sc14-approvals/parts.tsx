@@ -49,7 +49,7 @@ export function RiskBadge({ risk }: { risk: Risk }) {
 
 /** The kinds of approval the plan requires, as badges (one per kind). */
 export function RequiredKinds({ requirements }: { requirements: ChangePlan["status"]["requiredApprovals"] }) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   if (requirements.length === 0) return <Dash />;
   return (
     <span className="flex flex-wrap gap-1.5">
@@ -58,6 +58,7 @@ export function RequiredKinds({ requirements }: { requirements: ChangePlan["stat
         return (
           <Badge key={requirement.kind} variant="secondary" title={requirement.kind}>
             {key ? t(key) : requirement.kind}
+            {requirement.count > 1 ? ` × ${formatNumber(requirement.count)}` : null}
           </Badge>
         );
       })}
@@ -77,7 +78,8 @@ export function Target({ plan }: { plan: ChangePlan }) {
       <Badge variant="secondary" className="font-mono">
         {kind}
       </Badge>
-      {plan.status.subjectName ? <UntrustedText text={plan.status.subjectName} source="change-plan" mono /> : <Ident value={uid} />}
+      {plan.status.subjectName ? <UntrustedText text={plan.status.subjectName} source="change-plan" mono /> : null}
+      {plan.status.subjectName !== uid ? <Ident value={uid} className="text-xs text-muted-foreground" /> : null}
     </span>
   );
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
+	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/ports"
 )
 
@@ -23,6 +24,9 @@ func (s *strictServer) getRoute(ctx context.Context, req server.GetRouteRequestO
 }
 
 func (s *strictServer) listRoute(ctx context.Context, req server.ListRouteRequestObject) (server.ListRouteResponseObject, error) {
+	if hasZeroRef(req.Params.ApplicationRef, req.Params.GroupRef) {
+		return nil, errcode.REQ001
+	}
 	scope, err := s.edgeScope(ctx, req.OrgId, req.ProjectId, req.EnvironmentId)
 	if err != nil {
 		return nil, err

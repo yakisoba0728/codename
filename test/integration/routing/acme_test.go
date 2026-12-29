@@ -29,16 +29,14 @@ import (
 	"github.com/codename-dev/codename/internal/domain/routing"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/transport/egress"
+	"github.com/codename-dev/codename/test/integration/routing/acmefixture"
 )
 
 const acmeHost = "acme.r5b.test"
 
-const pebbleConfig = `{"pebble":{
-	"listenAddress":"0.0.0.0:14000","managementListenAddress":"0.0.0.0:15000",
-	"certificate":"/fixture/server.pem","privateKey":"/fixture/server.key",
-	"httpPort":5002,"tlsPort":5001,"keyAlgorithm":"ecdsa",
-	"profiles":{"default":{"description":"Codename HTTP-01 renewal fixture","validityPeriod":900}}
-}}`
+func (l *lab) acmeBridge(name string) acmefixture.Bridge {
+	return acmefixture.Bridge{Name: name, Prefix: l.run, Certs: l.certs, Labels: l.labels()}
+}
 
 type acmeLab struct {
 	lab        *lab
@@ -130,26 +128,7 @@ func (l *lab) startACMEAuthorities(network string) (challengeDNS, *x509.CertPool
 	if dnsImage == "" || pebbleImage == "" {
 		l.t.Fatal("Pebble 고정 이미지가 필요합니다.")
 	}
-	dns := l.container("acme-dns", network, dnsImage, []string{
-		"-defaultIPv4=", "-defaultIPv6=", "-http01=", "-https01=", "-tlsalpn01=",
-	}, nil)
-	dnsIP := l.ip(dns)
-	config := l.t.TempDir()
-	writeConfig(l.t, config, "pebble.json", pebbleConfig)
-	pebble := l.container("acme-ca", network, pebbleImage,
-		[]string{"-config", "/config/pebble.json", "-dnsserver", net.JoinHostPort(dnsIP, "8053")},
-		func(r *testcontainers.ContainerRequest) {
-			r.NetworkAliases = map[string][]string{network: {"pebble"}}
-			r.Env = map[string]string{"PEBBLE_AUTHZREUSE": "0", "PEBBLE_VA_NOSLEEP": "1", "PEBBLE_WFE_NONCEREJECT": "0"}
-			r.HostConfigModifier = func(c *container.HostConfig) {
-				c.Mounts = []mount.Mount{
-					{Type: mount.TypeBind, Source: l.certs, Target: "/fixture", ReadOnly: true},
-					{Type: mount.TypeBind, Source: config, Target: "/config", ReadOnly: true},
-				}
-			}
-		})
-	l.expectNoPublication(dns)
-	l.expectNoPublication(pebble)
+	dnsIP, pebble := l.acmeBridge(network).Authorities(l.t, dnsImage, pebbleImage)
 	issuer := l.loadIssuer(pebble)
 	l.checkACMEDirectory(pebble)
 	return challengeDNS{l, net.JoinHostPort(dnsIP, "8055"), &http.Client{Timeout: 2 * time.Second}}, issuer
@@ -212,27 +191,7 @@ func (l *lab) startACMETraefik(bridge string, agentAPI bool) (testcontainers.Con
 	root := l.t.TempDir()
 	dynamic := filepath.Join(root, "dynamic")
 	makeDir(l.t, dynamic)
-	writeConfig(l.t, root, "acme.json", "{}")
-	edge := l.container("acme-edge", bridge, l.image, []string{
-		"--entrypoints.challenge.address=:5002", "--entrypoints.public.address=:8443",
-		"--providers.file.directory=/dynamic", "--api.insecure=true", managementEntryPoint(agentAPI), "--log.level=INFO",
-		"--certificatesresolvers.pebble.acme.email=acme@r5b.test",
-		"--certificatesresolvers.pebble.acme.caserver=https://pebble:14000/dir",
-		"--certificatesresolvers.pebble.acme.storage=/storage/acme.json",
-		"--certificatesresolvers.pebble.acme.certificatesduration=1",
-		"--certificatesresolvers.pebble.acme.httpchallenge.entrypoint=challenge",
-	}, func(r *testcontainers.ContainerRequest) {
-		r.Env = map[string]string{"LEGO_CA_CERTIFICATES": "/fixture/ca.pem"}
-		r.HostConfigModifier = func(c *container.HostConfig) {
-			c.Mounts = []mount.Mount{
-				{Type: mount.TypeBind, Source: dynamic, Target: "/dynamic", ReadOnly: true},
-				{Type: mount.TypeBind, Source: root, Target: "/storage"},
-				{Type: mount.TypeBind, Source: l.certs, Target: "/fixture", ReadOnly: true},
-			}
-		}
-	})
-	l.expectNoPublication(edge)
-	return edge, root
+	return l.acmeBridge(bridge).Edge(l.t, l.image, dynamic, root, managementEntryPoint(agentAPI)), root
 }
 
 func (l *lab) startACMEEdge(bridge string, issuer *x509.CertPool) (testcontainers.Container, *traefik.Renderer, acmeProbe, string) {

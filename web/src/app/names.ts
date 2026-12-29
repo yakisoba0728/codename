@@ -3,69 +3,69 @@
 // the session (names rarely change, and every link carries the UID, so a stale
 // name never points anywhere wrong). A failed read is not kept, so the next
 // screen that needs the name tries again; until then the caller shows the UID.
-import { useEffect, useState } from "react";
+import { useEffect, useReducer } from "react";
 import type { ApiClient } from "@/api/client";
+import type { SessionStatus } from "@/api/types";
 import { useAppContext } from "./AppContext";
 
 /**
- * Names already read, per API client (one client per session, so signing in
- * again starts empty). A name is read once per ID; a failed read is not
- * kept, so the next screen that needs it tries again.
+ * App keeps its API client across sign-ins, but receives a fresh session
+ * status on each sign-in. A new session must start with an empty cache.
  */
-const NAMES = new WeakMap<ApiClient, Map<string, Promise<string | undefined>>>();
-const RESOLVED = new WeakMap<ApiClient, Map<string, string>>();
+type Name = string | Promise<string | undefined>;
+const NAMES = new WeakMap<SessionStatus, Map<string, Name>>();
 
-function readName(client: ApiClient, key: string, load: () => Promise<{ metadata: { name: string } }>): Promise<string | undefined> {
-  let pending = NAMES.get(client);
-  if (!pending) NAMES.set(client, (pending = new Map()));
-  let resolved = RESOLVED.get(client);
-  if (!resolved) RESOLVED.set(client, (resolved = new Map()));
-  const known = pending.get(key);
-  if (known) return known;
-  const done = resolved;
-  const all = pending;
+function readName(session: SessionStatus, key: string, load: () => Promise<{ metadata: { name: string } }>): Promise<string | undefined> {
+  const names = NAMES.get(session) ?? new Map<string, Name>();
+  const known = names.get(key);
+  if (known !== undefined) return Promise.resolve(known);
+  NAMES.set(session, names);
   const promise = load().then(
     (object) => {
-      done.set(key, object.metadata.name);
+      names.set(key, object.metadata.name);
       return object.metadata.name;
     },
     () => {
-      all.delete(key);
+      names.delete(key);
       return undefined;
     },
   );
-  all.set(key, promise);
+  names.set(key, promise);
   return promise;
 }
 
 /** The object's name once known; undefined while loading or when it cannot be read (the trail then shows the ID). */
 export function useName(key: string | undefined, load: (client: ApiClient) => Promise<{ metadata: { name: string } }>): string | undefined {
-  const { client } = useAppContext();
-  const cached = key === undefined ? undefined : RESOLVED.get(client)?.get(key);
-  const [loaded, setLoaded] = useState<{ key: string; name: string | undefined } | undefined>(undefined);
+  const { client, session } = useAppContext();
+  const cached = key === undefined ? undefined : NAMES.get(session)?.get(key);
+  const [, refresh] = useReducer((revision: number) => revision + 1, 0);
   useEffect(() => {
-    if (key === undefined || cached !== undefined) return;
+    if (key === undefined || typeof cached === "string") return;
     let live = true;
-    readName(client, key, () => load(client)).then((name) => {
-      if (live) setLoaded({ key, name });
+    readName(session, key, () => load(client)).then((name) => {
+      if (live && name !== undefined) refresh();
     });
     return () => {
       live = false;
     };
     // `load` is built from the same IDs as `key`, so `key` stands for it here.
-  }, [client, key, cached]);
-  return cached ?? (loaded !== undefined && loaded.key === key ? loaded.name : undefined);
+  }, [client, session, key]);
+  return typeof cached === "string" ? cached : undefined;
 }
 
+/** Include all path segments, even when different scopes use the same UID. */
+function nameKey(kind: string, ...ids: (string | undefined)[]): string | undefined {
+  return ids.every(Boolean) ? JSON.stringify([kind, ...ids]) : undefined;
+}
 
 export function useProjectName(org: string | undefined, project: string | undefined): string | undefined {
-  return useName(org && project ? `project:${project}` : undefined, (client) =>
+  return useName(nameKey("project", org, project), (client) =>
     client.get("/api/v1/organizations/{orgId}/projects/{projectId}", { path: { orgId: org ?? "", projectId: project ?? "" } }),
   );
 }
 
 export function useEnvName(org: string | undefined, project: string | undefined, env: string | undefined): string | undefined {
-  return useName(org && project && env ? `env:${env}` : undefined, (client) =>
+  return useName(nameKey("env", org, project, env), (client) =>
     client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}", {
       path: { orgId: org ?? "", projectId: project ?? "", environmentId: env ?? "" },
     }),
@@ -78,7 +78,7 @@ export function useAppName(
   env: string | undefined,
   app: string | undefined,
 ): string | undefined {
-  return useName(org && project && env && app ? `app:${app}` : undefined, (client) =>
+  return useName(nameKey("app", org, project, env, app), (client) =>
     client.get("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/applications/{appId}", {
       path: { orgId: org ?? "", projectId: project ?? "", environmentId: env ?? "", appId: app ?? "" },
     }),
@@ -86,13 +86,13 @@ export function useAppName(
 }
 
 export function useServerName(org: string | undefined, server: string | undefined): string | undefined {
-  return useName(org && server ? `server:${server}` : undefined, (client) =>
+  return useName(nameKey("server", org, server), (client) =>
     client.get("/api/v1/organizations/{orgId}/servers/{serverId}", { path: { orgId: org ?? "", serverId: server ?? "" } }),
   );
 }
 
 export function useClusterName(org: string | undefined, cluster: string | undefined): string | undefined {
-  return useName(org && cluster ? `cluster:${cluster}` : undefined, (client) =>
+  return useName(nameKey("cluster", org, cluster), (client) =>
     client.get("/api/v1/organizations/{orgId}/clusters/{clusterId}", { path: { orgId: org ?? "", clusterId: cluster ?? "" } }),
   );
 }

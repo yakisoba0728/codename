@@ -967,8 +967,12 @@ func (q *Queries) RemoveSupplyPoolMembers(ctx context.Context, arg RemoveSupplyP
 }
 
 const revokeSupplyVersions = `-- name: RevokeSupplyVersions :exec
-UPDATE secret_versions SET revoked_at = now()
-WHERE org_id = $1 AND secret_id = $2 AND revoked_at IS NULL
+WITH revoked AS (
+    UPDATE secret_versions SET revoked_at = now()
+    WHERE secret_versions.org_id = $1 AND secret_id = $2 AND revoked_at IS NULL
+)
+UPDATE secret_refs SET needs_review = false
+WHERE secret_refs.org_id = $1 AND secret_refs.id = $2 AND needs_review AND NOT platform_generated
 `
 
 type RevokeSupplyVersionsParams struct {
@@ -976,6 +980,8 @@ type RevokeSupplyVersionsParams struct {
 	SecretID pgtype.UUID
 }
 
+// The approved revoke is the review decision for a restored reference.
+// Never release the hold while retaining a usable pre-restore version.
 func (q *Queries) RevokeSupplyVersions(ctx context.Context, arg RevokeSupplyVersionsParams) error {
 	_, err := q.db.Exec(ctx, revokeSupplyVersions, arg.OrgID, arg.SecretID)
 	return err

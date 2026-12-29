@@ -147,9 +147,11 @@ func (store *Store) FleetAssignments(ctx context.Context, query ports.FleetQuery
 		if err != nil {
 			return nil, err
 		}
-		ids := make([]pgtype.UUID, len(rows))
-		for i, row := range rows {
-			ids[i] = row.ID
+		ids := make([]pgtype.UUID, 0, len(rows))
+		for _, row := range rows {
+			if !row.RetiredAt.Valid {
+				ids = append(ids, row.ID)
+			}
 		}
 		serving, err = tx.assignmentServing(ctx, ids)
 		return rows, err

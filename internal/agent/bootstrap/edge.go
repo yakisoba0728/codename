@@ -69,12 +69,16 @@ func routeProbe(management, listener netip.AddrPort, request localRequest) traef
 			served = certificate
 			return status, err
 		})
-		response := traefik.ProbeResponse{StatusCode: status, Revision: revision}
-		if served != nil && served.ServerName == string(host) {
-			response.Certificate = &runtime.ServingCertificate{LeafSHA256: served.LeafSHA256, NotAfter: served.NotAfter, ServerName: host}
-		}
+		response := traefik.ProbeResponse{StatusCode: status, Revision: revision, Certificate: verifiedLeaf(host, served, err)}
 		return response, err
 	}
+}
+
+func verifiedLeaf(host runtime.ApprovedHostname, served *probe.ServedCertificate, err error) *runtime.ServingCertificate {
+	if err != nil || served == nil || served.ServerName != string(host) {
+		return nil
+	}
+	return &runtime.ServingCertificate{LeafSHA256: served.LeafSHA256, NotAfter: served.NotAfter, ServerName: host}
 }
 
 func (config RuntimeConfig) openEdge(ctx context.Context) (RuntimeComponents, error) {
@@ -94,7 +98,7 @@ func (config RuntimeConfig) openEdge(ctx context.Context) (RuntimeComponents, er
 	if err != nil {
 		return RuntimeComponents{}, err
 	}
-	probes, err := network.New(probe.PrivateTCP, publicHTTPS)
+	probes, err := network.New(probe.PrivateTCP, publicHTTPS(probe.PublicHTTPSCertificate))
 	if err != nil {
 		return RuntimeComponents{}, errcode.New(errcode.RUN002, err)
 	}
@@ -190,15 +194,17 @@ func edgePublicProbe(ctx context.Context, host runtime.ApprovedHostname) (traefi
 	return traefik.ProbeResponse{StatusCode: status}, err
 }
 
-func publicHTTPS(ctx context.Context, host runtime.ApprovedHostname, expect runtime.ExpectedService) (runtime.PublicProbe, error) {
-	status, served, err := probe.PublicHTTPSCertificate(ctx, string(host), expect.Path)
-	result := runtime.PublicProbe{
-		Connectivity: runtime.Connectivity{Reachable: err == nil}, TLSValid: err == nil, StatusCode: status,
+func publicHTTPS(request func(context.Context, string, string) (int, *probe.ServedCertificate, error)) network.HTTPSProbe {
+	if request == nil {
+		return nil
 	}
-	if err == nil && served != nil && served.ServerName == string(host) {
-		result.Certificate = &runtime.ServingCertificate{LeafSHA256: served.LeafSHA256, NotAfter: served.NotAfter, ServerName: host}
+	return func(ctx context.Context, host runtime.ApprovedHostname, expect runtime.ExpectedService) (runtime.PublicProbe, error) {
+		status, served, err := request(ctx, string(host), expect.Path)
+		return runtime.PublicProbe{
+			Connectivity: runtime.Connectivity{Reachable: err == nil}, TLSValid: err == nil, StatusCode: status,
+			Certificate: verifiedLeaf(host, served, err),
+		}, err
 	}
-	return result, err
 }
 
 func edgeBackendProbe(probes runtime.DataPlaneProbe, peers []netip.AddrPort, ranges []runtime.EdgePeerRange) traefik.BackendProbe {

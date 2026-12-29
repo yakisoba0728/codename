@@ -38,6 +38,16 @@ type HierarchyRecord struct {
 	// Placements maps an application's declared placement names to their
 	// server-assigned IDs.
 	Placements map[string]work.ID
+	Services   []ServiceObservation
+}
+
+// ServiceObservation summarizes current, independently signed slot samples.
+type ServiceObservation struct {
+	Name                    string
+	ObservedAt              time.Time
+	ReadyReplicas, Restarts int
+	LastExitCode            *int
+	OOMKilled               bool
 }
 
 // RetainedInstance is a failed candidate a target keeps until it is retired.

@@ -90,6 +90,9 @@ function SidebarProvider({
   // Adds a keyboard shortcut to toggle the sidebar.
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Codename: leave Korean IME composition and already handled shortcuts alone.
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          event.repeat || event.altKey || event.shiftKey) return
       if (
         event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
         (event.metaKey || event.ctrlKey)

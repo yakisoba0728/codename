@@ -37,6 +37,37 @@ describe("API client", () => {
     expect(calls[0]?.headers.accept).toBe("application/json");
   });
 
+  it("reports invalid JSON separately from a network outage", async () => {
+    const { api } = client({
+      "GET /api/v1/access": () => new Response("{", { headers: { "content-type": "application/json; charset=utf-8" } }),
+    });
+    await expect(api.get("/api/v1/access")).rejects.toMatchObject({ kind: "protocol", status: 200, retryable: false });
+  });
+
+  it("cancels an unexpected body instead of reading a stream as a JSON document", async () => {
+    const cancel = vi.fn();
+    const { api } = client({
+      "GET /api/v1/access": () => new Response(new ReadableStream({ cancel }), {
+        headers: { "content-type": "application/json-seq" },
+      }),
+    });
+    await expect(api.get("/api/v1/access")).rejects.toMatchObject({ kind: "protocol" });
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [429, "12", 12000],
+    [503, "3", 3000],
+    [503, "1.5", undefined],
+    [429, "-2", undefined],
+    [400, "60", undefined],
+  ] as const)("reads the server delay for %i with Retry-After %s", async (status, value, expected) => {
+    const { api } = client({
+      "GET /api/v1/access": () => new Response(null, { status, headers: { "retry-after": value } }),
+    });
+    await expect(api.get("/api/v1/access")).rejects.toMatchObject({ status, retryAfterMs: expected });
+  });
+
   it("surfaces problem details with the stable code", async () => {
     const { api } = client({
       "GET /api/v1/access": problem(403, "E-AUTHZ-001", "Forbidden", {
@@ -92,7 +123,7 @@ describe("API client", () => {
 
   it("streams NDJSON records with the NDJSON Accept header", async () => {
     const { api, calls } = client({
-      "GET /api/v1/operations/op1/stream": ndjson([
+      "GET /api/v1/operations/op1/stream": () => ndjson([
         '{"kind":"progress","cursor":"c1","at":"2026-12-14T00:00:00Z","phase":"Build","operationRef":"op1"}\n',
         '{"kind":"end","at":"2026-12-14T00:00:01Z","reason":"complete"}\n',
       ]),

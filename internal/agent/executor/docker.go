@@ -47,18 +47,12 @@ func (b DockerRevisionBinder) Bind(ctx context.Context, wire *workcodec.SignedEn
 func (b DockerRevisionBinder) revision(wire *workcodec.SignedEnvelope, key work.WorkKey) (runtime.DockerAction, error) {
 	input := wire.GetInput().GetEnsureRevision()
 	image, settings := input.GetImage(), input.GetSettings()
-	ports := input.GetPorts()
 	resource := wire.GetResourceId()
 	legacy := b.LegacyApplicationResource && input.GetApplicationId() == resource
-	if input == nil || (input.GetServiceId() != resource && !legacy) || len(ports) != 1 ||
+	if input == nil || (input.GetServiceId() != resource && !legacy) ||
 		len(image.GetDigest()) != len(work.Digest{}) ||
 		input.GetKubernetesReplicas() != 0 || input.GetKubernetesStage() != workcodec.KubernetesStageUnspecified || input.GetExpectedActiveRevisionId() != "" ||
 		input.GetEnvironmentNetwork() != nil || unsupportedDockerSettings(wire) {
-		return runtime.DockerAction{}, workcodec.ErrWorkDenied
-	}
-	port, valid := boundedUint16(ports[0].GetPort())
-	protocol := ports[0].GetProtocol()
-	if !valid || (protocol != "" && protocol != "TCP" && protocol != "tcp") || settings.GetNamespace() != "" {
 		return runtime.DockerAction{}, workcodec.ErrWorkDenied
 	}
 	placement, err := b.placement(wire, key, input.GetApplicationId(), input.GetRevisionId())
@@ -76,7 +70,9 @@ func (b DockerRevisionBinder) revision(wire *workcodec.SignedEnvelope, key work.
 	placement.RestartOrdinal = input.GetRestartOrdinal()
 	placement.Docker.Operation = runtime.DockerEnsure
 	placement.Docker.Repository = image.GetRepository()
-	placement.Docker.Port = port
+	if err := bindDockerPort(input, placement.Docker, legacy); err != nil {
+		return runtime.DockerAction{}, err
+	}
 	placement.Docker.Replicas = 1
 	pull, err := dockerImagePull(wire, placement)
 	if err != nil {
@@ -97,6 +93,30 @@ func (b DockerRevisionBinder) revision(wire *workcodec.SignedEnvelope, key work.
 		placement.Docker.Tmpfs = slices.Sorted(slices.Values(tmpfs))
 	}
 	return runtime.NewDockerAction(placement)
+}
+
+func bindDockerPort(input *workcodec.DockerRevision, spec *runtime.DockerPlacement, legacy bool) error {
+	if len(input.GetPorts()) != 1 {
+		return workcodec.ErrWorkDenied
+	}
+	service := input.GetPorts()[0]
+	port, valid := boundedUint16(service.GetPort())
+	protocol := service.GetProtocol()
+	if !valid || port == 0 || (protocol != "" && protocol != "TCP" && protocol != "tcp") {
+		return workcodec.ErrWorkDenied
+	}
+	spec.Port = port
+	if probe := input.GetSettings().GetReadiness(); probe != nil {
+		if legacy || service.GetName() != "http" || protocol == "" || probe.GetPort() != service.GetPort() {
+			return workcodec.ErrWorkDenied
+		}
+		spec.Readiness = runtime.BackendHealth{
+			Kind: runtime.ProbeHTTP, Path: probe.GetHttpPath(), Port: port, SuccessMin: 200, SuccessMax: 399,
+			Interval: time.Duration(probe.GetIntervalSeconds()) * time.Second,
+			Timeout:  time.Duration(probe.GetTimeoutSeconds()) * time.Second,
+		}
+	}
+	return nil
 }
 
 // bindDockerVolumes accepts only single-writer claims pinned by the signer to this agent's own server.
@@ -188,7 +208,7 @@ func unsupportedDockerSettings(wire *workcodec.SignedEnvelope) bool {
 	settings := wire.GetInput().GetEnsureRevision().GetSettings()
 	return settings.GetCpuRequestMillis() != 0 || settings.GetCpuLimitMillis() != 0 ||
 		settings.GetMemoryRequestBytes() != 0 || settings.GetMemoryLimitBytes() != 0 ||
-		len(settings.GetRequiredNodeLabels()) != 0 || len(settings.GetEnvironment()) != 0 || settings.GetReadiness() != nil || settings.GetLiveness() != nil ||
+		len(settings.GetRequiredNodeLabels()) != 0 || len(settings.GetEnvironment()) != 0 || settings.GetNamespace() != "" || settings.GetLiveness() != nil ||
 		settings.GetStartup() != nil || !validDockerAvailability(settings.GetAvailability())
 }
 

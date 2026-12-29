@@ -203,7 +203,10 @@ func (a KubernetesRevisionSpec) validStage() bool {
 	case KubernetesShift:
 		return true
 	case KubernetesRestart:
-		return a.ExpectedActiveRevisionID == a.RevisionID && a.RestartOrdinal != 0
+		// Restoring the original pod template after the first failed restart
+		// uses ordinal zero. The signer checks the issued and previous ordinals
+		// against the operation and its signed history before allowing a restore.
+		return a.ExpectedActiveRevisionID == a.RevisionID
 	default:
 		return false
 	}

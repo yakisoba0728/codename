@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -26,7 +27,14 @@ func TestOpenRegularRejectsReplacementAfterLstat(t *testing.T) {
 	if err := root.Rename("key", "original"); err != nil {
 		t.Fatal(err)
 	}
-	if err := root.Symlink("other", "key"); err != nil {
+	// Replacing the path with a hard link also exercises SameFile on
+	// Windows installations where symlinks require administrator rights.
+	if runtime.GOOS == "windows" {
+		err = root.Link("other", "key")
+	} else {
+		err = root.Symlink("other", "key")
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	file, _, err := openVerified(root, "key", before)

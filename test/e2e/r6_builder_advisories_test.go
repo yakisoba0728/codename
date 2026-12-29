@@ -219,6 +219,11 @@ func (r *r6Installation) checkSupplyAdvisories(t *testing.T, owner caller, relea
 // serving revision. It only reads state committed by the shipped roles.
 func (r *r6Installation) builderImageEvidence(t *testing.T, application, operation work.ID) string {
 	t.Helper()
+	return r.builderImageEvidenceForCommit(t, application, operation, r6Commit)
+}
+
+func (r *r6Installation) builderImageEvidenceForCommit(t *testing.T, application, operation work.ID, commit string) string {
+	t.Helper()
 	var digest []byte
 	require(t, r.admin.QueryRow(r.ctx, `
 SELECT b.image_digest
@@ -231,7 +236,7 @@ JOIN codename.artifact_submissions ar ON (ar.org_id,ar.id)=(ra.org_id,ra.artifac
 JOIN codename.release_target_states st ON (st.org_id,st.serving_revision_id)=(rev.org_id,rev.id)
 WHERE b.org_id=$1 AND b.operation_id=$2 AND b.source_id=$3 AND b.verified_commit=$4 AND b.approved_ref='refs/heads/main'
   AND w.agent_id=$5 AND w.target_id=$6 AND rev.application_id=$7 AND rev.source_sha=$4
-  AND ar.registry_id=$8 AND ar.digest=b.image_digest AND st.target_id=$9 AND st.phase='Ready'`,
-		r.org, operation, r.source, r6Commit, r.builder.agent, r.builder.target, application, r.registry, r.workload.target).Scan(&digest))
+  AND ar.registry_id=$8 AND ar.application_id=$7 AND ar.digest=b.image_digest AND st.target_id=$9 AND st.phase='Ready'`,
+		r.org, operation, r.source, commit, r.builder.agent, r.builder.target, application, r.registry, r.workload.target).Scan(&digest))
 	return strings.TrimPrefix(r.peers.registryOrigin(), "https://") + "/" + r6RegistryRepo + "@sha256:" + hex.EncodeToString(digest)
 }

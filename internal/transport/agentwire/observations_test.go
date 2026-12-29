@@ -160,4 +160,29 @@ func TestWorkloadEvidenceAcceptsAnUnreadyDockerCandidate(t *testing.T) {
 	if _, err := parse(ready, oom); err == nil {
 		t.Fatal("accepted a ready report of a workload killed for memory")
 	}
+	for name, change := range map[string]func(*workcodec.Observation){
+		"wrong placement":  func(r *workcodec.Observation) { r.Resources[0].PlacementId = (work.ID{99}).String() },
+		"wrong slot":       func(r *workcodec.Observation) { r.Resources[0].Slot++ },
+		"exit with uplink": func(r *workcodec.Observation) { r.Resources[0].LastExitCode = new(uint32(0)) },
+	} {
+		if _, err := parse(ready, change); err == nil {
+			t.Errorf("accepted ready instance with %s", name)
+		}
+	}
+	exited := candidate
+	exited.Running, exited.LastExitCode = false, new(uint32(0))
+	exited.RestartCount = 13
+	stopped.Docker = []runtime.DockerReplica{exited, serving}
+	if got, err := parse(stopped, nil); err != nil || got.Ready || got.Uplink.IsValid() {
+		t.Fatalf("stopped candidate beside live revision = %+v, %v", got, err)
+	}
+	report := RuntimeObservation(ref, stopped, applied)
+	item := report.Resources[0]
+	if item.LastExitCode == nil || *item.LastExitCode != 0 || item.RestartCount != 13 ||
+		len(item.DockerServingRevisions) != 1 || item.DockerServingRevisions[0].RevisionId != serving.RevisionID.String() {
+		t.Fatalf("projected the wrong instance: %v", item)
+	}
+	if _, err := parse(stopped, func(r *workcodec.Observation) { r.Resources[0].LastExitCode = new(uint32(256)) }); err == nil {
+		t.Fatal("accepted exit code outside the API range")
+	}
 }

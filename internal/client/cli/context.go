@@ -2,11 +2,10 @@ package cli
 
 import (
 	"context"
-	"net"
-	"net/url"
 	"slices"
 	"strings"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/validate"
@@ -29,6 +28,19 @@ type ContextStore interface {
 	Load(context.Context, string) (SavedContext, error)
 	List(context.Context) ([]SavedContext, error)
 	Use(context.Context, string) error
+}
+
+// Only login may prepare an explicitly named context that does not exist
+// yet. Ordinary commands, including reauth, must find an existing binding.
+func (s *session) commandContext(ctx context.Context, cmd *cobra.Command, login bool) (SavedContext, error) {
+	if !login || !cmd.Flags().Changed("context") || s.PrepareLogin == nil {
+		return s.selected(ctx)
+	}
+	saved, err := s.PrepareLogin(ctx, s.context)
+	if err != nil || saved.Name == "" || saved.Name != s.context || saved.Server != "" && !validContext(saved) {
+		return SavedContext{}, issue(errcode.CLI001, "context", "")
+	}
+	return saved, nil
 }
 
 func (s *session) selected(ctx context.Context) (SavedContext, error) {
@@ -111,6 +123,7 @@ func (s *session) scopes(saved SavedContext) map[string]string {
 }
 
 func (s *session) addContexts(ctx context.Context, root *cobra.Command) {
+	s.addScopeCommand(ctx, root)
 	list := ensureCommand(root, "context list")
 	list.RunE = func(cmd *cobra.Command, _ []string) error {
 		return s.localContext(func() (any, error) {
@@ -197,18 +210,9 @@ func disagrees(a, b string) bool {
 }
 
 func origin(raw string) (string, bool) {
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Hostname() == "" ||
-		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" ||
-		parsed.EscapedPath() != "" && parsed.EscapedPath() != "/" {
+	server, err := rest.Origin(raw)
+	if err != nil || !strings.HasPrefix(server, "https://") {
 		return "", false
 	}
-	host := strings.ToLower(parsed.Hostname())
-	port := parsed.Port()
-	if port != "" && port != "443" {
-		host = net.JoinHostPort(host, port)
-	} else if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	return "https://" + host, true
+	return server, true
 }

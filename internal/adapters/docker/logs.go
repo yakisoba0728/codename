@@ -48,7 +48,7 @@ func (e *Executor) FollowWorkloadLogs(ctx context.Context, src LogSource, resume
 		ownerLabel: e.installation.String(), targetLabel: e.target.TargetID.String(),
 		resourceLabel: src.Resource.String(), revisionLabel: src.Revision.String(), appLabel: src.Application.String(),
 	}
-	if item.ID == "" || item.Config == nil || item.Config.Tty || !labelsMatch(item.Config.Labels, expected) {
+	if item.ID == "" || item.Name != "/"+name || item.Config == nil || item.Config.Tty || !labelsMatch(item.Config.Labels, expected) {
 		return policy()
 	}
 	if actual, ok := instanceOrdinal(item.Config.Labels); !ok || actual != src.RestartOrdinal {
@@ -77,7 +77,7 @@ func demultiplexLogs(source *bufio.Reader, emit func([]LogLine) error) error {
 	var partial [2]bytes.Buffer
 	batch := logBatch{emit: emit}
 	for {
-		channel, err := readLogFrame(source, &partial)
+		channel, start, err := readLogFrame(source, &partial)
 		if errors.Is(err, io.EOF) {
 			for i := range partial {
 				if err := batch.add(partial[i].Bytes(), i == 1); err != nil {
@@ -87,11 +87,10 @@ func demultiplexLogs(source *bufio.Reader, emit func([]LogLine) error) error {
 			return batch.flush()
 		}
 		if err != nil {
-			// Flush only complete lines from earlier frames. A cut payload
-			// may have already written a newline into a partial buffer.
+			// Flush only complete lines from earlier frames.
 			return errors.Join(err, batch.flush())
 		}
-		if err := batch.lines(&partial[channel], channel == 1); err != nil {
+		if err := batch.lines(&partial[channel], start, channel == 1); err != nil {
 			return err
 		}
 		if source.Buffered() == 0 {
@@ -102,20 +101,30 @@ func demultiplexLogs(source *bufio.Reader, emit func([]LogLine) error) error {
 	}
 }
 
-func readLogFrame(source io.Reader, partial *[2]bytes.Buffer) (byte, error) {
-	var header [8]byte
-	if _, err := io.ReadFull(source, header[:]); err != nil {
-		return 0, err
+func readLogFrame(source *bufio.Reader, partial *[2]bytes.Buffer) (byte, int, error) {
+	header, err := source.Peek(8)
+	if err != nil {
+		if len(header) > 0 && errors.Is(err, io.EOF) {
+			err = io.ErrUnexpectedEOF
+		}
+		return 0, 0, err
 	}
 	size := binary.BigEndian.Uint32(header[4:])
 	if header[0] < 1 || header[0] > 2 || header[1] != 0 || header[2] != 0 || header[3] != 0 || size > maxLogFrame {
-		return 0, errors.New("invalid workload log frame")
+		return 0, 0, errors.New("invalid workload log frame")
 	}
 	channel := header[0] - 1
-	if _, err := io.CopyN(&partial[channel], source, int64(size)); err != nil {
-		return 0, io.ErrUnexpectedEOF
+	_, _ = source.Discard(8)
+	buffer := &partial[channel]
+	start := buffer.Len()
+	// Commit to the stream buffer only after the entire payload arrived.
+	buffer.Grow(int(size))
+	payload := buffer.AvailableBuffer()[:size]
+	if _, err := io.ReadFull(source, payload); err != nil {
+		return 0, 0, io.ErrUnexpectedEOF
 	}
-	return channel, nil
+	_, _ = buffer.Write(payload)
+	return channel, start, nil
 }
 
 type logBatch struct {
@@ -123,9 +132,11 @@ type logBatch struct {
 	emit    func([]LogLine) error
 }
 
-func (b *logBatch) lines(buffer *bytes.Buffer, stderr bool) error {
+func (b *logBatch) lines(buffer *bytes.Buffer, start int, stderr bool) error {
 	for {
-		end := bytes.IndexByte(buffer.Bytes(), '\n')
+		// Previously buffered bytes have already been scanned. Tiny frame
+		// fragments must not rescan the whole retained prefix each time.
+		end := bytes.IndexByte(buffer.Bytes()[start:], '\n')
 		if end < 0 {
 			// Keep the timestamp, separator and text prefix until a newline
 			// or clean EOF. A continuation must never start another record.
@@ -135,10 +146,11 @@ func (b *logBatch) lines(buffer *bytes.Buffer, stderr bool) error {
 			}
 			return nil
 		}
-		if err := b.add(buffer.Next(end), stderr); err != nil {
+		if err := b.add(buffer.Next(start+end), stderr); err != nil {
 			return err
 		}
 		buffer.Next(1)
+		start = 0
 	}
 }
 

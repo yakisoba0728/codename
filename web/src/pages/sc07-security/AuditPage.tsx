@@ -1,7 +1,7 @@
 // SC-07 audit log (docs/design/05-ux.md §9, §2.4): the organization's audit
 // entries with actor, action, target, result, time and request ID. `?action=`,
 // `?from=` and `?until=` narrow the list; "load more" follows the page token.
-import { Loader2, ScrollText, ShieldCheck } from "lucide-react";
+import { Loader2, ScrollText, ShieldCheck, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Page } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
@@ -22,6 +22,7 @@ import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Code, Dash } from "@/components/Values";
 import { Button } from "@/components/ui/button";
+import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TableCell, TableRow } from "@/components/ui/table";
@@ -37,6 +38,7 @@ import {
   parseAuditFilters,
   subjectRoute,
   toRange,
+  validAuditRange,
   type AuditFilters,
 } from "./security";
 import type { AuditEntry } from "@/api/types";
@@ -58,17 +60,14 @@ const RESULT_TONE: Readonly<Record<AuditEntry["result"], "ok" | "warn" | "bad">>
 };
 
 export function AuditPage({ params, query }: PageProps<"audit">) {
-  const { client } = useAppContext();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const org = params.org;
   const filters = parseAuditFilters(query);
-  const filtered = hasAuditFilters(filters);
+  const valid = validAuditRange(filters);
+  const ignored = (query.from?.trim() && !filters.from) || (query.until?.trim() && !filters.until);
   // Bumped on refresh so the "load more" state under a page starts over.
   const [generation, setGeneration] = useState(0);
-  const first = useApi(
-    (signal) => loadAuditPage(client, org, filters, undefined, signal),
-    [client, org, filters.action, filters.from, filters.until],
-  );
+  const filterKey = JSON.stringify(auditQuery(filters));
 
   return (
     <>
@@ -82,33 +81,43 @@ export function AuditPage({ params, query }: PageProps<"audit">) {
             <HeaderLink to={{ name: "security", params: { org } }} icon={ShieldCheck}>
               {t("audit.openSecurity")}
             </HeaderLink>
-            <RefreshButton
-              onClick={() => {
-                setGeneration((n) => n + 1);
-                first.reload();
-              }}
-            />
+            {valid ? <RefreshButton onClick={() => setGeneration((n) => n + 1)} /> : null}
           </>
         }
       />
-      <FilterForm key={JSON.stringify(auditQuery(filters))} org={org} filters={filters} />
+      <FilterForm key={filterKey} org={org} filters={filters} />
+      {ignored ? (
+        <p role="note" className="text-sm text-warning">
+          {locale === "ko"
+            ? "링크에 잘못된 날짜나 시간대가 있어 해당 조건을 제외했습니다. 조회 기간을 확인합니다."
+            : "An invalid date or time zone in the link was ignored. Check the date range."}
+        </p>
+      ) : null}
+      {valid ? <AuditResults key={`${generation}:${filterKey}`} org={org} filters={filters} /> : null}
+    </>
+  );
+}
+
+function AuditResults({ org, filters }: { org: string; filters: AuditFilters }) {
+  const { client } = useAppContext();
+  const { t } = useI18n();
+  const filtered = hasAuditFilters(filters);
+  const first = useApi(
+    (signal) => loadAuditPage(client, org, filters, undefined, signal),
+    [client, org, filters.action, filters.from, filters.until],
+  );
+  return (
+    <>
       <AsyncContent
         state={first}
-        isEmpty={(data) => data.items.length === 0}
+        isEmpty={(data) => !data.nextPageToken && data.items.length === 0}
         empty={
-          <EmptyState icon={ScrollText} command={filtered ? securityCli.auditList(org, commandFilters(filters)) : undefined}>
+          <EmptyState icon={ScrollText}>
             {filtered ? t("audit.emptyFiltered") : t("audit.empty")}
           </EmptyState>
         }
       >
-        {(data) => (
-          <AuditLog
-            key={`${generation}:${JSON.stringify(auditQuery(filters))}`}
-            org={org}
-            filters={filters}
-            first={data}
-          />
-        )}
+        {(data) => <AuditLog org={org} filters={filters} first={data} />}
       </AsyncContent>
       <NextStep command={securityCli.auditList(org, commandFilters(filters))}>{t("audit.nextCli")}</NextStep>
     </>
@@ -116,22 +125,39 @@ export function AuditPage({ params, query }: PageProps<"audit">) {
 }
 
 /** A date input; a full timestamp from the URL cannot be shown in one, so it stays visible as read-only text and is kept on submit. */
-function WhenInput({ id, name, value }: { id: string; name: string; value: string | undefined }) {
-  if (value !== undefined && !isAuditDate(value)) {
-    return <Input id={id} name={name} defaultValue={value} readOnly className="w-64 font-mono" />;
+function WhenInput({ id, name, value, errorId }: {
+  id: string; name: "from" | "until"; value: string | undefined; errorId: string | undefined;
+}) {
+  const { t, locale } = useI18n();
+  const [clear, setClear] = useState(false);
+  const props = { id, name, "aria-invalid": Boolean(errorId), "aria-describedby": errorId };
+  if (!clear && value !== undefined && !isAuditDate(value)) {
+    const label = name === "from" ? t("audit.filterFrom") : t("audit.filterUntil");
+    return (
+      <div className="flex min-w-0 items-center gap-1">
+        <Input {...props} defaultValue={value} readOnly className="w-64 min-w-0 font-mono" />
+        <Button type="button" variant="ghost" size="icon-sm" onClick={() => setClear(true)}
+          aria-label={locale === "ko" ? `${label} 지우기` : `Clear ${label}`}>
+          <X />
+        </Button>
+      </div>
+    );
   }
-  return <Input id={id} name={name} type="date" defaultValue={value ?? ""} />;
+  return <Input {...props} type="date" defaultValue={clear ? "" : value ?? ""} />;
 }
 
 function FilterForm({ org, filters }: { org: string; filters: AuditFilters }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const actionId = useId();
   const fromId = useId();
   const untilId = useId();
+  const errorId = useId();
+  const [invalid, setInvalid] = useState(() => !validAuditRange(filters));
   return (
     <ImeSafeForm
       aria-label={t("audit.filterTitle")}
       className="flex flex-wrap items-end gap-4"
+      onInput={() => setInvalid(false)}
       onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
@@ -139,11 +165,14 @@ function FilterForm({ org, filters }: { org: string; filters: AuditFilters }) {
           const value = data.get(name);
           return typeof value === "string" ? value : "";
         };
-        navigate({
-          name: "audit",
-          params: { org },
-          query: auditQuery(parseAuditFilters({ action: text("action"), from: text("from"), until: text("until") })),
-        });
+        const next = parseAuditFilters({ action: text("action"), from: text("from"), until: text("until") });
+        if (!validAuditRange(next)) {
+          setInvalid(true);
+          (event.currentTarget.elements.namedItem("until") as HTMLInputElement).focus();
+          return;
+        }
+        setInvalid(false);
+        navigate({ name: "audit", params: { org }, query: auditQuery(next) });
       }}
     >
       <div className="flex min-w-48 flex-col gap-2">
@@ -159,13 +188,13 @@ function FilterForm({ org, filters }: { org: string; filters: AuditFilters }) {
           className="font-mono"
         />
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2">
         <Label htmlFor={fromId}>{t("audit.filterFrom")}</Label>
-        <WhenInput id={fromId} name="from" value={filters.from} />
+        <WhenInput id={fromId} name="from" value={filters.from} errorId={invalid ? errorId : undefined} />
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2">
         <Label htmlFor={untilId}>{t("audit.filterUntil")}</Label>
-        <WhenInput id={untilId} name="until" value={filters.until} />
+        <WhenInput id={untilId} name="until" value={filters.until} errorId={invalid ? errorId : undefined} />
       </div>
       <div className="flex items-center gap-2">
         <Button type="submit" size="sm">
@@ -177,6 +206,13 @@ function FilterForm({ org, filters }: { org: string; filters: AuditFilters }) {
           </Button>
         ) : null}
       </div>
+      {invalid ? (
+        <FieldError id={errorId} className="basis-full">
+          {locale === "ko"
+            ? "끝 날짜는 시작 날짜와 같거나 이후여야 합니다. 시각을 지정한 경우 종료 시각은 시작 시각보다 늦어야 합니다."
+            : "Use the same or a later end date. For exact timestamps the end must be after the start."}
+        </FieldError>
+      ) : null}
     </ImeSafeForm>
   );
 }

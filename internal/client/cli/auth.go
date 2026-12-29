@@ -12,6 +12,13 @@ import (
 
 func sessionCommand(id string) bool { return id == "startLogin" || id == "reauthenticate" }
 
+func validLogin(issued client.SessionIssued) bool {
+	token := bearerToken(issued.SessionToken)
+	return issued.CsrfToken == nil && issued.Session.CsrfToken == nil && issued.Session.MfaVerified &&
+		nonzeroID(issued.Session.SubjectRef) && !issued.Session.ExpiresAt.IsZero() &&
+		strings.HasPrefix(token, "cdn_session_") && len(token) > len("cdn_session_")
+}
+
 func (s *session) authenticate(ctx context.Context, api client.ClientInterface, op operation, saved SavedContext, link Connection, body []byte, guard protector) error {
 	var session client.SessionStatus
 	var token string
@@ -20,6 +27,9 @@ func (s *session) authenticate(ctx context.Context, api client.ClientInterface, 
 		issued, err := s.loginJSON(ctx, api, body, guard)
 		if err != nil {
 			return err
+		}
+		if !validLogin(issued) {
+			return issue(errcode.PLATFORM001, "response", "")
 		}
 		token, session, exposed = bearerToken(issued.SessionToken), issued.Session, issued.PublicExposure
 	} else {

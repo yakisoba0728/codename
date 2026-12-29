@@ -3,7 +3,7 @@
 // placement review. Read-only: changes are CLI commands (05 §5.3, §5.4).
 import { Activity, FileText, Layers, LayoutList, ListChecks, Package, ScrollText, Workflow } from "lucide-react";
 import type { Names } from "@/api/names";
-import type { Application } from "@/api/types";
+import type { Application, Release } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
@@ -22,28 +22,29 @@ import { Section, SectionBody, SectionNote } from "@/components/Section";
 import { HeaderLink, RowLink, TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
-import { Code, Dash, YesNo } from "@/components/Values";
+import { Code, Dash, NotObserved, YesNo } from "@/components/Values";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cli, routeScope } from "@/lib/cli";
+import { appChangeCommand, cli, routeScope } from "@/lib/cli";
 import type { Tone } from "@/lib/phase";
 import {
   currentRelease,
-  currentRevisions,
+  activeRevisions,
   envSummary,
   loadAppDetail,
   placementReview,
   replicaTotals,
-  rollbackCandidates,
   serviceHealth,
   type AppDetail,
   type PlacementRow,
   type ServiceHealth,
 } from "./app";
-import { RevisionRef } from "./parts";
-
-const RELEASES_SHOWN = 10;
+import { useAppLabels } from "./labels";
+import { RevisionRef, VersionStamp } from "./parts";
+import { AppPlanPanel } from "./AppPlanPanel";
+import { ResultList } from "./ResultList";
+import { matchesApplication, revisionFields, type Versions } from "./versions";
 
 type AppParams = PageProps<"app">["params"];
 
@@ -87,29 +88,46 @@ export function AppPage({ params }: PageProps<"app">) {
 
 function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
   const { t, formatNumber } = useI18n();
-  const { app, releases, revisions, assignments } = detail;
+  const { app, releases, versions, assignments } = detail;
   const release = currentRelease(releases.items);
-  const names = new Map((revisions?.items ?? []).map((r) => [r.metadata.uid, r.metadata.name]));
   const services = serviceHealth(app);
   const rows = placementReview(app, releases.items, assignments?.items ?? []);
   const never = releases.items.length === 0 && app.status.phase === "Pending";
-  const candidates = release ? rollbackCandidates(release).length : 0;
+  const candidates = matchesApplication(app, params) ? rows.filter((row) => row.rollbackRevision) : [];
+  const single = candidates.length === 1 ? candidates[0] : undefined;
+  const rollback = single?.rollbackRevision ? appChangeCommand(routeScope(params), params.app, app.metadata.generation, {
+    kind: "rollback", placement: single.ref, revision: single.rollbackRevision,
+  }) : undefined;
 
   return (
     <>
-      <Summary detail={detail} names={names} services={services} params={params} />
+      <Summary detail={detail} rows={rows} services={services} params={params} />
       {never ? (
-        <NextStep command={cli.appDeploy(params.app, routeScope(params))}>{t("appDetail.nextFirstDeploy")}</NextStep>
-      ) : release && candidates > 0 ? (
-        <NextStep command={cli.releaseRollback(params.app, routeScope(params))}>
-          {t("appDetail.nextRollback", { count: formatNumber(candidates) })}{" "}
-          <TextLink to={{ name: "release", params: { ...params, release: release.metadata.uid } }}>{t("appDetail.openRelease")}</TextLink>
+        <NextStep command={cli.appDeployHelp()}>{t("appDetail.nextFirstDeploy")}</NextStep>
+      ) : release && candidates.length > 0 ? (
+        <NextStep command={rollback}>
+          {t("appDetail.nextRollback", { count: formatNumber(candidates.length) })}{" "}
+          {single || candidates.every((row) => row.inCurrentRelease) ? (
+            <TextLink to={{ name: "release", params: { ...params, release: single?.releaseRef ?? release.metadata.uid } }}>
+              {t("appDetail.openRelease")}
+            </TextLink>
+          ) : null}
+          {single ? (
+            <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <PlacementRef uid={single.ref} name={single.name} />
+              <VersionStamp uid={single.activeRevision} versions={versions} />
+              <span aria-hidden="true">→</span>
+              <span className="sr-only">{t("release.colRollback")}</span>
+              <VersionStamp uid={single.rollbackRevision} versions={versions} />
+            </span>
+          ) : null}
         </NextStep>
       ) : release ? (
-        <NextStep command={cli.appDeploy(params.app, routeScope(params))}>{t("appDetail.nextNoRollback")}</NextStep>
+        <NextStep command={cli.appDeployHelp()}>{t("appDetail.nextNoRollback")}</NextStep>
       ) : (
         <NextStep>{t("appDetail.nextChange")}</NextStep>
       )}
+      <AppPlanPanel key={`${app.metadata.uid}/${app.metadata.generation}/${release?.metadata.uid ?? ""}`} detail={detail} params={params} rows={rows} />
       <ConditionsSection
         conditions={app.status.conditions}
         title={t("appDetail.conditionsTitle")}
@@ -118,13 +136,13 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
       <ServicesSection services={services} serverNames={detail.serverNames} params={params} />
       <ReviewSection
         rows={rows}
-        names={names}
+        versions={versions}
         serverNames={detail.serverNames}
         params={params}
-        assignmentsLoaded={assignments !== undefined}
+        assignments={assignments}
       />
       <DeclaredPlacementsSection app={app} serverNames={detail.serverNames} groupNames={detail.groupNames} params={params} />
-      <ReleasesSection detail={detail} names={names} params={params} />
+      <ReleasesSection detail={detail} params={params} />
       <DeclarationsSection app={app} />
     </>
   );
@@ -132,19 +150,20 @@ function AppBody({ detail, params }: { detail: AppDetail; params: AppParams }) {
 
 function Summary({
   detail,
-  names,
+  rows,
   services,
   params,
 }: {
   detail: AppDetail;
-  names: ReadonlyMap<string, string>;
+  rows: readonly PlacementRow[];
   services: readonly ServiceHealth[];
   params: AppParams;
 }) {
   const { t, formatNumber } = useI18n();
-  const { app, releases, revisions } = detail;
+  const labels = useAppLabels();
+  const { app, releases, versions } = detail;
   const release = currentRelease(releases.items);
-  const current = currentRevisions(release);
+  const current = activeRevisions(rows);
   const totals = replicaTotals(services);
   const source = app.spec.source;
 
@@ -155,15 +174,21 @@ function Summary({
           [
             t("appDetail.currentRevision"),
             current.active.length === 0 ? (
-              <span className="text-muted-foreground">{t("appDetail.noRevision")}</span>
+              release ? <NotObserved /> : <span className="text-muted-foreground">{t("appDetail.noRevision")}</span>
             ) : (
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1" title={current.mixed ? t("appDetail.mixedRevisions") : undefined}>
                 {current.active.map((uid) => (
-                  <RevisionRef key={uid} uid={uid} names={names} />
+                  <VersionStamp key={uid} uid={uid} versions={versions} />
                 ))}
                 {current.mixed ? <PhaseBadge phase="Mixed" /> : null}
               </span>
             ),
+          ],
+          [
+            labels.requested,
+            release && (current.mixed || current.active[0] !== release.spec.revisionRef) ? (
+              <VersionStamp uid={release.spec.revisionRef} versions={versions} />
+            ) : undefined,
           ],
           [
             t("appDetail.currentRelease"),
@@ -181,7 +206,7 @@ function Summary({
           [
             t("appDetail.replicas"),
             <span key="replicas" className="tabular-nums">
-              {formatNumber(totals.ready)} / {formatNumber(totals.desired)}
+              {services.some((service) => service.ready !== undefined) ? formatNumber(totals.ready) : "—"} / {formatNumber(totals.desired)}
             </span>,
           ],
           [
@@ -210,7 +235,7 @@ function Summary({
         ]}
       />
       {totals.observed ? null : <PartialNote>{t("appDetail.replicasPartial")}</PartialNote>}
-      {revisions === undefined ? <PartialNote>{t("appDetail.revisionsUnavailable")}</PartialNote> : null}
+      {app.status.observedGeneration < app.metadata.generation ? <PartialNote>{labels.stale}</PartialNote> : null}
     </Section>
   );
 }
@@ -233,7 +258,9 @@ function ServicesSection({
   params: AppParams;
 }) {
   const { t, formatNumber } = useI18n();
+  const labels = useAppLabels();
   const pods = services.flatMap((s) => (s.observation?.pods ?? []).map((pod) => ({ service: s.name, pod })));
+  const readyPods = pods.filter(({ pod }) => pod.ready).length;
   return (
     <Section
       icon={Activity}
@@ -307,50 +334,78 @@ function ServicesSection({
       )}
       {pods.length > 0 ? (
         <div className="border-t">
-          <h3 className="px-5 pt-4 pb-2 text-sm font-medium">{t("appDetail.podsTitle")}</h3>
-          <DataTable
-            caption={t("appDetail.podsTitle")}
-            minWidth="min-w-[48rem]"
-            columns={[
-              { label: t("appDetail.colPod") },
-              { label: t("appDetail.colPodPhase") },
-              { label: t("appDetail.colHealth") },
-              { label: t("appDetail.colService") },
-              { label: t("appDetail.colNode") },
+          <div className="flex flex-wrap items-center gap-2 px-5 pt-4 pb-2">
+            <h3 className="text-sm font-medium">{t("appDetail.podsTitle")}</h3>
+            <ToneBadge tone={readyPods === pods.length ? "ok" : "warn"}>
+              {labels.readyCount(formatNumber(readyPods), formatNumber(pods.length))}
+            </ToneBadge>
+          </div>
+          <ResultList
+            rows={pods}
+            searchLabel={labels.searchPods}
+            fields={({ service, pod }) => [service, pod.id, pod.phase, pod.nodeRef, pod.nodeRef && serverNames.get(pod.nodeRef), pod.diagnostic?.text]}
+            filters={[
+              { key: "not-ready", label: t("appDetail.notReady"), matches: ({ pod }) => !pod.ready },
+              { key: "failed", label: labels.failed, matches: ({ pod }) => pod.phase === "Failed" },
+              { key: "restarts", label: labels.restarted, matches: ({ pod }) => (pod.restarts ?? 0) > 0 },
             ]}
           >
-            {pods.map(({ service, pod }) => (
-              <TableRow key={pod.id}>
-                <TableCell>
-                  <Ident value={pod.id} />
-                </TableCell>
-                <TableCell>
-                  <PhaseBadge phase={pod.phase} />
-                </TableCell>
-                <TableCell className="whitespace-normal">
-                  <span className="flex flex-col gap-0.5">
-                    <YesNo value={pod.ready} yes={t("appDetail.ready")} no={t("appDetail.notReady")} />
-                    {pod.diagnostic ? (
-                      <UntrustedText text={pod.diagnostic.text} source={pod.diagnostic.source} className="text-xs text-muted-foreground" />
-                    ) : null}
-                  </span>
-                </TableCell>
-                <TableCell>
-                  <UntrustedText text={service} source="service" />
-                </TableCell>
-                <TableCell>
-                  {/* A Docker node is a server UID; a Kubernetes node is not in the server list and stays a plain value. */}
-                  <NamedRef
-                    uid={pod.nodeRef}
-                    name={pod.nodeRef === undefined ? undefined : serverNames.get(pod.nodeRef)}
-                    source="server"
-                    to={pod.nodeRef !== undefined && serverNames.has(pod.nodeRef) ? { name: "server", params: { org: params.org, server: pod.nodeRef } } : undefined}
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
-          </DataTable>
+            {(shown) => (
+              <DataTable
+                caption={t("appDetail.podsTitle")}
+                minWidth="min-w-[48rem]"
+                columns={[
+                  { label: t("appDetail.colPod") },
+                  { label: t("appDetail.colPodPhase") },
+                  { label: t("appDetail.colHealth") },
+                  { label: t("appDetail.colService") },
+                  { label: t("appDetail.colNode") },
+                  { label: t("appDetail.colRestarts"), align: "right" },
+                  { label: t("appDetail.colObserved") },
+                  { label: t("appDetail.openServiceLogs"), hidden: true },
+                ]}
+              >
+                {shown.map(({ service, pod }) => (
+                  <TableRow key={`${service}/${pod.id}`}>
+                    <TableCell>
+                      <Ident value={pod.id} />
+                    </TableCell>
+                    <TableCell>
+                      <PhaseBadge phase={pod.phase} />
+                    </TableCell>
+                    <TableCell className="whitespace-normal">
+                      <span className="flex flex-col gap-0.5">
+                        <YesNo value={pod.ready} yes={t("appDetail.ready")} no={t("appDetail.notReady")} />
+                        {pod.diagnostic ? (
+                          <UntrustedText block={pod.diagnostic} className="text-xs text-muted-foreground" />
+                        ) : null}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <UntrustedText text={service} source="service" />
+                    </TableCell>
+                    <TableCell>
+                      {/* A Docker node is a server UID; a Kubernetes node is not in the server list and stays a plain value. */}
+                      <NamedRef
+                        uid={pod.nodeRef}
+                        name={pod.nodeRef === undefined ? undefined : serverNames.get(pod.nodeRef)}
+                        source="server"
+                        to={pod.nodeRef !== undefined && serverNames.has(pod.nodeRef) ? { name: "server", params: { org: params.org, server: pod.nodeRef } } : undefined}
+                      />
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{pod.restarts === undefined ? <Dash /> : formatNumber(pod.restarts)}</TableCell>
+                    <TableCell className="text-muted-foreground"><Time value={pod.observedAt} mode="relative" /></TableCell>
+                    <TableCell className="text-right">
+                      <RowLink to={{ name: "logs", params, query: { service } }}>{t("appDetail.openServiceLogs")}</RowLink>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </DataTable>
+            )}
+          </ResultList>
         </div>
+      ) : services.some((s) => s.state === "partial" || s.state === "none") ? (
+        <SectionNote className="border-t px-5 py-3">{labels.noPods}</SectionNote>
       ) : null}
     </Section>
   );
@@ -450,18 +505,20 @@ function DeclarationsSection({ app }: { app: Application }) {
 
 function ReviewSection({
   rows,
-  names,
+  versions,
   serverNames,
   params,
-  assignmentsLoaded,
+  assignments,
 }: {
   rows: readonly PlacementRow[];
-  names: ReadonlyMap<string, string>;
+  versions: Versions;
   serverNames: Names;
   params: AppParams;
-  assignmentsLoaded: boolean;
+  assignments: AppDetail["assignments"];
 }) {
   const { t, formatNumber } = useI18n();
+  const labels = useAppLabels();
+  const partial = assignments?.complete === false;
   return (
     <Section
       icon={Layers}
@@ -470,62 +527,91 @@ function ReviewSection({
       count={rows.length > 0 ? rows.length : undefined}
       flush
     >
+      {partial ? (
+        <SectionBody className="border-b py-3">
+          <PartialNote>{labels.partialAssignments}</PartialNote>
+        </SectionBody>
+      ) : null}
       {rows.length === 0 ? (
         <SectionBody>
           <SectionNote>{t("appDetail.placementNoRef")}</SectionNote>
         </SectionBody>
       ) : (
-        <DataTable
-          caption={t("appDetail.reviewTitle")}
-          minWidth="min-w-[48rem]"
-          columns={[
-            { label: t("appDetail.colPlacement") },
-            { label: t("appDetail.colPlaced"), align: "right" },
-            { label: t("appDetail.colServers") },
-            { label: t("appDetail.colActive") },
-            { label: t("appDetail.colHealthy") },
+        <ResultList
+          rows={rows}
+          searchLabel={labels.searchPlacements}
+          fields={(row) => [
+            row.ref, row.name,
+            ...row.assignments.flatMap((a) => [a.spec.serverRef, serverNames.get(a.spec.serverRef)]),
+            ...[row.activeRevision, row.lastHealthyRevision, row.rollbackRevision].flatMap((uid) => uid ? revisionFields(versions, uid) : []),
+          ]}
+          filters={[
+            { key: "candidate", label: labels.candidate, matches: (row) => !!row.rollbackRevision },
+            { key: "old", label: t("appDetail.placementOld"), matches: (row) => !row.inCurrentRelease },
           ]}
         >
-          {rows.map((row) => (
-            <TableRow key={row.ref}>
-              <TableCell className="whitespace-normal">
-                <span className="flex flex-col items-start gap-1">
-                  <PlacementRef uid={row.ref} name={row.name} />
-                  {row.inCurrentRelease ? null : <ToneBadge tone="neutral">{t("appDetail.placementOld")}</ToneBadge>}
-                </span>
-              </TableCell>
-              <TableCell className="text-right tabular-nums">{assignmentsLoaded ? formatNumber(row.assignments.length) : <Dash />}</TableCell>
-              <TableCell className="whitespace-normal">
-                {!assignmentsLoaded ? (
-                  <span className="text-xs text-muted-foreground">{t("appDetail.reviewUnavailable")}</span>
-                ) : row.assignments.length === 0 ? (
-                  <span className="text-xs text-muted-foreground">{t("appDetail.reviewNoServers")}</span>
-                ) : (
-                  <ul className="flex flex-col gap-2">
-                    {row.assignments.map((a) => (
-                      <li key={a.metadata.uid} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <NamedRef
-                          uid={a.spec.serverRef}
-                          name={serverNames.get(a.spec.serverRef)}
-                          source="server"
-                          to={{ name: "server", params: { org: params.org, server: a.spec.serverRef } }}
-                        />
-                        <span className="text-xs text-muted-foreground">{t("appDetail.slot", { slot: a.spec.slot })}</span>
-                        <PhaseBadge phase={a.status.phase} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </TableCell>
-              <TableCell>
-                <RevisionRef uid={row.activeRevision} names={names} />
-              </TableCell>
-              <TableCell>
-                <RevisionRef uid={row.lastHealthyRevision} names={names} />
-              </TableCell>
-            </TableRow>
-          ))}
-        </DataTable>
+          {(shown) => (
+            <DataTable
+              caption={t("appDetail.reviewTitle")}
+              minWidth="min-w-[48rem]"
+              columns={[
+                { label: t("appDetail.colPlacement") },
+                { label: t("appDetail.colPlaced"), align: "right" },
+                { label: t("appDetail.colServers") },
+                { label: t("appDetail.colActive") },
+                { label: t("appDetail.colHealthy") },
+                { label: t("release.colRollback") },
+              ]}
+            >
+              {shown.map((row) => (
+                <TableRow key={row.ref}>
+                  <TableCell className="whitespace-normal">
+                    <span className="flex flex-col items-start gap-1">
+                      <PlacementRef uid={row.ref} name={row.name} />
+                      {row.inCurrentRelease ? null : <ToneBadge tone="neutral">{t("appDetail.placementOld")}</ToneBadge>}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {!assignments || (partial && !row.assignments.length) ? <Dash /> : <>{partial ? "≥ " : ""}{formatNumber(row.assignments.length)}</>}
+                  </TableCell>
+                  <TableCell className="whitespace-normal">
+                    {!assignments ? (
+                      <span className="text-xs text-muted-foreground">{t("appDetail.reviewUnavailable")}</span>
+                    ) : partial && !row.assignments.length ? (
+                      <NotObserved />
+                    ) : row.assignments.length === 0 ? (
+                      <span className="text-xs text-muted-foreground">{t("appDetail.reviewNoServers")}</span>
+                    ) : (
+                      <ul className="flex flex-col gap-2">
+                        {row.assignments.map((a) => (
+                          <li key={a.metadata.uid} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <NamedRef
+                              uid={a.spec.serverRef}
+                              name={serverNames.get(a.spec.serverRef)}
+                              source="server"
+                              to={{ name: "server", params: { org: params.org, server: a.spec.serverRef } }}
+                            />
+                            <span className="text-xs text-muted-foreground">{t("appDetail.slot", { slot: a.spec.slot })}</span>
+                            <PhaseBadge phase={a.status.phase} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <VersionStamp uid={row.activeRevision} versions={versions} />
+                  </TableCell>
+                  <TableCell>
+                    <RevisionRef uid={row.lastHealthyRevision} names={versions.names} />
+                  </TableCell>
+                  <TableCell>
+                    <VersionStamp uid={row.rollbackRevision} versions={versions} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </DataTable>
+          )}
+        </ResultList>
       )}
     </Section>
   );
@@ -622,16 +708,15 @@ function DeclaredPlacementsSection({
 
 function ReleasesSection({
   detail,
-  names,
   params,
 }: {
   detail: AppDetail;
-  names: ReadonlyMap<string, string>;
   params: AppParams;
 }) {
   const { t, formatNumber } = useI18n();
-  const { releases } = detail;
-  const shown = releases.items.slice(0, RELEASES_SHOWN);
+  const labels = useAppLabels();
+  const { releases, versions } = detail;
+  const phases = [...new Set(releases.items.map((r) => r.status.phase))];
   return (
     <Section
       icon={Workflow}
@@ -640,9 +725,9 @@ function ReleasesSection({
       count={releases.items.length}
       flush
     >
-      {shown.length === 0 ? (
+      {releases.items.length === 0 ? (
         <SectionBody>
-          <EmptyState compact icon={Package} command={cli.appDeploy(params.app, routeScope(params))}>
+          <EmptyState compact icon={Package} command={cli.appDeployHelp()}>
             {t("appDetail.releasesEmpty")}
           </EmptyState>
         </SectionBody>
@@ -653,42 +738,54 @@ function ReleasesSection({
               <PartialNote>{t("appDetail.releasesPartial", { count: formatNumber(releases.items.length) })}</PartialNote>
             </SectionBody>
           )}
-          <DataTable
-            caption={t("appDetail.releasesTitle")}
-            minWidth="min-w-[40rem]"
-            columns={[
-              { label: t("appDetail.colRelease") },
-              { label: t("appDetail.colPhase") },
-              { label: t("appDetail.colRevision") },
-              { label: t("appDetail.colCreated") },
-              { label: t("appDetail.openRelease"), hidden: true },
-            ]}
+          <ResultList<Release>
+            rows={releases.items}
+            size={10}
+            searchLabel={labels.searchReleases}
+            fields={(r) => [r.metadata.name, r.metadata.uid, r.status.phase, ...revisionFields(versions, r.spec.revisionRef)]}
+            filters={phases.map((phase) => ({
+              key: phase, label: phase, matches: (r) => r.status.phase === phase,
+            }))}
           >
-            {shown.map((release) => {
-              const to = { name: "release", params: { ...params, release: release.metadata.uid } } as const;
-              return (
-                <TableRow key={release.metadata.uid}>
-                  <TableCell>
-                    <TextLink to={to} className="font-medium">
-                      <UntrustedText text={release.metadata.name} source="release" />
-                    </TextLink>
-                  </TableCell>
-                  <TableCell>
-                    <PhaseBadge phase={release.status.phase} />
-                  </TableCell>
-                  <TableCell>
-                    <RevisionRef uid={release.spec.revisionRef} names={names} />
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <Time value={release.metadata.createdAt} mode="relative" />
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <RowLink to={to}>{t("appDetail.openRelease")}</RowLink>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </DataTable>
+            {(shown) => (
+              <DataTable
+                caption={t("appDetail.releasesTitle")}
+                minWidth="min-w-[40rem]"
+                columns={[
+                  { label: t("appDetail.colRelease") },
+                  { label: t("appDetail.colPhase") },
+                  { label: t("appDetail.colRevision") },
+                  { label: t("appDetail.colCreated") },
+                  { label: t("appDetail.openRelease"), hidden: true },
+                ]}
+              >
+                {shown.map((release) => {
+                  const to = { name: "release", params: { ...params, release: release.metadata.uid } } as const;
+                  return (
+                    <TableRow key={release.metadata.uid}>
+                      <TableCell>
+                        <TextLink to={to} className="font-medium">
+                          <UntrustedText text={release.metadata.name} source="release" />
+                        </TextLink>
+                      </TableCell>
+                      <TableCell>
+                        <PhaseBadge phase={release.status.phase} />
+                      </TableCell>
+                      <TableCell>
+                        <VersionStamp uid={release.spec.revisionRef} versions={versions} />
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        <Time value={release.metadata.createdAt} mode="relative" />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <RowLink to={to}>{t("appDetail.openRelease")}</RowLink>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </DataTable>
+            )}
+          </ResultList>
         </>
       )}
     </Section>

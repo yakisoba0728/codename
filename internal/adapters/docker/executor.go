@@ -4,6 +4,7 @@ package docker
 import (
 	"context"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
+	"github.com/codename-dev/codename/internal/transport/egress/probe"
 	"github.com/moby/moby/client"
 )
 
@@ -24,6 +26,7 @@ type Executor struct {
 	stateDir        string
 	appliedReader   AppliedReader
 	readiness       ReadinessProbe
+	privateHTTP     func(context.Context, netip.AddrPort, string) (int, error)
 	uplink          *UplinkOptions
 	registryArchive RegistryArchive
 }
@@ -33,6 +36,7 @@ type AppliedReader interface {
 	LastApplied(context.Context, work.ID) (runtime.AppliedResource, error)
 }
 
+// ReadinessProbe supplies legacy readiness evidence when the service declares no HTTP path.
 type ReadinessProbe func(context.Context, runtime.DockerReplica) (runtime.PublicProbe, error)
 
 // RegistryArchive writes a verified image archive for the exact approved reference.
@@ -106,7 +110,7 @@ func New(engine *client.Client, installation work.ID, target work.TargetRef, opt
 	if err != nil {
 		return nil, err
 	}
-	executor := &Executor{engine: engine, installation: installation, target: target, stateDir: dir}
+	executor := &Executor{engine: engine, installation: installation, target: target, stateDir: dir, privateHTTP: probe.PrivateHTTP}
 	if len(options) != 0 {
 		executor.appliedReader = options[0].Journal
 		executor.readiness = options[0].Readiness
@@ -207,7 +211,7 @@ func (e *Executor) applyWork(ctx context.Context, envelope runtime.VerifiedEnvel
 		return receipt(input.Resource, err)
 	}
 	defer func() { _ = root.Close(); _ = lock.Close() }()
-	if err := e.apply(ctx, root, input, credential, values); err != nil {
+	if err := e.apply(ctx, root, key, input, credential, values); err != nil {
 		return receipt(input.Resource, err)
 	}
 	if e.appliedReader == nil {
@@ -216,7 +220,7 @@ func (e *Executor) applyWork(ctx context.Context, envelope runtime.VerifiedEnvel
 	return receipt(input.Resource, nil)
 }
 
-func (e *Executor) apply(ctx context.Context, root *os.Root, input runtime.ResolvedPlacement, credential secretvalue.Value,
+func (e *Executor) apply(ctx context.Context, root *os.Root, key work.WorkKey, input runtime.ResolvedPlacement, credential secretvalue.Value,
 	values []runtime.DockerSecretValue) error {
 	caps, err := e.Capabilities(ctx, e.target)
 	if err != nil {
@@ -232,15 +236,15 @@ func (e *Executor) apply(ctx context.Context, root *os.Root, input runtime.Resol
 	if err = checkReplicas(owned, input); err != nil {
 		return err
 	}
-	if err := e.recordFence(root, input); err != nil {
+	applied, err := e.applied(ctx, root, input.Resource.ID)
+	if err != nil {
+		return err
+	}
+	if err := e.recordWorkFence(root, input, key, applied); err != nil {
 		return err
 	}
 	switch input.Docker.Operation {
 	case runtime.DockerEnsure:
-		applied, err := e.applied(ctx, root, input.Resource.ID)
-		if err != nil {
-			return err
-		}
 		return e.ensureRevision(ctx, input, applied, credential, values)
 	case runtime.DockerRetire:
 		return e.retire(ctx, input)

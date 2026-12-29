@@ -64,6 +64,7 @@ func bindDirectRouteBackends(ctx context.Context, tx pgx.Tx, key ports.StepKey, 
 func readDirectBackend(ctx context.Context, tx pgx.Tx, route ports.EdgeWorkBinding, server work.ID, host string) (DirectRouteBackend, error) {
 	var agent, revision, placement, target pgtype.UUID
 	var addresses []string
+	var checks []byte
 	var candidates int64
 	err := tx.QueryRow(ctx, `
 SELECT a.id,current.active_revision_id,p.id,slot.target_id,count(*) OVER (),ARRAY(
@@ -75,7 +76,7 @@ SELECT a.id,current.active_revision_id,p.id,slot.target_id,count(*) OVER (),ARRA
    AND observation.observation->>'resource_id'=r.service_id::text
    AND (instance->>'revision_id',instance->>'placement_id',instance->>'slot')=(current.active_revision_id::text,p.id::text,slot.slot::text)
  LIMIT 2
-)
+), `+revisionReadiness+`
 FROM routes r
 JOIN placements p ON (p.org_id,p.project_id,p.environment_id,p.application_id,p.service_id,p.group_id)
     =(r.org_id,r.project_id,r.environment_id,r.application_id,r.service_id,r.selected_group_id)
@@ -85,14 +86,16 @@ JOIN targets t ON (t.org_id,t.id,t.server_id)=(slot.org_id,slot.target_id,server
 JOIN agents a ON (a.org_id,a.target_id,a.trust_generation)=(slot.org_id,t.id,$7)
 JOIN agent_progress_checkpoints cp ON (cp.org_id,cp.agent_id,cp.trust_generation,cp.enrollment_generation)
     =(a.org_id,a.id,a.trust_generation,a.enrollment_generation)
+JOIN services service ON (service.org_id,service.id)=(p.org_id,p.service_id)
 LEFT JOIN release_placement_states current ON (current.org_id,current.placement_id)=(p.org_id,p.id)
+LEFT JOIN revisions revision ON (revision.org_id,revision.application_id,revision.id)=(p.org_id,p.application_id,current.active_revision_id)
 WHERE (r.org_id,r.project_id,r.environment_id,r.id,r.selected_group_id)=($1,$2,$3,$4,$5)
   AND a.approved_at IS NOT NULL AND a.revoked_at IS NULL AND a.approved_roles=ARRAY['workload']::agent_role[]
   AND t.runtime='docker' AND cp.docker_serving_capable
   AND server.private_address=$8::inet AND server.decommissioned_at IS NULL`,
 		postgresID(route.Organization), postgresID(route.Project), postgresID(route.Environment), postgresID(route.Route),
 		postgresID(route.Group), postgresID(server), signedStepGeneration(uint64(route.Trust)), host).
-		Scan(&agent, &revision, &placement, &target, &candidates, &addresses)
+		Scan(&agent, &revision, &placement, &target, &candidates, &addresses, &checks)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DirectRouteBackend{}, err
 	}
@@ -106,8 +109,12 @@ WHERE (r.org_id,r.project_id,r.environment_id,r.id,r.selected_group_id)=($1,$2,$
 	if err != nil || !validate.PrivateBackendIP(address.Addr()) || address.Addr().String() != host || address.Port() == 0 {
 		return DirectRouteBackend{}, errcode.RUN002
 	}
+	readiness, err := revisionHTTPReadiness(checks)
+	if err != nil {
+		return DirectRouteBackend{}, err
+	}
 	return DirectRouteBackend{agent: agent.Bytes, Endpoint: work.ApprovedEndpoint{
-		Host: host, Port: address.Port(), Binding: work.RouteBackendBinding{
+		Host: host, Port: address.Port(), Health: readiness.EdgeHealth(), Binding: work.RouteBackendBinding{
 			ID: server, Revision: revision.Bytes, Placement: placement.Bytes, Target: target.Bytes,
 		},
 	}}, nil

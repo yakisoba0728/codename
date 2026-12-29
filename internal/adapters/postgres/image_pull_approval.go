@@ -52,6 +52,7 @@ func (tx *tenantTx) approveRegistryPull(ctx context.Context, operation pgtype.UU
 INSERT INTO approved_registry_pulls (org_id,operation_id,registry_id,registry_generation,version_id)
 SELECT r.org_id,$2,r.id,r.generation,r.pull_version_id
 FROM registry_accounts r JOIN secret_versions v ON (v.org_id,v.id)=(r.org_id,r.pull_version_id)
+JOIN secret_refs ref ON (ref.org_id,ref.id)=(v.org_id,v.secret_id) AND ref.archived_at IS NULL AND NOT ref.needs_review
 WHERE (r.org_id,r.id,r.generation,r.pull_version_id)=($1,$3,$4,$5)
   AND v.revoked_at IS NULL AND v.purpose='registry-pull'`, tx.org(), operation, postgresID(pull.Registry),
 		signedStepGeneration(uint64(pull.Generation)), postgresID(pull.Version))
@@ -90,6 +91,8 @@ const registryPullApprovalJoin = `
 LEFT JOIN approved_registry_pulls pull ON (pull.org_id,pull.operation_id)=(o.org_id,o.id)
 LEFT JOIN secret_versions pull_version ON (pull_version.org_id,pull_version.id)=(pull.org_id,pull.version_id)
     AND pull_version.purpose='registry-pull' AND pull_version.revoked_at IS NULL
+    AND EXISTS (SELECT FROM secret_refs ref WHERE (ref.org_id,ref.id)=(pull_version.org_id,pull_version.secret_id)
+                AND ref.archived_at IS NULL AND NOT ref.needs_review)
 `
 
 const registryPullApprovalPredicate = `

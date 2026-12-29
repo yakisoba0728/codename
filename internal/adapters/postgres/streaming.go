@@ -35,7 +35,7 @@ func (s *IdentityStore) Bounds(ctx context.Context, filter ports.StreamFilter) (
 			EnvironmentID: postgresID(target.Scope.EnvironmentID), OperationID: postgresID(target.Operation),
 			IncludeLogs: filter.IncludeLogs, AppID: postgresID(target.Application),
 			ReleaseID: postgresID(target.Release), ServiceFilter: target.Service,
-			FromAt: timestamp(filter.From), UntilAt: timestamp(filter.Until),
+			FromAt: historyBound(filter.From), UntilAt: historyBound(filter.Until),
 		})
 		bounds = ports.StreamBounds{Floor: streamPosition(row.Floor), Head: streamPosition(row.Head)}
 		return lookupError(err)
@@ -61,7 +61,7 @@ func (s *IdentityStore) NextStreamEntry(ctx context.Context, filter ports.Stream
 			EnvironmentID: postgresID(target.Scope.EnvironmentID), AppID: postgresID(target.Application),
 			OperationID: postgresID(target.Operation), ReleaseID: postgresID(target.Release),
 			ServiceFilter: target.Service, IncludeLogs: filter.IncludeLogs,
-			FromAt: timestamp(filter.From), UntilAt: timestamp(filter.Until),
+			FromAt: historyBound(filter.From), UntilAt: historyBound(filter.Until),
 			MinPosition: signedStepGeneration(after/2 + after%2), MaxPosition: signedStepGeneration(through / 2),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -70,7 +70,7 @@ func (s *IdentityStore) NextStreamEntry(ctx context.Context, filter ports.Stream
 		if err != nil {
 			return lookupError(err)
 		}
-		item, err = streamItem(row, target, after)
+		item, err = streamItem(row, target, after, through)
 		return err
 	})
 	return item, err
@@ -92,18 +92,27 @@ func streamIdle(ctx context.Context, q *sqlgen.Queries, target ports.StreamTarge
 	return io.EOF
 }
 
-func streamItem(row sqlgen.ReadStreamEntryRow, target ports.StreamTarget, after uint64) (ports.StreamEntry, error) {
+func streamItem(row sqlgen.ReadStreamEntryRow, target ports.StreamTarget, after, through uint64) (ports.StreamEntry, error) {
+	// A gap and its following log share a database position. An even upper
+	// bound can include the gap without including the log (or a phase).
+	position := streamPosition(row.Position)
+	gap := !row.Phase.Valid && row.GapReason != "" && position > 0 && after < position-1
+	if gap {
+		position--
+	}
+	if position <= after || position > through {
+		return ports.StreamEntry{}, io.EOF
+	}
 	if row.Lost {
 		return ports.StreamEntry{}, ports.ErrStreamRetention
 	}
-	entry := ports.StreamEntry{Position: streamPosition(row.Position), Target: target, At: row.ObservedAt.Time}
+	entry := ports.StreamEntry{Position: position, Target: target, At: row.ObservedAt.Time}
 	if row.Phase.Valid {
 		entry.Phase = model.OperationPhase(row.Phase.OperationPhase)
 		return entry, nil
 	}
 	entry.Target.Operation, entry.Target.Release, entry.Target.Service = row.OperationID.Bytes, row.ReleaseID.Bytes, row.ServiceName
-	if row.GapReason != "" && after < entry.Position-1 {
-		entry.Position--
+	if gap {
 		entry.GapReason = row.GapReason
 		return entry, nil
 	}

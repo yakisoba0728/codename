@@ -77,7 +77,7 @@ func (d productReleaseDispatch) shiftWithWork(ctx context.Context, app rollout.A
 // reports route work the approved route set cannot carry.
 func (d productReleaseDispatch) shiftRouteInput(ctx context.Context, key ports.StepKey, step postgres.DockerStep,
 	shift postgres.DockerRouteShift, uplink netip.AddrPort) ([]byte, agentwire.SignerInput, bool, error) {
-	backend := runtime.RouteWorkBackend{Server: step.Server, Address: uplink}
+	backend := runtime.RouteWorkBackend{Server: step.Server, Address: uplink, Health: step.Readiness.EdgeHealth()}
 	bound, err := d.store.EdgeRouteBinding(ctx, key, shift)
 	if err != nil {
 		return nil, agentwire.SignerInput{}, false, err

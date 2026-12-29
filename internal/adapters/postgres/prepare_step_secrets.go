@@ -45,17 +45,8 @@ func loadDockerStepWithSecretDelivery(ctx context.Context, tx pgx.Tx, key ports.
 
 type DockerSecretStage struct {
 	ImagePullStage
-	Step     work.StepNumber
-	Attempt  uint32
-	Seal     work.Digest
-	Accepted RestartReceipt
-	// Unaccepted means the node journal proved, after the envelope expired,
-	// that it never accepted this delivery.
-	Unaccepted bool
-	WorkDigest work.Digest
-	// RetryApproved means a human retry release is applied for this attempt, so
-	// the same step key takes a new attempt. Only the worker's read sets it.
-	RetryApproved bool
+	Step work.StepNumber
+	Seal work.Digest
 }
 
 func (store *Store) DockerSecretStages(ctx context.Context, key ports.StepKey, count int) ([]DockerSecretStage, bool, error) {
@@ -247,12 +238,12 @@ SELECT EXISTS (SELECT FROM operation_steps s
 	return rejected, databaseError("could not check a rejected runtime delivery", err)
 }
 
-// SettleSupersededRuntimeDelivery completes an unfinished runtime delivery
+// SettleSupersededRuntimeDelivery completes an unfinished session-bound delivery
 // step whose effect is confirmed absent: the journal proved it unaccepted, or
 // the caller verified that its receipts belong to an ended session. The next
 // delivery round replaces it, so its missing receipt must not hold the work.
 func (store *Store) SettleSupersededRuntimeDelivery(ctx context.Context, key ports.StepKey, endedSession bool) error {
-	if !isDockerSecretDelivery(key.Step) {
+	if _, delivery, _ := work.DockerPullStep(key.Step); !delivery && !isDockerSecretDelivery(key.Step) {
 		return errcode.WORK001
 	}
 	return store.inWorkerTx(ctx, key.OrganizationID, func(tx pgx.Tx, q *sqlgen.Queries) error {

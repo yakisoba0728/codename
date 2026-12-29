@@ -9,8 +9,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/codename-dev/codename/api/openapi"
 	"github.com/codename-dev/codename/internal/client/cli"
@@ -112,7 +114,9 @@ func (options Options) cli(ctx context.Context, args []string, store *contextSto
 func (options Options) cliWiring(store *contextStore, credentials credentialStore, addCleanup func(func())) cli.Options {
 	return cli.Options{
 		Stdin: options.Stdin, Stdout: options.Stdout, Stderr: options.Stderr,
-		Getenv: options.Getenv, Contexts: store, Version: options.Version,
+		StdinTTY: terminal(options.Stdin),
+		Getenv:   options.Getenv, Contexts: store, Version: options.Version, PrepareLogin: store.prepareLogin,
+		SaveScope: store.saveScope,
 		SaveSession: func(ctx context.Context, saved cli.SavedContext, link cli.Connection, value secretvalue.Value) error {
 			return store.saveSession(ctx, saved, link, credentials, value)
 		},
@@ -140,9 +144,12 @@ func (options Options) cliWiring(store *contextStore, credentials credentialStor
 			if err != nil {
 				return nil, err
 			}
-			ca, err := store.ca(origin, options.Getenv)
+			ca, err := store.connectionCA(connection, options.Getenv)
 			if err != nil {
-				return nil, err
+				return nil, rest.ErrCA
+			}
+			if connection.SSH.Endpoint != "" && os.MkdirAll(store.dir, 0o700) != nil {
+				return nil, errContext
 			}
 			api, closeIdle, err := options.managementClient(ctx, connection.SSH, rest.Options{
 				Server: origin, CAPEM: ca, Credential: connection.Credential,
@@ -151,6 +158,7 @@ func (options Options) cliWiring(store *contextStore, credentials credentialStor
 			if err != nil {
 				return nil, err
 			}
+			store.sessionCA = ca
 			addCleanup(closeIdle)
 			return api, nil
 		},
@@ -309,7 +317,7 @@ func (options Options) mcpOrigin(saved string) (string, error) {
 func (options Options) mcpCredential(ctx context.Context, selected contextEntry, credentials credentialStore) (secretvalue.Value, error) {
 	token := options.Getenv(tokenEnv)
 	org := options.Getenv("CODENAME_ORG")
-	if org != "" && selected.Organization != "" && !strings.EqualFold(org, selected.Organization) {
+	if org != "" && selected.scopeOrganization() != "" && !strings.EqualFold(org, selected.scopeOrganization()) {
 		return secretvalue.Value{}, errCredential
 	}
 	if token == "" {
@@ -327,7 +335,10 @@ func (options Options) attachTerminal(wiring *cli.Options) {
 		return
 	}
 	wiring.CanPrompt = true
-	wiring.ReadSecret = func(prompt string) ([]byte, error) {
+	wiring.ReadSecret = func(ctx context.Context, prompt string) ([]byte, error) {
+		if runtime.GOOS == "linux" {
+			return promptSecret(ctx, prompt)
+		}
 		_, _ = fmt.Fprint(options.Stderr, prompt+" > ")
 		value, err := term.ReadPassword(int(input.Fd()))
 		_, _ = fmt.Fprintln(options.Stderr)
@@ -338,6 +349,34 @@ func (options Options) attachTerminal(wiring *cli.Options) {
 		value, err := bufio.NewReaderSize(input, 1024).ReadSlice('\n')
 		return strings.TrimSuffix(strings.TrimSuffix(string(value), "\n"), "\r"), err
 	}
+}
+
+// Linux setup must remove the temporary authenticator URI on interruption
+// or expiry, including while waiting for a code. Keep the descriptor
+// pollable and read Ctrl+C in the same no-echo input loop as the secret.
+func promptSecret(ctx context.Context, prompt string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR|readFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tty.Close() }()
+	fd := int(tty.Fd())
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = term.Restore(fd, state) }()
+	stop := context.AfterFunc(ctx, func() { _ = tty.SetReadDeadline(time.Now()) })
+	defer stop()
+	value, err := term.NewTerminal(tty, "").ReadPassword(prompt + " > ")
+	if err != nil || ctx.Err() != nil {
+		_, _ = fmt.Fprint(tty, "\r\n")
+		return nil, errors.Join(err, ctx.Err())
+	}
+	return []byte(value), nil
 }
 
 func (options Options) actionTOTPPrompt(ctx context.Context) (string, error) {

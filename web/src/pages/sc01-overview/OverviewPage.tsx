@@ -8,8 +8,8 @@ import {
   Building2,
   CircleCheck,
   Clock,
+  FolderKanban,
   LayoutDashboard,
-  ListChecks,
   Server,
   ServerCog,
   ServerOff,
@@ -17,7 +17,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import type { AccessStatus } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -28,31 +28,35 @@ import { Facts } from "@/components/Facts";
 import { Ident } from "@/components/Ident";
 import { NextStep } from "@/components/NextStep";
 import { PageHeader } from "@/components/PageHeader";
-import { Loading } from "@/components/Loading";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
 import { ProblemCard } from "@/components/ProblemCard";
 import { RefreshButton } from "@/components/RefreshButton";
-import { Section } from "@/components/Section";
-import { RowLink, TextLink } from "@/components/TextLink";
+import { Section, SectionBody } from "@/components/Section";
+import { HeaderLink, RowLink, TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Code, Dash, YesNo } from "@/components/Values";
+import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cli, serverAddBody } from "@/lib/cli";
 import { cn } from "@/lib/utils";
-import { Link } from "@/router/Link";
-import { filterQuery } from "../sc05-operations/operations";
-import { OperationTable } from "../sc05-operations/OperationTable";
-import { loadActivity, loadInventory, summarize, type AttentionItem, type OperationActivity, type OrgInventory } from "./inventory";
+import { overviewCopy } from "./copy";
+import {
+  createActivityReader, filterAttention, inventorySections, loadInventory,
+  type ActivityReader, type AttentionItem, type InventorySummary, type OrgInventory,
+} from "./inventory";
+import { RecentOperations } from "./RecentOperations";
 
 export function OverviewPage(_props: PageProps<"overview">) {
-  const { client, orgs, access } = useAppContext();
+  const { client, orgs, orgsComplete, access } = useAppContext();
   const { t } = useI18n();
-  const inventory = useApi((signal) => loadInventory(client, orgs, signal), [client, orgs]);
+  const readActivity = useMemo(() => createActivityReader(client), [client]);
+  const inventory = useApi(async (signal) => inventorySections(await loadInventory(client, orgs, signal)), [client, orgs]);
 
   return (
     <>
@@ -63,14 +67,17 @@ export function OverviewPage(_props: PageProps<"overview">) {
         description={t("app.readOnlyNote")}
         actions={<RefreshButton onClick={inventory.reload} />}
       />
-      <AccessSummary access={access} />
+      {orgsComplete ? null : <PartialNote>{t("app.orgsPartial")}</PartialNote>}
       <AsyncContent
         state={inventory}
-        isEmpty={(data) => data.length === 0}
+        isEmpty={(data) => orgsComplete && data.length === 0}
         empty={<EmptyState icon={Building2}>{t("overview.emptyOrgs")}</EmptyState>}
       >
-        {(data) => data.map((item) => <OrgSection key={item.org.metadata.uid} inventory={item} />)}
+        {(data) => data.map(({ inventory: item, summary }) => (
+          <OrgSection key={item.org.metadata.uid} inventory={item} summary={summary} retry={inventory.reload} readActivity={readActivity} />
+        ))}
       </AsyncContent>
+      <AccessSummary access={access} />
     </>
   );
 }
@@ -99,22 +106,47 @@ function AttentionBadge({ count }: { count: number }) {
   return <ToneBadge tone="warn">{t("overview.attentionCount", { count: formatNumber(count) })}</ToneBadge>;
 }
 
-function OrgSection({ inventory }: { inventory: OrgInventory }) {
-  const { t, formatNumber } = useI18n();
+function OrgSection({ inventory, summary, retry, readActivity }: {
+  inventory: OrgInventory;
+  summary: InventorySummary;
+  retry: () => void;
+  readActivity: ActivityReader;
+}) {
+  const { t, locale, formatNumber } = useI18n();
+  const copy = overviewCopy[locale];
   const id = useId();
-  const summary = summarize(inventory);
+  const { servers, clusters } = inventory;
   const orgId = inventory.org.metadata.uid;
   const empty = summary.servers.total === 0 && summary.clusters.total === 0;
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby={id}>
-      <div className="flex items-center gap-2 pt-2">
+      <div className="flex flex-wrap items-center gap-2 pt-2">
         <Building2 className="size-4 text-muted-foreground" />
-        <h2 id={id} className="text-lg font-semibold tracking-tight">
+        <h2 id={id} className="min-w-0 text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">
           {t("overview.inventoryOf", { name: inventory.org.metadata.name })}
         </h2>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <HeaderLink to={{ name: "projects", params: { org: orgId } }} icon={FolderKanban}>{t("screen.projects")}</HeaderLink>
+          <HeaderLink to={{ name: "servers", params: { org: orgId } }} icon={Server}>{t("screen.servers")}</HeaderLink>
+        </div>
       </div>
-      {empty ? (
+      {summary.complete ? null : <PartialNote>{copy.partial}</PartialNote>}
+      {([["servers", servers], ["clusters", clusters]] as const).map(([kind, list]) => {
+        const label = t(`overview.${kind}`);
+        if (list.failure) {
+          return (
+            <div key={kind} className="flex flex-col gap-2">
+              <span className="text-sm font-medium">{label}</span>
+              <ProblemCard error={list.failure.error} headingLevel={3} onRetry={retry} />
+            </div>
+          );
+        }
+        return list.complete ? null : (
+          <PartialNote key={kind}>{label} · {t("app.partialCount", { count: formatNumber(list.items.length) })}</PartialNote>
+        );
+      })}
+      {empty && summary.complete ? (
         <EmptyState
           icon={ServerOff}
           command={cli.serverAdd({ org: orgId })}
@@ -122,17 +154,17 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
         >
           {t("overview.emptyInventory")}
         </EmptyState>
-      ) : (
+      ) : empty ? null : (
         <>
           <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               icon={Server}
               label={t("overview.servers")}
-              hint={t("overview.serversHint")}
+              hint={servers.complete ? t("overview.serversHint") : copy.counted}
               badge={<AttentionBadge count={summary.servers.attention} />}
             >
               <TextLink to={{ name: "servers", params: { org: orgId } }}>
-                {t("overview.readyOfTotal", {
+                {!servers.complete && !summary.servers.total ? <Dash /> : t("overview.readyOfTotal", {
                   ready: formatNumber(summary.servers.ready),
                   total: formatNumber(summary.servers.total),
                 })}
@@ -141,85 +173,38 @@ function OrgSection({ inventory }: { inventory: OrgInventory }) {
             <StatCard
               icon={Boxes}
               label={t("overview.clusters")}
-              hint={t("overview.clustersHint")}
+              hint={clusters.complete ? t("overview.clustersHint") : copy.counted}
               badge={<AttentionBadge count={summary.clusters.attention} />}
             >
               <TextLink to={{ name: "servers", params: { org: orgId } }}>
-                {t("overview.readyOfTotal", {
+                {!clusters.complete && !summary.clusters.total ? <Dash /> : t("overview.readyOfTotal", {
                   ready: formatNumber(summary.clusters.ready),
                   total: formatNumber(summary.clusters.total),
                 })}
               </TextLink>
             </StatCard>
-            <StatCard icon={ServerCog} label={t("overview.workloadReady")} hint={t("overview.workloadHint")}>
-              {formatNumber(summary.servers.workloadReady)}
+            <StatCard icon={ServerCog} label={t("overview.workloadReady")} hint={servers.complete ? t("overview.workloadHint") : copy.counted}>
+              <TextLink to={{ name: "servers", params: { org: orgId } }}>
+                {!servers.complete && !summary.servers.total ? <Dash /> : formatNumber(summary.servers.workloadReady)}
+              </TextLink>
             </StatCard>
-            <StatCard icon={Clock} label={t("overview.lastSeen")} hint={t("overview.lastSeenHint")} small>
+            <StatCard icon={Clock} label={t("overview.lastSeen")} hint={servers.complete ? t("overview.lastSeenHint") : copy.counted} small>
               <Time value={summary.lastSeenAt} mode="both" className="flex-col gap-y-1" />
             </StatCard>
           </ul>
-          {summary.complete ? null : (
-            <PartialNote>{t("app.partialCount", { count: formatNumber(summary.counted) })}</PartialNote>
-          )}
+          <AttentionTable orgId={orgId} items={summary.attention} complete={summary.complete} />
+          <RecentOperations orgId={orgId} read={readActivity} />
           {summary.servers.workloadReady > 0 ? (
             <NextStep command={cli.specApply({ org: orgId })}>{t("overview.nextDeploy")}</NextStep>
           ) : (
-            <NextStep icon={ServerCog}>{t("overview.noWorkload")}</NextStep>
+            <NextStep icon={ServerCog}>
+              {servers.complete ? t("overview.noWorkload") : copy.noWorkload}{" "}
+              <TextLink to={{ name: "servers", params: { org: orgId } }}>{t("screen.servers")}</TextLink>
+            </NextStep>
           )}
-          <AttentionTable orgId={orgId} items={summary.attention} />
-          <RecentOperations orgId={orgId} />
         </>
       )}
     </section>
-  );
-}
-
-/** Recent operations of one organization; its own request, so a failure leaves the inventory alone. */
-function RecentOperations({ orgId }: { orgId: string }) {
-  const { client } = useAppContext();
-  const { t } = useI18n();
-  const activity = useApi((signal) => loadActivity(client, orgId, signal), [client, orgId]);
-  if (activity.status === "loading") return <Loading />;
-  if (activity.status === "error") {
-    return (
-      <Section icon={ListChecks} title={t("overview.recentTitle")} level={3}>
-        <ProblemCard error={activity.error} onRetry={activity.reload} />
-      </Section>
-    );
-  }
-  if (activity.data.recent.length === 0) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <ListChecks className="size-4" />
-        {t("overview.noRecent")}
-      </p>
-    );
-  }
-  return (
-    <OperationTable
-      compact
-      items={activity.data.recent}
-      title={t("overview.recentTitle")}
-      description={t("overview.recentHint")}
-      aside={<RecentAside orgId={orgId} activity={activity.data} />}
-    />
-  );
-}
-
-function RecentAside({ orgId, activity }: { orgId: string; activity: OperationActivity }) {
-  const { t, formatNumber } = useI18n();
-  const count = activity.failingMore ? `${formatNumber(activity.failing)}+` : formatNumber(activity.failing);
-  return (
-    <>
-      {activity.failing > 0 ? (
-        <Link to={{ name: "operations", query: filterQuery({ org: orgId, app: undefined, group: "attention" }) }}>
-          <ToneBadge tone="bad">{t("overview.failingCount", { count })}</ToneBadge>
-        </Link>
-      ) : null}
-      <TextLink to={{ name: "operations", query: { org: orgId } }} className="text-sm">
-        {t("overview.allOperations")}
-      </TextLink>
-    </>
   );
 }
 
@@ -262,9 +247,16 @@ function StatCard({ icon: Icon, label, hint, badge, small = false, children }: S
   );
 }
 
-function AttentionTable({ orgId, items }: { orgId: string; items: readonly AttentionItem[] }) {
-  const { t } = useI18n();
+const ATTENTION_BATCH = 10;
+
+function AttentionTable({ orgId, items, complete }: { orgId: string; items: readonly AttentionItem[]; complete: boolean }) {
+  const { t, locale, formatNumber } = useI18n();
+  const copy = overviewCopy[locale];
+  const [shown, setShown] = useState(ATTENTION_BATCH);
+  const [query, setQuery] = useState("");
+  const matches = useMemo(() => filterAttention(items, query), [items, query]);
   if (items.length === 0) {
+    if (!complete) return <PartialNote>{copy.noAttention}</PartialNote>;
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <CircleCheck className="size-4 text-success" />
@@ -281,6 +273,22 @@ function AttentionTable({ orgId, items }: { orgId: string; items: readonly Atten
       level={3}
       flush
     >
+      {items.length > ATTENTION_BATCH ? (
+        <SectionBody className="flex-row flex-wrap items-center gap-3 border-b py-3">
+          <Input
+            className="max-w-md"
+            type="search"
+            autoComplete="off"
+            aria-label={copy.search}
+            placeholder={copy.search}
+            value={query}
+            onChange={(event) => { setQuery(event.currentTarget.value); setShown(ATTENTION_BATCH); }}
+          />
+          <span className="text-sm text-muted-foreground" role="status">
+            {matches.length ? copy.showing(formatNumber(Math.min(shown, matches.length)), formatNumber(matches.length)) : copy.noMatches}
+          </span>
+        </SectionBody>
+      ) : null}
       <DataTable
         caption={t("overview.attentionTitle")}
         minWidth="min-w-[52rem]"
@@ -293,7 +301,7 @@ function AttentionTable({ orgId, items }: { orgId: string; items: readonly Atten
           { label: t("overview.colNext"), hidden: true },
         ]}
       >
-        {items.map((item) => {
+        {matches.slice(0, shown).map((item) => {
           const to =
             item.kind === "server"
               ? ({ name: "server", params: { org: orgId, server: item.uid } } as const)
@@ -333,6 +341,13 @@ function AttentionTable({ orgId, items }: { orgId: string; items: readonly Atten
           );
         })}
       </DataTable>
+      {shown < matches.length ? (
+        <SectionBody className="items-center border-t py-3">
+          <Button type="button" size="sm" variant="outline" onClick={() => setShown(shown + ATTENTION_BATCH)}>
+            {copy.showMore(formatNumber(Math.min(ATTENTION_BATCH, matches.length - shown)))}
+          </Button>
+        </SectionBody>
+      ) : null}
     </Section>
   );
 }

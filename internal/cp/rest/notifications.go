@@ -44,5 +44,23 @@ func notificationView(row ports.EdgeNotification) (server.NotificationSummary, e
 	if row.Outcome != "" {
 		body.LastDeliveryStatus = new(server.NotificationSummaryLastDeliveryStatus(row.Outcome))
 	}
+	if count := min(len(row.RecentDeliveries), ports.NotificationDeliveryHistoryLimit); count > 0 {
+		history := make([]server.NotificationDeliveryAttempt, 0, count)
+		for _, delivery := range row.RecentDeliveries[:count] {
+			item := server.NotificationDeliveryAttempt{
+				EventId: server.UID(delivery.EventID), EventType: delivery.EventType,
+				Attempt: delivery.Attempt, AttemptedAt: delivery.AttemptedAt,
+				Status: server.NotificationDeliveryAttemptStatus(delivery.Status),
+			}
+			if delivery.FailureCode != "" && delivery.Status != "delivered" {
+				item.FailureCode = new(delivery.FailureCode)
+			}
+			if delivery.Status == "failed" && row.Enabled {
+				item.NextRetryAt = delivery.NextRetryAt
+			}
+			history = append(history, item)
+		}
+		body.RecentDeliveries = &history
+	}
 	return body, nil
 }

@@ -535,8 +535,10 @@ func (a *authenticator) code(t *testing.T) string {
 	if (step+2)*totpPeriod-now < 10 {
 		step++
 	}
-	// A step is accepted from (step-1)*30 on. Waiting for that instant follows the server's window, not a guessed delay.
-	if wait := time.Until(time.Unix((step-1)*totpPeriod, 0)); wait > 0 {
+	// The timer uses monotonic time. Recheck wall time after it fires in
+	// case the clock stepped backwards before the server's window opened.
+	earliest := time.Unix((step-1)*totpPeriod, 0)
+	for wait := time.Until(earliest); wait > 0; wait = time.Until(earliest) {
 		timer := time.NewTimer(wait)
 		select {
 		case <-timer.C:

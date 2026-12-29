@@ -170,3 +170,24 @@ func TestGitHubPushRetriesAfterAdmissionFailure(t *testing.T) {
 		t.Fatal("failed delivery reserved a replay key")
 	}
 }
+
+func TestCanceledGitHubHeadLookupLeavesDeliveryRetryable(t *testing.T) {
+	secret, sign := signedPush(t)
+	receipt := sign(payload)
+	inbox := new(pushInbox)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	resolve := func(context.Context, supply.GitHubHook) (string, error) {
+		cancel()
+		return head, nil
+	}
+	admissions := 0
+	admit := func(context.Context, ports.SourceRevision) error { admissions++; return nil }
+	err := supply.AcceptGitHubPush(ctx, inbox, hook, receipt, secret, resolve, admit)
+	if !errors.Is(err, context.Canceled) || len(inbox.entries) != 0 || admissions != 0 {
+		t.Fatalf("canceled delivery: entries=%d admissions=%d error=%v", len(inbox.entries), admissions, err)
+	}
+	if err := supply.AcceptGitHubPush(t.Context(), inbox, hook, receipt, secret, resolve, admit); err != nil || admissions != 1 {
+		t.Fatalf("retry: admissions=%d error=%v", admissions, err)
+	}
+}

@@ -109,7 +109,7 @@ describe("cookie session against the contract (R-1, R-4)", () => {
     const session = createCookieSession();
     session.accept({ ...issued, csrfToken: "csrf-1" });
     const fake = fakeFetch({
-      "GET /api/v1/operations/op1/stream": ndjson(['{"kind":"end","at":"2026-12-14T00:00:01Z","reason":"revoked"}\n']),
+      "GET /api/v1/operations/op1/stream": () => ndjson(['{"kind":"end","at":"2026-12-14T00:00:01Z","reason":"revoked"}\n']),
     });
     const client = createClient({ session, fetch: fake.fetch });
     const reasons: string[] = [];
@@ -134,6 +134,14 @@ describe("cookie session against the contract (R-1, R-4)", () => {
 });
 
 describe("dev bearer session (development proxy only)", () => {
+  it("reports a missing login credential and drops the previous session", () => {
+    const session = createDevBearerSession();
+    session.accept({ ...issued, sessionToken: "previous" });
+    expect(() => session.accept(issued)).toThrowError(expect.objectContaining({ kind: "protocol" }));
+    expect(session.mayHaveSession()).toBe(false);
+    expect(session.requestHeaders("GET")).toEqual({});
+  });
+
   it("sends the in-memory token as a bearer credential and no CSRF token", async () => {
     const session = createDevBearerSession();
     expect(session.mayHaveSession()).toBe(false);

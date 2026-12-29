@@ -26,6 +26,29 @@ type streamMode struct {
 	follow    bool
 	operation client.UID
 	done      <-chan struct{}
+	recent    *streamCursors
+}
+
+// Keep one connection's worth of recent positions. Follow sessions may run
+// indefinitely, so remembering every cursor for the entire session is unsafe.
+type streamCursors struct {
+	seen  map[string]bool
+	order [1000]string
+	next  int
+}
+
+func (c *streamCursors) remember(cursor string) {
+	if c == nil || cursor == "" {
+		return
+	}
+	delete(c.seen, c.order[c.next])
+	c.order[c.next] = cursor
+	c.seen[cursor] = true
+	c.next = (c.next + 1) % len(c.order)
+}
+
+func (m streamMode) repeated(cursor *string, last string) bool {
+	return cursor != nil && (*cursor == last || m.recent != nil && m.recent.seen[*cursor])
 }
 
 var streamPage = streamMode{}
@@ -77,6 +100,10 @@ func (s *session) streamPages(ctx context.Context, cursor *string, guard protect
 	if cursor != nil {
 		result.cursor = *cursor
 	}
+	if mode.follow {
+		mode.recent = &streamCursors{seen: make(map[string]bool)}
+		mode.recent.remember(result.cursor)
+	}
 	for ctx.Err() == nil {
 		previous := result.cursor
 		response, err := open(cursor)
@@ -89,21 +116,21 @@ func (s *session) streamPages(ctx context.Context, cursor *string, guard protect
 		if err != nil || !mode.follow || !result.resume() {
 			return result, err
 		}
-		if previous == result.cursor {
-			if result.reason == client.StreamEndReasonLimit {
-				return result, issue(errcode.PLATFORM002, "stream", "")
-			}
-			// An idle operation may already be held. Check its state before
-			// opening another long-lived request.
-			if nonzeroID(mode.operation) {
-				return result, nil
-			}
-			if !delay(ctx, time.Second) {
-				break
-			}
+		if previous != result.cursor {
+			cursor = new(result.cursor)
 			continue
 		}
-		cursor = new(result.cursor)
+		if result.reason == client.StreamEndReasonLimit {
+			return result, issue(errcode.PLATFORM002, "stream", "")
+		}
+		// An idle operation may already be held. Check its state before
+		// opening another long-lived request.
+		if nonzeroID(mode.operation) {
+			return result, nil
+		}
+		if !delay(ctx, time.Second) {
+			break
+		}
 	}
 	return result, issue(errcode.CLI002, "stream", "")
 }
@@ -189,6 +216,9 @@ func (s *session) streamRecord(line []byte, result *streamResult, guard protecto
 		if mode.follow && result.resume() {
 			return true, nil
 		}
+	} else if mode.repeated(record.Cursor, result.cursor) {
+		// Never print a replayed record or open another page from it.
+		return false, issue(errcode.PLATFORM002, "stream", "")
 	}
 	data := append(bytes.Clone(line), '\n')
 	if n, err := s.Stdout.Write(data); err != nil || n != len(data) {
@@ -199,6 +229,7 @@ func (s *session) streamRecord(line []byte, result *streamResult, guard protecto
 	// different position and a heartbeat never advances the stream.
 	if record.Kind != "end" && record.Cursor != nil {
 		result.cursor = *record.Cursor
+		mode.recent.remember(result.cursor)
 	}
 	if err := streamFailure(result.reason); err != nil {
 		return true, err
@@ -298,7 +329,9 @@ func (s *session) track(ctx context.Context, api, streamAPI client.ClientInterfa
 			if err != nil {
 				return nil, operationError(err, id)
 			}
-			streamComplete = emit && result.reason == client.StreamEndReasonComplete
+			// The stream can finish before the final state is readable. Poll
+			// the operation without reopening a completed stream.
+			streamComplete = result.reason == client.StreamEndReasonComplete
 			if result.cursor != "" {
 				params.Cursor = &result.cursor
 			}

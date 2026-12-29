@@ -22,6 +22,7 @@ $ cd web
 $ npm ci --ignore-scripts
 $ npm run dev          # 개발 서버(127.0.0.1:5173), /api를 CP로 프록시
 $ npm run dev:mock     # 같은 개발 서버, /api를 CP 없이 목 데이터로 응답(아래 「개발용 목 API」)
+$ npm run test:unit    # Node에서 API, 세션, CLI 안내, 상태 계산, 개발용 모의 API 시험
 $ npm run check        # 생성 타입 차이, 라이선스, 소스 규칙, tsc, vitest
 $ npm run build        # dist/ 출하 번들, 라이선스 고지 파일, 산출물 검사(check-dist)
 $ npm run generate     # api/openapi/openapi.yaml → src/api/schema.d.ts
@@ -340,7 +341,7 @@ v0.3 화면은 다음과 같다. 모두 조회 전용이고, 변경은 `cli.ts`�
 
 웹은 조회 전용이라 변경은 복사할 명령으로 안내한다. 화면에 보이는 명령은 모두 `src/lib/cli.ts`에서 만든다. v0.2 화면은 `cli.*`, v0.3은 영역별 객체(`securityCli`, `domainCli`, `backupCli`·`restoreCli`, `approvalCli`, `secretCli`, `notificationCli`)와 본문 도우미(`rotateBody`, `bindBody`·`revokeBody`, `setBody`·`testBody`, `rollbackBody`)다. 화면 폴더에 `commands.ts`를 두거나 명령 문자열을 직접 쓰지 않는다. 시험은 `cli.test.ts` 하나다.
 
-- **근거는 구현이다.** 모양은 설계 문서의 예가 아니라 `internal/client/cli`를 따른다. ID는 UUID이고(이름 아님), 마지막 경로 ID는 위치 인자, 범위는 `--org`·`--project`·`--environment`다. plan-apply 명령은 `--dry-run --from-stdin < 본문.json`으로 계획만 만들고, 적용은 `codename plan apply <plan-id> --if-match '"<digest>"'`다. 앱이 없는 환경의 첫 단계는 `spec apply`다(`app deploy`는 있는 앱만 받는다).
+- **근거는 구현이다.** 명령 형식은 `internal/client/cli`를 따른다. ID는 UUID이고 마지막 경로 ID는 위치 인자, 범위는 `--org`·`--project`·`--environment`다. `--dry-run`으로 계획만 만든다. 승인 대기 중에는 계획 검토와 승인 목록을 안내한다. `approval approve`·`approval deny`·`plan apply`는 모두 `--plan-digest <digest>`를 쓰고, 승인 상세의 적용 명령에는 `--approval-ref <approval-id>`도 넣는다. 앱이 없는 환경의 첫 단계는 `spec apply`다(`app deploy`는 있는 앱만 받는다).
 - **화면 값은 검사해서 넣는다.** 형식이 맞지 않는 ID·digest·서비스 이름은 `<org-id>` 같은 자리표시자가 된다. URL이나 API가 준 글자가 복사한 명령을 타고 셸에 들어가지 않는다.
 - **새 명령.** `cli.ts`에 빌더를 더하고 `cli.test.ts`에 시험을 더한다. 빌드한 `codename`으로 실행해 사용법 오류(종료 2)가 나지 않는지 확인한다.
 

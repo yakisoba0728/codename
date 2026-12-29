@@ -144,16 +144,38 @@ func CheckGoose(ctx context.Context, goose string) error {
 	return nil
 }
 
-func Preflight(ctx context.Context, isolation string, endpoints Listeners, initialized bool, output io.Writer) error {
-	for _, path := range []string{server, systemctl, sysusers, tmpfiles, disk, sockets} {
-		if err := checkProgram(path); err != nil {
-			return err
-		}
+func checkInstalledServer() error {
+	if err := checkProgram(server); err != nil {
+		return err
 	}
 	installed, err := os.Stat(server)
 	running, runErr := os.Stat("/proc/self/exe")
-	if err != nil || runErr != nil || !os.SameFile(installed, running) || installed.Mode().Perm()&0o005 != 0o005 {
+	if err != nil || runErr != nil || !os.SameFile(installed, running) || installed.Mode() != 0o755 {
 		return errors.New("run the verified server installed at " + server + " with mode 0755")
+	}
+	return nil
+}
+
+// CheckInstalledConfiguration checks the binary and both on-disk and loaded
+// service definitions without binding ports or starting any services.
+func CheckInstalledConfiguration(ctx context.Context) error {
+	if err := checkInstalledServer(); err != nil {
+		return err
+	}
+	if err := checkUnits("/etc"); err != nil {
+		return err
+	}
+	return CheckInstalled(ctx)
+}
+
+func Preflight(ctx context.Context, isolation string, endpoints Listeners, initialized bool, output io.Writer) error {
+	if err := checkInstalledServer(); err != nil {
+		return err
+	}
+	for _, path := range []string{systemctl, sysusers, tmpfiles, disk, sockets} {
+		if err := checkProgram(path); err != nil {
+			return err
+		}
 	}
 	if err := checkResources(ctx, isolation); err != nil {
 		return err
@@ -198,10 +220,11 @@ func mainPID(ctx context.Context, role string) string {
 }
 
 func managedListener(ctx context.Context, address, pid string) bool {
-	if pid == "" {
+	_, port, err := net.SplitHostPort(address)
+	if pid == "" || err != nil || port == "" {
 		return false
 	}
-	out, err := execute(ctx, sockets, "-Hltnp4", "sport", "=", strings.Split(address, ":")[1])
+	out, err := execute(ctx, sockets, "-Hltnp4", "sport", "=", port)
 	return err == nil && ownsAddress(out, address, pid)
 }
 
@@ -221,7 +244,7 @@ func ownsSocket(list, path, pid string) bool {
 func ownsAddress(list, address, pid string) bool {
 	for line := range strings.Lines(list) {
 		fields := strings.Fields(line)
-		if len(fields) >= 6 && fields[3] == address && strings.Contains(line, "pid="+pid+",") {
+		if len(fields) >= 6 && fields[0] == "LISTEN" && fields[3] == address && strings.Contains(line, "pid="+pid+",") {
 			return true
 		}
 	}

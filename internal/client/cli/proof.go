@@ -37,21 +37,19 @@ func privateInput(cmd *cobra.Command, flag string, limit int64) (string, error) 
 	}
 	defer func() { _ = root.Close() }()
 	name := filepath.Base(path)
-	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || !validate.OwnedByRootOrUser(info) {
-		return "", invalid
-	}
-	file, err := root.Open(name)
+	file, opened, err := validate.OpenRegular(root, name)
 	if err != nil {
 		return "", invalid
 	}
-	defer func() { _ = file.Close() }()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) || opened.Mode().Perm()&0o077 != 0 {
+	if !validate.AllowsFile(file, validate.PrivateFile) {
+		_ = file.Close()
 		return "", invalid
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	defer clear(data)
+	if file.Close() != nil {
+		return "", invalid
+	}
 	value := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
 	if err != nil || int64(len(data)) > limit {
 		return "", invalid
@@ -66,10 +64,11 @@ func privateInput(cmd *cobra.Command, flag string, limit int64) (string, error) 
 }
 
 type secretOutput struct {
-	file    *os.File
-	root    *os.Root
-	name    string
-	written bool
+	file     *os.File
+	root     *os.Root
+	name     string
+	written  bool
+	identity os.FileInfo
 }
 
 func newSecretOutput(cmd *cobra.Command, flag string) (*secretOutput, error) {
@@ -90,30 +89,58 @@ func newSecretOutput(cmd *cobra.Command, flag string) (*secretOutput, error) {
 		_ = root.Close()
 		return nil, issue(errcode.CLI001, "invalid", "--"+flag)
 	}
-	return &secretOutput{file: file, root: root, name: name}, nil
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		_ = root.Close()
+		return nil, issue(errcode.PLATFORM001, "credential-output", "")
+	}
+	output := &secretOutput{file: file, root: root, name: name, identity: info}
+	if !validate.AllowsFile(file, validate.PrivateFile) {
+		output.close()
+		return nil, invalidOption(flag)
+	}
+	return output, nil
 }
 
 func (output *secretOutput) write(value string) error {
+	if err := output.stage(value); err != nil {
+		return err
+	}
+	output.written = true
+	return nil
+}
+
+func (output *secretOutput) stage(value string) error {
 	if _, err := io.WriteString(output.file, value+"\n"); err != nil {
 		return issue(errcode.PLATFORM001, "credential-output", "")
 	}
+	return output.seal()
+}
+
+func (output *secretOutput) seal() error {
 	if err := output.file.Sync(); err != nil {
 		return issue(errcode.PLATFORM001, "credential-output", "")
 	}
 	if err := output.file.Close(); err != nil {
 		return issue(errcode.PLATFORM001, "credential-output", "")
 	}
-	output.written = true
+	if !output.ownsFile() {
+		return issue(errcode.PLATFORM001, "credential-output", "")
+	}
 	return nil
+}
+
+func (output *secretOutput) ownsFile() bool {
+	info, err := output.root.Lstat(output.name)
+	return err == nil && os.SameFile(output.identity, info)
 }
 
 func (output *secretOutput) close() {
 	defer func() { _ = output.root.Close() }()
 	if !output.written {
-		before, err := output.file.Stat()
 		_ = output.file.Close()
-		after, statErr := output.root.Lstat(output.name)
-		if err == nil && statErr == nil && os.SameFile(before, after) {
+		if output.ownsFile() {
 			_ = output.root.Remove(output.name)
 		}
 	}

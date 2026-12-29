@@ -72,6 +72,35 @@ func TestHistoryRejectsInvalidFilters(t *testing.T) {
 	}
 }
 
+func TestExplicitZeroIDCannotTurnIntoAListOrClearAFilter(t *testing.T) {
+	store := &historyStore{orgs: []work.ID{{1}}}
+	s, ctx := historyServer(t, store)
+	check := func(name string, err error) {
+		t.Helper()
+		if !errors.Is(err, errcode.REQ001) {
+			t.Errorf("%s accepted a zero identifier: %v", name, err)
+		}
+	}
+	_, err := s.listTokens(ctx, server.ListTokensRequestObject{})
+	check("listTokens", err)
+	_, err = s.listProject(ctx, server.ListProjectRequestObject{})
+	check("listProject", err)
+	_, err = s.getProject(ctx, server.GetProjectRequestObject{OrgId: server.UID{1}})
+	check("getProject", err)
+	zero := new(server.UID)
+	for _, filters := range []fleetRead{{application: zero}, {group: zero}, {target: zero}} {
+		_, err := fleetQuery(ctx, &Fleet{}, "listAssignment", filters)
+		check("listAssignment", err)
+	}
+	for _, params := range []server.ListRouteParams{{ApplicationRef: zero}, {GroupRef: zero}} {
+		_, err := s.listRoute(ctx, server.ListRouteRequestObject{Params: params})
+		check("listRoute", err)
+	}
+	if len(store.authorized) != 0 {
+		t.Fatal("a zero identifier triggered an organization lookup")
+	}
+}
+
 func TestOperationCursorBindsEffectiveFilters(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	store := &historyStore{}
@@ -155,6 +184,73 @@ func TestEventHistoryPaginatesAcrossOrganizationTies(t *testing.T) {
 	}
 	if !slices.Equal(store.authorized, []work.ID{low, high, low, high}) {
 		t.Fatalf("authorized organizations %v", store.authorized)
+	}
+}
+
+func TestEventHistoryKeepsTiesAtMovingPageBound(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	event := func(age int, id byte, source string) ports.HistoryRecord {
+		return ports.HistoryRecord{At: at.Add(-time.Duration(age) * time.Second), ID: work.ID{id}, Source: source, Payload: []byte("{}")}
+	}
+	store := &historyStore{orgs: []work.ID{{1}, {2}, {3}}}
+	s, ctx := historyServer(t, store)
+	byOrg := map[byte][]ports.HistoryRecord{
+		1: {event(0, 8, "1a"), event(1, 7, "1b"), event(2, 5, "1c"), event(4, 2, "1d")},
+		2: {event(1, 7, "2a"), event(1, 6, "2b"), event(2, 5, "2c")},
+		3: {event(1, 7, "3a"), event(1, 4, "3b"), event(5, 2, "3c")},
+	}
+	store.read = func(q ports.HistoryQuery) []ports.HistoryRecord {
+		org := q.Scope.OrganizationID[0]
+		if q.Before.IsZero() {
+			want := []time.Time{{}, {}, at.Add(-2 * time.Second), at.Add(-time.Second)}
+			if !q.From.Equal(want[org]) {
+				t.Fatalf("organization %d lower bound = %v, want %v", org, q.From, want[org])
+			}
+		}
+		return filteredEventRows(byOrg[org], q)
+	}
+	req := server.ListEventsRequestObject{Params: server.ListEventsParams{PageSize: new(2)}}
+	want := []string{"1a", "3a", "2a", "1b", "2b", "3b", "2c", "1c", "1d", "3c"}
+	for i := 0; i < len(want); i += 2 {
+		response, err := s.listEvents(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := response.(server.ListEvents200JSONResponse)
+		if len(page.Items) != 2 || page.Items[0].Source != want[i] || page.Items[1].Source != want[i+1] ||
+			(page.NextPageToken != nil) != (i+2 < len(want)) {
+			t.Fatalf("offset %d: got %+v, want %v", i, page, want[i:i+2])
+		}
+		req.Params.PageToken = page.NextPageToken
+	}
+}
+
+func filteredEventRows(records []ports.HistoryRecord, q ports.HistoryQuery) []ports.HistoryRecord {
+	var rows []ports.HistoryRecord
+	for _, row := range records {
+		if row.At.Before(q.From) || !q.Before.IsZero() && row.At.After(q.Before) {
+			continue
+		}
+		if row.At.Equal(q.Before) && (row.ID[0] > q.BeforeID[0] || row.ID == q.BeforeID && q.Scope.OrganizationID[0] >= q.BeforeOrg[0]) {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	return rows[:min(len(rows), int(q.Limit))]
+}
+
+func TestHistoryCancellationDiscardsPartialPage(t *testing.T) {
+	store := &historyStore{orgs: []work.ID{{1}, {2}}}
+	s, parent := historyServer(t, store)
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	store.read = func(q ports.HistoryQuery) []ports.HistoryRecord {
+		cancel()
+		return []ports.HistoryRecord{{At: time.Now(), ID: work.ID{1}, Payload: []byte("{}")}}
+	}
+	page, err := s.listEvents(ctx, server.ListEventsRequestObject{})
+	if !errors.Is(err, context.Canceled) || page != nil || len(store.authorized) != 1 {
+		t.Fatalf("cancelled read returned %v, %v after authorizing %v", page, err, store.authorized)
 	}
 }
 

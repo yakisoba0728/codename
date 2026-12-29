@@ -68,3 +68,38 @@ WHERE c.org_id = $1 AND (sqlc.narg(id)::uuid IS NULL OR c.id = sqlc.narg(id))
     AND c.created_at <= sqlc.arg(as_of)
     AND (sqlc.narg(before_id)::uuid IS NULL OR (c.created_at,c.id) > (sqlc.narg(before_time)::timestamptz,sqlc.narg(before_id)))
 ORDER BY c.created_at, c.id LIMIT sqlc.arg(page_limit);
+
+-- name: ReadNotificationDeliveryHistory :many
+-- retry_at is also the lease of a pending claim. Only advertise a scheduled
+-- retry for the latest failed attempt of an event under current authority.
+WITH recent AS (
+    SELECT d.id, d.org_id, d.channel_id, d.created_at, d.event_id, d.test_operation_id, d.attempt,
+           d.outcome, d.failure_code, d.retry_at, d.channel_generation, d.trust_generation
+    FROM notification_deliveries d
+    WHERE d.org_id=sqlc.arg(org_id) AND d.channel_id=sqlc.arg(channel_id)
+    ORDER BY d.created_at DESC, d.id DESC LIMIT sqlc.arg(history_limit)
+)
+SELECT coalesce(d.event_id,d.test_operation_id)::uuid AS event_id,
+       coalesce(e.event_type,'example.codename.notification.test')::text AS event_type,
+       d.attempt, d.created_at, d.outcome, coalesce(d.failure_code,'')::text AS failure_code,
+       (CASE WHEN d.outcome='failed' AND d.event_id IS NOT NULL AND d.retry_at IS NOT NULL
+              AND d.attempt < sqlc.arg(max_attempts)::integer AND c.enabled
+              AND c.generation=d.channel_generation AND i.trust_generation=d.trust_generation
+              AND (c.credential_version_id IS NULL OR EXISTS (
+                  SELECT FROM secret_versions v JOIN secret_refs r ON (r.org_id,r.id)=(v.org_id,v.secret_id)
+                  WHERE (v.org_id,v.id)=(c.org_id,c.credential_version_id) AND v.purpose='notification'
+                    AND v.revoked_at IS NULL AND r.archived_at IS NULL AND NOT r.needs_review
+                    AND r.project_id IS NULL AND r.environment_id IS NULL
+              ))
+              AND NOT EXISTS (
+                  SELECT FROM notification_deliveries later
+                  WHERE (later.org_id,later.channel_id,later.event_id)=(d.org_id,d.channel_id,d.event_id)
+                    AND later.attempt>d.attempt
+              )
+        THEN d.retry_at END)::timestamptz AS next_retry_at
+FROM recent d
+JOIN notification_channels c ON (c.org_id,c.id)=(d.org_id,d.channel_id)
+JOIN organizations z ON z.id=c.org_id
+JOIN installations i ON i.id=z.installation_id
+LEFT JOIN domain_events e ON (e.org_id,e.id)=(d.org_id,d.event_id)
+ORDER BY d.created_at DESC,d.id DESC;

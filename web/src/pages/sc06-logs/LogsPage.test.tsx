@@ -2,7 +2,7 @@ import { act } from "react";
 import { describe, expect, it } from "vitest";
 import { json, ndjson, problem, type RecordedRequest } from "../../../test/fake-fetch";
 import { APP_ID, APP_PATH, ENV_ID, ORG_ID, PROJECT_ID, appWithServices, endRecord, gapRecord, line, logRecord } from "../../../test/fixtures";
-import { click, renderPage, settle } from "../../../test/render";
+import { click, renderPage, settle, typeInto } from "../../../test/render";
 import { MAX_ITEMS } from "./logs";
 import { LogsPage } from "./LogsPage";
 
@@ -36,6 +36,101 @@ function jsonPage(extra: Record<string, unknown> = {}) {
 const routes = (logs: (r: RecordedRequest) => Response) => ({ [`GET ${APP_PATH}`]: json(appWithServices()), [LOGS]: logs });
 
 describe("SC-06 logs", () => {
+  it("searches loaded text literally without requests, hides no gaps and clears the search", async () => {
+    const page = await renderPage(<LogsPage params={params} query={{}} />, { routes: routes(() => json(jsonPage())) });
+    const calls = page.calls.length;
+    const search = page.container.querySelector('input[type="search"]') as HTMLInputElement;
+    await typeInto(search, "[redacted]");
+    const region = page.container.querySelector('[role="region"]') as HTMLElement;
+    expect(region.querySelectorAll("li")).toHaveLength(2);
+    expect(region.textContent).toContain("DATABASE_URL");
+    expect(region.textContent).toContain("retention");
+    await typeInto(search, ".*");
+    expect(region.textContent).toContain("조건에 맞는 로그가 없습니다");
+    expect(region.textContent).toContain("retention");
+    await click(button(page, "검색과 필터 지우기"));
+    expect(region.querySelectorAll("li")).toHaveLength(5);
+    expect(page.calls).toHaveLength(calls);
+  });
+
+  it("continues a truncated prefix with its own cursor and the same bounds, even at a timestamp tie", async () => {
+    const page = await renderPage(<LogsPage params={params} query={{ service: "api" }} />, {
+      routes: routes((request) => {
+        const cursor = new URL(request.url, "http://ui.test").searchParams.get("cursor");
+        const first = logRecord("L1", at(1), "first");
+        return cursor === "page-one"
+          ? json({ items: [first, logRecord("L2", at(1), "second")], truncated: false })
+          : json({ items: [first], truncated: true, cursor: "page-one" });
+      }),
+    });
+    await click(button(page, "다음 로그 더 보기"));
+    const [first, second] = page.calls.filter((call) => call.path.endsWith("/logs")).map((call) => new URL(call.url, "http://ui.test"));
+    expect(second?.searchParams.get("cursor")).toBe("page-one");
+    second?.searchParams.delete("cursor");
+    expect(second?.search).toBe(first?.search);
+    const rows = [...page.container.querySelectorAll('[role="region"] li')];
+    expect(rows.map((row) => row.textContent)).toEqual([expect.stringContaining("first"), expect.stringContaining("second")]);
+    expect(button(page, "다음 로그 더 보기")).toBeUndefined();
+  });
+
+  it("does not loop on a stalled page, and keeps the previous rows readable", async () => {
+    const page = await renderPage(<LogsPage params={params} query={{}} />, {
+      routes: routes(() => json(jsonPage({ truncated: true }))),
+    });
+    await click(button(page, "다음 로그 더 보기"));
+    expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("API 계약");
+    expect(page.text()).toContain("GET /products");
+    expect(page.calls.filter((call) => call.path.endsWith("/logs"))).toHaveLength(2);
+  });
+
+  it("pauses just the display, resumes without reconnecting, and preserves an initially empty range when Follow is off", async () => {
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start(controller) { feed = controller; } });
+    const page = await renderPage(<LogsPage params={params} query={{}} />, {
+      routes: routes((request) => wantsStream(request)
+        ? new Response(body, { headers: { "content-type": "application/x-ndjson" } })
+        : json({ items: [], truncated: false })),
+    });
+    const follow = page.container.querySelector('input[role="switch"]') as HTMLInputElement;
+    await click(follow);
+    await click(button(page, "표시 일시중지"));
+    await act(async () => {
+      const fresh = line(logRecord("new", at(10), "visible after resuming"));
+      feed.enqueue(new TextEncoder().encode(fresh + fresh + line(endRecord("complete"))));
+      feed.close();
+    });
+    await settle();
+    expect(page.text()).not.toContain("visible after resuming");
+    expect(page.text()).toContain("표시를 멈춘 뒤 받은 기록 1");
+    await click(button(page, "표시 재개"));
+    expect(page.text()).toContain("visible after resuming");
+    await click(follow);
+    expect(page.text()).toContain("visible after resuming");
+    expect(page.calls.filter(wantsStream)).toHaveLength(1);
+  });
+
+  it("replaces an expired follow cursor with a new snapshot before reopening the stream", async () => {
+    const order: string[] = [];
+    const page = await renderPage(<LogsPage params={params} query={{}} />, {
+      routes: routes((request) => {
+        if (!wantsStream(request)) {
+          order.push("page");
+          return json({ items: [], truncated: false });
+        }
+        order.push("stream");
+        if (order.length === 2) return ndjson([line(logRecord("old", at(1), "expired line")), line(endRecord("deadline"))]);
+        if (request.url.includes("cursor=old")) return problem(410, "E-STREAM-001");
+        return ndjson([line(logRecord("new", at(2), "replacement line")), line(endRecord("complete"))]);
+      }),
+    });
+    await click(page.container.querySelector('input[role="switch"]') as HTMLInputElement);
+    await settle();
+    expect(order).toEqual(["page", "stream", "stream", "page", "stream"]);
+    expect(page.text()).toContain("replacement line");
+    expect(page.text()).not.toContain("expired line");
+    expect(page.text()).toContain("위치가 만료");
+  });
+
   it("renders every line as text and marks truncated lines, gaps and redacted values", async () => {
     const page = await renderPage(<LogsPage params={params} query={{}} />, { routes: routes(() => json(jsonPage())) });
     const region = page.container.querySelector('[role="region"]') as HTMLElement;

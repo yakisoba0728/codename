@@ -43,6 +43,14 @@ $ export LANG=ko_KR.UTF-8
 
 관리 API에 연결하기 전에 설정을 확인하려면 [로컬 진단과 지원 번들](local-diagnostics.md)의 `codename doctor`와 `codename support-bundle`을 사용한다.
 
+### 자주 쓰는 범위 저장
+
+키링에 사람 세션을 저장한 후 `codename context set-scope --org-name default --project-name storefront --environment-name production`으로 기본 범위를 정한다. `codename context show`로 결과를 확인한다. 단계마다 정확한 이름 또는 `--org`, `--project`, `--environment`의 UUID 중 하나만 쓴다. CLI가 각 상위 범위에서 대상을 하나로 확인해야 저장한다.
+
+- `--environment-name staging`만 주면 저장된 조직과 프로젝트를 다시 확인한다. `--project-name storefront`만 주면 이전 환경이 지워지고, `--org-name default`만 주면 프로젝트와 환경이 모두 지워진다.
+- `CODENAME_TOKEN`과 선택에 충돌하는 범위 환경 변수는 해제한다. 이미 선택한 조직을 바꾸려면 별도 컨텍스트로 로그인한다.
+- 조직 없이 로그인한 경우 새 조직 UUID를 `defaultOrganization`에 기록해 기존 키링 계정을 유지한다. 이 필드를 모르는 예전 CLI와 같은 설정 파일을 공유하지 않는다.
+
 ## 관리 접속 확인
 
 `codename status`는 `GET /api/v1/access`로 관리 접속 프로필, 공개 여부, 수신 주소·포트, 관리 TLS 종단, 관리자 MFA와 로그인 속도 제한 상태를 조회한다.
@@ -88,7 +96,7 @@ $ codename org list -o json
 
 ## 계획 검토와 적용
 
-변경 명령은 먼저 `ChangePlan`을 만든다. `codename plan show`로 차이·위험·digest를 검토하고, 검토한 digest를 큰따옴표째 `--if-match`에 넣어 `codename plan apply`로 적용한다.
+변경 명령은 먼저 `ChangePlan`을 만든다. `codename plan show`로 차이·위험·digest를 검토하고, `status.digest`를 복사해 `codename plan apply "$PLAN" --plan-digest "$DIGEST"`로 적용한다. CLI가 요청에 필요한 큰따옴표를 붙인다. 기존 `--if-match`에는 큰따옴표를 포함한 값을 넘기며 두 옵션은 함께 쓸 수 없다.
 적용 직전에 계획을 다시 조회해 digest가 다르면 적용 요청 없이 `E-PLAN-001`(종료 5)로 끝난다.
 
 ```console
@@ -99,7 +107,7 @@ kind        ChangePlan
 metadata    {"createdAt":"2026-12-03T00:00:00Z","environment":"00000000-0000-4000-8000-000000000003","generation":1,"name":"deploy-web","org":"00000000-0000-4000-8000-000000000001","project":"00000000-0000-4000-8000-000000000002","resourceVersion":"rv-1","uid":"00000000-0000-4000-8000-000000000041","updatedAt":"2026-12-03T00:00:00Z"}
 spec        {"subjectRef":{"kind":"Application","uid":"00000000-0000-4000-8000-000000000042"}}
 status      {"baseGeneration":7,"conditions":[],"diff":[],"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expiresAt":"2026-12-03T00:15:00Z","impact":"rolling","irreversible":false,"observedGeneration":1,"phase":"Ready","requiredApprovals":[],"risk":"change"}
-$ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' --yes --no-wait 2>&1
+$ codename plan apply 00000000-0000-4000-8000-000000000041 --plan-digest sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --yes --no-wait 2>&1
 변경 계획 검토 00000000-0000-4000-8000-000000000041 sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 관리 출처 https://manage.codename.example
 조직 00000000-0000-4000-8000-000000000001
@@ -120,7 +128,33 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 - `operation wait -o ndjson`은 진행 기록을 한 줄씩 출력한다. `-o json`과 `-o yaml`은 성공 시 최종 작업 한 건을 출력한다. 보류 이벤트가 오면 작업을 다시 조회해 현재 상태를 확인한다.
 - `Failed`에 등록된 오류 코드가 있으면 그 코드의 종료 값을 사용한다. 예를 들어 `E-BUILD-001`·`E-RUN-002`는 종료 1이다. 코드가 없거나 알 수 없으면 종료 8이며 JSON·YAML은 받은 작업을 그대로 출력한다.
 - `PartiallyApplied`·`Held`는 `E-WORK-002`, `Cancelled`는 `E-WORK-003`으로 종료한다(종료 8).
-- 다른 사람의 승인이 필요한 계획은 `status.phase`가 `AwaitingApproval`이고 `requiredApprovals`에 `person`이 있다. 사람이 만든 보류 해소의 `skip`·`rollback`도 여기에 해당한다. 이 계획에는 MFA를 묻지 않고 적용 요청도 보내지 않는다. 계획을 만드는 명령은 계획을 출력하고 `plan apply`는 `E-APPROVAL-001`을 출력한다. 두 경우 모두 종료 7이며, stderr에 계획 ID·필요한 승인 인원·재개 명령을 남긴다. 승인 뒤에는 같은 계획을 `codename plan apply <계획 ID> --if-match '"<digest>"'`로 적용한다.
+- 다른 사람의 승인이 필요한 계획은 `status.phase`가 `AwaitingApproval`이고 `requiredApprovals`에 `person`이 있다. 사람이 만든 보류 해소의 `skip`·`rollback`도 여기에 해당한다. 이 계획에는 MFA를 묻지 않고 적용 요청도 보내지 않는다. 계획을 만드는 명령은 계획을 출력하고 `plan apply`는 `E-APPROVAL-001`을 출력한다. 두 경우 모두 종료 7이며, stderr에 계획 ID·필요한 승인 인원·재개 명령을 남긴다. 요청자는 계획 ID와 차이·위험을 공유하고, 승인자는 `codename approval list`와 `codename approval show "$APPROVAL"`에서 ID와 계획 다이제스트를 대조한다. 승인 뒤에는 원래 요청자가 다시 확인하고 `codename plan apply "$PLAN" --plan-digest "$DIGEST" --approval-ref "$APPROVAL"`로 같은 계획을 적용한다. [승인 절차](automation.md#승인이-필요한-자동화)를 참고한다.
+
+### 보류된 배포 복구
+
+사람 세션에서 `codename operation show "$OP"`로 보류 이유와 이미 적용된 결과, 현재 `metadata.generation`을 확인한다. 화면에 제시된 선택지에서 `RESOLUTION`을 고르고, 기밀을 제외한 판단 근거를 `REASON`에 지정한다. `GEN`에 조회한 세대를 넣어 `codename operation resolve-held "$OP" --base-generation "$GEN" --resolution "$RESOLUTION" --reason "$REASON" --dry-run`으로 계획을 만든다.
+
+정책 변경으로 보류됐으면 `retry`를 쓸 수 없다. `rollback`에는 대상 릴리스가 필요하다. `skip`과 `rollback`은 다른 사람의 승인이 필요하며 모든 복구 계획은 적용 시 MFA를 요구한다. `cp-history-regressed`는 설치 호스트에서 이력을 복구해야 한다. 상태가 바뀌면 먼저 다시 조회한다.
+
+### 잔여 후보 회수 이력
+
+배포 중 실패한 후보가 남으면 다음 롤아웃이 같은 대상에 새 후보를 준비하기 전에 회수를 시도한다. **회수를 시도한 작업**의 ID로 조회한다.
+
+한국어 표는 `codename operation show --operation-id "$OPERATION_ID" --lang ko`로, 원본 기록은 `codename operation show --operation-id "$OPERATION_ID" -o json`으로 확인한다.
+
+표의 `잔여 후보 회수` 행에서 `step`은 회수 단계 번호, `attempt`는 해당 단계의 시도 번호다. `revision`과 `ordinal`은 후보 리비전과 재시작 순번, `operation`은 **후보를 만든 이전 작업**이다. Docker의 순번은 0부터 시작한다. Kubernetes는 리비전으로 식별하므로 순번 자리에 `n/a`를 표시한다. 이전 기록으로 생성 작업을 특정할 수 없으면 `unknown`으로 표시한다.
+
+| `result` | 의미 |
+| --- | --- |
+| `Pending` · `Reissuing` | 결과를 기다리거나 첫 거절 뒤 같은 단계를 한 번 더 발급하는 중이다. |
+| `Succeeded` | 후보를 회수했다. 이후 새 배포가 실패해도 이 결과는 유지된다. |
+| `Failed` · `Rejected` | 실패 코드로 완료됐거나 두 번째 시도도 거절됐다. 후보를 남기고 이 작업에서는 더 발급하지 않는다. |
+| `Skipped` | 서명 근거를 확인할 수 없어 회수 명령을 보내지 않았다. |
+| `Unknown` | 결과를 확정할 수 없다. 결과 불명만으로 자동 재발행하지 않는다. |
+
+작업 상세의 JSON·YAML과 MCP `operation_show`는 `status.conditions`의 `CandidateReclaimed` 조건에 이력을 담는다. 자동화에서는 `reason`을 확인한다. 단일 결과는 `ReclaimSucceeded`처럼 `Reclaim` 뒤에 결과가 붙는다. 조건 수가 64개를 넘을 때는 여러 단계를 한 메시지에 묶고, 서로 다른 결과가 섞이면 `ReclaimMixed`로 표시한다. 메시지당 1,024자 한도까지 채워도 남은 단계가 있으면 마지막 조건은 `ReclaimHistoryTruncated`이고 `+N more`로 생략 건수를 알린다. `operation wait -o ndjson`은 진행 기록만 출력한다. 앱 상세의 `RetainedInstances`는 현재 남은 후보만 보여 주며 모두 회수되면 사라진다.
+
+**검증 범위** · [PostgreSQL 통합 시험](../test/integration/postgres/reclaim_recovery_test.go)에서 Docker와 Kubernetes 모두 서명된 첫 거절 뒤 한 번만 재발행하고 두 번째 거절로 정리가 끝났다. 완료·결과 불명 뒤에는 재발행되지 않았고, 지난 영수증을 다시 받아도 이전 작업 이력이 유지됐다. REST 상세와 CLI 표·JSON, MCP 조회에서 회수 결과를 대조했다. 실제 API·워커·서명기·노드 저널을 사용하고 런타임의 실행 결과는 시험에서 지정했다. 실제 컨테이너와 클러스터에서의 장애 재현, 잘린 이력의 전건 조회는 이 시험 범위에 포함되지 않는다.
 
 ### 실행 중인 앱의 복제 수 변경
 
@@ -135,13 +169,15 @@ status      {"conditions":[],"observedGeneration":0,"phase":"Queued"}
 
 ## 비대화식 사용
 
+외부 CI에서 이미지를 배포할 때는 [OCI 이미지 승인 절차](oci-approval.md)에 따라 `artifact keygen`과 `artifact sign`으로 승인 파일을 준비한다. 이 두 명령은 로그인 없이 로컬에서 실행하며, 레지스트리 확인과 `artifact submit`은 관리 API에 연결한다.
+
 - 비대화식 CLI는 `--from-stdin`, `--step-up-stdin`, `--totp-stdin` 또는 명령의 별도 입력 플래그로 지정한 경우에만 stdin을 읽는다.
 - 일반 계획은 TTY에서 확인하거나 `--yes`를 사용한다. 파괴적 계획은 서버가 계획에 결속한 대상 이름과 정확히 일치해야 한다. 비대화식에서는 `--confirm <대상 이름>`을 사용한다.
 - 동작별 MFA가 필요한 적용은 `E-AUTH-003`(종료 3)으로 끝난다. 일회 MFA 증거(43자)가 있으면 `--step-up-stdin`으로 stdin에서 넘긴다.
 - 스크립트에는 `--non-interactive` 또는 `CODENAME_NONINTERACTIVE=1`을 붙이고 `-o json`으로 결과를 읽는다.
 
 ```console
-$ codename plan apply 00000000-0000-4000-8000-000000000041 --if-match '"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' --non-interactive -o json; echo $?
+$ codename plan apply 00000000-0000-4000-8000-000000000041 --plan-digest sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --non-interactive -o json; echo $?
 {"code":"E-CLI-001","detail":"필수 입력이 누락되었습니다 (--yes / --confirm)","retryable":false,"title":"잘못된 플래그·충돌 컨텍스트·필수 확인 누락","type":"https://docs.codename.example/problems/E-CLI-001"}
 2
 ```
@@ -216,7 +252,7 @@ E-RES-001 존재하지 않거나 숨겨진 자원
 ## 사람 세션과 동작별 MFA
 
 - `auth login --from-stdin`은 `account`, `password`, `totp`를 담은 JSON을 읽는다. 로그인 세션은 선택한 컨텍스트의 키링에 보관한다.
-- `approval approve`와 `approval deny`에는 검토한 `--if-match`를 넘긴다. CLI는 승인 ID와 계획 digest에 결속한 MFA를 요청한다.
+- `approval approve`와 `approval deny`에는 검토한 계획의 `--plan-digest "$DIGEST"` 또는 큰따옴표를 포함한 `--if-match`를 넘긴다. CLI는 승인 ID와 계획 digest에 결속한 MFA를 요청한다.
 - `token create`와 `token revoke`는 보낼 JSON 본문의 digest에 MFA를 결속한다. 발급한 토큰은 `--credential-file`로 새 비공개 파일에 저장한다.
 - 등록 토큰은 `token create --kind enrollment --target-kind Server --target-id <서버 UUID> --roles workload --ttl 2m --credential-file <새 파일>`로 발급한다. 클러스터는 `--target-kind Cluster --roles cluster-connector`를 사용한다. 기본 유효 기간은 10분이며 1분부터 10분까지 지정할 수 있다. 발급 응답의 등록 URL과 CA 지문을 에이전트 설치에 사용한다.
 - 비대화식 MFA는 JSON 본문을 `--request-file`로 지정하고 `--totp-stdin`으로 코드 한 줄을 넘긴다. 대화식에서는 CLI가 TTY로 코드를 묻는다.

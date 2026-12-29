@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,6 +39,17 @@ func TestServeWorkload(t *testing.T) {
 		go writeMarkers(ctx, variant)
 	}
 	mux := http.NewServeMux()
+	// A separate path lets the CLI deployment distinguish real HTTP checks
+	// from the fixture's built-in Docker health check and normal traffic.
+	var checks atomic.Uint64
+	mux.HandleFunc("GET /cli-ready", func(w http.ResponseWriter, _ *http.Request) {
+		checks.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /cli-checks", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Codename-Fixture-Checks", fmt.Sprint(checks.Load()))
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -68,6 +80,11 @@ func writeMarkers(ctx context.Context, variant string) {
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	host := os.Getenv("HOSTNAME")
+	// The pressure fixture pads the field separator, keeping the same six
+	// fields and cadence while filling the default spool during an outage.
+	if variant == "marker-pressure" {
+		host = strings.Repeat(" ", 3<<10) + host
+	}
 	for seq := 1; ; seq++ {
 		_, _ = fmt.Fprintf(os.Stdout, "codename-marker %s %s %d stdout\n", variant, host, seq)
 		_, _ = fmt.Fprintf(os.Stderr, "codename-marker %s %s %d stderr\n", variant, host, seq)

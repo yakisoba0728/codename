@@ -48,9 +48,10 @@ describe("SC-04 server and cluster list", () => {
   });
 
   it("says so when a list was cut off at the page cap", async () => {
+    let cursor = 0;
     const page = await render({
       // The server never stops offering a next page, so collectPages hits its cap.
-      [SERVERS]: (request) => json({ items: [serverWith(`s${request.url.length}`, "web", "Ready")], nextPageToken: `t${request.url.length}` }),
+      [SERVERS]: () => json({ items: [serverWith(`s${cursor}`, "web", "Ready")], nextPageToken: `t${++cursor}` }),
       [CLUSTERS]: json({ items: [] }),
     });
     expect(page.text()).toContain("항목이 많아 앞쪽");

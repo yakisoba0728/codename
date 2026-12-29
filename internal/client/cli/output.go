@@ -8,7 +8,6 @@ import (
 	"io"
 	"maps"
 	"mime"
-	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -94,9 +93,10 @@ func (s *session) printHelp(out io.Writer, root, cmd *cobra.Command) {
 	}
 	_, _ = fmt.Fprintln(out, s.t("help.options"))
 	cmd.Flags().VisitAll(func(flag *pflag.Flag) {
-		if !flag.Hidden {
-			s.helpFlag(out, flag)
+		if flag.Hidden || cmd.Name() == "setup" && slices.Contains(setupExcludedFlags, flag.Name) {
+			return
 		}
+		s.helpFlag(out, flag)
 	})
 }
 
@@ -343,10 +343,10 @@ func media(value string) string {
 
 type protector []string
 
-var credentialText = regexp.MustCompile(`(?i)\b(?:cdn_(?:ai|cf|ci|en|et|pat|st|ses|session|login|step|recovery)_|tskey-|ghp_|github_pat_)[a-z0-9_-]+`)
 var credentialFields = map[string]bool{
 	"token": true, "accesstoken": true, "refreshtoken": true, "sessiontoken": true,
 	"challengetoken": true, "password": true, "recoverycodes": true, "proof": true,
+	"setuptoken": true, "totpuri": true, "totp": true, "recoverycode": true, "csrftoken": true,
 	"authorization": true, "cookie": true, "apikey": true, "clientsecret": true, "authkey": true,
 	"joinmaterial": true, "privatekey": true,
 }
@@ -357,7 +357,7 @@ func (guard protector) safe(data []byte) bool {
 }
 
 func (guard protector) safeText(text string) bool {
-	return !credentialText.MatchString(text) && !slices.ContainsFunc(guard, func(secret string) bool {
+	return !redact.ContainsToken(text) && !slices.ContainsFunc(guard, func(secret string) bool {
 		trimmed := strings.TrimSpace(secret)
 		return secret != "" && strings.Contains(text, secret) || trimmed != "" && strings.Contains(text, trimmed)
 	})
@@ -442,15 +442,28 @@ func (s *session) table(data []byte) error {
 	var err error
 	switch object := value.(type) {
 	case map[string]any:
+		history, _ := object["recentDeliveries"].([]any)
+		if len(history) != 0 {
+			delete(object, "recentDeliveries")
+		}
 		if items, ok := object["items"].([]any); ok {
-			err = s.rows(tw, items)
+			err = s.pageRows(tw, items, object)
 			delete(object, "items")
 		}
 		if err == nil {
 			err = s.routeSummary(tw, object)
 		}
 		if err == nil {
+			err = s.reclaimSummary(tw, object)
+		}
+		if err == nil {
+			err = s.appServices(tw, object)
+		}
+		if err == nil {
 			err = s.fields(tw, object)
+		}
+		if err == nil && len(history) != 0 {
+			err = s.notificationHistory(tw, history)
 		}
 	case []any:
 		err = s.rows(tw, object)
@@ -458,6 +471,35 @@ func (s *session) table(data []byte) error {
 		_, err = fmt.Fprintln(tw, cell(value))
 	}
 	return errors.Join(err, tw.Flush())
+}
+
+func (s *session) pageRows(w io.Writer, items []any, page map[string]any) error {
+	if _, logs := page["truncated"].(bool); logs {
+		return s.logRows(w, items, page)
+	}
+	return s.rows(w, items)
+}
+
+// Individual steps remain visible even when the raw status exceeds a cell.
+func (s *session) reclaimSummary(w io.Writer, object map[string]any) error {
+	if object["kind"] != "Operation" {
+		return nil
+	}
+	status, _ := object["status"].(map[string]any)
+	conditions, _ := status["conditions"].([]any)
+	for _, item := range conditions {
+		condition, _ := item.(map[string]any)
+		kind, _, _ := strings.Cut(textField(condition, "type"), ".")
+		if kind != "CandidateReclaimed" {
+			continue
+		}
+		for line := range strings.SplitSeq(textField(condition, "message"), "\n") {
+			if _, err := fmt.Fprintln(w, s.t("ui.reclaim")+"\t"+cell(line)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *session) fields(w io.Writer, fields map[string]any) error {
@@ -476,6 +518,15 @@ func (s *session) fields(w io.Writer, fields map[string]any) error {
 }
 
 func (s *session) rows(w io.Writer, items []any) error {
+	if len(items) != 0 {
+		entry, _ := items[0].(map[string]any)
+		switch entry["kind"] {
+		case "SecretRef":
+			return s.secretRows(w, items)
+		case "Approval":
+			return s.approvalRows(w, items)
+		}
+	}
 	if _, err := fmt.Fprintln(w, s.t("ui.name-tid-tstatus")); err != nil {
 		return err
 	}
@@ -484,7 +535,12 @@ func (s *session) rows(w io.Writer, items []any) error {
 		metadata, _ := object["metadata"].(map[string]any)
 		status, _ := object["status"].(map[string]any)
 		name := first(textField(metadata, "name"), textField(object, "name"), cell(item))
-		if _, err := fmt.Fprintln(w, cell(name)+"\t"+cell(metadata["uid"])+"\t"+cell(status["phase"])); err != nil {
+		uid, phase := cell(metadata["uid"]), cell(status["phase"])
+		if metadata == nil {
+			uid = cell(object["uid"])
+			phase = first(cell(object["lastDeliveryStatus"]), cell(object["phase"]), cell(object["status"]))
+		}
+		if _, err := fmt.Fprintln(w, cell(name)+"\t"+uid+"\t"+phase); err != nil {
 			return err
 		}
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/domain/inventory"
 	"github.com/codename-dev/codename/internal/domain/placement"
+	"github.com/codename-dev/codename/internal/domain/plans/deploy"
 	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -29,7 +30,7 @@ func (db *tenantTx) approveDockerPlacementMembers(ctx context.Context, operation
 	var ordinals []int64
 	for _, placement := range intent.Placements {
 		for target, current := range state.Placements[placement.Bytes].Targets {
-			if current.Target.Ref.Kind != work.RuntimeDocker || current.Serving.ID != intent.Revision || current.AppliedOrdinal == 0 {
+			if current.Target.Ref.Kind != work.RuntimeDocker || current.Serving.ID != intent.Revision {
 				continue
 			}
 			if current.AppliedOrdinal > math.MaxInt64 {
@@ -40,9 +41,18 @@ func (db *tenantTx) approveDockerPlacementMembers(ctx context.Context, operation
 			ordinals = append(ordinals, int64(current.AppliedOrdinal))
 		}
 	}
+	// A returning slot inherits a completed placement restart, never an
+	// issued-but-unapplied ordinal. Keep zero in the set so a partial restart
+	// cannot supply a new slot with an ordinal only some targets applied.
 	_, err = db.raw.Exec(ctx, `
+WITH serving AS (
+    SELECT * FROM unnest($3::uuid[], $4::uuid[], $5::bigint[]) AS member(placement_id,target_id,ordinal)
+), uniform AS (
+    SELECT placement_id,min(ordinal) AS ordinal FROM serving
+    GROUP BY placement_id HAVING min(ordinal)=max(ordinal)
+)
 INSERT INTO approved_docker_placement_members (org_id,operation_id,placement_id,group_generation,target_id,target_generation,agent_id,enrollment_generation,restart_ordinal)
-SELECT rp.org_id,rp.release_id,p.id,g.generation,t.id,t.generation,a.id,a.enrollment_generation,coalesce(serving.ordinal,0)
+SELECT rp.org_id,rp.release_id,p.id,g.generation,t.id,t.generation,a.id,a.enrollment_generation,coalesce(serving.ordinal,uniform.ordinal,0)
 FROM release_placements rp
 JOIN placements p ON (p.org_id,p.id)=(rp.org_id,rp.placement_id)
 JOIN placement_groups g ON (g.org_id,g.id)=(p.org_id,p.group_id)
@@ -50,15 +60,15 @@ JOIN placement_group_targets m ON (m.org_id,m.group_id)=(g.org_id,g.id)
 JOIN targets t ON (t.org_id,t.id)=(m.org_id,m.target_id)
 JOIN agents a ON (a.org_id,a.target_id)=(t.org_id,t.id)
 JOIN operations o ON (o.org_id,o.id)=(rp.org_id,rp.release_id)
-LEFT JOIN unnest($3::uuid[], $4::uuid[], $5::bigint[]) AS serving(placement_id,target_id,ordinal)
-    ON (serving.placement_id,serving.target_id)=(p.id,t.id)
+LEFT JOIN serving ON (serving.placement_id,serving.target_id)=(p.id,t.id)
+LEFT JOIN uniform ON uniform.placement_id=p.id AND o.action='planAppScale'
 WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='docker'
     AND a.approved_at IS NOT NULL AND a.revoked_at IS NULL AND a.trust_generation=o.trust_generation
     AND a.approved_roles=ARRAY['workload']::agent_role[]`, db.org(), operation, placements, targets, ordinals)
 	return databaseError("could not record approved Docker placement members", err)
 }
 
-const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ?| ARRAY['volumes','resources','probes']),false)
+const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ?| ARRAY['volumes','resources']),false)
        AND (` + dockerReservationEnvironmentPredicate + `)
        AND NOT EXISTS (
            SELECT FROM jsonb_array_elements(revision.immutable_spec->'placements') declared
@@ -69,6 +79,7 @@ type initialDockerPlacement struct {
 	id, pin   work.ID
 	replicas  int32
 	supported bool
+	scaleUp   bool
 }
 
 // maxInitialDockerReplicas bounds one placement's first reservation. Every
@@ -142,7 +153,7 @@ SELECT placement.id,placement.server_pin,placement.desired_replicas,
            SELECT FROM approved_docker_route_shifts extra
            WHERE (extra.org_id,extra.operation_id,extra.placement_id)=(rp.org_id,$3,placement.id)
              AND extra.extra_step_no IS NOT NULL
-       )) AS supported
+       )) AS supported, `+revisionReadiness+`
 FROM release_placements rp
 JOIN releases rls ON (rls.org_id,rls.id)=(rp.org_id,rp.release_id)
 JOIN revisions revision ON (revision.org_id,revision.id)=(rls.org_id,rls.revision_id)
@@ -156,10 +167,14 @@ ORDER BY placement.id`, db.org(), row.ReleaseID, operation)
 	if err != nil {
 		return nil, databaseError("could not read unassigned Docker placements", err)
 	}
-	result, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (initialDockerPlacement, error) {
-		var item initialDockerPlacement
+	result, err := pgx.CollectRows(rows, func(record pgx.CollectableRow) (initialDockerPlacement, error) {
+		item := initialDockerPlacement{scaleUp: row.Action == string(deploy.ScaleAction)}
 		var p, pin pgtype.UUID
-		err := row.Scan(&p, &pin, &item.replicas, &item.supported)
+		var checks []byte
+		err := record.Scan(&p, &pin, &item.replicas, &item.supported, &checks)
+		if _, checkErr := revisionHTTPReadiness(checks); checkErr != nil {
+			item.supported = false
+		}
 		item.id, item.pin = p.Bytes, pin.Bytes
 		return item, err
 	})
@@ -175,7 +190,8 @@ func (s *Store) reserveInitialDockerSlot(ctx context.Context, scope model.Tenant
 		return tx.(*tenantTx).dockerReservationCandidates(ctx, op, selected.id, group)
 	}}
 	_, err := store.Reserve(ctx, scope, op, selected.id, func(snapshot placement.Snapshot) (placement.Plan, error) {
-		request := placement.Request{PlacementID: selected.id, Runtime: work.RuntimeDocker, Replicas: replicas, ServerPin: selected.pin}
+		request := placement.Request{PlacementID: selected.id, Runtime: work.RuntimeDocker, Replicas: replicas,
+			ServerPin: selected.pin, ScaleUp: selected.scaleUp}
 		return placement.Resolve(request, snapshot)
 	})
 	return err

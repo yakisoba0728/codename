@@ -1,20 +1,59 @@
 import { describe, expect, it } from "vitest";
+import { createClient } from "@/api/client";
+import { createDevBearerSession } from "../../session/dev-bearer";
+import { fakeFetch, json } from "../../../test/fake-fetch";
 import {
   countByState,
   digestMatches,
   filterQuery,
   isSettled,
+  loadApproval,
   matchesFilter,
   parseFilter,
+  reviewStep,
   secondsToExpiry,
   sortEntries,
   stateOf,
   subjectLink,
 } from "./approvals";
-import { approval, APPROVAL_APP_ID as APP_ID, APPROVAL_NOW as NOW, changePlan as plan } from "../../../test/fixtures";
+import { approval, APPROVAL_APP_ID as APP_ID, APPROVAL_ID, APPROVAL_NOW as NOW, APPROVAL_PLAN_ID, changePlan as plan, ORG_ID } from "../../../test/fixtures";
 
 const PAST = "2026-12-15T02:00:00Z";
 const FUTURE = "2026-12-15T04:00:00Z";
+
+describe("approval review", () => {
+  it("only suggests a decision or apply when both records agree", () => {
+    const pending = approval();
+    const approved = approval({ phase: "Approved" });
+    const ready = plan({ phase: "Ready" });
+    expect(reviewStep({ approval: pending, plan: plan() }, NOW)).toBe("decide");
+    expect(reviewStep({ approval: pending, plan: undefined }, NOW)).toBe("external");
+    expect(reviewStep({ approval: pending, plan: ready }, NOW)).toBe("refresh");
+    expect(reviewStep({ approval: approved, plan: plan() }, NOW)).toBe("refresh");
+    expect(reviewStep({ approval: approved, plan: undefined }, NOW)).toBe("refresh");
+    expect(reviewStep({ approval: approved, plan: ready }, NOW)).toBe("apply");
+    expect(reviewStep({ approval: approved, plan: plan({ phase: "Ready", expiresAt: "unknown" }) }, NOW)).toBe("invalid");
+    expect(reviewStep({ approval: approved, plan: ready }, Date.parse(ready.status.expiresAt))).toBe("settled");
+  });
+
+  it.each(["approval", "organization", "plan", "plan organization", "matching"])("checks %s before offering a command", async (variant) => {
+    const request = approval();
+    const reviewed = plan();
+    if (variant === "approval") request.metadata.uid = APP_ID;
+    if (variant === "organization") request.metadata.org = APP_ID;
+    if (variant === "plan") reviewed.metadata.uid = APP_ID;
+    if (variant === "plan organization") reviewed.metadata.org = APP_ID;
+    const fake = fakeFetch({
+      [`GET /api/v1/organizations/${ORG_ID}/approvals/${APPROVAL_ID}`]: json(request),
+      [`GET /api/v1/change-plans/${APPROVAL_PLAN_ID}`]: json(reviewed),
+    });
+    const client = createClient({ session: createDevBearerSession(), fetch: fake.fetch });
+    const detail = loadApproval(client, ORG_ID, APPROVAL_ID, new AbortController().signal);
+    if (variant === "matching") await expect(detail).resolves.toEqual({ approval: request, plan: reviewed });
+    else await expect(detail).rejects.toMatchObject({ kind: "protocol" });
+    expect(fake.calls.map((call) => call.method)).toEqual(variant === "approval" || variant === "organization" ? ["GET"] : ["GET", "GET"]);
+  });
+});
 
 describe("stateOf", () => {
   it("shows the API phase while the approval is live", () => {
@@ -67,6 +106,13 @@ describe("stateOf", () => {
 });
 
 describe("expiry", () => {
+  it("uses the earlier plan deadline to prioritize pending requests", () => {
+    const first = { approval: approval({ expiresAt: FUTURE }), plan: plan({ expiresAt: "2026-12-15T03:01:00Z" }) };
+    const later = { approval: approval({ expiresAt: "2026-12-15T03:05:00Z" }), plan: plan({ expiresAt: FUTURE }) };
+    expect(sortEntries([later, first], NOW)[0]).toBe(first);
+    expect(secondsToExpiry(first.approval, Date.parse(FUTURE) - 1)).toBe(1);
+  });
+
   it("counts seconds to the expiry, negative afterwards", () => {
     expect(secondsToExpiry(approval({ expiresAt: "2026-12-15T03:10:00Z" }), NOW)).toBe(600);
     expect(secondsToExpiry(approval({ expiresAt: "2026-12-15T02:59:00Z" }), NOW)).toBe(-60);

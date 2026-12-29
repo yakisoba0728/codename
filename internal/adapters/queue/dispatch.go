@@ -8,12 +8,21 @@ import (
 
 // Publish moves one locked notice to the delivery queue and commits both writes.
 func Publish(ctx context.Context, binder ports.TxBinder, ref ports.DispatchRef) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return binder.WithDispatchTx(ctx, ref, func(ctx context.Context, tx ports.DispatchTx) error {
 		notice, err := tx.LockPending(ctx)
 		if err != nil || notice == (ports.DispatchNotice{}) {
 			return err
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := tx.Enqueue(ctx, notice); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		return tx.MarkPublished(ctx)

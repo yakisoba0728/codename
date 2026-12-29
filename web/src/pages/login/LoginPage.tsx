@@ -1,20 +1,23 @@
 import { BookOpen, ShieldAlert } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ApiClient } from "@/api/client";
-import type { MFAChallenge, MFAInput } from "@/api/types";
+import { ApiError } from "@/api/errors";
 import { finishLogin, startLogin } from "@/app/auth";
 import { BrandMark } from "@/components/BrandMark";
 import { ImeSafeForm } from "@/components/ImeSafeForm";
 import { ProblemCard } from "@/components/ProblemCard";
+import { Time } from "@/components/Time";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useI18n } from "@/i18n/I18nProvider";
 import { Link } from "@/router/Link";
+import { challengeWindow, passwordIssue, readFactor } from "@/session/login";
 import type { Session } from "@/session/types";
+import { loginMessages, type LoginMessage } from "./messages";
 
 interface Props {
   client: ApiClient;
@@ -23,66 +26,141 @@ interface Props {
   onSignedIn: () => void;
 }
 
-type Step = { name: "password" } | { name: "mfa"; challenge: MFAChallenge };
+type Step =
+  | { name: "password" }
+  | { name: "mfa"; publicExposure: boolean; expiresAt: string; deadline: number; clockMismatch: boolean };
 
 /**
- * Password, then TOTP or recovery code (startLogin → finishLogin), laid out
- * as the shadcn login-03 block. The password is cleared from state as soon as
- * it was sent. Which credential the browser ends up holding is the session
- * transport's business, not this page's.
+ * Uncontrolled credential fields are cleared on dispatch. Keying the two
+ * forms separately keeps the browser from reusing inputs between steps.
  */
 export function LoginPage({ client, session, onSignedIn }: Props) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = loginMessages[locale];
   const ids = useId();
   const [step, setStep] = useState<Step>({ name: "password" });
   const [account, setAccount] = useState("");
-  const [password, setPassword] = useState("");
-  const [totp, setTotp] = useState("");
-  const [recoveryCode, setRecoveryCode] = useState("");
+  const challengeToken = useRef<string | undefined>(undefined);
+  const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
-
-  const submitPassword = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
+  const [notice, setNotice] = useState<LoginMessage>();
+  const noticeId = `${ids}-notice`;
+  const clearFeedback = () => {
+    setNotice(undefined);
     setError(undefined);
-    try {
-      const challenge = await startLogin(client, { account: account.trim(), password });
-      setStep({ name: "mfa", challenge });
-    } catch (caught) {
-      setError(caught);
-    } finally {
-      setPassword("");
-      setBusy(false);
-    }
   };
 
-  const submitMfa = async (event: FormEvent) => {
-    event.preventDefault();
-    if (step.name !== "mfa") return;
-    setBusy(true);
-    setError(undefined);
-    const code = totp.trim();
-    const recovery = recoveryCode.trim();
-    const input: MFAInput = code
-      ? { challengeToken: step.challenge.challengeToken, totp: code }
-      : { challengeToken: step.challenge.challengeToken, recoveryCode: recovery };
-    try {
-      await finishLogin(client, session, input);
-      onSignedIn();
-    } catch (caught) {
-      setError(caught);
-      setBusy(false);
-    } finally {
-      setTotp("");
-      setRecoveryCode("");
-    }
-  };
-
-  const restart = () => {
+  const restart = useCallback((reason?: LoginMessage) => {
+    if (pending.current) return;
+    challengeToken.current = undefined;
     setStep({ name: "password" });
     setError(undefined);
+    setNotice(reason);
+  }, []);
+
+  useEffect(() => {
+    if (step.name !== "mfa" || busy) return;
+    const check = () => {
+      if (Date.now() >= step.deadline) restart("expired");
+    };
+    const timeout = setTimeout(() => restart("expired"), Math.max(0, step.deadline - Date.now()));
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [step, busy, restart]);
+
+  const submitPassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending.current || step.name !== "password") return;
+    const form = event.currentTarget;
+    const user = form.elements.namedItem("account") as HTMLInputElement;
+    const password = form.elements.namedItem("password") as HTMLInputElement;
+    const issue = passwordIssue(user.value, password.value);
+    clearFeedback();
+    if (issue) {
+      setNotice(issue);
+      (issue === "account" ? user : password).focus();
+      return;
+    }
+    pending.current = true;
+    setBusy(true);
+    try {
+      const name = user.value.trim();
+      const request = startLogin(client, { account: name, password: password.value });
+      password.value = "";
+      const challenge = await request;
+      if (!challenge?.challengeToken || !Number.isFinite(Date.parse(challenge.expiresAt))) {
+        throw new ApiError("protocol", 200, "Invalid login challenge");
+      }
+      challengeToken.current = challenge.challengeToken;
+      setAccount(name);
+      setStep({
+        name: "mfa",
+        publicExposure: challenge.publicExposure,
+        expiresAt: challenge.expiresAt,
+        ...challengeWindow(challenge.expiresAt, Date.now()),
+      });
+    } catch (caught) {
+      password.value = "";
+      setError(caught);
+      if (caught instanceof ApiError) {
+        if (caught.status === 429) setNotice("limited");
+        else if (caught.code === "E-AUTH-002") setNotice("origin");
+      }
+      password.focus();
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
   };
+
+  const submitMfa = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending.current || step.name !== "mfa") return;
+    const token = challengeToken.current;
+    if (!token || Date.now() >= step.deadline) return restart("expired");
+    const form = event.currentTarget;
+    const totp = form.elements.namedItem("totp") as HTMLInputElement;
+    const recovery = form.elements.namedItem("recoveryCode") as HTMLInputElement;
+    const result = readFactor(totp.value, recovery.value);
+    clearFeedback();
+    if ("issue" in result) {
+      setNotice(result.issue);
+      (result.issue === "recovery" ? recovery : totp).focus();
+      return;
+    }
+    const recovering = "recoveryCode" in result.factor;
+    pending.current = true;
+    setBusy(true);
+    totp.value = "";
+    recovery.value = "";
+    try {
+      await finishLogin(client, session, { challengeToken: token, ...result.factor });
+      challengeToken.current = undefined;
+      onSignedIn();
+    } catch (caught) {
+      pending.current = false;
+      setBusy(false);
+      if (caught instanceof ApiError) {
+        if (caught.status === 401) restart("rejected");
+        else if (caught.status === 429) setNotice("limited");
+        else if (caught.code === "E-AUTH-002") setNotice("origin");
+        else if (caught.code === "E-AUTH-003") setNotice(recovering ? "retryRecovery" : "retryTotp");
+        else if (recovering && (caught.kind === "network" || caught.kind === "protocol" || caught.status >= 500)) restart("uncertain");
+      }
+      setError(caught);
+      (recovering ? recovery : totp).focus();
+    }
+  };
+
+  const feedback = notice ? <FieldError id={noticeId}>{copy[notice]}</FieldError> : null;
+  const totpInvalid = notice === "both" || notice === "totp" || notice === "missing" || notice === "retryTotp";
+  const recoveryInvalid = notice === "both" || notice === "recovery" || notice === "retryRecovery";
 
   return (
     <div className="flex w-full max-w-sm flex-col gap-6">
@@ -98,7 +176,7 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
         </CardHeader>
         <CardContent>
           {step.name === "password" ? (
-            <ImeSafeForm onSubmit={submitPassword} noValidate>
+            <ImeSafeForm key="password" onSubmit={submitPassword} onInput={clearFeedback} aria-busy={busy} noValidate>
               <FieldGroup className="gap-5">
                 <Field>
                   <FieldLabel htmlFor={`${ids}-account`}>{t("login.account")}</FieldLabel>
@@ -106,10 +184,14 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
                     id={`${ids}-account`}
                     name="account"
                     autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
                     spellCheck={false}
                     required
-                    value={account}
-                    onChange={(e) => setAccount(e.target.value)}
+                    defaultValue={account}
+                    readOnly={busy}
+                    aria-invalid={notice === "account"}
+                    aria-describedby={notice === "account" ? noticeId : undefined}
                   />
                 </Field>
                 <Field>
@@ -120,10 +202,13 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
                     type="password"
                     autoComplete="current-password"
                     required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    autoFocus={Boolean(account)}
+                    readOnly={busy}
+                    aria-invalid={notice === "password"}
+                    aria-describedby={notice && notice !== "account" ? noticeId : undefined}
                   />
                 </Field>
+                {feedback}
                 <Field>
                   <Button type="submit" disabled={busy}>
                     {busy ? <Spinner /> : null}
@@ -133,14 +218,17 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
               </FieldGroup>
             </ImeSafeForm>
           ) : (
-            <ImeSafeForm onSubmit={submitMfa} noValidate>
+            <ImeSafeForm key="mfa" onSubmit={submitMfa} onInput={clearFeedback} aria-busy={busy} noValidate>
               <FieldGroup className="gap-5">
-                {step.challenge.publicExposure ? (
+                {step.publicExposure ? (
                   <Alert role="note" className="border-warning/40 bg-warning/10 [&>svg]:text-warning">
                     <ShieldAlert />
                     <AlertDescription className="text-foreground">{t("login.publicWarning")}</AlertDescription>
                   </Alert>
                 ) : null}
+                <FieldDescription>
+                  {step.clockMismatch ? copy.clock : <>{copy.expires} <Time value={step.expiresAt} /></>}
+                </FieldDescription>
                 <Field>
                   <FieldLabel htmlFor={`${ids}-totp`}>{t("login.totp")}</FieldLabel>
                   <Input
@@ -148,10 +236,10 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
                     name="totp"
                     inputMode="numeric"
                     autoComplete="one-time-code"
-                    pattern="[0-9]{6}"
+                    readOnly={busy}
+                    aria-invalid={totpInvalid}
+                    aria-describedby={totpInvalid ? noticeId : undefined}
                     className="font-mono tracking-[0.3em]"
-                    value={totp}
-                    onChange={(e) => setTotp(e.target.value)}
                     autoFocus
                   />
                 </Field>
@@ -161,19 +249,25 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
                   <Input
                     id={`${ids}-recovery`}
                     name="recoveryCode"
+                    type="password"
                     autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
                     spellCheck={false}
                     className="font-mono"
-                    value={recoveryCode}
-                    onChange={(e) => setRecoveryCode(e.target.value)}
+                    readOnly={busy}
+                    aria-invalid={recoveryInvalid}
+                    aria-describedby={`${ids}-recovery-hint${recoveryInvalid ? ` ${noticeId}` : ""}`}
                   />
+                  <FieldDescription id={`${ids}-recovery-hint`}>{copy.recoveryHint}</FieldDescription>
                 </Field>
+                {feedback}
                 <Field className="gap-2">
-                  <Button type="submit" disabled={busy || (!totp.trim() && !recoveryCode.trim())}>
+                  <Button type="submit" disabled={busy}>
                     {busy ? <Spinner /> : null}
                     {t("login.verify")}
                   </Button>
-                  <Button type="button" variant="ghost" onClick={restart}>
+                  <Button type="button" variant="ghost" onClick={() => restart()} disabled={busy}>
                     {t("login.restart")}
                   </Button>
                 </Field>
@@ -185,7 +279,7 @@ export function LoginPage({ client, session, onSignedIn }: Props) {
       {error !== undefined ? <ProblemCard error={error} /> : null}
       <div className="flex flex-col items-center gap-2 text-center">
         <Button asChild variant="link" size="sm" className="text-muted-foreground">
-          <Link to={{ name: "setup" }}>
+          <Link to={{ name: "setup" }} aria-disabled={busy} onClick={(event) => { if (pending.current) event.preventDefault(); }}>
             <BookOpen />
             {t("login.setupLink")}
           </Link>

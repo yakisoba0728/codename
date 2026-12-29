@@ -46,7 +46,8 @@ func TestInstallationPortAndListenerOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := "LISTEN 0 4096 " + addr + " 0.0.0.0:* users:((\"codename-server\",pid=12345,fd=7))"
-	if !ownsAddress(out, addr, "12345") || ownsAddress(out, addr, "1234") || ownsAddress(out, "127.0.0.2:0", "12345") {
+	if !ownsAddress(out, addr, "12345") || ownsAddress(out, addr, "1234") || ownsAddress(out, "127.0.0.2:0", "12345") ||
+		ownsAddress(strings.Replace(out, "LISTEN", "ESTAB", 1), addr, "12345") || managedListener(t.Context(), "invalid", "12345") {
 		t.Fatal("expected an exact address and main process ID match")
 	}
 }
@@ -213,6 +214,28 @@ func TestSystemdFilesRefuseExistingInstanceAndLinkedParents(t *testing.T) {
 	}
 	if checkUnits(etc) == nil {
 		t.Fatal("accepted unmanaged instance")
+	}
+}
+
+func TestSystemdPlanRefusesLinkedOverrideAndBootDirectories(t *testing.T) {
+	for _, name := range []string{unit("") + ".d", unit("signer") + ".d", "multi-user.target.wants"} {
+		t.Run(name, func(t *testing.T) {
+			etc := installationEtc(t)
+			base := filepath.Join(etc, "systemd/system")
+			if err := os.MkdirAll(base, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			other := installationEtc(t)
+			if err := os.Symlink(other, filepath.Join(base, name)); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkUnits(etc); err == nil {
+				t.Fatal("accepted a redirected service directory")
+			}
+			if entries, err := os.ReadDir(other); err != nil || len(entries) != 0 {
+				t.Fatal("plan changed the linked directory")
+			}
+		})
 	}
 }
 

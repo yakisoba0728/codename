@@ -29,6 +29,21 @@ if ! find . -type f ! -path ./SHA256SUMS ! -path ./SHA256SUMS.sigstore.json -pri
 fi
 [[ $(<SOURCE_COMMIT) == "$expected" && $(uname -s)/$(uname -m) == Linux/x86_64 ]]
 
+# Pre-versioned bundles remain usable as upgrade baselines. Once either
+# marker is present, require the complete signed local-candidate format.
+if [[ -e CHANNEL || -e VERSION || -e linux-amd64/codename.sigstore.json ]]; then
+    [[ $(<CHANNEL) == local && $(<VERSION) == "local-$expected" ]] || {
+        printf '%s\n' '로컬 후보의 채널, 버전, 커밋이 일치하지 않습니다.' >&2
+        exit 1
+    }
+    binaries=(codename codename-server codename-agent)
+    if [[ -e linux-amd64/goose ]]; then binaries+=(goose); fi
+    for name in "${binaries[@]}"; do
+        "$cosign" verify-blob --key "$public_key" --insecure-ignore-tlog \
+            --bundle "linux-amd64/$name.sigstore.json" "linux-amd64/$name"
+    done
+fi
+
 # Legacy bundles without the installer still serve as upgrade baselines.
 if [[ -e docs/control-plane-install.md || -e linux-amd64/goose ]]; then
     for guide in control-plane-install first-admin node-install; do

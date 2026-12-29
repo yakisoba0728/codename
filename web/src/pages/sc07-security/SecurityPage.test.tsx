@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TokenMetadata } from "@/api/types";
-import { json, problem } from "../../../test/fake-fetch";
+import { json, pageNumber, problem } from "../../../test/fake-fetch";
 import { access, ENV_ID, ORG_ID, PROJECT_ID, token } from "../../../test/fixtures";
 import { click, renderPage } from "../../../test/render";
 import { SecurityPage } from "./SecurityPage";
@@ -80,7 +80,7 @@ describe("SC-07 security and access", () => {
     const page = await render({
       [ACCESS]: json(access()),
       [TOKENS]: (request) =>
-        json({ items: [{ uid: T(request.url.length), kind: "pat", expiresAt: FUTURE }], nextPageToken: `t${request.url.length}` }),
+        json({ items: [{ uid: T(pageNumber(request)), kind: "pat", expiresAt: FUTURE }], nextPageToken: `t${pageNumber(request)}` }),
     });
     expect(page.text()).toContain("앞쪽");
   });

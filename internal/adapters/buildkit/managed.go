@@ -63,7 +63,7 @@ func (b *Builder) Recover(ctx context.Context, closeInterrupted func(context.Con
 	if err := b.preflight(ctx, os.ReadFile); err != nil {
 		return b.holdIsolation(err)
 	}
-	if err := b.cleanSessions(ctx); err != nil {
+	if err := b.cleanSessions(ctx, true); err != nil {
 		return b.holdIsolation(err)
 	}
 	if err := closeInterrupted(ctx); err != nil {
@@ -102,7 +102,7 @@ func (b *Builder) verifyIdle(ctx context.Context) error {
 
 func (b *Builder) refreshIdleProbe(ctx context.Context) error {
 	if !b.isolation.recovered {
-		if err := b.cleanSessions(ctx); err != nil {
+		if err := b.cleanSessions(ctx, false); err != nil {
 			return err
 		}
 		b.isolation.recovered = true

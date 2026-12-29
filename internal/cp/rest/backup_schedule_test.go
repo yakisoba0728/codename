@@ -42,6 +42,11 @@ func TestBackupPolicyReportsScheduledBackups(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := view.Status.Conditions
+			if len(got) == 0 || got[0].Type != "ControlPlaneBackup" || got[0].Status != server.ConditionStatusTrue ||
+				got[0].Reason != "InstallationTarget" || !got[0].LastTransitionTime.Equal(earlier) {
+				t.Fatalf("installation backup scope missing: %+v", got)
+			}
+			got = got[1:]
 			if len(got) != len(test.want) {
 				t.Fatalf("conditions = %+v, want %+v", got, test.want)
 			}

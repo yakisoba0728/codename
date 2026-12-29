@@ -1,12 +1,34 @@
 package agentwire
 
 import (
+	"time"
+
 	agentv1 "github.com/codename-dev/codename/internal/gen/agent/v1"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/workcodec"
 )
+
+var DecodeEdgeHealth = workcodec.DecodeEdgeHealth
+
+// An explicit check is bound to the published endpoint, with the edge's
+// own observation budget. The zero value preserves the prior wire format.
+func encodeRouteHealth(h work.BackendHealth) (*agentv1.BackendHealth, error) {
+	if h == (work.BackendHealth{}) {
+		return nil, nil
+	}
+	if h.Interval < time.Second || h.Interval > 3*time.Second || h.Timeout < time.Second || h.Timeout > 2*time.Second {
+		return nil, errcode.ROUTE002
+	}
+	p := work.HTTPReadiness{Path: h.Path, IntervalSeconds: int32(h.Interval / time.Second), TimeoutSeconds: int32(h.Timeout / time.Second)}
+	if !p.Valid() || p.EdgeHealth() != h {
+		return nil, errcode.ROUTE002
+	}
+	return &agentv1.BackendHealth{Kind: agentv1.ProbeKind_PROBE_KIND_HTTP, Path: h.Path,
+		HttpSuccessMin: uint32(h.SuccessMin), HttpSuccessMax: uint32(h.SuccessMax),
+		IntervalMillis: uint32(h.Interval.Milliseconds()), TimeoutMillis: uint32(h.Timeout.Milliseconds())}, nil
+}
 
 func EncodeRouteWork(input runtime.RouteWorkInput) ([]byte, error) {
 	profile := map[string]agentv1.RouteProfile{
@@ -22,8 +44,13 @@ func EncodeRouteWork(input runtime.RouteWorkInput) ([]byte, error) {
 		route.ExpectedRouteTransitionDigest = input.ExpectedTransition[:]
 	}
 	for _, backend := range input.Backends {
+		health, err := encodeRouteHealth(backend.Health)
+		if err != nil {
+			return nil, err
+		}
 		endpoint := &agentv1.BackendEndpoint{
-			Uid: backend.Server.String(), PrivateAddress: backend.Address.Addr().String(), Port: uint32(backend.Address.Port()),
+			Health: health,
+			Uid:    backend.Server.String(), PrivateAddress: backend.Address.Addr().String(), Port: uint32(backend.Address.Port()),
 		}
 		if backend.Revision != (work.ID{}) || backend.Placement != (work.ID{}) || backend.Target != (work.ID{}) {
 			if backend.Revision == (work.ID{}) || backend.Placement == (work.ID{}) || backend.Target == (work.ID{}) {
@@ -96,6 +123,11 @@ func BindApprovedRouteBackends(raw []byte, expected work.Digest, resolve func(wo
 		}
 		bound++
 		b := endpoint.Binding
+		health, err := encodeRouteHealth(endpoint.Health)
+		if err != nil {
+			return nil, err
+		}
+		backend.Health = health
 		backend.PrivateAddress, backend.Port = endpoint.Host, uint32(endpoint.Port)
 		backend.RevisionId, backend.PlacementId, backend.WorkloadTargetId = b.Revision.String(), b.Placement.String(), b.Target.String()
 	}

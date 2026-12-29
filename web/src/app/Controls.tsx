@@ -10,7 +10,7 @@ export function ThemeToggle() {
   const { theme, toggle } = useTheme();
   const label = theme === "dark" ? t("app.themeLight") : t("app.themeDark");
   return (
-    <Button type="button" variant="ghost" size="icon-sm" onClick={toggle} title={label}>
+    <Button type="button" variant="ghost" size="icon-sm" className="max-md:size-10 max-[23rem]:size-9" onClick={toggle} title={label}>
       {theme === "dark" ? <Sun /> : <Moon />}
       <span className="sr-only">{label}</span>
     </Button>
@@ -21,9 +21,17 @@ export function ThemeToggle() {
 export function LanguageToggle({ onToggle }: { onToggle: () => void }) {
   const { t, locale } = useI18n();
   return (
-    <Button type="button" variant="ghost" size="sm" lang={locale === "ko" ? "en" : "ko"} onClick={onToggle}>
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="max-md:h-10 max-[26rem]:size-10 max-[26rem]:has-[>svg]:px-0 max-[23rem]:size-9"
+      lang={locale === "ko" ? "en" : "ko"}
+      title={t("app.switchLanguage")}
+      onClick={onToggle}
+    >
       <Languages />
-      {t("app.switchLanguage")}
+      <span className="max-[26rem]:sr-only">{t("app.switchLanguage")}</span>
     </Button>
   );
 }

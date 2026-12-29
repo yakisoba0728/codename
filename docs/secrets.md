@@ -2,7 +2,7 @@
 
 앱에 값을 넘기는 방법은 두 가지입니다. 일반 환경 변수는 앱 선언에 평문으로 적고, 시크릿은 값을 쓰기 전용으로 저장한 뒤 선언에서는 참조만 적습니다. 시크릿은 저장한 뒤 어느 API·CLI·웹 화면에서도 값을 다시 읽을 수 없으므로 입력과 회수를 계획·적용 절차로 다룹니다.
 
-명령의 연결 설정과 출력 형식은 [CLI](cli.md), 계획 적용과 동작별 MFA는 [CLI의 사람 세션과 동작별 MFA](cli.md#사람-세션과-동작별-mfa)를 따릅니다. 이 문서의 UID는 `00000000-0000-4000-8000-00000000000N` 형태의 자리 표시자이고 값은 `example-only-value` 같은 예시입니다.
+명령의 연결 설정과 출력 형식은 [CLI](cli.md), 계획 적용과 동작별 MFA는 [사람 세션과 동작별 MFA](cli.md#사람-세션과-동작별-mfa)를 따릅니다. 예제의 `ORG_ID`, `PROJECT_ID`, `ENVIRONMENT_ID`에는 대상 범위의 UUID를 넣습니다. 저장한 컨텍스트와 환경 변수에도 범위가 있을 수 있으므로 먼저 `codename context show`와 현재 설정을 확인합니다.
 
 ## 무엇을 어디에 두는가
 
@@ -34,7 +34,7 @@
 
 ## 시크릿 설정
 
-시크릿은 `SecretRef` 리소스 하나에 값 버전이 쌓이는 구조입니다. `SecretRef`는 `spec.key`(대문자·숫자·밑줄, 64자 이하, 예: `DATABASE_URL`)로 식별합니다. 한 범위(조직·프로젝트·환경) 안에서 키는 하나입니다. 범위는 `--project`, `--environment`를 주면 좁혀지고 주지 않으면 조직 범위입니다.
+시크릿은 `SecretRef` 리소스 하나에 값 버전이 쌓이는 구조입니다. 한 범위(조직·프로젝트·환경) 안에서 `spec.key`는 고유합니다. 키는 영문 대문자나 밑줄로 시작하고 대문자·숫자·밑줄을 64자까지 쓸 수 있습니다. `--project`와 `--environment`를 함께 지정하면 해당 환경에 저장합니다. 조직 범위로 저장할 때는 프로젝트와 환경 기본값도 없어야 합니다.
 
 용도(`--purpose`)는 값을 처음 넣을 때 정하고 이후 같은 키에는 같은 용도만 쓸 수 있습니다. 다른 용도를 주면 `E-SECRET-001`로 거부합니다. 용도는 `runtime`, `build`, `registry-pull`, `registry-push`, `source-key`, `webhook`, `notification`, `backup`, `provider-cloudflare`, `provider-tailscale`입니다.
 
@@ -43,31 +43,35 @@
 값은 인자나 파일 경로가 아니라 표준 입력으로만 받습니다. 값을 셸 이력에 남기지 않으려면 입력을 변수에 읽은 뒤 `printf`로 흘려 넣습니다. `read -s`는 화면에 표시하지 않고, 변수는 이력에 값 대신 이름만 남깁니다.
 
 ```bash
-read -rs SECRET_VALUE
+IFS= read -rs SECRET_VALUE
 printf '%s' "$SECRET_VALUE" | codename secret set DATABASE_URL \
-  --org-id 00000000-0000-4000-8000-000000000001 \
+  --org-id "$ORG_ID" --project "$PROJECT_ID" --environment "$ENVIRONMENT_ID" \
   --purpose runtime --base-generation 0 --from-stdin --dry-run -o json
 unset SECRET_VALUE
 ```
 
 - `echo`는 끝에 줄바꿈을 붙이고, CLI는 표준 입력을 그대로 값으로 보냅니다. 줄바꿈까지 값에 들어가므로 `printf '%s'`를 씁니다.
-- 값은 UTF-8이어야 하고 64KiB 이하입니다. 길이가 0이면 `E-REQ-006`입니다.
+- CLI는 UTF-8로 인코딩한 1~65,536바이트의 값을 받습니다. 빈 표준 입력은 서버에 보내기 전에 거부합니다.
 - `--base-generation`은 새 키는 `0`, 이미 있는 키는 `secret show`의 `metadata.generation`입니다. 다르면 `E-PLAN-003`으로 거부됩니다.
 - 값을 파일에서 읽을 때는 `< secret.txt`로 넘기되 파일 권한을 `0600`으로 두고 쓴 뒤 지웁니다.
 
 ### 계획 검토와 적용
 
+`--dry-run`은 서버에 계획만 만듭니다. `secret set`은 이때 값을 암호화해 계획에 결속합니다. 계획의 `metadata.uid`를 `PLAN_ID`로 두고 대상 범위·변경 내용·위험·만료 시각을 검토합니다. `DIGEST`에는 확인한 `status.digest` 전체(`sha256:`와 소문자 16진수 64자)를 넣습니다. 계획마다 두 값을 새로 확인합니다.
+
 ```bash
-codename plan show <계획 ID>
-codename plan apply <계획 ID> --if-match '"sha256:…"'
+codename plan show "$PLAN_ID" -o json
 ```
 
-`secret set --dry-run`이 계획을 만듭니다. 이 시점에 값은 암호화해 계획에 결속하고, 계획·응답·로그에는 값도 파생값도 남지 않습니다. `plan show`로 대상과 위험을 검토하고, 확인한 digest를 `--if-match`에 넣어 `plan apply`로 적용하면 새 버전이 생깁니다.
+- `Ready`이면 계획을 만든 주체가 적용합니다. 아래 명령에서 셸은 변수 주위의 따옴표를 제거합니다. 다이제스트 자체에 따옴표를 넣지 않습니다.
+- `AwaitingApproval`이면 먼저 [사람의 승인·거부 절차](automation.md#승인이-필요한-자동화)를 따릅니다. 승인자가 검토할 수 있도록 계획 ID·digest와 변경 내용을 안전하게 전달합니다. `Approved`인 승인 요청의 `metadata.uid`를 `APPROVAL_ID`로 두고, 원래 요청자가 아래 적용 명령에 `--approval-ref "$APPROVAL_ID"`를 추가합니다. 거부됐거나 만료된 요청은 적용할 수 없습니다.
+- `secret revoke`는 [회수](#회수)의 대상 이름 확인도 필요합니다.
 
-- 사람이 입력한 값은 적용할 때 그 계획의 digest에 결속한 새 TOTP가 필요합니다. 값은 나중에 읽어 확인할 수 없기 때문입니다. 대화식에서는 CLI가 TTY로 코드를 묻습니다. TTY가 없으면 위처럼 계획만 만든 뒤 `plan apply --totp-stdin`으로 코드를 한 줄 넘깁니다. `secret set`에서는 `--from-stdin`이 값을 읽으므로 `--totp-stdin`을 함께 쓸 수 없습니다. 자세한 흐름은 [사람 세션과 동작별 MFA](cli.md#사람-세션과-동작별-mfa)를 봅니다.
-- `--dry-run`을 빼고 `--yes`를 주면 만들기부터 적용까지 한 번에 진행합니다. 이때도 TOTP 확인은 거칩니다.
-- AI 토큰이 넣는 값(`secrets:write-value`)은 값을 명시적으로 위임했을 때만 가능하고, 계획에 사람의 승인이 필요합니다. 자세한 내용은 [개념](concepts.md)의 AI 항목을 봅니다.
-- 계획은 일정 시간 안에 적용하지 않으면 만료되고 값도 함께 폐기됩니다. 만료되면 같은 명령으로 다시 만듭니다.
+```bash
+codename plan apply "$PLAN_ID" --plan-digest "$DIGEST"
+```
+
+사람이 `secret set` 계획을 적용할 때는 새 MFA가 필요합니다. 대화식에서는 CLI가 코드를 묻습니다. 비대화식에서는 검토 뒤 `plan apply`에 `--yes --totp-stdin`을 추가하고 표준 입력으로 코드 한 줄을 전달합니다. `secret set`의 `--from-stdin`은 값에 쓰므로 `--totp-stdin`과 함께 쓸 수 없습니다. AI 토큰은 `secrets:write-value` 권한과 명시적인 위임, 사람의 승인이 있어야 값을 설정할 수 있습니다. 만료된 계획에 연결된 값은 폐기됩니다.
 
 새 시크릿 키를 미리 선언해 둘 수도 있습니다. [`examples/secret-env-refs.json`](examples/secret-env-refs.json)의 `SecretRef` 선언은 값 없는 참조만 만들고, 값은 위 `secret set`으로 따로 넣습니다. 선언은 새로 만들 때만 쓰고 `version`은 적지 않습니다.
 
@@ -95,62 +99,64 @@ codename plan apply <계획 ID> --if-match '"sha256:…"'
 
 ### `secret bind`
 
+`secret show`에서 대상 `SecretRef`의 `metadata.uid`를 `SECRET_ID`로, 사용할 `runtime` 버전 번호를 `VERSION`으로 정합니다. 아래 예제는 선택한 환경의 `hello` 앱에서 `web` 서비스에 `DATABASE_URL_FILE`로 경로를 전달합니다.
+
 ```bash
-cat > bind.json <<'EOF'
-{
-  "baseGeneration": 3,
-  "applicationRef": "00000000-0000-4000-8000-000000000008",
-  "service": "web",
-  "key": "DATABASE_URL",
-  "version": 1,
-  "delivery": "compat"
-}
-EOF
-codename secret bind \
-  --org-id 00000000-0000-4000-8000-000000000001 \
-  --secret-ref-id 00000000-0000-4000-8000-000000000004 \
-  --request-file bind.json --dry-run -o json
+codename secret show "$SECRET_ID" --org-id "$ORG_ID" -o json
+codename secret bind "$SECRET_ID" --org-id "$ORG_ID" \
+  --project "$PROJECT_ID" --environment "$ENVIRONMENT_ID" \
+  --app-name hello --service web --key DATABASE_URL \
+  --version "$VERSION" --delivery file --dry-run
 ```
 
-| 필드 | 의미 |
-|---|---|
-| `baseGeneration` | 앱의 `metadata.generation` |
-| `applicationRef` | 앱 UID |
-| `service` | 앱 선언의 서비스 이름 |
-| `key` | 서비스에서 쓸 환경 변수 이름 |
-| `version` | 고정할 시크릿 버전 번호(1 이상). 회수한 버전은 쓸 수 없음 |
-| `delivery` | `file` 또는 `compat` |
+- `--app-name`과 `--app-id` 중 하나를 씁니다. 이름을 쓰면 선택한 환경에서 앱을 찾습니다. `--service` 기본값은 `web`입니다.
+- `--version`은 1 이상의 버전 **번호**입니다. `--delivery` 기본값은 `file`입니다. 환경 변수로 값을 읽는 앱에는 `--delivery compat`를 선택합니다.
+- `--base-generation`은 **앱**의 `metadata.generation`입니다. 생략하면 CLI가 선택한 환경에서 앱을 조회합니다. `--idempotency-key`를 직접 지정할 때는 `--app-id`와 검토한 앱 세대를 함께 지정합니다.
+- JSON 본문을 쓸 때는 위의 연결 옵션 대신 `--request-file bind.json` 또는 `--from-stdin`을 씁니다. 본문에는 `applicationRef`, `baseGeneration`, `service`, `key`, `version`, `delivery`를 넣습니다.
 
-`plan show`·`plan apply`는 위와 같습니다. 적용하면 해당 서비스의 `env[key]`가 `{"secretRef": ...}`로 바뀌고 `secretDelivery[key]`와 고정 버전이 기록되며 앱 세대가 올라갑니다. 계획 단계에서 시크릿이 앱과 같은 범위에 있는지, 검토가 필요한 상태가 아닌지, 서비스가 있는지, 고른 버전이 회수되지 않았는지를 확인합니다. 앱에 진행 중인 다른 변경이 있으면 적용이 거부됩니다.
+[계획을 검토하고 적용](#계획-검토와-적용)하면 해당 서비스의 `env`에 시크릿 참조, `secretDelivery`에 전달 방식이 기록됩니다. 버전이 고정되고 앱 세대가 올라갑니다. 앱에서 접근할 수 있는 범위인지, 서비스와 버전이 있는지, 보류되거나 회수되지 않았는지 확인합니다. 앱에 진행 중인 다른 변경이 있으면 적용이 거부됩니다.
 
-연결하는 동작은 선언과 서비스 설정을 바꿀 뿐 실행 중인 컨테이너에 값을 바로 넣지 않습니다. 새 값은 이 선언으로 새 리비전을 배포할 때 전달됩니다.
+연결을 바꾼 뒤 새 리비전을 배포해야 실행 환경에 반영됩니다. 나중에 `secret set`으로 새 버전을 만들면 고정된 연결도 새 번호로 다시 계획하고 적용한 뒤 배포합니다.
 
 ## 회수
 
-`secret revoke`는 그 시크릿의 모든 버전을 회수합니다. 값은 삭제된 것으로 간주하고 더는 전달하지 않습니다.
+복원 후 `status.needsReview`가 `true`인 시크릿은 전달이 보류됩니다. 버전 번호가 남아 있어도 새 값 입력과 연결이 차단됩니다. `secret list`의 **검토** 열과 `secret show`의 보류 안내를 먼저 확인합니다. `Pending`은 아직 값이 없는 참조에도 표시되므로 보류 여부는 `needsReview`로 구분합니다.
 
 ```bash
-echo '{"baseGeneration": 1}' | codename secret revoke \
-  --org-id 00000000-0000-4000-8000-000000000001 \
-  --secret-ref-id 00000000-0000-4000-8000-000000000004 \
-  --from-stdin --dry-run -o json
+codename secret list --org-id "$ORG_ID"
+codename secret show "$SECRET_ID" --org-id "$ORG_ID"
+codename secret show "$SECRET_ID" --org-id "$ORG_ID" -o json
 ```
 
-`baseGeneration`은 `secret show`의 `metadata.generation`입니다. 파괴적 변경이므로 `plan apply`에는 `plan show`의 `status.subjectName`을 `--confirm`으로 넣습니다(시크릿은 UID).
+1. `status.usedBy`와 앱 선언·외부 연동을 함께 확인합니다. 직접 적은 참조가 목록에 없을 수 있습니다. **회수는 이 시크릿의 모든 버전에 적용됩니다.** 기존 자격을 사용하는 서비스의 교체 순서를 정합니다.
+2. `SECRET_GENERATION`에는 방금 확인한 **시크릿**의 `metadata.generation`을 넣습니다. 보류 상태의 상세 표는 이 값이 채워진 계획 명령도 보여 줍니다.
 
-회수한 뒤의 동작은 코드 기준으로 다음과 같습니다.
+   ```bash
+   codename secret revoke "$SECRET_ID" --org-id "$ORG_ID" \
+     --base-generation "$SECRET_GENERATION" --dry-run
+   ```
+
+3. 새 `PLAN_ID`로 `plan show`를 실행합니다. `status.subjectName`이 대상 시크릿 UID와 일치하는지 확인하고 이 값을 `SUBJECT_NAME`에, 검토한 `status.digest`를 `DIGEST`에 넣습니다. `AwaitingApproval`이면 먼저 같은 계획의 승인을 받고 아래 적용 명령에 `--approval-ref "$APPROVAL_ID"`를 추가합니다. 대화식에서는 `--confirm`을 생략하고 직접 이름을 입력할 수 있습니다. `--yes`만으로는 대상 확인을 대신할 수 없습니다.
+
+   ```bash
+   codename plan show "$PLAN_ID" -o json
+   codename plan apply "$PLAN_ID" --plan-digest "$DIGEST" --confirm "$SUBJECT_NAME"
+   codename secret show "$SECRET_ID" --org-id "$ORG_ID" -o json
+   ```
+
+4. 적용이 성공하면 회수 전 버전은 사용할 수 없고 `needsReview`는 `false`가 됩니다. 같은 키·용도·범위에 [새 값을 입력](#값-입력)하려면 다시 조회한 `metadata.generation`을 `secret set --base-generation`에 넣습니다. 새 계획을 검토·적용하고 `Ready`와 새 버전 번호를 확인합니다. 고정된 서비스 연결과 자격 버전 참조도 교체합니다.
+
+회수 후에는 다음 제약이 있습니다.
 
 - 실행 중인 컨테이너는 이 계획이 중지하거나 다시 시작하지 않습니다. 이미 전달한 값은 컨테이너가 계속 갖고 있습니다.
 - 회수한 버전을 가진 리비전은 값을 다시 전달할 수 없습니다. 그 리비전을 새로 배치하거나 되돌리는 동작은 `E-SECRET-001`로 거부됩니다.
 - 회수한 시크릿을 참조하는 선언은 새 배포를 준비하는 단계에서 거부됩니다(최신 유효 버전을 찾지 못함). 참조를 선언에서 빼거나 새 값을 `secret set`으로 넣습니다.
-- 새 값을 넣으려면 같은 키에 `secret set`을 다시 실행합니다. 회수한 버전이 살아나지는 않습니다.
 
 ## 조회
 
 ```bash
-codename secret list --org-id 00000000-0000-4000-8000-000000000001 -o json
-codename secret show --org-id 00000000-0000-4000-8000-000000000001 \
-  --secret-ref-id 00000000-0000-4000-8000-000000000004 -o json
+codename secret list --org-id "$ORG_ID" -o json
+codename secret show "$SECRET_ID" --org-id "$ORG_ID" -o json
 ```
 
 `secret list`는 `--project-ref`, `--environment-ref`, `--page-size`, `--page-token`으로 거릅니다. 응답은 `SecretRef`이고 값은 없습니다.
@@ -158,11 +164,11 @@ codename secret show --org-id 00000000-0000-4000-8000-000000000001 \
 | 필드 | 뜻 |
 |---|---|
 | `metadata.uid` | 선언의 `secretRef`와 `--secret-ref-id`에 쓰는 UID |
-| `metadata.generation` | `--base-generation`과 revoke의 `baseGeneration`에 쓰는 세대 |
+| `metadata.generation` | `secret set`·`secret revoke`의 `--base-generation`에 쓰는 시크릿 세대. `secret bind`는 앱 세대를 사용 |
 | `metadata.project`, `metadata.environment` | 범위. 조직 범위이면 없음 |
 | `spec.key` | 시크릿 키 |
-| `spec.version`, `status.version` | 현재 시크릿 버전 번호 |
-| `status.phase` | 값이 있으면 `Ready`, 없으면 `Pending` |
+| `spec.version`, `status.version` | 회수되지 않은 최신 버전 번호. 해당 버전이 없으면 생략 |
+| `status.phase` | 유효한 버전이 있고 검토가 끝났으면 `Ready`, 값이 없거나 검토 대기 중이면 `Pending` |
 | `status.usedBy[]` | `secret bind`로 연결한 앱(`kind`, `uid`). 선언의 `env`에 직접 적은 참조는 나오지 않음 |
 | `status.needsReview` | 검토가 필요하면 `true`. 이때는 새 값 입력(`E-SECRET-001`)과 연결(`E-RES-001`), 배포 전달이 거부됨 |
 

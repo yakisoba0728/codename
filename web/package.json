@@ -10,6 +10,7 @@
     "generate": "openapi-typescript ../api/openapi/openapi.yaml -o src/api/schema.d.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
+    "test:unit": "vitest run --mode unit",
     "check": "node scripts/check-generated.mjs && node scripts/check-licenses.mjs && node scripts/check-source.mjs && npm run typecheck && vitest run",
     "build": "vite build && node scripts/check-dist.mjs",
     "check:dist": "node scripts/check-dist.mjs",

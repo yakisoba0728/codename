@@ -36,9 +36,15 @@ type notificationWorker struct {
 }
 
 func (w notificationWorker) Work(ctx context.Context, job *river.Job[notificationDelivery]) error {
+	if err := ctx.Err(); err != nil {
+		return workerError(ctx, err)
+	}
 	delay, err := w.deliver(ctx, ports.DispatchRef{OrganizationID: job.Args.OrgID, OutboxID: job.Args.OutboxID})
 	if err != nil {
-		return errcode.Of(err)
+		return workerError(ctx, err)
+	}
+	if delay < 0 {
+		return errcode.WORK001
 	}
 	if delay > 0 {
 		return river.JobSnooze(delay)

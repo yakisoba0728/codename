@@ -175,12 +175,16 @@ export function createClient(options: ClientOptions): ApiClient {
     const response = await send(method, template, request, "application/json");
     if (response.status === 204) return undefined;
     const type = response.headers.get("content-type") ?? "";
-    if (!/^application\/json\b/i.test(type)) {
+    if (!/^application\/json\s*(?:;|$)/i.test(type)) {
+      void response.body?.cancel().catch(() => undefined);
       throw new ApiError("protocol", response.status, `unexpected content type ${type || "(none)"}`);
     }
     try {
       return await response.json();
     } catch (error) {
+      if (error instanceof SyntaxError) {
+        throw new ApiError("protocol", response.status, "response is not valid JSON", undefined, { cause: error });
+      }
       throw networkError(error);
     }
   }
@@ -188,7 +192,8 @@ export function createClient(options: ClientOptions): ApiClient {
   async function* stream(template: string, request: AnyOptions = {}): AsyncGenerator<StreamRecord, void, undefined> {
     const response = await send("GET", template, request, "application/x-ndjson");
     const type = response.headers.get("content-type") ?? "";
-    if (!/^application\/x-ndjson\b/i.test(type) || response.body === null) {
+    if (!/^application\/x-ndjson\s*(?:;|$)/i.test(type) || response.body === null) {
+      void response.body?.cancel().catch(() => undefined);
       throw new ApiError("protocol", response.status, `unexpected content type ${type || "(none)"}`);
     }
     yield* readStreamRecords(response.body);

@@ -33,10 +33,24 @@ func recordWorkloadEvidenceFrame(ctx context.Context, tx ports.TenantTx, payload
 	if agentwire.Decode(payload, report) != nil {
 		return errcode.AGENT003
 	}
-	proof, err := agentwire.ParseWorkloadEvidence(report, time.Now())
+	now := time.Now()
+	proof, err := agentwire.ParseWorkloadEvidence(report, now)
 	challenge := work.SessionChallenge(proof.Session)
 	if err != nil || !bytes.Equal(report.GetReportProof().GetSessionChallenge(), challenge[:]) {
 		return errcode.AGENT003
+	}
+	// The last container can exit long after the rollout has finished. Keep
+	// this signed sample even when no operation is waiting for evidence.
+	item := report.Resources[0]
+	if !proof.Connector && !agentwire.HasDockerServing(report) && item.PlacementId != "" && item.Slot != 0 {
+		seen, err := agentwire.ParseResourceObservation(report, now)
+		if err != nil || seen.Route != nil || seen.RouteTransition != nil || seen.Certificate != nil || item.RouteAddressEvidence != nil {
+			return errcode.AGENT003
+		}
+		seen.DockerWorkload = true
+		if err := storeResourceObservation(ctx, tx, report, seen); err != nil {
+			return err
+		}
 	}
 	return recordVerifiedWorkloadEvidence(ctx, tx, report, proof)
 }

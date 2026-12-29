@@ -218,15 +218,17 @@ func evaluateProviderAccount(ctx context.Context, tx *tenantTx, req providerConf
 	default:
 		return configurationSubject{}, errcode.REQ006
 	}
-	if err := configurationCredential(ctx, tx, spec.CredentialRef, "provider-"+spec.Type); err != nil {
-		return configurationSubject{}, err
-	}
 	subject, err := edgeConfigurationSubject(ctx, tx, "planProviderAccountConnect", req.Name)
 	if err != nil {
 		return subject, err
 	}
+	// A replayed revocation permanently fences this identity, even when
+	// the snapshot predates the account and its secrets await review.
 	if err := tx.checkProviderReconnect(ctx, subject.id); err != nil {
 		return subject, err
+	}
+	if err := configurationCredential(ctx, tx, spec.CredentialRef, "provider-"+spec.Type); err != nil {
+		return configurationSubject{}, err
 	}
 	if subject.generation == 0 {
 		return subject, nil

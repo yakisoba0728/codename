@@ -2,6 +2,7 @@
 // into one bounded, ordered list, and flags for truncated or redacted lines.
 // No React here, so each piece has a unit test.
 import type { ApiClient } from "@/api/client";
+import { ApiError } from "@/api/errors";
 import type { GapRecord, LogPage, LogRecord } from "@/api/types";
 
 export type { GapRecord, LogPage, LogRecord };
@@ -80,35 +81,82 @@ export function pageItems(page: LogPage): LogItem[] {
     ...page.items.map((record): LogItem => ({ kind: "log", record })),
     ...(page.gaps ?? []).map((record): LogItem => ({ kind: "gap", record })),
   ];
-  return items.sort((a, b) => Date.parse(a.record.at) - Date.parse(b.record.at));
+  return mergeOlder([], items);
 }
 
-/** Older items first; an item already present (same record) is kept once. */
-export function mergeOlder(current: readonly LogItem[], older: readonly LogItem[]): LogItem[] {
-  const have = new Set(current.map(itemKey));
-  return [...older.filter((item) => !have.has(itemKey(item))), ...current];
+// The spool reports a gap immediately before the first line after it, with
+// the same timestamp. Never compare or parse the opaque cursors to sort rows.
+function compareItems(a: LogItem, b: LogItem): number {
+  const delta = Date.parse(a.record.at) - Date.parse(b.record.at);
+  return delta === 0 && a.kind !== b.kind ? (a.kind === "gap" ? -1 : 1) : delta;
 }
 
-/**
- * Appends a batch of stream records, skips the ones already present, and keeps
- * at most `max` items (the newest). Returns how many items were dropped.
- */
-export function appendBatch(
-  current: readonly LogItem[],
-  batch: readonly LogItem[],
-  max: number = MAX_ITEMS,
-): { items: LogItem[]; dropped: number } {
+/** Merge a history page, including repeats within a single response. */
+export function mergeOlder(current: readonly LogItem[], older: readonly LogItem[], following = false): LogItem[] {
   const have = new Set(current.map(itemKey));
-  const fresh = batch.filter((item) => {
+  const fresh = older.filter((item) => {
     const key = itemKey(item);
     if (have.has(key)) return false;
     have.add(key);
     return true;
   });
-  if (fresh.length === 0) return { items: current as LogItem[], dropped: 0 };
-  const next = [...current, ...fresh];
-  const dropped = Math.max(0, next.length - max);
-  return { items: dropped ? next.slice(dropped) : next, dropped };
+  return (following ? [...current, ...fresh] : [...fresh, ...current]).sort(compareItems);
+}
+
+export interface LogWindow {
+  items: LogItem[];
+  dropped: number;
+  /** Unique records received on the live connection, excluding history pages. */
+  received: number;
+}
+
+/** Bound memory at ingestion, even if the tab's timers are throttled. A
+ * published window is immutable, so pausing never holds up the connection. */
+export function createLogBuffer(max: number, initial: readonly LogItem[] = []) {
+  const rows = new Map<string, LogItem>();
+  let dropped = 0;
+  let received = 0;
+  function append(item: LogItem): boolean {
+    const key = itemKey(item);
+    if (rows.has(key)) return false;
+    rows.set(key, item);
+    if (rows.size > max) {
+      const first = rows.keys().next();
+      if (!first.done) rows.delete(first.value);
+      dropped++;
+    }
+    received++;
+    return true;
+  }
+  for (const item of initial) append(item);
+  received = 0;
+  return {
+    append,
+    snapshot: (): LogWindow => ({ items: Array.from(rows.values()), dropped, received }),
+    merge(history: readonly LogItem[], direction: "earlier" | "next") {
+      const next = mergeOlder(Array.from(rows.values()), history, direction === "next");
+      rows.clear();
+      dropped += Math.max(0, next.length - max);
+      for (const item of next.slice(Math.max(0, next.length - max))) rows.set(itemKey(item), item);
+    },
+    clear() {
+      rows.clear();
+      received = 0;
+      dropped = 0;
+    },
+  };
+}
+
+/** One-shot equivalent of appending to a live buffer. */
+export function appendBatch(
+  current: readonly LogItem[],
+  batch: readonly LogItem[],
+  max: number = MAX_ITEMS,
+): { items: LogItem[]; dropped: number } {
+  const buffer = createLogBuffer(max, current);
+  for (const item of batch) buffer.append(item);
+  const { items, dropped } = buffer.snapshot();
+  return { items, dropped };
 }
 
 /** The time before which "load older" should read: the oldest item's time. */
@@ -134,7 +182,62 @@ export function lineCount(text: string): number {
 export const FOLD_LINES = 6;
 export const FOLD_CHARS = 600;
 export function isLong(text: string): boolean {
-  return lineCount(text) > FOLD_LINES || text.length > FOLD_CHARS;
+  return text.length > FOLD_CHARS || lineCount(text) > FOLD_LINES;
+}
+
+/** Keep the folded DOM small as well as the visible box. */
+export function foldedText(text: string): string {
+  let end = Math.min(text.length, FOLD_CHARS);
+  let lines = 1;
+  for (let i = 0; i < end; i++) {
+    if (text[i] === "\n" && ++lines > FOLD_LINES) {
+      end = i;
+      break;
+    }
+  }
+  if (end < text.length && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end--;
+  return end < text.length ? text.slice(0, end) + " …" : text;
+}
+
+export type LogFilter = "all" | "build" | "runtime" | "truncated" | "redacted" | "gaps";
+
+/** Match literal text locally. A gap is not evidence of a non-match, so
+ * always retain it, including when every log line is filtered out. */
+export function filterLogs(items: readonly LogItem[], search: string, filter: LogFilter): readonly LogItem[] {
+  const needle = search.trim().toLowerCase();
+  if (!needle && filter === "all") return items;
+  return items.filter((item) => {
+    if (item.kind === "gap") return true;
+    const { entry, service, stream, operationRef } = item.record;
+    if (filter === "gaps") return false;
+    if ((filter === "build" || filter === "runtime") && stream !== filter) return false;
+    if (filter === "truncated" && !entry.truncated) return false;
+    if (filter === "redacted" && !isRedacted(entry.text)) return false;
+    return !needle || entry.text.toLowerCase().includes(needle) ||
+      !!service?.toLowerCase().includes(needle) || !!operationRef?.toLowerCase().includes(needle);
+  });
+}
+
+/** The client decodes JSON, but a damaged row must fail before the stream
+ * advances the resume cursor or the renderer dereferences its entry. */
+export function checkLogRecord(record: LogRecord | GapRecord, expected?: LogItem["kind"]): void {
+  if (!record || (expected && record.kind !== expected) || !record.cursor || typeof record.cursor !== "string" ||
+      typeof record.at !== "string" || Number.isNaN(Date.parse(record.at))) {
+    throw new ApiError("protocol", 200, "Invalid log record header");
+  }
+  if (record.kind === "gap") {
+    if (!["retention", "spool-limit", "upstream-gap"].includes(record.reason)) {
+      throw new ApiError("protocol", 200, "Invalid observation gap");
+    }
+    return;
+  }
+  if (record.kind !== "log" || record.entry?.untrusted !== true || typeof record.entry.text !== "string" ||
+      typeof record.entry.source !== "string" || typeof record.entry.truncated !== "boolean" ||
+      (record.service !== undefined && typeof record.service !== "string") ||
+      (record.operationRef !== undefined && typeof record.operationRef !== "string") ||
+      (record.stream !== undefined && record.stream !== "runtime" && record.stream !== "build")) {
+    throw new ApiError("protocol", 200, "Invalid log entry");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -163,18 +266,30 @@ export interface LogQuery {
   range: Range;
 }
 
-/** The newest page of the range (JSON). */
-export function loadSnapshot(client: ApiClient, scope: AppScope, query: LogQuery, signal: AbortSignal): Promise<LogPage> {
-  return client.get(LOGS_PATH, {
+/** JSON pages are resumable prefixes. A cursor must keep the whole query,
+ * including the original time range and the JSON transport. */
+export async function loadSnapshot(
+  client: ApiClient, scope: AppScope, query: LogQuery, signal: AbortSignal, cursor?: string,
+): Promise<LogPage> {
+  const page = await client.get(LOGS_PATH, {
     path: pathOf(scope),
     query: {
       ...(query.service ? { service: query.service } : {}),
       from: query.range.from,
       until: query.range.until,
       limit: PAGE_LIMIT,
+      ...(cursor ? { cursor } : {}),
     },
     signal,
   });
+  if (!page || !Array.isArray(page.items) || (page.gaps !== undefined && !Array.isArray(page.gaps)) ||
+      typeof page.truncated !== "boolean" || (page.cursor !== undefined && typeof page.cursor !== "string") ||
+      (page.truncated && (!page.items.length && !page.gaps?.length || (cursor && page.cursor === cursor)))) {
+    throw new ApiError("protocol", 200, "Invalid or stalled log page");
+  }
+  for (const row of page.items) checkLogRecord(row, "log");
+  for (const gap of page.gaps ?? []) checkLogRecord(gap, "gap");
+  return page;
 }
 
 /** The page of lines just before `before` (exclusive), inside the same range. */
@@ -195,14 +310,14 @@ export function loadOlder(
  * JSON page's cursor is not valid here: `cursor` is only the stream's own,
  * and a resumed connection repeats the same query with it.
  */
-export function followLogs(
+export async function* followLogs(
   client: ApiClient,
   scope: AppScope,
   query: LogQuery,
   cursor: string | undefined,
   signal: AbortSignal,
 ) {
-  return client.stream(LOGS_PATH, {
+  for await (const record of client.stream(LOGS_PATH, {
     path: pathOf(scope),
     query: {
       ...(query.service ? { service: query.service } : {}),
@@ -211,5 +326,9 @@ export function followLogs(
       ...(cursor ? { cursor } : {}),
     },
     signal,
-  });
+  })) {
+    if (record.kind === "progress") throw new ApiError("protocol", 200, "Unexpected progress in app logs");
+    if (record.kind === "log" || record.kind === "gap") checkLogRecord(record);
+    yield record;
+  }
 }

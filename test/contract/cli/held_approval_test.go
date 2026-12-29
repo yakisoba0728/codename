@@ -9,10 +9,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/codename-dev/codename/internal/platform/requestproof"
 )
 
 const (
 	heldPlanID      = "00000000-0000-4000-8000-000000000041"
+	heldApprovalID  = "00000000-0000-4000-8000-000000000042"
 	heldOperationID = "00000000-0000-4000-8000-000000000049"
 	heldChildID     = "00000000-0000-4000-8000-000000000050"
 	heldPlanPath    = "/api/v1/change-plans/" + heldPlanID
@@ -55,12 +58,22 @@ func (s *heldApprovalServer) serve(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, plan)
 	case "POST /api/v1/auth/step-up/challenge":
 		s.steps.Add(1)
+		var intent struct{ Operation, TargetRef, RequestDigest, OrgRef string }
+		digest, err := requestproof.ApplyDigest(heldDigest, heldApprovalID)
+		if err != nil || json.NewDecoder(r.Body).Decode(&intent) != nil || intent.Operation != "applyChangePlan" ||
+			intent.TargetRef != heldOperationID || intent.OrgRef != orgID || intent.RequestDigest != "sha256:"+digest.String() {
+			s.t.Errorf("apply MFA did not bind the operation, plan digest and approval: %+v", intent)
+		}
 		respond(w, 200, `{"challengeId":"00000000-0000-4000-8000-000000000061","expiresAt":"2026-12-03T00:05:00Z"}`)
 	case "POST /api/v1/auth/step-up/verify":
 		s.steps.Add(1)
 		respond(w, 200, `{"proof":"`+strings.Repeat("p", 43)+`","expiresAt":"2026-12-03T00:01:30Z"}`)
 	case "POST " + heldPlanPath + "/apply":
 		s.applies.Add(1)
+		var input struct{ ApprovalRef string }
+		if json.NewDecoder(r.Body).Decode(&input) != nil || input.ApprovalRef != heldApprovalID {
+			s.t.Error("apply lost the approved request")
+		}
 		if s.phase.Load() != "Ready" || r.Header.Get("If-Match") != `"`+heldDigest+`"` || r.Header.Get("Codename-Step-Up") == "" {
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(403)
@@ -102,7 +115,9 @@ func TestHeldResolutionAwaitingApprovalStopsBeforeMFA(t *testing.T) {
 			t.Fatalf("awaiting plan was not kept on stdout: %q", got.out)
 		}
 		if !strings.Contains(got.errout, "Plan "+heldPlanID+" awaits approval from 1 other person(s)") ||
-			!strings.Contains(got.errout, "codename plan apply "+heldPlanID+` --if-match '"`+heldDigest+`"'`) {
+			!strings.Contains(got.errout, "codename approval list --org-id "+orgID) ||
+			!strings.Contains(got.errout, "--approval-ref") ||
+			!strings.Contains(got.errout, "codename plan apply "+heldPlanID+" --plan-digest "+heldDigest) {
 			t.Fatalf("awaiting plan did not explain how to resume: %q", got.errout)
 		}
 	}
@@ -125,7 +140,8 @@ func TestHeldResolutionAwaitingApprovalStopsBeforeMFA(t *testing.T) {
 func TestHeldResolutionResumesAfterApproval(t *testing.T) {
 	server := newHeldApprovalServer(t)
 	options := optionsFor(t, server.serve, map[string]string{"CODENAME_ORG": orgID})
-	args := []string{"plan", "apply", heldPlanID, "--if-match", `"` + heldDigest + `"`, "--totp-stdin", "--yes", "--no-wait", "-o", "json", "--non-interactive"}
+	args := []string{"plan", "apply", heldPlanID, "--plan-digest", heldDigest, "--approval-ref", heldApprovalID,
+		"--totp-stdin", "--yes", "--no-wait", "-o", "json", "--non-interactive"}
 	options.Stdin = strings.NewReader("123456\n")
 	early := invoke(t, options, args...)
 	requireStatus(t, early, 7)

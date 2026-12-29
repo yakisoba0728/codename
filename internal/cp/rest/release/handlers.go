@@ -146,6 +146,7 @@ func releaseView(query ports.ReleaseQuery, row ports.ReleaseRecord) (server.Rele
 		placementIDs = append(placementIDs, id)
 		placements = append(placements, server.ReleasePlacementState{
 			PlacementRef: id, ActiveRevision: optionalID(p.Active), LastHealthyRevision: optionalID(p.LastHealthy),
+			RollbackRevision: optionalID(p.Rollback),
 		})
 	}
 	targets := make([]server.ReleaseEndpoint, 0, len(row.Targets))

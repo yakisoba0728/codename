@@ -37,6 +37,8 @@ func FailureReason(err error) string {
 	switch {
 	case err == nil:
 		return "none"
+	case errors.Is(err, errClockRefresh):
+		return "clock-refresh"
 	case errors.As(err, &authority):
 		return "authority:" + string(authority)
 	case errors.As(err, new(unanswered)):
@@ -76,12 +78,12 @@ func EndedByStream(err error) error { return streamEnded{err: err} }
 // Transient reports a session whose stream ended without a decision about
 // the node: the CP ended it as unavailable, the transport failed or closed
 // it (a reset, an EOF, a timeout), or the CP left a frame unanswered past
-// the node's wait. The node connects again and sends its unacknowledged
-// receipts. A refusal, a failed authentication or TLS trust, a diverged
-// journal and any failure the node found itself are not transient.
+// the node's wait. Losing a previously valid clock anchor also requires
+// a fresh hello. A refusal, authentication or TLS trust failure, diverged
+// journal and invalid work or lease are not transient.
 func Transient(err error) bool {
 	var end streamEnded
-	return errors.As(err, &end) && undecidedEnd(end.err) || errors.As(err, new(unanswered))
+	return errors.As(err, &end) && undecidedEnd(end.err) || errors.As(err, new(unanswered)) || errors.Is(err, errClockRefresh)
 }
 
 // undecidedEnd reports a stream end that carries no decision about the node.
@@ -158,6 +160,10 @@ func (r *endRecorder) explain(parent context.Context, err error) error {
 	r.mu.Lock()
 	end := r.end
 	r.mu.Unlock()
+	// A simultaneous refusal takes precedence over a local clock refresh.
+	if errors.Is(err, errClockRefresh) && end != nil && decidedEnd(end) {
+		return EndedByStream(end)
+	}
 	if end == nil || parent.Err() != nil ||
 		!errors.Is(err, context.Canceled) && !errors.Is(err, io.EOF) {
 		return err

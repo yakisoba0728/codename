@@ -38,6 +38,7 @@ import {
   loadApprovals,
   matchesFilter,
   parseFilter,
+  planExpiresFirst,
   sortEntries,
   stateOf,
   type ApprovalEntry,
@@ -45,7 +46,7 @@ import {
 } from "./approvals";
 import { DiffCounts, RequiredKinds, RiskBadge, Target } from "./parts";
 import { approvalCli } from "@/lib/cli";
-import { useExpiryClock } from "./useExpiryClock";
+import { useExpiryClock } from "@/hooks/useExpiryClock";
 
 export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
   const { client } = useAppContext();
@@ -66,7 +67,7 @@ export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
       />
       <AsyncContent
         state={list}
-        isEmpty={(data) => data.items.length === 0}
+        isEmpty={(data) => data.complete && data.items.length === 0}
         empty={
           <EmptyState icon={Inbox} command={approvalCli.list(org)}>
             {t("approvals.empty")}
@@ -82,7 +83,7 @@ export function ApprovalsPage({ params, query }: PageProps<"approvals">) {
                 <PartialNote>{t("approvals.partial", { count: formatNumber(data.items.length) })}</PartialNote>
               )}
               <FilterBar org={org} entries={data.items} filter={filter} now={now} />
-              <ApprovalTable org={org} rows={rows} filter={filter} now={now} />
+              <ApprovalTable org={org} rows={rows} filter={filter} now={now} complete={data.complete} />
             </>
           );
         }}
@@ -129,12 +130,19 @@ const STATE_BY_FILTER = {
   consumed: "Consumed",
 } as const;
 
-function ApprovalTable({ org, rows, filter, now }: { org: string; rows: readonly ApprovalEntry[]; filter: StateFilter; now: number }) {
-  const { t } = useI18n();
+function ApprovalTable({ org, rows, filter, now, complete }: {
+  org: string; rows: readonly ApprovalEntry[]; filter: StateFilter; now: number; complete: boolean;
+}) {
+  const { t, locale } = useI18n();
   if (rows.length === 0) {
     return (
       <EmptyState icon={Inbox}>
-        {filter === "all" ? t("approvals.empty") : t("approvals.emptyFiltered")}
+        {complete
+          ? t("approvals.emptyFiltered")
+          : locale === "ko" ? "불러온 요청 중에는 이 상태가 없습니다." : "No loaded requests match this state."}
+        {filter !== "all" ? (
+          <> <TextLink to={{ name: "approvals", params: { org } }}>{t("approvals.filterAll")}</TextLink></>
+        ) : null}
       </EmptyState>
     );
   }
@@ -155,18 +163,21 @@ function ApprovalTable({ org, rows, filter, now }: { org: string; rows: readonly
         ]}
       >
         {rows.map((entry) => (
-          <ApprovalRow key={entry.approval.metadata.uid} org={org} entry={entry} now={now} />
+          <ApprovalRow key={entry.approval.metadata.uid} org={org} entry={entry} now={now} filter={filter} />
         ))}
       </DataTable>
     </Section>
   );
 }
 
-function ApprovalRow({ org, entry, now }: { org: string; entry: ApprovalEntry; now: number }) {
+function ApprovalRow({ org, entry, now, filter }: { org: string; entry: ApprovalEntry; now: number; filter: StateFilter }) {
   const { t } = useI18n();
   const { approval, plan } = entry;
   const state = stateOf(approval, plan, now);
-  const to = { name: "approval", params: { org, approval: approval.metadata.uid } } as const;
+  const to = { name: "approval", params: { org, approval: approval.metadata.uid }, query: filterQuery(filter) } as const;
+  const planDeadline = plan && (state === "Outdated" || !isSettled(state)) && planExpiresFirst(entry)
+    ? plan.status.expiresAt
+    : undefined;
   return (
     <TableRow className={cn(isSettled(state) && "opacity-80")}>
       <TableCell className="whitespace-normal">
@@ -174,7 +185,12 @@ function ApprovalRow({ org, entry, now }: { org: string; entry: ApprovalEntry; n
           <TextLink to={to} className="font-medium">
             <UntrustedText text={plan ? plan.metadata.name : approval.metadata.name} source="approval" />
           </TextLink>
-          <Ident value={approval.metadata.uid} className="text-xs text-muted-foreground" />
+          <span className="text-xs text-muted-foreground">
+            {t("approval.id")} <Ident value={approval.metadata.uid} className="text-xs" />
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {t("changePlan.id")} <Ident value={approval.spec.planRef} className="text-xs" />
+          </span>
         </span>
       </TableCell>
       <TableCell>
@@ -185,7 +201,8 @@ function ApprovalRow({ org, entry, now }: { org: string; entry: ApprovalEntry; n
       <TableCell>{plan ? <RiskBadge risk={plan.status.risk} /> : <Dash />}</TableCell>
       <TableCell className="whitespace-normal">{plan ? <RequiredKinds requirements={plan.status.requiredApprovals} /> : <Dash />}</TableCell>
       <TableCell>
-        <Time value={approval.status.expiresAt} mode="relative" />
+        {planDeadline ? <span className="mr-1 text-muted-foreground">{t("approval.plan")}</span> : null}
+        <Time value={planDeadline ?? approval.status.expiresAt} mode="relative" />
       </TableCell>
       <TableCell className="text-right">
         <RowLink to={to}>{t("approvals.open")}</RowLink>

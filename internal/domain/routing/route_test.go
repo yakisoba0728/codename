@@ -143,6 +143,11 @@ func testKubernetesTLS(t *testing.T, now time.Time) {
 		}
 	}
 	testGatewayCertificateNamespace(t, spec, auth, now)
+	auth.backend.Capabilities.RoutingProfile = ""
+	if _, err := Authorize(t.Context(), auth, spec, now); !errors.Is(err, runtime.ErrUnsupported) {
+		t.Fatalf("certificate accepted without a supported Kubernetes routing profile: %v", err)
+	}
+	auth.backend.Capabilities.RoutingProfile = runtime.ProfileIngress
 	verified := auth.backend.TLS
 	for _, tls := range []KubernetesTLS{
 		{}, {Host: spec.Host, Namespace: "other", Issuer: verified.Issuer, Secret: verified.Secret, ExpiresAt: verified.ExpiresAt},

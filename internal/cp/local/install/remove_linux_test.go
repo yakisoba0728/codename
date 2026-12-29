@@ -9,6 +9,9 @@ import (
 func TestServiceRemovalOnlyUnlinksExactBootEntries(t *testing.T) {
 	base := installationEtc(t)
 	wants := filepath.Join(base, "multi-user.target.wants")
+	if err := serviceLink(base, "worker", true); err != nil || !missing(wants) {
+		t.Fatalf("retry with no remaining boot directory: %v", err)
+	}
 	if err := os.Mkdir(wants, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -21,6 +24,18 @@ func TestServiceRemovalOnlyUnlinksExactBootEntries(t *testing.T) {
 	}
 	if freshServiceInstall(base) || serviceLink(base, "worker", true) == nil {
 		t.Fatal("accepted unmanaged entry")
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	// A path that merely cleans to the template is not our enablement link.
+	if err := os.Symlink("../other/../"+unit(""), link); err != nil {
+		t.Fatal(err)
+	}
+	for _, remove := range []bool{false, true} {
+		if serviceLink(base, "worker", remove) == nil || missing(link) {
+			t.Fatal("accepted or removed a noncanonical boot entry")
+		}
 	}
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)

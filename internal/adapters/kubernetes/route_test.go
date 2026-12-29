@@ -171,6 +171,113 @@ func TestGatewayRouteObservation(t *testing.T) {
 	}
 }
 
+func TestOwnedObservationOnlyUsesPrivateEvidenceWithoutRoutes(t *testing.T) {
+	executor, server, ref := servedPlacement(t)
+	target := executor.config.Target
+	// Before the first route, adoption can prove a private Service. The
+	// normal observation must not claim public readiness.
+	requireReadiness(t, executor, ref, false)
+	seen, err := executor.ObserveOwnedResource(t.Context(), target, ref)
+	if err != nil || !seen.Ready || !slices.Contains(seen.Conditions, work.ResourceServing) {
+		t.Fatalf("private Service was not observed: %+v %v", seen, err)
+	}
+	spec := gatewayRoute(ref.ID, "http")
+	checkApply(t, executor, routeAction(t, spec))
+	if seen, err := executor.ObserveOwnedResource(t.Context(), target, ref); err != nil || !seen.Ready {
+		t.Fatalf("routed Service was not observed: %+v %v", seen, err)
+	}
+	path := routePath + "/" + executor.metadata(spec.Ref).Name
+	for _, sample := range []struct {
+		name, status string
+		probe        runtime.DataPlaneProbe
+	}{
+		{"not accepted", "{}", executor.config.Probe},
+		{"unreachable", acceptedRouteStatus, probeResult{tls: true, code: http.StatusBadGateway}},
+		{"no public probe", acceptedRouteStatus, nil},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			server.setStatus(t, path, sample.status)
+			executor.config.Probe = sample.probe
+			seen, err := executor.ObserveOwnedResource(t.Context(), target, ref)
+			if !errors.Is(err, ErrBackend) || seen.Ready || slices.Contains(seen.Conditions, work.ResourceServing) {
+				t.Fatalf("private endpoints hid an unconfirmed Gateway route: %+v %v", seen, err)
+			}
+		})
+	}
+}
+
+func TestUnroutedOwnedObservationFollowsRestartedDeployment(t *testing.T) {
+	executor, server, ref := servedPlacement(t)
+	deployment, err := executor.revisionDeployment(t.Context(), executor.metadata(ref), guardedRevision().RevisionID)
+	if err != nil || deployment == nil {
+		t.Fatalf("missing selected Deployment: %v", err)
+	}
+	// A restart leaves the stable Service at its original cutover stamp.
+	deployment.Annotations[generationKey], deployment.Annotations[fenceKey] = "2", "3"
+	server.putObject(t, appPath+"/"+deployment.Name, deployment)
+	seen, err := executor.ObserveOwnedResource(t.Context(), executor.config.Target, ref)
+	if err != nil || !seen.Ready || seen.Resource != ref || seen.RevisionID != guardedRevision().RevisionID {
+		t.Fatalf("lost the private serving basis after a restart: %+v %v", seen, err)
+	}
+	requireReadiness(t, executor, ref, false)
+}
+
+func TestGatewayRequiresStableSelectionAndProbeBeforeWriting(t *testing.T) {
+	executor, server, ref := servedPlacement(t)
+	spec := gatewayRoute(ref.ID, "http")
+	probe := executor.config.Probe
+	posts, patches := server.counts()
+	executor.config.Probe = nil
+	receipt, err := executor.Apply(t.Context(), bound(t, executor, routeAction(t, spec)))
+	requireRouteReceipt(t, receipt, err, runtime.OutcomeRejected, errcode.RUN002)
+
+	executor.config.Probe = probe
+	backend, err := executor.stableService(t.Context(), ref.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.Annotations[switchKey] = "{}"
+	server.putObject(t, svcPath+"/"+backend.Name, backend)
+	receipt, err = executor.Apply(t.Context(), bound(t, executor, routeAction(t, spec)))
+	requireRouteReceipt(t, receipt, err, runtime.OutcomeRejected, errcode.RUN002)
+	if p, q := server.counts(); p != posts || q != patches {
+		t.Fatalf("wrote an unconfirmable route: %d POST, %d PATCH", p-posts, q-patches)
+	}
+}
+
+func TestGatewayConfirmationRequiresExactPortAndStamp(t *testing.T) {
+	executor, server, ref := servedPlacement(t)
+	spec := gatewayRoute(ref.ID, "http")
+	spec.Ref.Generation, spec.Ref.Fence = 2, 2
+	checkApply(t, executor, routeAction(t, spec))
+	backend, err := executor.stableService(t.Context(), ref.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.Spec.Ports = append(backend.Spec.Ports, core.ServicePort{Name: "admin", Port: 9090})
+	want := servingRoute{stamp: executor.metadata(spec.Ref), host: spec.Hostname, portName: spec.PortName}
+	path := routePath + "/" + want.stamp.Name
+	original := storedRoute(t, server, path)
+	for name, change := range map[string]func(*gateway.HTTPRoute){
+		"other Service port": func(r *gateway.HTTPRoute) { r.Spec.Rules[0].BackendRefs[0].Port = new(gateway.PortNumber(9090)) },
+		"older generation":   func(r *gateway.HTTPRoute) { r.Annotations[generationKey] = "1" },
+		"older fence":        func(r *gateway.HTTPRoute) { r.Annotations[fenceKey] = "1" },
+		"other placement":    func(r *gateway.HTTPRoute) { r.Labels[backendKey] = (work.ID{42}).String() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			current := original.DeepCopy()
+			change(current)
+			server.putObject(t, path, current)
+			if ready, err := executor.currentRoutes(t.Context(), backend, []servingRoute{want}); err != nil || ready {
+				t.Fatalf("confirmed a changed route: ready=%t, err=%v", ready, err)
+			}
+			if executor.routeOnService(t.Context(), backend, want) {
+				t.Fatal("allowed the changed route before switching the selector")
+			}
+		})
+	}
+}
+
 // T-KR2: on a Service with several ports, a port-name change updates the same
 // HTTPRoute under the new generation and fence with the port resolved by its
 // new name, and the earlier generation's envelope cannot write it back.
@@ -231,8 +338,7 @@ func TestGatewayRouteRetryWritesOnce(t *testing.T) {
 	}
 }
 
-// racingProbe fails the route confirmation and, at its first probe, lets
-// race write the route as another client would.
+// racingProbe lets another client change the route during a public probe.
 type racingProbe struct {
 	probeResult
 	race func()
@@ -241,6 +347,38 @@ type racingProbe struct {
 func (p racingProbe) ProbePublic(ctx context.Context, host runtime.ApprovedHostname, service runtime.ExpectedService) (runtime.PublicProbe, error) {
 	p.race()
 	return p.probeResult.ProbePublic(ctx, host, service)
+}
+
+func TestSuccessfulPublicProbeCannotConfirmChangedHTTPRoute(t *testing.T) {
+	for _, observe := range []bool{false, true} {
+		executor, server, ref := servedPlacement(t)
+		spec := gatewayRoute(ref.ID, "http")
+		path := routePath + "/" + executor.metadata(spec.Ref).Name
+		if observe {
+			checkApply(t, executor, routeAction(t, spec))
+		}
+		var changed sync.Once
+		executor.config.Probe = racingProbe{probeResult: probeResult{tls: true, code: http.StatusOK}, race: func() {
+			changed.Do(func() {
+				route := storedRoute(t, server, path)
+				route.Generation, route.ResourceVersion = 2, "72"
+				route.Spec.Hostnames[0] = "other.app.test"
+				server.putObject(t, path, route)
+			})
+		}}
+		if observe {
+			seen, err := executor.Observe(t.Context(), executor.config.Target, spec.Ref)
+			if err != nil || seen.Ready || seen.Edge == nil || !seen.Edge.ReadyAt.IsZero() || seen.Edge.Certificate != nil {
+				t.Fatalf("reported an HTTPRoute replaced during observation: %+v %v", seen, err)
+			}
+		} else {
+			receipt, err := executor.Apply(t.Context(), bound(t, executor, routeAction(t, spec)))
+			requireRouteReceipt(t, receipt, err, runtime.OutcomeUnknown, errcode.WORK002)
+		}
+		if live := storedRoute(t, server, path); live == nil || live.Spec.Hostnames[0] != "other.app.test" || server.deletes != 0 {
+			t.Fatalf("changed another writer's route: %+v", live)
+		}
+	}
 }
 
 // failRouteConfirmation makes every route confirmation fail within a second.

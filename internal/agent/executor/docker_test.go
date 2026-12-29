@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
@@ -107,6 +108,93 @@ func TestSignedDockerRevisionBinding(t *testing.T) {
 			digestFixture(t, wire)
 			if _, err := binder.Bind(t.Context(), wire); !errors.Is(err, workcodec.ErrWorkDenied) {
 				t.Fatalf("unsuitable Docker work accepted: %v", err)
+			}
+		})
+	}
+}
+
+func dockerReadinessFixture(t *testing.T) (DockerRevisionBinder, *workcodec.SignedEnvelope) {
+	t.Helper()
+	binder, source := dockerBindingFixture(t)
+	_, fixture := clusterRevisionFixture(t)
+	probe := fixture.Input.GetEnsureRevision().Settings.Readiness
+	probe.HttpPath, probe.Port, probe.IntervalSeconds, probe.TimeoutSeconds = "/", 8080, 10, 3
+	input := source.Input.GetEnsureRevision()
+	input.Ports[0].Protocol = "tcp"
+	input.Settings = &workcodec.WorkloadSettings{Readiness: probe, Availability: "stateless"}
+	digestFixture(t, source)
+	return binder, source
+}
+
+func TestSignedDockerHTTPReadiness(t *testing.T) {
+	binder, source := dockerReadinessFixture(t)
+	for _, tc := range []struct {
+		path, protocol    string
+		interval, timeout uint32
+	}{
+		{"/", "tcp", 10, 3},
+		{"/ready", "TCP", 1, 1},
+		{"/status/ready/", "tcp", 300, 60},
+	} {
+		wire := workcodec.Clone(source)
+		input := wire.Input.GetEnsureRevision()
+		input.Ports[0].Protocol = tc.protocol
+		probe := input.Settings.Readiness
+		probe.HttpPath, probe.IntervalSeconds, probe.TimeoutSeconds = tc.path, tc.interval, tc.timeout
+		digestFixture(t, wire)
+		bound, err := binder.Bind(t.Context(), wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := bound.Action().(runtime.DockerAction).Placement().Docker
+		want := runtime.BackendHealth{Kind: runtime.ProbeHTTP, Path: tc.path, Port: 8080, SuccessMin: 200, SuccessMax: 399,
+			Interval: time.Duration(tc.interval) * time.Second, Timeout: time.Duration(tc.timeout) * time.Second}
+		if spec.Readiness != want || spec.Port != want.Port || spec.Availability != "stateless" {
+			t.Fatalf("incorrect HTTP readiness projection: %+v", spec)
+		}
+	}
+	source.Input.GetEnsureRevision().Settings.Readiness.HttpPath = "/changed"
+	if _, err := binder.Bind(t.Context(), source); !errors.Is(err, workcodec.ErrWorkDenied) {
+		t.Fatalf("accepted a path changed after signing: %v", err)
+	}
+}
+
+func TestSignedDockerHTTPReadinessRejectsUnsupportedWork(t *testing.T) {
+	binder, source := dockerReadinessFixture(t)
+	for name, mutate := range map[string]func(*workcodec.DockerRevision){
+		"no port": func(i *workcodec.DockerRevision) { i.Ports = nil },
+		"two ports": func(i *workcodec.DockerRevision) {
+			other := workcodec.Clone(i.Ports[0])
+			other.Name, other.Port = "metrics", 9090
+			i.Ports = append(i.Ports, other)
+		},
+		"other service":   func(i *workcodec.DockerRevision) { i.Ports[0].Name = "db" },
+		"absent protocol": func(i *workcodec.DockerRevision) { i.Ports[0].Protocol = "" },
+		"legacy resource": func(i *workcodec.DockerRevision) { i.ApplicationId = source.ResourceId },
+		"zero port":       func(i *workcodec.DockerRevision) { i.Settings.Readiness.Port = 0 },
+		"other port":      func(i *workcodec.DockerRevision) { i.Settings.Readiness.Port++ },
+		"truncated port":  func(i *workcodec.DockerRevision) { i.Settings.Readiness.Port += 1 << 16 },
+		"missing path":    func(i *workcodec.DockerRevision) { i.Settings.Readiness.HttpPath = "" },
+		"absolute URL":    func(i *workcodec.DockerRevision) { i.Settings.Readiness.HttpPath = "http://other.test/" },
+		"authority":       func(i *workcodec.DockerRevision) { i.Settings.Readiness.HttpPath = "//other.test/" },
+		"query":           func(i *workcodec.DockerRevision) { i.Settings.Readiness.HttpPath = "/ready?k=1" },
+		"traversal":       func(i *workcodec.DockerRevision) { i.Settings.Readiness.HttpPath = "/a/../b" },
+		"zero interval":   func(i *workcodec.DockerRevision) { i.Settings.Readiness.IntervalSeconds = 0 },
+		"long interval":   func(i *workcodec.DockerRevision) { i.Settings.Readiness.IntervalSeconds = 301 },
+		"zero timeout":    func(i *workcodec.DockerRevision) { i.Settings.Readiness.TimeoutSeconds = 0 },
+		"long timeout":    func(i *workcodec.DockerRevision) { i.Settings.Readiness.TimeoutSeconds = 61 },
+		"liveness":        func(i *workcodec.DockerRevision) { i.Settings.Liveness = i.Settings.Readiness },
+		"startup":         func(i *workcodec.DockerRevision) { i.Settings.Startup = i.Settings.Readiness },
+		"namespace":       func(i *workcodec.DockerRevision) { i.Settings.Namespace = "other" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			wire := workcodec.Clone(source)
+			mutate(wire.Input.GetEnsureRevision())
+			digestFixture(t, wire)
+			denier := binder
+			denier.LegacyApplicationResource = name == "legacy resource"
+			if _, err := denier.Bind(t.Context(), wire); !errors.Is(err, workcodec.ErrWorkDenied) {
+				t.Fatalf("accepted invalid readiness: %v", err)
 			}
 		})
 	}

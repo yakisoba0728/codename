@@ -693,7 +693,8 @@ func TestUPF11ApplyMigrations(t *testing.T) {
 		t.Fatalf("goose DSN: %q %v", dsn, err)
 	}
 	for _, bad := range []string{"host=db user=migrator_login", "mysql://migrator_login@db/codename", "postgres://migrator_login:p$ss@db/codename",
-		"postgres://migrator_login@db/codename#x", "postgres://migrator_login:'p'@db/codename", "postgres://migrator_login@db/codename?x=a b"} {
+		"postgres://migrator_login@db/codename#x", "postgres://migrator_login:'p'@db/codename", "postgres://migrator_login@db/codename?x=a b",
+		"postgres://migrator_login@db/codename?sslmode=%zz", "postgres://migrator_login@db/codename?sslmode=verify-full;other=x"} {
 		if _, err := GooseDSN(bad, "codename_migrator"); !errors.Is(err, ErrMigrationDSN) {
 			t.Errorf("accepted %q: %v", bad, err)
 		}
@@ -732,6 +733,8 @@ func TestUPF11MigrationConfig(t *testing.T) {
 		`{"installedVersion":"v1.0.0"}`: false,
 		`{"installedVersion":"v1.0.0","migration":{"goose":"goose","databaseDsnFile":"/etc/codename/migrator.dsn"}}`:                     false,
 		`{"installedVersion":"v1.0.0","migration":{"goose":"/usr/local/libexec/codename/goose","databaseDsnFile":"/etc/codename/../x"}}`: false,
+		`{"installedVersion":"v1.0.0","migration":{"goose":"/","databaseDsnFile":"/etc/codename/migrator.dsn"}}`:                         false,
+		`{"installedVersion":"v1.0.0","migration":{"goose":"/usr/bin/goose","databaseDsnFile":"/etc/bad\nname"}}`:                        false,
 	} {
 		if err := update.WriteFile(path, []byte(config), 0o600); err != nil {
 			t.Fatal(err)
@@ -753,7 +756,8 @@ func TestUPF11SystemHostJournal(t *testing.T) {
 		t.Fatalf("missing journal: %+v %v", j, err)
 	}
 	saved := Journal{Current: nextVersion, Prior: Target{priorVersion, digest(priorVersion)}, CompatibleUntil: time.Unix(1700000000, 0).UTC(),
-		Attempt: Attempt{ID: work.ID{2}, Target: Target{laterVersion, digest(laterVersion)}, Stage: stageExpand, Outcome: Outcome{Action: Failed, Stage: "expand", Lock: true}}}
+		Attempt: Attempt{ID: work.ID{2}, Target: Target{laterVersion, digest(laterVersion)}, From: Target{nextVersion, digest(nextVersion)},
+			BeginXact: 1, CompatibleUntil: time.Unix(1800000000, 0).UTC(), Stage: stageExpand, Outcome: Outcome{Action: Failed, Stage: "expand", Lock: true}}}
 	if err := host.Save(saved); err != nil {
 		t.Fatal(err)
 	}
@@ -766,6 +770,72 @@ func TestUPF11SystemHostJournal(t *testing.T) {
 		}
 		if _, err := host.Load(); !errors.Is(err, update.ErrPolicy) {
 			t.Fatalf("invalid journal %s: %v", raw, err)
+		}
+	}
+	for name, change := range map[string]func(*Journal){
+		"no attempt ID":       func(j *Journal) { j.Attempt.ID = work.ID{} },
+		"unknown stage":       func(j *Journal) { j.Attempt.Stage = "future" },
+		"wrong source":        func(j *Journal) { j.Attempt.From.Version = priorVersion },
+		"missing start":       func(j *Journal) { j.Attempt.BeginXact = 0 },
+		"missing outcome":     func(j *Journal) { j.Attempt.FinishXact = 2; j.Attempt.Outcome = Outcome{} },
+		"unknown outcome":     func(j *Journal) { j.Attempt.Outcome.Action = "unknown" },
+		"premature success":   func(j *Journal) { j.Attempt.Outcome = Outcome{Action: Succeeded, Stage: "health"} },
+		"missing window":      func(j *Journal) { j.CompatibleUntil = time.Time{} },
+		"missing first sight": func(j *Journal) { j.Seen.Target = j.Attempt.Target },
+	} {
+		j := saved
+		change(&j)
+		if err := host.Save(j); !errors.Is(err, update.ErrPolicy) {
+			t.Fatalf("%s: inconsistent journal saved: %v", name, err)
+		}
+		raw, err := json.Marshal(j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := update.WriteFile(host.journal, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := host.Load(); !errors.Is(err, update.ErrPolicy) {
+			t.Fatalf("%s: inconsistent journal accepted: %v", name, err)
+		}
+	}
+}
+
+func noticeHostDirectory(t *testing.T) string {
+	t.Helper()
+	dir := privateDir(t)
+	for _, sub := range []string{"state", "run"} {
+		if err := os.Mkdir(filepath.Join(dir, sub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestSettledReleaseClearsOnlyOutdatedNotice(t *testing.T) {
+	dir := noticeHostDirectory(t)
+	host := fixtureHost(dir)
+	path := filepath.Join(dir, "run", "available.json")
+	now := time.Now()
+	latest := update.Release{Version: nextVersion, MinSafeVersion: priorVersion}
+	for _, reload := range []bool{false, true} {
+		if err := PublishNotice(path, latest, now.Add(time.Hour), priorVersion); err != nil {
+			t.Fatal(err)
+		}
+		if reload {
+			if _, err := host.Load(); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			if err := host.Save(Journal{Current: priorVersion}); err != nil || ReadNotice(path, now).Version != nextVersion {
+				t.Fatalf("lost the newer release: %v", err)
+			}
+			if err := host.Save(Journal{Current: nextVersion}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("installed version still advertised after reload=%t: %v", reload, err)
 		}
 	}
 }
@@ -783,6 +853,10 @@ func TestUPF07ReleaseNotice(t *testing.T) {
 	}
 	if notice := ReadNotice(path, now.Add(time.Hour)); notice != (Notice{}) {
 		t.Fatalf("expired notice: %+v", notice)
+	}
+	bad, err := json.Marshal(Notice{Version: nextVersion, MinSafeVersion: laterVersion, ExpiresAt: now.Add(time.Hour)})
+	if err != nil || update.WriteFile(path, bad, 0o644) != nil || ReadNotice(path, now) != (Notice{}) {
+		t.Fatal("accepted a notice below its own minimum safe version")
 	}
 	recalled := latest
 	recalled.Recalled = true
@@ -845,7 +919,8 @@ func TestUPF11ProgressFile(t *testing.T) {
 	}
 	host := fixtureHost(dir)
 	path := host.progress.path
-	open := Journal{Current: priorVersion, Attempt: Attempt{ID: work.ID{2}, Target: Target{nextVersion, digest(nextVersion)}, Stage: stageBackup}}
+	open := Journal{Current: priorVersion, Attempt: Attempt{ID: work.ID{2}, Target: Target{nextVersion, digest(nextVersion)},
+		From: Target{priorVersion, digest(priorVersion)}, Stage: stageBackup, BeginXact: 1, CompatibleUntil: time.Now().Add(time.Hour)}}
 	if err := host.Save(open); err != nil {
 		t.Fatal(err)
 	}
@@ -861,6 +936,12 @@ func TestUPF11ProgressFile(t *testing.T) {
 		}
 	}
 	stop()
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("orderly exit left a live progress file: %v", err)
+	}
+	if j, err := host.Load(); err != nil || j.Attempt.ID != open.Attempt.ID || !ReadProgress(path, time.Now()) {
+		t.Fatalf("next owner did not resume the open attempt: %+v %v", j, err)
+	}
 	if err := host.Save(Journal{Current: priorVersion}); err != nil {
 		t.Fatal(err)
 	}
@@ -868,20 +949,50 @@ func TestUPF11ProgressFile(t *testing.T) {
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a settled journal kept the progress file: %v", err)
 	}
-	for _, expires := range []time.Duration{0, progressLifetime + time.Minute, time.Minute} {
-		raw, err := json.Marshal(Progress{Attempt: open.Attempt.ID, Version: nextVersion, Stage: stageBackup, ExpiresAt: time.Now().Add(expires)})
-		if err == nil {
-			err = update.WriteFile(path, raw, 0o644)
-		}
-		if err != nil || ReadProgress(path, time.Now()) != (expires == time.Minute) {
-			t.Fatalf("progress expiring in %v: %v", expires, err)
-		}
+	checkProgressLifetime(t, path, open.Attempt.ID)
+	first.Stage = "unknown"
+	raw, err := json.Marshal(first)
+	if err != nil || update.WriteFile(path, raw, 0o644) != nil || ReadProgress(path, time.Now()) {
+		t.Fatal("an unknown stage was shown as a live attempt")
 	}
 	if _, err := fixtureHost(dir).Load(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a run without an open attempt kept a leftover progress file: %v", err)
+	}
+}
+
+func checkProgressLifetime(t *testing.T, path string, id work.ID) {
+	t.Helper()
+	now := time.Now()
+	for _, expires := range []time.Duration{0, progressLifetime + time.Minute, time.Minute} {
+		raw, err := json.Marshal(Progress{Attempt: id, Version: nextVersion, Stage: stageBackup, ExpiresAt: now.Add(expires)})
+		if err == nil {
+			err = update.WriteFile(path, raw, 0o644)
+		}
+		if err != nil || ReadProgress(path, now) != (expires == time.Minute) {
+			t.Fatalf("progress expiring in %v: %v", expires, err)
+		}
+	}
+}
+
+func TestPrepareRuntimeRefusesConflictingPaths(t *testing.T) {
+	dir := privateDir(t)
+	file, link := filepath.Join(dir, "file"), filepath.Join(dir, "link")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{file, link, dir, dir + "/./run", filepath.Join(link, "run")} {
+		if err := PrepareRuntime(path); !errors.Is(err, update.ErrPolicy) {
+			t.Fatalf("conflicting runtime path %q: %v", path, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "run")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("created a runtime directory through a redirected path: %v", err)
 	}
 }
 

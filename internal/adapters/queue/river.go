@@ -136,6 +136,9 @@ func (r *River) Consume(ctx context.Context, handler ports.DispatchHandler) erro
 	if handler == nil {
 		return errcode.REQ006
 	}
+	if ctx.Err() != nil {
+		return nil
+	}
 	client, err := river.NewClient(r.driver, r.consumerConfig(handler))
 	if err != nil {
 		return err
@@ -234,33 +237,61 @@ type stepWorker struct {
 }
 
 func (w stepWorker) Work(ctx context.Context, job *river.Job[stepDelivery]) error {
+	if err := ctx.Err(); err != nil {
+		return workerError(ctx, err)
+	}
 	handle := w.handle
 	if w.backup != nil && job.Queue == backupQueue {
 		handle = w.backup
 	}
 	err := handle(ctx, job.Args.notice())
-	var done interface{ DeliveryComplete() bool }
-	var delay interface{ RetryAfter() time.Duration }
+	if result, settled := settledDelivery(err); settled {
+		return result
+	}
 	var unavailable interface{ ExecutorUnavailable() bool }
+	if errors.As(err, &unavailable) && unavailable.ExecutorUnavailable() {
+		return w.deferExecutor(ctx, job)
+	}
+	return w.failure(ctx, job, err)
+}
+
+// The executor wait transaction can encounter the same lease, cancellation
+// and trust checks as the initial dispatch.
+func settledDelivery(err error) (error, bool) {
+	var done interface{ DeliveryComplete() bool }
 	switch {
 	case err == nil, errors.Is(err, errcode.WORK002), errors.As(err, &done) && done.DeliveryComplete():
-		return nil
-	case errors.As(err, &unavailable) && unavailable.ExecutorUnavailable():
-		return w.deferExecutor(ctx, job)
-	case errors.As(err, &delay):
-		return river.JobSnooze(delay.RetryAfter())
+		return nil, true
 	case errors.Is(err, errcode.WORK003), errors.Is(err, errcode.AGENT003), errors.Is(err, errcode.RES001):
-		return river.JobCancel(errcode.Of(err))
+		return river.JobCancel(errcode.Of(err)), true
 	default:
-		return w.failure(ctx, job, err)
+		return nil, false
 	}
+}
+
+// An interrupted job must remain available after a worker shutdown without
+// spending an attempt. An independent timeout or a canceled child operation
+// still uses normal retries. Never persist the error's private cause.
+func workerError(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled) {
+		return river.JobSnooze(0)
+	}
+	return errcode.Of(err)
 }
 
 // River persists the returned error. Keep private causes out of both the job
 // record and the warning, even if a classifier returns an unexpected string.
 func (w stepWorker) failure(ctx context.Context, job *river.Job[stepDelivery], err error) error {
-	code := errcode.Of(err)
-	if code == errcode.PLATFORM001 {
+	var delay interface{ RetryAfter() time.Duration }
+	if errors.As(err, &delay) {
+		// A missing or expired provider hint must not trigger an immediate,
+		// unlimited retry. Leave those failures to River's bounded backoff.
+		if retry := delay.RetryAfter(); retry > 0 {
+			return river.JobSnooze(retry)
+		}
+	}
+	code := workerError(ctx, err)
+	if errors.Is(code, errcode.PLATFORM001) {
 		attempt := 0
 		if job.JobRow != nil {
 			attempt = job.Attempt
@@ -304,9 +335,15 @@ func (w stepWorker) deferExecutor(ctx context.Context, job *river.Job[stepDelive
 	}
 	delay, err := w.recordExecutorWait(ctx, job.Args.notice())
 	if err != nil {
+		if result, settled := settledDelivery(err); settled {
+			return result
+		}
 		return w.failure(ctx, job, err)
 	}
-	if delay != 0 {
+	if delay < 0 {
+		return errcode.WORK001
+	}
+	if delay > 0 {
 		return river.JobSnooze(delay)
 	}
 	w.log().WarnContext(ctx, "edge executor wait completed", "operation", job.Args.OperationID.String())
@@ -335,8 +372,11 @@ type periodicWorker[T river.JobArgs] struct {
 }
 
 func (w periodicWorker[T]) Work(ctx context.Context, _ *river.Job[T]) error {
+	if err := ctx.Err(); err != nil {
+		return workerError(ctx, err)
+	}
 	if err := w.run(ctx); err != nil {
-		return errcode.Of(err)
+		return workerError(ctx, err)
 	}
 	return nil
 }

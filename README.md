@@ -6,10 +6,11 @@ English: [docs/en/README.md](docs/en/README.md) — English edition of the core 
 
 ## 시작하기
 
-알파(v0.1) 단계이며 운영 사용은 권장하지 않는다. 지원 범위와 로드맵은 [`docs/README.md`](docs/README.md#지원-범위와-로드맵)에 있다.
+v0.1 공개 알파를 준비하고 있다. 개발 빌드는 평가용이며 운영 사용은 권장하지 않는다. [지원 범위와 로드맵](docs/README.md#지원-범위와-로드맵)과 [검증 기록](docs/alpha-lab-notes.md)에서 현재 범위를 확인할 수 있다.
 
 - [문서 시작 페이지](docs/README.md): 제품 소개, 지원 범위, 읽는 순서
-- [빠른 시작](docs/quickstart.md): 설치 → 첫 관리자 → 서버 추가 → 첫 앱 → 도메인·TLS → 로그
+- [빠른 시작](docs/quickstart.md)에서 설치, 첫 관리자 등록, 서버 추가, 첫 앱과 HTTPS 설정, 로그 조회를 다룬다.
+- [Hello 예제](docs/examples/hello/README.md)로 두 버전을 차례로 배포하고 이전 리비전으로 복귀한다.
 - [개념](docs/concepts.md): 조직·프로젝트·환경·앱, 릴리스, 계획과 승인, AI·MCP 안전장치
 - [웹 콘솔](docs/web-console.md), [CLI 사용법](docs/cli.md), [MCP 사용법](docs/mcp.md)
 - 공인 IP 없이 쓰기(알파 `preview`): [사설 접속과 터널 선택](docs/private-networking.md), [Cloudflare Tunnel](docs/cloudflare-tunnel.md), [Tailscale](docs/tailscale.md)
@@ -34,6 +35,7 @@ English: [docs/en/README.md](docs/en/README.md) — English edition of the core 
 
 ## 개발
 
+- [출시 개발 계획](docs/release-plan.md) · [v0.1 공개 알파 판정표](docs/alpha-acceptance.md). 설치와 서명부터 정식 출시까지 남은 작업과 검증 기준을 정리했다.
 - 검사와 시험 실행: [`docs/ci.md`](docs/ci.md). PR 검사 전체는 `make check`다.
 - 현재 상태와 설계 기준: [`docs/design/README.md`](docs/design/README.md), 구현 청사진 [`docs/design/12-impl-blueprint.md`](docs/design/12-impl-blueprint.md).
 - 웹 UI의 세션·서빙 규칙: [`docs/design/rulings/web-ui-v02.md`](docs/design/rulings/web-ui-v02.md).

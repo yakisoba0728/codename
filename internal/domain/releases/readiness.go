@@ -38,8 +38,14 @@ func (r Readiness) Sustained(reports []time.Time, now time.Time) bool {
 	if r.Window < 0 || r.MaxGap <= 0 || r.Fresh <= 0 || len(reports) == 0 {
 		return false
 	}
-	ordered := slices.Clone(reports)
-	slices.SortFunc(ordered, func(a, b time.Time) int { return b.Compare(a) })
+	// The rollout ledger normally supplies newest-first observations. Only
+	// copy when clock skew or another source has left them out of order.
+	newestFirst := func(a, b time.Time) int { return b.Compare(a) }
+	ordered := reports
+	if !slices.IsSortedFunc(ordered, newestFirst) {
+		ordered = slices.Clone(reports)
+		slices.SortFunc(ordered, newestFirst)
+	}
 	if now.Sub(ordered[0]).Abs() > r.Fresh {
 		return false
 	}

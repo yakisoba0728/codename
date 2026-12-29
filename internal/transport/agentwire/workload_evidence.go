@@ -127,9 +127,15 @@ func workloadEvidenceValid(item *agentv1.ResourceObservation, generation uint64,
 		slices.Contains(item.Conditions, agentv1.ResourceCondition_RESOURCE_CONDITION_ISOLATION_DEGRADED) {
 		return false
 	}
+	if !connector && item.LastExitCode != nil && (item.GetLastExitCode() > math.MaxUint8 || item.Ready || item.DataReachable || item.PrivateUplink != "") {
+		return false
+	}
 	condition := slices.Contains(item.Conditions, agentv1.ResourceCondition_RESOURCE_CONDITION_READY)
 	if connector {
 		return item.Ready == condition && item.DataReachable == item.Ready
+	}
+	if (item.PlacementId != "" || item.Slot != 0) && (!validReportID(item.PlacementId) || item.Slot == 0 || item.Slot > 500) {
+		return false
 	}
 	if item.RestartOrdinal == nil || *item.RestartOrdinal > math.MaxInt64 || item.Ready != condition {
 		return false

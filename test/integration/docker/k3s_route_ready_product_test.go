@@ -19,26 +19,15 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	gateway "sigs.k8s.io/gateway-api/apis/v1"
 
-	"github.com/codename-dev/codename/internal/adapters/network"
+	"github.com/codename-dev/codename/internal/agent/bootstrap"
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/transport/egress/probe"
 )
 
-// k3sGatewayProbe is the lab's data-path probe for the in-process connector.
-// It checks what the product probe checks, through the same network.Prober,
-// but its HTTPS transport sends the approved Host and SNI to the disposable
-// Gateway's published port and trusts the Gateway CA, where the product
-// resolves public DNS and uses system trust. As the product Kubernetes
-// connector does, it does not expect a revision header.
-type k3sGatewayProbe struct{ *network.Prober }
-
-func (p k3sGatewayProbe) ProbePublic(ctx context.Context, host runtime.ApprovedHostname, expect runtime.ExpectedService) (runtime.PublicProbe, error) {
-	expect.Revision = runtime.ID{}
-	return p.Prober.ProbePublic(ctx, host, expect)
-}
-
+// Use the product connector's probe. Only the HTTPS transport is local to the lab:
+// send the approved Host and SNI to the disposable Gateway port and trust its CA.
 func newK3sGatewayProbe(t *testing.T) runtime.DataPlaneProbe {
 	t.Helper()
 	roots := x509.NewCertPool()
@@ -47,33 +36,31 @@ func newK3sGatewayProbe(t *testing.T) runtime.DataPlaneProbe {
 		t.Fatal("the disposable Gateway CA or port is missing")
 	}
 	address := net.JoinHostPort("127.0.0.1", port)
-	prober, err := network.New(probe.PrivateTCP, func(ctx context.Context, host runtime.ApprovedHostname, expect runtime.ExpectedService) (runtime.PublicProbe, error) {
+	prober, err := bootstrap.NewKubernetesProbe(func(ctx context.Context, host, path string) (int, *probe.ServedCertificate, error) {
 		transport := &http.Transport{
 			DisableKeepAlives: true,
-			TLSClientConfig:   &tls.Config{ServerName: string(host), RootCAs: roots, MinVersion: tls.VersionTLS12},
+			TLSClientConfig:   &tls.Config{ServerName: host, RootCAs: roots, MinVersion: tls.VersionTLS12},
 		}
 		defer transport.CloseIdleConnections()
 		client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, (&url.URL{Scheme: "https", Host: address, Path: expect.Path}).String(), nil)
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, (&url.URL{Scheme: "https", Host: address, Path: path}).String(), nil)
 		if err != nil {
-			return runtime.PublicProbe{}, err
+			return 0, nil, err
 		}
-		request.Host = string(host)
+		request.Host = host
 		response, err := client.Do(request)
 		if err != nil {
-			return runtime.PublicProbe{}, err
+			return 0, nil, err
 		}
-		_ = response.Body.Close()
-		result := runtime.PublicProbe{Connectivity: runtime.Connectivity{Reachable: true}, TLSValid: true, StatusCode: response.StatusCode}
-		// As the product probe does, report the leaf whose chain and name the handshake verified for the host.
-		if state := response.TLS; state != nil && len(state.VerifiedChains) != 0 && state.ServerName == string(host) {
+		var served *probe.ServedCertificate
+		if state := response.TLS; state != nil && len(state.VerifiedChains) != 0 && state.ServerName == host {
 			leaf := state.PeerCertificates[0]
-			result.Certificate = &runtime.ServingCertificate{LeafSHA256: sha256.Sum256(leaf.Raw), NotAfter: leaf.NotAfter.UTC(), ServerName: host}
+			served = &probe.ServedCertificate{LeafSHA256: sha256.Sum256(leaf.Raw), NotAfter: leaf.NotAfter.UTC(), ServerName: host}
 		}
-		return result, nil
+		return response.StatusCode, served, response.Body.Close()
 	})
 	check(t, err)
-	return k3sGatewayProbe{prober}
+	return prober
 }
 
 // confirmK3sRouteReady is T-KR1 on the product path to its end: the plan
@@ -114,17 +101,8 @@ WHERE operation_id=$1 AND phase<>'Accepted'`, &receipts, operation)
 		view.Status.ObservedGeneration != *view.Status.RouteGeneration || view.Status.PendingOperationRef != nil || view.Status.LastProbeAt == nil {
 		lab.t.Fatalf("the confirmed K route is not Ready at its generation: %+v", view.Status)
 	}
-	lab.assertS3GatewayRevision(revision)
-	leaf := lab.assertCertManagerRoute()
-	// The receipt can reconcile the route before the connector's next signed probe reports the leaf.
-	lab.wait("the reconciled route reports the Gateway leaf expiry "+leaf.NotAfter.Format(time.RFC3339), 150*time.Second, func() bool {
-		var current server.Route
-		api.call(http.MethodGet, r4RESTEnv+"/routes/"+route, nil, "", http.StatusOK, &current)
-		status := current.Status
-		return status != nil && status.Phase == server.CommonPhaseReconciled && status.RouteGeneration != nil &&
-			*status.RouteGeneration == view.Status.ObservedGeneration && status.ObservedGeneration == view.Status.ObservedGeneration &&
-			status.CertificateExpiresAt != nil && status.CertificateExpiresAt.Equal(leaf.NotAfter)
-	})
+	leaf := lab.assertCertManagerRoute(lab.assertS3GatewayRevision(revision))
+	api.assertRouteCertificate(route, operation, s3GatewayHostname, 2, leaf, lab.key)
 	lab.t.Logf("제품 라우트 Gateway가 cert-manager 발급 인증서(일련번호 %x, 만료 %s)로 HTTPS·WSS 응답, 승인·Ready CertificateRequest와 Secret이 같은 인증서이고 라우트 상태의 만료도 일치",
 		leaf.SerialNumber, leaf.NotAfter.Format(time.RFC3339))
 	lab.t.Logf("T-KR1 제품 경로 종단: 계획 201 -> 적용 202 -> 서명 ApplyRoute -> 커넥터 HTTPRoute %s, Gateway Accepted·ResolvedRefs -> Host/SNI 탐침 확인 -> 작업 Succeeded, 라우트 Ready(API %s, 관측 세대 %d)",

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Codename Hello · __RELEASE__</title>
+  <style>
+    :root { --paper: #faf9f5; --ink: #172e2b; --accent: #006c55; --line: #c2d0c9; }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #12211f; --ink: #f0f5ee; --accent: #81e7bc; --line: #3e5550; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 46rem; margin: auto; padding: clamp(3rem, 15vh, 11rem) 1.5rem 3rem; }
+    header, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+    header { justify-content: space-between; font: bold .9rem ui-monospace, monospace; letter-spacing: .09em; }
+    strong { border: 1px solid currentColor; color: var(--accent); padding: .35rem .8rem; border-radius: 2rem; }
+    h1 { font-size: clamp(3.25rem, 12vw, 7rem); letter-spacing: -.06em; line-height: 1; margin: 4rem 0 1rem; }
+    p { font-size: 1.2rem; word-break: keep-all; }
+    footer { margin-top: 4rem; border-top: 1px solid var(--line); padding-top: 1.4rem; }
+    a { color: var(--accent); text-underline-offset: .24em; }
+  </style>
+</head>
+<body>
+  <main>
+    <header><span>CODENAME / HELLO</span><strong>__RELEASE__</strong></header>
+    <h1>Hello, world.</h1>
+    <p>지금 응답한 앱의 버전은 <b>__RELEASE__</b>입니다.</p>
+    <footer>
+      <a href="/version.txt">버전 확인</a>
+      <a href="/ready">준비 상태 확인</a>
+    </footer>
+  </main>
+</body>
+</html>

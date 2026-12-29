@@ -57,6 +57,16 @@ func knownPath(ref runtime.ResourceRef) string {
 	return stageDir + "/" + routeName(ref) + ".json"
 }
 
+// PrepareDirectory checks the same route store as the renderer before the
+// installer starts enrollment. It never loads routes or opens a listener.
+func PrepareDirectory(directory string) error {
+	root, err := openStore(directory)
+	if err != nil {
+		return err
+	}
+	return root.Close()
+}
+
 func openStore(directory string) (*os.Root, error) {
 	if !filepath.IsAbs(directory) || directory != filepath.Clean(directory) {
 		return nil, fmt.Errorf("%w: invalid route directory", ErrRoute)
@@ -120,6 +130,9 @@ func (r *Renderer) known(ref runtime.ResourceRef) (confirmedRoute, error) {
 	var route confirmedRoute
 	if err := json.Unmarshal(data, &route); err != nil {
 		return confirmedRoute{}, err
+	}
+	if _, reserved := r.reserved[route.Hostname]; reserved && !route.Removed {
+		return confirmedRoute{}, fmt.Errorf("%w: confirmed hostname is now reserved", ErrRoute)
 	}
 	if !runtime.ValidResource(route.Handle.Resource) || route.Handle.Resource.ID != ref.ID ||
 		route.Receipt.Resource != route.Handle.Resource || route.Receipt.AppliedAt.IsZero() ||
@@ -187,6 +200,9 @@ func (r *Renderer) writeConfirmed(route confirmedRoute) error {
 	data, err := json.Marshal(route)
 	if err != nil {
 		return err
+	}
+	if len(data) > maxFileSize {
+		return fmt.Errorf("%w: confirmed route exceeds the store limit", ErrRoute)
 	}
 	return r.writeAtomic(knownPath(route.Receipt.Resource), data, 0o600)
 }

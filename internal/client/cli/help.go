@@ -17,7 +17,23 @@ func (s *session) commandHelp(cmd *cobra.Command, group []operation) {
 		}
 		description = append(description, s.t("help.operation")+" "+op.ID)
 		if op.ID == "startLogin" {
+			examples = append(examples, "  "+cmd.CommandPath()+" --local --context team --account owner")
+			examples = append(examples, "  "+cmd.CommandPath()+" --local --context team --account owner --password-file /private/password --totp-file /private/login-code --non-interactive")
 			examples = append(examples, "  "+cmd.CommandPath()+" --context team --ssh ops@server.example --from-stdin < login.json")
+		}
+		if op.ID == "approveEnrollment" {
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --enrollment-id <id> --target-id <server> --fingerprint <sha256:...>")
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --enrollment-id <id> --target-id <server> --return-request-file return-request.json --trust-generation <current>")
+		}
+		switch op.ID {
+		case "createToken":
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --kind enrollment --target-id <server> --credential-file token --node-config-file node.json --installation-id <installation> --trust-generation <current> --signing-public-key-file work.pub")
+		case "planServerAdd":
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --name node-2 --private-address 10.0.0.12 --dry-run")
+		case "planAgentRevoke":
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --agent-id <agent> --server-id <server> --dry-run")
+		case "planServerRemove":
+			examples = append(examples, "  "+cmd.CommandPath()+" --org-id <org> --server-id <server> --name node-2 --dry-run")
 		}
 		var follow []string
 		for _, id := range op.Then {
@@ -43,14 +59,14 @@ func exampleCommand(path string, op operation) string {
 		path += " --" + flag + " " + exampleID
 	}
 	if slices.Contains(op.headers, "If-Match") {
-		path += " --if-match '\"sha256:" + strings.Repeat("a", 64) + "\"'"
+		return path + " --plan-digest sha256:" + strings.Repeat("a", 64)
 	}
 	if slices.Contains(op.headers, "Codename-Step-Up") {
 		path += " --step-up-file proof.txt"
 	}
 	switch op.ID {
 	case "applyChangePlan":
-		return path + " --plan-id " + exampleID + " --if-match '\"sha256:" + strings.Repeat("a", 64) + "\"' --yes"
+		return path + " --plan-id " + exampleID + " --plan-digest sha256:" + strings.Repeat("a", 64)
 	case "createToken":
 		return path + " --kind ai --credential-file token.txt --from-stdin < request.json"
 	case "startStepUp", "finishStepUp":

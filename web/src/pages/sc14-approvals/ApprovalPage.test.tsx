@@ -36,12 +36,13 @@ describe("SC-14 approval request", () => {
     expect(text).toContain("first-deploy-wiki");
     expect(text).toContain("Application");
     expect(text).toContain("민감");
+    expect(text).toContain(PLAN_ID);
     expect(text).toContain(DIGEST);
     expect(text).toContain("후 만료");
     expect(text).toContain("사람 승인");
     expect(text).toContain("새 MFA");
-    expect(text).toContain(`codename approval approve ${APPROVAL_ID} --org-id ${ORG_ID} --if-match '"${DIGEST}"'`);
-    expect(text).toContain(`codename approval deny ${APPROVAL_ID} --org-id ${ORG_ID}`);
+    expect(text).toContain(`codename approval approve ${APPROVAL_ID} --org-id ${ORG_ID} --plan-digest ${DIGEST}`);
+    expect(text).toContain(`codename approval deny ${APPROVAL_ID} --org-id ${ORG_ID} --plan-digest ${DIGEST}`);
     // links: plan review (SC-08), the target (SC-03), back to the inbox
     expect(hrefs(page)).toContain(`#/change-plans/${PLAN_ID}`);
     expect(hrefs(page)).toContain(`#/orgs/${ORG_ID}/approvals`);
@@ -94,8 +95,8 @@ describe("SC-14 approval request", () => {
 
   it("tells an approved request how to apply it", async () => {
     const page = await render({ [ONE]: json(approval({ phase: "Approved", expiresAt: FUTURE })), [PLAN]: json(plan({ phase: "Ready", expiresAt: FUTURE })) });
-    expect(page.text()).toContain(`codename plan apply ${PLAN_ID} --if-match '"${DIGEST}"' --approval-ref ${APPROVAL_ID}`);
-    expect(page.text()).toContain("실행 여부를 보이지 않습니다");
+    expect(page.text()).toContain(`codename plan apply ${PLAN_ID} --plan-digest ${DIGEST} --approval-ref ${APPROVAL_ID}`);
+    expect(page.text()).toContain("원래 요청자");
   });
 
   it("shows denied and expired requests without a decision command", async () => {

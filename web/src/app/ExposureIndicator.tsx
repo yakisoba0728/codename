@@ -16,15 +16,16 @@ export function ExposureIndicator({ access }: { access: AccessStatus }) {
   return (
     <p
       className={cn(
-        "exposure inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs whitespace-nowrap",
+        "exposure inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 text-xs whitespace-nowrap @xl/shell:gap-1.5 @xl/shell:px-2.5",
         exposed ? "border-warning/40 bg-warning/10 text-warning" : "border-success/30 bg-success/10 text-success",
       )}
       data-public={exposed}
+      title={`${t("exposure.label")} · ${access.accessProfile}`}
     >
       <Icon className="size-3.5" />
       <span className="sr-only">{t("exposure.label")}: </span>
       <strong className="font-semibold">{exposed ? t("exposure.public") : t("exposure.private")}</strong>{" "}
-      <code className="hidden font-mono text-[0.6875rem] opacity-80 sm:inline">{access.accessProfile}</code>
+      <code className="sr-only font-mono text-[0.6875rem] opacity-80 @2xl/shell:not-sr-only">{access.accessProfile}</code>
     </p>
   );
 }

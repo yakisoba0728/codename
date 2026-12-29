@@ -45,11 +45,11 @@ func (d DNS) ReplaceRouteRecords(ctx context.Context, zone ports.ZoneRef, previo
 	}
 	host := ports.Hostname(before[0].Name)
 	if err := d.authorize(ctx, zone, host); err != nil {
-		return &Failure{unknown: true, code: errcode.Of(err)}
+		return uncertain(err)
 	}
 	current, err := d.queryRouteRecords(ctx, host)
 	if err != nil {
-		return &Failure{unknown: true, code: errcode.Of(err)}
+		return uncertain(err)
 	}
 	if matchesRouteRecords(current, after) {
 		return nil
@@ -99,13 +99,13 @@ func (d DNS) queryRouteRecords(ctx context.Context, host ports.Hostname) ([]batc
 	selected := make([]batchRecord, 0, min(len(records), maxRouteRecords))
 	seen := make(map[string]bool)
 	for _, rec := range records {
-		if rec.Type != "A" && rec.Type != "AAAA" && rec.Type != "CNAME" {
-			continue
-		}
-		if rec.Name != string(host) || !hexID(rec.ID) || seen[rec.ID] {
+		if rec.Name != string(host) || rec.Type == "" || !hexID(rec.ID) || seen[rec.ID] {
 			return nil, errcode.PROVIDER002
 		}
 		seen[rec.ID] = true
+		if rec.Type != "A" && rec.Type != "AAAA" && rec.Type != "CNAME" {
+			continue
+		}
 		selected = append(selected, rec)
 	}
 	return selected, nil
@@ -217,8 +217,14 @@ func (d DNS) replaceRouteRecords(ctx context.Context, host ports.Hostname, befor
 	verify, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	current, queryErr := d.queryRouteRecords(verify, host)
-	if queryErr == nil && matchesRouteRecords(current, after) {
+	if queryErr != nil {
+		return uncertain(queryErr)
+	}
+	if matchesRouteRecords(current, after) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	return &Failure{unknown: true, code: errcode.DNS001}
 }
@@ -239,10 +245,15 @@ func (d DNS) OwnedRouteRecords(ctx context.Context, account ports.ProviderAccoun
 	result := make([]RouteRecord, 0, len(records))
 	for _, record := range records {
 		expected := record.state(zone).Record
-		if expected.OwnerMarker != marker || !validContent(expected, record.Proxied) || record.TTL == 0 || record.TTL > 86400 {
+		if expected.OwnerMarker != marker {
 			return nil, errcode.DNS001
 		}
 		result = append(result, RouteRecord{Intent: ports.OwnedRecordIntent{Record: expected, Proxy: record.Proxied}, TTL: record.TTL, RemoteRef: ports.ProviderRecordRef(record.ID)})
+	}
+	if len(result) != 0 {
+		if _, err := d.routeRecords(zone, result); err != nil {
+			return nil, errcode.DNS001
+		}
 	}
 	return result, nil
 }

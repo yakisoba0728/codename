@@ -54,9 +54,9 @@ func (f *apiFixture) checkPersistedHeldResolution(t *testing.T, admin *pgx.Conn,
 		map[string]string{}, applyTag(deployment), 202, &original)
 	originalID := model.OperationID(original.Metadata.Uid)
 	ref := scope.Ref()
-	_, err := admin.Exec(f.ctx, "UPDATE codename.services SET availability='stateful' WHERE org_id=$1 AND application_id=$2", f.org.String(), app.String())
+	_, err := admin.Exec(ctx, "UPDATE codename.services SET availability='stateful' WHERE org_id=$1 AND application_id=$2", f.org.String(), app.String())
 	require(t, err)
-	worker, err := postgres.OpenWorker(f.ctx, f.workerDSN, ref.InstallationID, 4, time.Second)
+	worker, err := postgres.OpenWorker(ctx, f.workerDSN, ref.InstallationID, 4, time.Second)
 	require(t, err)
 	defer worker.Close()
 	system, err := model.NewSubject(model.SubjectID(newFixtureID(t)), model.SubjectSystem)
@@ -87,30 +87,12 @@ func (f *apiFixture) checkPersistedHeldResolution(t *testing.T, admin *pgx.Conn,
 	notice := func(op model.OperationID) ports.DispatchNotice {
 		return ports.DispatchNotice{DispatchRef: ports.DispatchRef{OrganizationID: ref.OrganizationID}, OperationID: op, Step: 1, TrustGeneration: 1}
 	}
-	require(t, dispatch(f.ctx, notice(originalID)))
+	require(t, dispatch(ctx, notice(originalID)))
 	if executed != 0 {
 		t.Fatal("a deployment effect went ahead before its increased risk was reviewed")
 	}
-	operationPath := "/api/v1/operations/" + work.ID(originalID).String()
-	var held server.Operation
-	f.call(t, false, "GET", operationPath, token, nil, 200, &held)
-	if held.Status == nil || held.Status.Reason == nil || *held.Status.Reason != server.OperationStatusReasonRiskEscalated || held.Status.Problem == nil {
-		t.Fatal("worker hold was not visible through the API")
-	}
-	var created json.RawMessage
-	f.callHeaders(t, false, "POST", operationPath+"/resolve-held/plan", token,
-		map[string]any{"baseGeneration": 1, "resolution": "retry", "reason": "reviewed stateful change"},
-		map[string]string{"Idempotency-Key": rand.Text()}, 201, &created)
-	var resolution server.ChangePlan
-	require(t, json.Unmarshal(created, &resolution))
-	if resolution.Status == nil || resolution.Status.Risk != server.RiskDestructive {
-		t.Fatal("retry did not carry the worker's higher risk")
-	}
+	resolution := f.reviewHeldRetry(t, token, work.ID(originalID))
 	planID := model.PlanID(resolution.Metadata.Uid)
-	if planID == (model.PlanID{}) || resolution.Status.Digest == "" {
-		t.Fatal("retry plan did not publish its ID and digest")
-	}
-	f.checkHeldPlanReview(t, token, work.ID(planID), created)
 	planPath := "/api/v1/change-plans/" + work.ID(planID).String() + "/apply"
 	headers := applyTag(resolution)
 	f.callHeaders(t, false, "POST", planPath, token, map[string]string{}, headers, 403, nil)
@@ -119,7 +101,7 @@ func (f *apiFixture) checkPersistedHeldResolution(t *testing.T, admin *pgx.Conn,
 	retry := f.applyHeldWithCLI(t, token, work.ID(originalID), resolution, proof)
 	retryNotice := notice(model.OperationID(retry.Metadata.Uid))
 	for _, availability := range []string{"replicated", "stateful"} {
-		_, err := admin.Exec(f.ctx, "UPDATE codename.services SET availability=$1 WHERE org_id=$2 AND application_id=$3", availability, f.org.String(), app.String())
+		_, err := admin.Exec(ctx, "UPDATE codename.services SET availability=$1 WHERE org_id=$2 AND application_id=$3", availability, f.org.String(), app.String())
 		require(t, err)
 		if availability == "replicated" {
 			expectCode(t, dispatch(ctx, retryNotice), errcode.PLAN003)
@@ -141,11 +123,37 @@ func (f *apiFixture) checkPersistedHeldResolution(t *testing.T, admin *pgx.Conn,
 	if executed != 1 {
 		t.Fatalf("approved retry reached the effect %d times", executed)
 	}
-	finishFixtureRelease(t, f.ctx, admin, ref.OrganizationID, work.ID(retry.Metadata.Uid), model.OperationSucceeded)
+	finishFixtureRelease(t, ctx, admin, ref.OrganizationID, work.ID(retry.Metadata.Uid), model.OperationSucceeded)
 	t.Log("worker, REST and CLI: persisted risk escalation, untrusted plan output, destructive MFA, stale effect rejection and one approved retry verified")
 }
 
-func (f *apiFixture) checkHeldPlanReview(t *testing.T, token string, planID work.ID, created json.RawMessage) {
+func (f *apiFixture) reviewHeldRetry(t *testing.T, token string, originalID work.ID) server.ChangePlan {
+	t.Helper()
+	operationPath := "/api/v1/operations/" + originalID.String()
+	var held server.Operation
+	f.call(t, false, "GET", operationPath, token, nil, 200, &held)
+	if held.Status == nil || held.Status.Reason == nil || *held.Status.Reason != server.OperationStatusReasonRiskEscalated || held.Status.Problem == nil {
+		t.Fatal("worker hold was not visible through the API")
+	}
+	key := rand.Text()
+	var created json.RawMessage
+	f.callHeaders(t, false, "POST", operationPath+"/resolve-held/plan", token,
+		map[string]any{"baseGeneration": 1, "resolution": "retry", "reason": "reviewed stateful change"},
+		map[string]string{"Idempotency-Key": key}, 201, &created)
+	var resolution server.ChangePlan
+	require(t, json.Unmarshal(created, &resolution))
+	if resolution.Status == nil || resolution.Status.Risk != server.RiskDestructive {
+		t.Fatal("retry did not carry the worker's higher risk")
+	}
+	planID := model.PlanID(resolution.Metadata.Uid)
+	if planID == (model.PlanID{}) || resolution.Status.Digest == "" {
+		t.Fatal("retry plan did not publish its ID and digest")
+	}
+	f.checkHeldPlanReview(t, token, work.ID(planID), created, originalID, key)
+	return resolution
+}
+
+func (f *apiFixture) checkHeldPlanReview(t *testing.T, token string, planID work.ID, created json.RawMessage, original work.ID, key string) {
 	t.Helper()
 	var body struct {
 		Status struct {
@@ -183,6 +191,23 @@ func (f *apiFixture) checkHeldPlanReview(t *testing.T, token string, planID work
 		ConfigDir: dir, Stdout: &stdout, Stderr: &stderr,
 		Getenv: func(name string) string { return env[name] },
 	}
+	// Reuse the REST idempotency key. The CLI must resolve the same
+	// operation, produce the same typed input and leave the plan unapplied.
+	show := []string{"operation", "show", original.String(), "--output", "table"}
+	if code := clientbootstrap.Run(f.ctx, show, options); code != 0 ||
+		!strings.Contains(stdout.String(), "operation resolve-held "+original.String()+" --org "+f.org.String()+" --base-generation 1") {
+		t.Fatalf("CLI omitted the scoped held-operation review command (exit %d)", code)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	args := []string{"operation", "resolve-held", original.String(), "--org", f.org.String(), "--base-generation", "1",
+		"--resolution", "retry", "--reason", "reviewed stateful change", "--idempotency-key", key, "--dry-run", "-o", "json"}
+	if code := clientbootstrap.Run(f.ctx, args, options); code != 0 || !json.Valid(stdout.Bytes()) ||
+		!reflect.DeepEqual(decodeJSON(t, stdout.Bytes()), want) {
+		t.Fatalf("CLI held-resolution replay did not return the reviewed REST plan (exit %d)", code)
+	}
+	stdout.Reset()
+	stderr.Reset()
 	if code := clientbootstrap.Run(f.ctx, []string{"plan", "show", planID.String(), "-o", "json"}, options); code != 0 {
 		var problem struct{ Code string }
 		_ = json.Unmarshal(stdout.Bytes(), &problem)

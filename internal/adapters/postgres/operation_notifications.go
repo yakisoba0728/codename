@@ -13,9 +13,18 @@ import (
 	sqlgen "github.com/codename-dev/codename/internal/gen/sql"
 	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/ports"
+	"github.com/codename-dev/codename/internal/ports/runtime"
 )
 
 const maxNotificationAttempts = 3
+
+// NotificationResult records a bounded failure classification only. Worker
+// errors, destination URLs and receiver bodies stay out of delivery history.
+type NotificationResult struct {
+	Outcome     runtime.Outcome
+	Retry       bool
+	FailureCode string
+}
 
 type NotificationTarget struct {
 	Channel    ports.ID
@@ -92,6 +101,7 @@ func (s *Store) BeginOperationNotification(ctx context.Context, ref ports.Dispat
 		}
 		claim, err := q.ClaimOperationNotification(ctx, sqlgen.ClaimOperationNotificationParams{
 			OrgID: key.OrgID, ChannelID: row.ChannelID, EventID: row.EventID, Attempt: next.attempt,
+			ChannelGeneration: row.ChannelGeneration, TrustGeneration: row.TrustGeneration,
 		})
 		if err != nil {
 			return databaseError("could not claim operation notification", err)
@@ -168,20 +178,27 @@ func nextNotificationAttempt(last sqlgen.LastOperationNotificationRow, active, l
 	return notificationAttempt{attempt: last.Attempt + 1, expire: pending}
 }
 
-// FinishOperationNotification fences late acknowledgements by attempt ID and
-// lease expiry. Transport failures never change the original operation result.
-func (s *Store) FinishOperationNotification(ctx context.Context, delivery OperationNotification, delivered, retry bool) (time.Duration, error) {
+func notificationSettlement(delivery OperationNotification, result NotificationResult) sqlgen.FinishOperationNotificationParams {
 	params := sqlgen.FinishOperationNotificationParams{
 		OrgID: postgresID(delivery.Organization), ID: postgresID(delivery.Delivery), Outcome: "failed",
+		FailureCode: result.FailureCode,
 	}
-	if delivered {
+	if result.Outcome == runtime.OutcomeObserved {
 		params.Outcome = "delivered"
-	} else if retry && delivery.Attempt < maxNotificationAttempts {
+		params.FailureCode = ""
+	} else if result.Retry && delivery.Attempt < maxNotificationAttempts {
 		params.DelaySeconds = 10
 		if delivery.Attempt == 2 {
 			params.DelaySeconds = 60
 		}
 	}
+	return params
+}
+
+// FinishOperationNotification fences late acknowledgements by attempt ID and
+// lease expiry. Transport failures never change the original operation result.
+func (s *Store) FinishOperationNotification(ctx context.Context, delivery OperationNotification, result NotificationResult) (time.Duration, error) {
+	params := notificationSettlement(delivery, result)
 	err := s.inWorkerTx(ctx, delivery.Organization, func(_ pgx.Tx, q *sqlgen.Queries) error {
 		count, err := q.FinishOperationNotification(ctx, params)
 		if err != nil {

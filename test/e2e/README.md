@@ -8,9 +8,10 @@
 | `e2e-traffic` | `TestE2E05` | 출시 전 스모크. 두 노드에 라우트 배포, 트래픽 중 노드 하나 단절과 복귀 |
 | `e2e-cp`·`e2e-advisories`·`e2e-deploy`·`e2e-builder` | 보안 권고 회귀 | 출시 전 (`test/security/README.md`) |
 | `e2e-web` | `TestWebUIBrowser` | 출시 전. 실제 브라우저로 본 웹 UI 보안(판정 web-ui-v02 R-6 5~7, 아래 [웹 UI 브라우저 시험](#웹-ui-브라우저-시험)) |
+| `e2e-hello` | `TestRoutedHelloCLI` | 수동. 예제 이미지 두 개를 빌드하고 설치형 CLI 배포·교체·복귀 |
 | `e2e-journeys` | 나머지 사용자 여정 | 수동. `--run`으로 하나씩 고른다 |
 
-앞의 일곱 suite가 `e2e` 그룹이고 `make test-e2e`와 실환경 워크플로가 이 그룹을 돈다. `e2e-journeys`는 그룹에 넣지 않는다.
+앞의 일곱 suite가 `e2e` 그룹이고 `make test-e2e`와 실환경 워크플로가 이 그룹을 돈다. `e2e-hello`와 `e2e-journeys`는 수동으로 실행한다.
 
 시험 프로세스는 `go`로 픽스처(배포 이미지, 빌더 피어, 시험 바이너리)를 빌드한다. `internal/platform/execargv`는 경로의 모든 상위 디렉터리를 root나 현재 사용자만 쓸 수 있는 `go`만 실행하므로, 그룹 쓰기 권한이 있는 디렉터리의 Go 도구 체인을 `PATH`에 두면 스택이 `build codename-server: invalid executable policy`로 멈춘다.
 
@@ -83,22 +84,100 @@
 ```sh
 python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E09$'
 make test-suite SUITE=e2e-journeys RUN='^TestE2E10$'
+python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E15$'
+python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E15DefaultWorkloadLogs$'
 ```
 
 | 시험 | 여정 | 소요 시간 (실측) |
 |---|---|---|
 | `TestE2E02` | 등록 토큰 범위, 동시 등록 중 하나만 승인 | 약 65초 |
-| `TestE2E03` | 승인된 Git 커밋을 등록 빌더가 빌드해 배포, 웹훅 재전송 무효 | 약 5분 |
+| `TestE2E03/GitHub` | 승인 브랜치 폴링과 push로 각 한 번 빌드·배포, 웹훅 재전송과 이후 조건부 폴링으로 중복 배포 없음 | |
+| `TestE2E03/ExternalCI` | 범위 토큰으로 산출물 제출·재전송, 관리자가 승인한 digest와 제출 SHA를 태그가 바뀐 뒤에도 확인 | |
 | `TestE2E06` | 빌더 권고와 레지스트리 GC가 서빙 중인 매니페스트를 보존 | 약 6분 |
 | `TestE2E08DockerPostgresRestore` | 격리 PostgreSQL 덤프·복원 (호스트 PostgreSQL 18 `pg_dump`·`pg_restore` 필요) | 약 7초 |
 | `TestE2E09` | 20 RPS 트래픽 중 롤아웃 10회, 실패 후보 폐기, 롤백 10회(QR-04·05) | 약 15분 |
-| `TestE2E10` | 런타임 비밀 파일·환경 변수 전달과 교체 | |
+| `TestE2E10` | 런타임 시크릿 전달 중 단절과 자동 재개, 파일·환경 변수 전달, 버전 교체와 폐기 | 약 4분 |
 | `TestE2E14` | 살아 있는 에이전트가 있는 서버 제거 거부, 폐기 뒤 제거 | |
-| `TestE2E15` | 두 조직 동시 배포 중 노드 단절, 로그 스풀 유실 표시와 재개, 보류 작업 취소 | |
+| `TestE2E15` | 두 조직 동시 배포 중 노드 단절, 64 KiB 스풀의 강제 유실과 재개, 보류 작업 취소 | 약 4분 |
+| `TestE2E15DefaultWorkloadLogs` | 설정을 생략한 두 조직의 4 MiB 기본 스풀, 게이트웨이 단절과 재접속, 순서·유실 범위·조직 분리 | 약 4분 |
 | `TestE2E23` | 만료된 노드 인증서의 복귀는 새 키 승인 필요 | |
 | `TestE2E25DisablesStartedAIDeployment` | 진행 중인 AI 배포를 조직 AI 쓰기 중지로 멈춤 | 약 9분 |
 
 E2E-09는 15분쯤 걸려 출시 스모크에서는 같은 라우트·에지 경로를 4분 안에 지나는 E2E-05를 쓴다.
+
+E2E-03의 GitHub API는 격리된 랩에서 두 커밋과 각각의 트리, 조건부 응답을 제공한다. 빌더·레지스트리·에이전트는 실제로 실행한다. 외부 CI 시험에서는 로컬 발행자가 서로 다른 두 이미지를 같은 태그로 발행한다. 두 경로 모두 실제 GitHub 계정이나 외부 CI 서비스에 접속하지 않는다.
+
+E2E-15의 기본값 시험은 세션과 런타임 설정에서 로그 용량을 모두 생략한다. 두 에이전트를 실행한 채 게이트웨이만 중단한다. 일반 출력은 유실 없이 보존하고, 큰 출력은 스냅샷이 2 MiB 가까이 찰 때까지 쌓는다. 재접속 뒤 두 조직의 표준 출력·표준 오류를 각각 조회해 줄 번호와 워커가 기록한 유실 구간을 대조하고 상대 조직의 로그 조회가 양방향으로 거부되는지 본다. [스풀 한도와 재개 방식](../../docs/workload-logs.md#재연결과-저장-한계)을 참고한다.
+
+E2E-10은 첫 전달이 만료돼 보류된 동안 근거 없는 재시도 계획이 거절되는지 본다. 기존 큐 작업이 끝난 뒤 같은 노드를 다시 연결한다. 저널로 미수락이 입증되면 사람의 해제 없이 새 전달 단계의 완료를 거쳐 실행해야 한다. [N3](../../docs/design/rulings/n3-secret-delivery-held.md)의 사설 이미지 pull과 두 용도의 승인 재확인은 다음 시험으로 확인한다.
+
+```sh
+python3 -I scripts/lab/suite.py docker-r4 --run '^TestR4ProductPrivateImagePull$'
+python3 -I scripts/lab/suite.py pg --run '^TestDocker(RuntimeSecret|RegistryPull)'
+```
+
+### CLI로 등록한 에지와 워크로드의 HTTPS 응답
+
+```sh
+python3 -I scripts/lab/suite.py e2e-traffic --run '^TestRoutedNodeCLI$'
+```
+
+관리 CLI로 두 서버를 등록하고 설치 명령이 출력한 지문을 승인한다. 설치된 에이전트의 첫 체크포인트를 기다린 뒤 환경별 배치 그룹, 레지스트리와 앱을 만들고 실제 레지스트리 세대를 사용해 이미지 승인을 준비한다. 이미지 제출과 배포 후 서명된 리비전·라우트의 실행 기록, 전용 HTTP 준비 경로 `/cli-ready`, 라우트 세대와 백엔드, TLS 응답의 인스턴스 이름을 실제 컨테이너와 대조한다. 랩은 호스트 이름, 인증서와 라우트 권한을 미리 준비한다. 공개 DNS와 ACME 발급은 별도로 검증한다. 기본 E2E-05는 그대로 유지한다.
+
+### Hello 예제 교체와 CLI 복귀
+
+Linux amd64에서 Docker Buildx와 containerd 이미지 저장소를 준비한 뒤 저장소 루트에서 실행한다.
+
+```bash
+python3 -I scripts/lab/suite.py e2e-hello
+```
+
+이 명령은 [예제 소스](../../docs/examples/hello/)에서 두 버전을 각각 임시 태그로 빌드하고 컨테이너 내부의 세 경로를 검사한다. 이미지를 저장한 뒤 실행마다 만든 태그를 지우고 랩에서 배포 시험을 시작한다. 기존 이미지 태그와 외부 레지스트리를 변경하지 않는다.
+
+#### 이미 빌드한 예제를 그대로 검증할 때
+
+[Hello 예제](../../docs/examples/hello/README.md)로 amd64 이미지 두 개를 준비한다. 아래 예시는 현재 Docker 엔진에서 검증한 `codename-demo/hello:v1`과 `:v2`를 사용한다. 이미지 저장소가 OCI 레이아웃(`index.json`과 `blobs/sha256`)을 출력해야 한다. 외부에서 받은 평가 패키지는 서명과 체크섬을 먼저 확인한 다음 압축된 Hello 아카이브를 새 전용 디렉터리에 풀어 같은 레이아웃을 쓸 수 있다.
+
+```bash
+set -euo pipefail
+layout=$(mktemp -d)
+docker image save codename-demo/hello:v1 codename-demo/hello:v2 | tar -xf - -C "$layout"
+CN_E2E_HELLO_LAYOUT="$layout" python3 -I scripts/lab/suite.py e2e-traffic --run '^TestRoutedHelloCLI$'
+```
+
+두 매니페스트를 원래 다이제스트 그대로 랩 레지스트리에 게시하고 한 세대의 CI 키로 각각 승인한다. 동일한 설치형 에이전트와 라우트에서 첫 배포, 두 번째 배포, `release rollback hello --previous`를 수행한다. 각 단계에서 실제 Docker 컨테이너의 다이제스트와 리비전, CLI의 활성 리비전, HTTPS `/ready`와 `/version.txt`를 대조한다. 시험이 끝나면 직접 만든 임시 레이아웃을 정리한다.
+
+### 두 Docker 호스트의 같은 URL과 단절 복구 (E2E-05)
+
+```sh
+export CN_E2E_ROLE_EVIDENCE_DIR="$(mktemp -d)"
+python3 -I scripts/lab/suite.py e2e-traffic
+```
+
+1. 두 워크로드 에이전트가 서로 다른 DinD에서 승인한 같은 digest를 한 개씩 실행한다. 에지의 두 백엔드와 할당 상태를 확인하고 `https://runtime.e2e.example.test/`에 20회 요청한다. 응답의 인스턴스 이름을 각 엔진에서 읽은 컨테이너 호스트 이름과 대조해 두 복제본 모두 응답했는지 판정한다. 클라이언트는 랩 CA를 신뢰하고 이 호스트 이름을 TLS와 HTTP에 쓰며 시험 에지의 로컬 리스너에 직접 연결한다.
+2. 시험이 만든 첫 번째 DinD만 일시 정지한다. 15초 안에 에지에 생존 호스트의 기존 주소만 남고, 30초 안에 이 인스턴스가 20회 연속 정상 응답해야 한다. 운영자는 할당 조회에서 목표 2개 중 서빙 1개와 제외된 대상을 확인한다. 생존 노드는 원래 인스턴스 하나를 유지한다.
+3. 원래 호스트의 연결을 복구한다. 에지의 기존 두 주소와 할당의 서빙 2개, 두 엔진의 기존 컨테이너 ID를 확인한다. 같은 URL에 다시 20회 요청해 두 인스턴스의 응답을 확인한다. 주입·제외·안정·재개 시각과 구간별 응답은 `$CN_E2E_ROLE_EVIDENCE_DIR/e2e-05-traffic.json`에 남는다.
+
+단일 에지와 원래 호스트가 복구되는 조건이다. 자동 재배치, 영구 손실 뒤 수동 이관, 실제 공인망과 인증서 발급은 이 판정에 포함하지 않는다.
+
+### 배포 실패와 운영자 롤백 (E2E-09)
+
+```sh
+export CN_E2E_ROLE_EVIDENCE_DIR="$(mktemp -d)"
+python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E09$'
+```
+
+시험은 별도 계정 없이 로컬 레지스트리와 랩 CA, 제품 API·워커·서명자·게이트웨이, 워크로드·에지 에이전트와 Traefik을 쓴다. 알림은 외부 경로가 없는 랩 네트워크의 HTTPS 수신기에만 전달된다.
+
+1. 초당 20건을 보내며 정상 리비전 10개를 차례로 배포한다. 새 컨테이너의 준비, 이전 리비전의 5초 드레인과 은퇴 영수증, 응답 인스턴스를 대조한다.
+2. 준비 검사에 실패하는 이미지를 승인한다. 응답 유실을 가정해 같은 키로 적용을 반복하면 같은 작업이 반환된다. 별도 계획을 진행 중인 앱에 다시 적용하면 `409 E-RES-002`로 거절된다. 이때는 진행 중인 작업의 종결을 먼저 확인한다.
+3. 작업이 `Failed`이고 `failureClass=user_health`이면 원래 서빙 인스턴스가 그대로인지, 실패 후보의 서명된 은퇴가 한 건이고 그 리비전의 정지 컨테이너까지 제거됐는지 확인한다. 기존 인스턴스가 계속 정상 응답하므로 먼저 잘못된 준비 포트나 시작 설정을 진단한다.
+4. 운영자가 최신 앱 세대와 대상 배치, 이전 정상 리비전으로 롤백 계획을 검토하고 적용한다. 성공 후 대상의 실행 중 워크로드가 한 개이고 이전 digest의 인스턴스에서 연속 20건이 정상인지 확인한다. 같은 방식으로 총 10회 측정해 롤백 p95 60초 이내, 전체 요청 중 오류 0건을 확인한다. 원시 기록은 `e2e-09-traffic.json`이다.
+5. [운영 알림](../../docs/operation-notifications.md)에서 일반 실패와 배포 실패를 함께 구독해도 배포 실패 사건 하나가 선택된다. 수신기는 첫 실패를 처리한 뒤 HTTP 503을 돌려준다. 워커가 재전송한 동일 `source`·`id`의 사건은 중복 처리하지 않고 204로 확인한다. 복구 사건은 첫 성공 롤백을 가리키며 이후 성공 때 반복되지 않는다. 전송 이력과 채널의 `lastDeliveryStatus`를 대조한다. `e2e-09-notifications.json`에는 수신한 사건, 응답 상태와 중복 여부를 기록한다.
+
+위 연속 응답 조건은 새 인스턴스와 이전 인스턴스를 함께 실행할 수 있는 무상태 서비스에 적용한다. 같은 쓰기 볼륨을 쓰는 배타 서비스는 이전 컨테이너가 정지해 중단이 생길 수 있다. 별도 [수동 복구 시험](../../docs/design/rulings/docker-scale-down.md#제품-시험과-한계)에서 롤백 승인과 데이터 보존을 확인한다.
+
+### 여정 공통 준비
 
 `e2e-journeys`는 PostgreSQL·DinD·BuildKit 스위치를 켜고 goose를 준비한다. E2E-03·06의 전용 빌더가 호스트 Docker의 고정 BuildKit·DinD 이미지를 복사하므로 suite가 먼저 `scripts/lab/prepare-runner images buildkit docker`로 받아 둔다. 같은 태그만 있거나 다른 Docker 컨텍스트에 있는 이미지는 쓸 수 없다. 빌더를 쓰는 스택은 이미지가 없으면 PostgreSQL을 시작하기 전에 실패한다.
 

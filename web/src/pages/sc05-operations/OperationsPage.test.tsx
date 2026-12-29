@@ -1,12 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { json, problem } from "../../../test/fake-fetch";
 import { APP_ID, ENV_ID, ORG_ID, OP_ID, PROJECT_ID, operation } from "../../../test/fixtures";
-import { click, renderPage } from "../../../test/render";
+import { click, renderPage, typeInto } from "../../../test/render";
 import { OperationsPage } from "./OperationsPage";
 
 const LIST = "GET /api/v1/operations";
 
 describe("SC-05 operation list", () => {
+  it("searches a deduplicated list without extra reads and keeps route filters when opening a result", async () => {
+    const first = operation({ phase: "Failed", status: { failureClass: "user_build" } });
+    const page = await renderPage(<OperationsPage params={{}} query={{ phase: "attention", org: ORG_ID }} />, {
+      routes: {
+        [LIST]: (request) => request.url.includes("pageToken=")
+          ? json({ items: [first, operation({ uid: "second", phase: "Held", type: "rollback" })] })
+          : json({ items: [first], nextPageToken: "p2" }),
+      },
+    });
+    expect(page.container.querySelectorAll("tbody tr")).toHaveLength(2);
+    const search = page.container.querySelector('input[type="search"]') as HTMLInputElement;
+    await typeInto(search, "FAILED user_build");
+    expect(page.container.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(page.container.querySelector("tbody a")?.getAttribute("href")).toBe(`#/operations/${OP_ID}?org=${ORG_ID}&phase=attention`);
+    await typeInto(search, "other");
+    expect(page.text()).toContain("조건에 맞는 작업이 없습니다");
+    await click([...page.container.querySelectorAll("button")].find((button) => button.textContent === "검색과 종류 초기화")!);
+    expect(page.container.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(page.calls).toHaveLength(2);
+  });
+
   it("shows phase, kind, target and timing, and links each row to the operation and its app", async () => {
     const page = await renderPage(<OperationsPage params={{}} query={{}} />, {
       routes: {
@@ -59,8 +80,14 @@ describe("SC-05 operation list", () => {
   });
 
   it("notes that the list is partial when more pages exist than are read", async () => {
+    let index = 0;
     const page = await renderPage(<OperationsPage params={{}} query={{}} />, {
-      routes: { [LIST]: () => json({ items: [operation()], nextPageToken: "more" }) },
+      routes: {
+        [LIST]: () => {
+          index++;
+          return json({ items: [operation({ uid: `00000000-0000-4000-8000-00000000080${index}` })], nextPageToken: `page-${index}` });
+        },
+      },
     });
     expect(page.calls).toHaveLength(4);
     expect(page.text()).toContain("최근 4개만 보입니다");

@@ -1,6 +1,6 @@
 import { act, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { json, problem, type Reply } from "../../../test/fake-fetch";
+import { json, pageNumber, problem, type Reply } from "../../../test/fake-fetch";
 import {
   cluster,
   ENV_ID,
@@ -263,7 +263,7 @@ describe("SC-09 command palette", () => {
     await render({
       ...ROUTES,
       [`GET /api/v1/organizations/${ORG_ID}/servers`]: (request) =>
-        json({ items: [server(`s${request.url.length}`, "web", "Ready")], nextPageToken: `t${request.url.length}` }),
+        json({ items: [server(`s${pageNumber(request)}`, "web", "Ready")], nextPageToken: `t${pageNumber(request)}` }),
     });
     await openByShortcut();
     expect(dialog()?.textContent).toContain("항목이 많아 앞쪽 일부만 찾습니다");

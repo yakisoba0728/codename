@@ -47,11 +47,20 @@ func RuntimeObservation(ref runtime.ResourceRef, seen runtime.Observation, appli
 func addDockerObservation(result *agentv1.ResourceObservation, replicas []runtime.DockerReplica, applied runtime.AppliedResource) {
 	for _, replica := range replicas {
 		if replica.RevisionID != applied.RevisionID || replica.RestartOrdinal != applied.RestartOrdinal ||
-			applied.Generation == 0 || !replica.Running {
+			applied.Generation == 0 || !replica.Running && replica.LastExitCode == nil {
 			continue
 		}
 		result.ImageDigest, result.SpecDigest = replica.ImageDigest[:], replica.SpecDigest[:]
 		result.RestartOrdinal = new(replica.RestartOrdinal)
+		result.RestartCount = replica.RestartCount
+		if replica.PlacementID != (work.ID{}) && replica.Slot != 0 {
+			result.PlacementId, result.Slot = replica.PlacementID.String(), replica.Slot
+		}
+		if !replica.Running {
+			result.LastExitCode, result.OomKilled = replica.LastExitCode, replica.OOMKilled
+			result.Ready, result.DataReachable = false, false
+			return
+		}
 		if replica.Uplink.Port() != 0 && validate.PrivateBackendIP(replica.Uplink.Addr()) {
 			result.PrivateUplink = replica.Uplink.String()
 		}

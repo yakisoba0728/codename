@@ -265,7 +265,7 @@ func (lab *k3sLab) publishS3FixtureRoute() {
 	check(lab.t, err)
 }
 
-func (lab *k3sLab) assertS3GatewayRevision(revision string) {
+func (lab *k3sLab) assertS3GatewayRevision(revision string) string {
 	lab.t.Helper()
 	lab.assertServing(revision)
 	pods := must(lab.admin.CoreV1().Pods(lab.namespace).List(lab.ctx, meta.ListOptions{LabelSelector: k3sRevision + "=" + revision}))
@@ -298,6 +298,7 @@ func (lab *k3sLab) assertS3GatewayRevision(revision string) {
 	}); err != nil {
 		lab.t.Fatalf("Traefik did not serve Pod %s: status=%d request=%v wait=%v", pods.Items[0].Name, status, last, err)
 	}
+	return pods.Items[0].Name
 }
 
 func (lab *k3sLab) assertS3ConnectorSuccessor(api r4REST, held, first k3sRelease, applied server.Operation, agent work.ID) {

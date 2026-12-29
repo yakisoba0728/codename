@@ -99,6 +99,7 @@ func (b KubernetesRevisionBinder) revision(wire *workcodec.SignedEnvelope) (runt
 	replicas := input.GetKubernetesReplicas()
 	if replicas > work.MaxKubernetesReplicas || input == nil || settings.GetNamespace() != b.Namespace || len(image.GetDigest()) != len(work.Digest{}) ||
 		len(input.GetVolumes()) != 0 || len(input.GetSecrets()) != 0 || image.GetCredentialVersionId() != "" ||
+		input.GetEnvironmentNetwork() != nil || len(settings.GetTmpfsPaths()) != 0 ||
 		unsupportedKubernetesSettings(wire) || input.GetServiceId() != wire.ResourceId {
 		return runtime.KubernetesRevision{}, workcodec.ErrWorkDenied
 	}

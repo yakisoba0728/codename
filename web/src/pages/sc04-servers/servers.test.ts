@@ -3,15 +3,69 @@ import {
   clusterExclusionReasons,
   clusterNextSteps,
   clusterRuntime,
+  enrollmentOrder,
   exclusionReasons,
+  filterInventory,
   formatBytes,
   formatMillicores,
+  initialInventoryFilters,
+  inventoryIndex,
   latestCondition,
   serverNextSteps,
   serverRuntime,
   sortByPhase,
 } from "./servers";
-import { clusterWith, condition, ORG_ID, serverWith } from "../../../test/fixtures";
+import { clusterWith, condition, ORG_ID, serverWith, T0, T1 } from "../../../test/fixtures";
+
+describe("inventory controls", () => {
+  const nodes = [
+    serverWith("missing", "alpha", "Ready", { lastSeenAt: T1 }),
+    serverWith("zero", "beta", "Ready", {
+      lastSeenAt: T0, metrics: { observedAt: T0, cpuMillicores: 0, memoryBytes: 0, diskBytes: 0 },
+    }),
+    serverWith("high", "gamma", "Ready", {
+      metrics: { observedAt: T1, cpuMillicores: 900, memoryBytes: 1234 }, dataReachable: false,
+    }, ["edge", "workload"]),
+    serverWith("old", "old", "Decommissioned", { metrics: { observedAt: T0, cpuMillicores: 5000 } }),
+  ];
+  const index = inventoryIndex(nodes);
+  const ids = (filters: Partial<typeof initialInventoryFilters>) =>
+    filterInventory(index, { ...initialInventoryFilters, ...filters }).map(({ resource }) => resource.metadata.uid);
+
+  it("combines case-insensitive field searches, server roles and actionable states", () => {
+    expect(ids({ search: " GAMMa   100.64 docker ", role: "edge", phase: "attention" })).toEqual(["high"]);
+    expect(ids({ search: "gamma", role: "builder" })).toEqual([]);
+    expect(ids({ phase: "missing" })).toEqual(["missing", "high"]);
+    expect(ids({ phase: "Decommissioned" })).toEqual(["old"]);
+  });
+
+  it("keeps missing observations after zero and always keeps history last", () => {
+    expect(ids({ sort: "cpuMillicores" })).toEqual(["high", "zero", "missing", "old"]);
+    expect(ids({ sort: "oldest" })).toEqual(["zero", "missing", "high", "old"]);
+    expect(nodes.map((node) => node.metadata.uid)).toEqual(["missing", "zero", "high", "old"]);
+  });
+
+  it("matches cluster nodes and condition reasons without assigning server roles to a cluster", () => {
+    const clusters = inventoryIndex([clusterWith("k", "prod", "Ready", {
+      nodes: ["node-12"], conditions: [condition("Schedulable", "False", "Maintenance")],
+    })]);
+    expect(filterInventory(clusters, { ...initialInventoryFilters, phase: "attention", search: "k3s maintenance NODE-12" })).toHaveLength(1);
+    expect(filterInventory(clusters, { ...initialInventoryFilters, role: "workload" })).toHaveLength(0);
+  });
+});
+
+describe("enrollment deadlines", () => {
+  it("prioritizes live requests and preserves the API phase after the deadline", () => {
+    const base = { targetRef: { kind: "Server", uid: "s" }, generation: 1, fingerprint: "sha256:abc", phase: "Pending" } as const;
+    const result = enrollmentOrder([
+      { ...base, uid: "overdue", expiresAt: T0 },
+      { ...base, uid: "live", expiresAt: T1 },
+      { ...base, uid: "approved", phase: "Approved", expiresAt: T0 },
+    ], Date.parse(T0));
+    expect(result[0]?.request.uid).toBe("live");
+    expect(result.filter(({ overdue }) => overdue).map(({ request }) => request)).toMatchObject([{ uid: "overdue", phase: "Pending" }]);
+  });
+});
 
 describe("sortByPhase", () => {
   it("puts attention phases first, history last, and breaks ties by name", () => {

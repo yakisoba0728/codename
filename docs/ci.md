@@ -65,13 +65,21 @@ python3 -I scripts/lab/suite.py --list        # suite 설명
 
 각 suite는 필요한 `CODENAME_TEST_*` 스위치를 켜고, goose·어댑터 바이너리·DinD 이미지 같은 픽스처를 준비한 뒤 `go test`나 해당 하니스 스크립트를 실행한다. 종료 코드는 시험 결과 그대로다. 실행 ID 라벨(`codename.example/ir0-gate`)이 붙은 컨테이너·네트워크·볼륨은 끝날 때 지운다. 실행 중 `-race`가 필요하면 `python3 -I scripts/lab/suite.py <suite> --race`를 쓴다.
 
-`e2e` 그룹은 출시 전 스모크다. 출시 바이너리 스택의 기동·등록(`e2e-stack`), 트래픽 중 노드 단절 여정 하나(`e2e-traffic`, E2E-05), 보안 권고 회귀, 웹 UI 브라우저 보안(`e2e-web`)만 돈다. 나머지 사용자 여정은 그룹 밖의 `e2e-journeys`로 필요할 때 하나씩 실행한다(`python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E09$'`). 여정 목록과 준비물은 `test/e2e/README.md`에 있다.
+`e2e` 그룹은 출시 전 스모크다. 출시 바이너리 스택의 기동·등록(`e2e-stack`), 트래픽 중 노드 단절 여정 하나(`e2e-traffic`, E2E-05), 보안 권고 회귀, 웹 UI 브라우저 보안(`e2e-web`)만 돈다. 예제의 빌드부터 설치형 CLI 배포, HTTPS 교체와 복귀까지는 `python3 -I scripts/lab/suite.py e2e-hello`로 실행한다. 나머지 사용자 여정은 그룹 밖의 `e2e-journeys`로 필요할 때 하나씩 실행한다(`python3 -I scripts/lab/suite.py e2e-journeys --run '^TestE2E09$'`). 여정 목록과 준비물은 `test/e2e/README.md`에 있다.
 
 E2E·제품 시험은 시험 안에서 `go`로 픽스처를 빌드하는데, 실행 경계가 `PATH`의 `go`를 상위 디렉터리까지 root나 현재 사용자만 쓸 수 있을 때만 실행한다. 그룹 쓰기 권한이 있는 디렉터리에 받은 Go 도구 체인을 쓰면 `invalid executable policy`로 멈춘다.
 
 보안 권고 회귀 시험은 `e2e` 그룹의 `e2e-cp`·`e2e-advisories`·`e2e-deploy`·`e2e-builder`와 `docker` suite에 나뉘어 있다. 웹 UI를 실제 브라우저로 보는 보안 시험은 같은 그룹의 `e2e-web`이다. GitHub 러너의 Chrome을 쓰고, 로컬에서는 `CODENAME_TEST_BROWSER`에 Chrome·Chromium 실행 파일의 절대 경로를 준다. suite별 시험과 범위는 `test/security/README.md`의 권고 suite 표를 따른다. `e2e-builder`는 호스트 Docker에 고정 BuildKit·DinD 이미지를 받아 둔다(`scripts/lab/prepare-runner images buildkit docker`).
 
 한 시험은 한 suite에만 속한다. 예전 CI는 같은 시험을 여러 잡에서 다시 돌렸는데(예: PostgreSQL 통합 시험을 세 번), 지금은 suite 표(`scripts/lab/suite.py`의 `SUITES`)가 유일한 목록이다. 새 통합 시험 패키지를 추가하면 이 표에 등록한다.
+
+## 출시 시험 전 점검
+
+Linux amd64 작업 복사본에서 `make release-preflight`를 실행한다. [사전 검사](../scripts/lab/alpha-preflight.py)는 Go 도구 체인, 필수 명령, PostgreSQL 18 덤프·복원 클라이언트, Docker 엔진과 주요 잠금 이미지의 로컬 digest를 확인한다. 프로그램과 이미지를 설치하거나 시간 설정을 변경하지 않는다. `missingPinnedImages`가 비어 있지 않으면 필요한 이름을 `scripts/lab/prepare-runner images <이름> ...`에 전달해 준비할 수 있다. 사전 캐시가 필수인 시험은 `python3 -I scripts/lab/alpha-preflight.py --require-images`로 실행한다. 외부 레지스트리 접근과 실제 공급자 권한은 각 흐름에서 따로 검증한다.
+
+UTC와 단조 시계를 100ms 간격으로 70초간 관측한다. 로컬에서 약 32초 간격으로 나타난 역행을 두 주기 이상 관찰하도록 정했다. UTC 역행 또는 두 시계의 진행 차이가 1초 이상이면 `invalid`, 관측 간격이 1초 이상 벌어지거나 전체 시간이 70초보다 짧으면 `incomplete`, 도구나 필수 캐시가 없으면 `blocked`다. `pass`만 종료 코드 0을 반환한다. `--clock-only --seconds 300`으로 시계만 별도 측정할 수 있다. 사전 검사 결과는 시험 도중의 시각을 보증하지 않으므로 실제 측정 구간에도 관측기를 둔다. 긴급 복구를 포함한 제품의 임대·시간 검증은 그대로 둔다.
+
+검사 자체는 `python3 -I -B scripts/lab/test-alpha-preflight.py`로 재현한다. WSL 감지와 KVM 장치 존재는 환경 정보다. 가상 머신 기동과 외부 인증서 검사는 [후보 판정표](alpha-acceptance.md)를 따른다.
 
 ## 그 밖의 검사
 

@@ -74,14 +74,7 @@ func TestBoundRouteSurvivesRestartAndRejectsMismatchedTransition(t *testing.T) {
 	if err != nil || !slices.Equal(refs, []runtime.ResourceRef{intent.Resource}) {
 		t.Fatalf("replacement did not find its bound route: %v, %v", refs, err)
 	}
-	see := func(want bool) {
-		t.Helper()
-		got, err := renderer.ObserveLocal(ctx, intent.Resource)
-		if err != nil || (got.Transition != nil) != want {
-			t.Fatalf("transition evidence eligibility = %v, err = %v", got.Transition != nil, err)
-		}
-	}
-	see(true)
+	assertTransitionEvidence(t, renderer, intent.Resource, true)
 	next := intent
 	next.Resource.Generation++
 	next.Resource.Fence++
@@ -94,13 +87,24 @@ func TestBoundRouteSurvivesRestartAndRejectsMismatchedTransition(t *testing.T) {
 			t.Fatalf("mismatched digest reached publication: %v", err)
 		}
 		loaded = []string{"http://10.2.0.8:8080"}
-		see(false)
+		assertTransitionEvidence(t, renderer, intent.Resource, false)
 		if err := apply(next, want); !errors.Is(err, ErrRoute) {
 			t.Fatalf("foreign loaded backend reached publication: %v", err)
 		}
 	})
 	loaded[0] = "http://10.2.0.1:8080"
 	checkTransitionRecovery(t, renderer, f, apply, next, want)
+}
+
+func assertTransitionEvidence(t *testing.T, renderer *Renderer, ref runtime.ResourceRef, want bool) {
+	t.Helper()
+	got, err := renderer.ObserveLocal(t.Context(), ref)
+	if err != nil || (got.Transition != nil) != want {
+		t.Fatalf("transition evidence eligibility = %v, err = %v", got.Transition != nil, err)
+	}
+	if !want && (!got.ReadyAt.IsZero() || got.Certificate != nil || len(got.Backends) != 0) {
+		t.Fatalf("unconfirmed loaded backends produced serving evidence: %+v", got)
+	}
 }
 
 func checkTransitionRecovery(t *testing.T, renderer *Renderer, f *fixture, apply func(work.RouteIntent, work.Digest) error, next work.RouteIntent, want work.Digest) {

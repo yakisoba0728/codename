@@ -64,7 +64,19 @@ func (e *Failure) Status() int               { return e.status }
 func (e *Failure) RetryAfter() time.Duration { return e.retryAfter }
 func (e *Failure) OutcomeUnknown() bool      { return e.unknown }
 func (e *Failure) Retryable() bool {
-	return e.status == 429 || e.status >= 500 || (e.status == 0 && e.code == errcode.PROVIDER002)
+	return e.status == 429 || e.status >= 500 || (e.status == 408 && !e.unknown) || (e.status == 0 && e.code == errcode.PROVIDER002)
+}
+
+// uncertain preserves the provider's status and requested delay when a read
+// cannot establish the outcome of an earlier write.
+func uncertain(err error) *Failure {
+	var failure *Failure
+	if errors.As(err, &failure) {
+		copy := *failure
+		copy.unknown = true
+		return &copy
+	}
+	return &Failure{unknown: true, code: errcode.Of(err)}
 }
 
 func (c *Client) call(ctx context.Context, method, path string, input []byte, result any) error {
@@ -118,6 +130,9 @@ func responseFailure(method string, response egress.BoundedResponse) error {
 }
 
 func decodeEnvelope(method string, response egress.BoundedResponse, result any) error {
+	if method == "DELETE" && response.Status == 204 && len(response.Body) == 0 && result == nil {
+		return nil
+	}
 	var envelope struct {
 		Success bool            `json:"success"`
 		Result  json.RawMessage `json:"result"`

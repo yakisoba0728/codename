@@ -1,9 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { mapLimit } from "./paging";
+import { collectPages, mapLimit } from "./paging";
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 1));
 
+describe("collectPages", () => {
+  it("rejects a cycle before issuing a duplicate request", async () => {
+    const seen: (string | undefined)[] = [];
+    await expect(collectPages(async (token) => {
+      seen.push(token);
+      return { items: [seen.length], nextPageToken: token === "a" ? "b" : "a" };
+    })).rejects.toMatchObject({ kind: "protocol" });
+    expect(seen).toEqual([undefined, "a", "b"]);
+  });
+
+  it("marks a capped list as incomplete and keeps the last page", async () => {
+    const result = await collectPages(async (token) => ({
+      items: [token ?? "first"], nextPageToken: token ? "c" : "b",
+    }), 2);
+    expect(result).toEqual({ items: ["first", "b"], complete: false });
+  });
+});
+
 describe("mapLimit", () => {
+  it.each([0, -1, NaN, 0.5])("rejects an unusable concurrency of %s", async (limit) => {
+    await expect(mapLimit([1], limit, async (n) => n)).rejects.toThrow(RangeError);
+  });
   it("keeps the input order whatever order the calls finish in", async () => {
     const out = await mapLimit([30, 1, 10, 2], 2, async (ms) => {
       await new Promise((resolve) => setTimeout(resolve, ms));

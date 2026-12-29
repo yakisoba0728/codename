@@ -7,6 +7,7 @@ import type { AccessStatus } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
 import { AsyncContent } from "@/components/AsyncContent";
+import { CopyButton } from "@/components/CopyButton";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { Facts } from "@/components/Facts";
@@ -27,7 +28,8 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { loadTokens, sortTokens, tokenState, type TokenState } from "./security";
 import type { TokenMetadata } from "@/api/types";
-import { securityCli } from "@/lib/cli";
+import { isUuid, securityCli } from "@/lib/cli";
+import { useExpiryClock } from "@/hooks/useExpiryClock";
 
 export function SecurityPage({ params }: PageProps<"security">) {
   const { client } = useAppContext();
@@ -59,7 +61,7 @@ export function SecurityPage({ params }: PageProps<"security">) {
       <AsyncContent state={access}>{(data) => <AccessSection access={data} />}</AsyncContent>
       <AsyncContent
         state={tokens}
-        isEmpty={(data) => data.items.length === 0}
+        isEmpty={(data) => data.complete && data.items.length === 0}
         empty={
           <Section icon={KeyRound} title={t("security.tokensTitle")} description={t("security.tokensHint")}>
             <EmptyState compact icon={KeyRound} command={securityCli.tokenCreate(org, "ai")}>
@@ -73,7 +75,7 @@ export function SecurityPage({ params }: PageProps<"security">) {
             {data.complete ? null : (
               <PartialNote>{t("security.tokensPartial", { count: formatNumber(data.items.length) })}</PartialNote>
             )}
-            <TokensTable org={org} tokens={data.items} />
+            {data.items.length ? <TokensTable org={org} tokens={data.items} /> : null}
           </>
         )}
       </AsyncContent>
@@ -83,7 +85,7 @@ export function SecurityPage({ params }: PageProps<"security">) {
 }
 
 function AccessSection({ access }: { access: AccessStatus }) {
-  const { t, formatNumber } = useI18n();
+  const { t } = useI18n();
   const exposed = access.publicExposure;
   const gap = exposed && (!access.adminMfaConfigured || !access.loginRateLimitEnabled);
   return (
@@ -110,7 +112,7 @@ function AccessSection({ access }: { access: AccessStatus }) {
               ],
               [t("security.profile"), <Code key="p">{access.accessProfile}</Code>],
               [t("security.listen"), <Code key="l">{access.listenAddresses.join(", ")}</Code>],
-              [t("security.ports"), <Code key="po">{access.listenPorts.map((p) => formatNumber(p)).join(", ")}</Code>],
+              [t("security.ports"), <Code key="po">{access.listenPorts.join(", ")}</Code>],
               [t("security.tls"), <Code key="t">{access.managementTlsTermination}</Code>],
               [
                 t("security.mfa"),
@@ -163,11 +165,12 @@ const STATE_TONE: Readonly<Record<TokenState, "ok" | "warn" | "neutral">> = {
   active: "ok",
   expired: "warn",
   revoked: "neutral",
+  unknown: "warn",
 };
 
 function TokensTable({ org, tokens }: { org: string; tokens: readonly TokenMetadata[] }) {
-  const { t } = useI18n();
-  const now = Date.now();
+  const { t, locale } = useI18n();
+  const now = useExpiryClock(tokens.filter((token) => !token.revokedAt).map((token) => token.expiresAt), false);
   const rows = sortTokens(tokens, now);
   return (
     <Section icon={KeyRound} title={t("security.tokensTitle")} description={t("security.tokensHint")} count={rows.length} flush>
@@ -188,7 +191,10 @@ function TokensTable({ org, tokens }: { org: string; tokens: readonly TokenMetad
           return (
             <TableRow key={token.uid} className={cn(state !== "active" && "opacity-70")}>
               <TableCell>
-                <Ident value={token.uid} />
+                <span className="inline-flex items-center gap-1">
+                  <Ident value={token.uid} />
+                  {isUuid(token.uid) ? <CopyButton text={token.uid} /> : null}
+                </span>
               </TableCell>
               <TableCell>
                 <Code>{token.kind}</Code>
@@ -209,7 +215,9 @@ function TokensTable({ org, tokens }: { org: string; tokens: readonly TokenMetad
                       ? t("security.tokenActive")
                       : state === "expired"
                         ? t("security.tokenExpired")
-                        : t("security.tokenRevoked")}
+                        : state === "revoked"
+                          ? t("security.tokenRevoked")
+                          : locale === "ko" ? "만료 시각 확인 필요" : "Check expiry time"}
                   </ToneBadge>
                   {token.revokedAt ? (
                     <span className="text-xs text-muted-foreground">
@@ -241,6 +249,7 @@ function TokenTarget({ org, token }: { org: string; token: TokenMetadata }) {
   if (token.projectRef) {
     return <Ident value={token.projectRef} className="max-w-[16ch]" />;
   }
+  if (token.environmentRef) return <Ident value={token.environmentRef} className="max-w-[16ch]" />;
   return <span className="text-muted-foreground">{t("security.wholeOrg")}</span>;
 }
 
@@ -259,8 +268,18 @@ function ScopeList({ scopes }: { scopes: TokenMetadata["scopes"] }) {
         </li>
       ))}
       {rest > 0 ? (
-        <li title={scopes.join(", ")} className="text-xs text-muted-foreground">
-          {t("security.moreScopes", { count: rest })}
+        <li className="text-xs text-muted-foreground">
+          <details>
+            <summary className="cursor-pointer rounded-sm underline underline-offset-2">
+              {t("security.moreScopes", { count: rest })}
+              <span className="sr-only"> {t("security.colScopes")}</span>
+            </summary>
+            <ul className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
+              {scopes.slice(SCOPES_SHOWN).map((scope) => (
+                <li key={scope}><Code muted>{scope}</Code></li>
+              ))}
+            </ul>
+          </details>
         </li>
       ) : null}
     </ul>

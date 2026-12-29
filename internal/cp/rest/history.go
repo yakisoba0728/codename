@@ -2,7 +2,6 @@ package rest
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -21,17 +20,43 @@ type historyItem struct {
 	org work.ID
 }
 
-func historyOrder(a, b historyItem) int {
-	if order := b.At.Compare(a.At); order != 0 {
-		return order
+// ReadHistory returns each organization's rows in descending cursor order.
+// Merge only the page and its lookahead, reusing the previous page as scratch.
+type historyWindow struct {
+	items, scratch []historyItem
+}
+
+func historyBefore(row *ports.HistoryRecord, org work.ID, other *historyItem) bool {
+	if order := row.At.Compare(other.At); order != 0 {
+		return order > 0
 	}
-	if order := bytes.Compare(b.ID[:], a.ID[:]); order != 0 {
-		return order
+	if order := bytes.Compare(row.ID[:], other.ID[:]); order != 0 {
+		return order > 0
 	}
-	if order := bytes.Compare(b.org[:], a.org[:]); order != 0 {
-		return order
+	if order := bytes.Compare(org[:], other.org[:]); order != 0 {
+		return order > 0
 	}
-	return cmp.Compare(b.Kind, a.Kind)
+	return row.Kind > other.Kind
+}
+
+func (w *historyWindow) merge(org work.ID, rows []ports.HistoryRecord, limit int) {
+	if len(rows) == 0 || len(w.items) == limit && !historyBefore(&rows[0], org, &w.items[limit-1]) {
+		return
+	}
+	count := min(limit, len(w.items)+len(rows))
+	merged := slices.Grow(w.scratch, count)
+	i := 0
+	for len(merged) < count {
+		if len(rows) > 0 && (i == len(w.items) || historyBefore(&rows[0], org, &w.items[i])) {
+			merged = append(merged, historyItem{HistoryRecord: rows[0], org: org})
+			rows = rows[1:]
+		} else {
+			merged = append(merged, w.items[i])
+			i++
+		}
+	}
+	clear(w.items)
+	w.items, w.scratch = merged, w.items[:0]
 }
 
 func (s *strictServer) history(ctx context.Context, action model.Action, query ports.HistoryQuery,
@@ -57,34 +82,47 @@ func (s *strictServer) history(ctx context.Context, action model.Action, query p
 	}
 	query.Before, query.BeforeID, query.BeforeOrg, query.BeforeKind = page.after.At, page.after.ID, page.after.Organization, page.after.Kind
 	query.Limit = page.limit + 1
+	items, err := s.readHistoryPage(ctx, action, query)
+	if err != nil || len(items) <= int(page.limit) {
+		return items, nil, err
+	}
+	last := &items[page.limit-1]
+	return items[:page.limit], s.nextPage(page, pagePosition{ID: last.ID, Organization: last.org, At: last.At, Kind: last.Kind}), nil
+}
+
+func (s *strictServer) readHistoryPage(ctx context.Context, action model.Action, query ports.HistoryQuery) ([]historyItem, error) {
 	orgs := []work.ID{query.Scope.OrganizationID}
 	if orgs[0] == (work.ID{}) {
+		var err error
 		orgs, err = s.memberOrganizations(ctx)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	items := make([]historyItem, 0, page.limit+1)
+	var window historyWindow
 	for _, org := range orgs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		query.Scope.OrganizationID = org
 		if err := s.authorizeRead(ctx, action, query.Scope, query.Application); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		rows, err := s.deps.History.ReadHistory(ctx, query)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		for _, row := range rows {
-			items = append(items, historyItem{HistoryRecord: row, org: org})
+		window.merge(org, rows, int(query.Limit))
+		if len(window.items) == int(query.Limit) {
+			// Older rows cannot reach this page. Keep the bound inclusive so
+			// another organization's rows at the same instant still compete.
+			query.From = window.items[query.Limit-1].At
 		}
-		slices.SortFunc(items, historyOrder)
-		items = items[:min(len(items), int(query.Limit))]
 	}
-	if len(items) <= int(page.limit) {
-		return items, nil, nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	last := items[page.limit-1]
-	return items[:page.limit], s.nextPage(page, pagePosition{ID: last.ID, Organization: last.org, At: last.At, Kind: last.Kind}), nil
+	return window.items, nil
 }
 
 func narrowHistoryScope(query *ports.HistoryQuery, grant model.ScopeRef, app work.ID) error {
@@ -110,6 +148,9 @@ func narrowHistoryScope(query *ports.HistoryQuery, grant model.ScopeRef, app wor
 }
 
 func (s *strictServer) listTokens(ctx context.Context, req server.ListTokensRequestObject) (server.ListTokensResponseObject, error) {
+	if req.OrgId == (server.UID{}) {
+		return nil, errcode.REQ001
+	}
 	p := req.Params
 	ref := s.hierarchyRef(req.OrgId, server.UID{}, server.UID{})
 	rows, next, err := s.history(ctx, "listTokens", ports.HistoryQuery{Scope: ref, Kind: "tokens", Filter: string(deref(p.Kind))}, p.PageSize, p.PageToken)
@@ -117,7 +158,8 @@ func (s *strictServer) listTokens(ctx context.Context, req server.ListTokensRequ
 		return nil, err
 	}
 	items := make([]server.TokenMetadata, 0, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		item := server.TokenMetadata{Uid: server.UID(row.ID), Kind: server.TokenMetadataKind(row.Kind), ExpiresAt: row.At,
 			ProjectRef: optionalUID(row.Project), EnvironmentRef: optionalUID(row.Environment)}
 		if !row.RevokedAt.IsZero() {
@@ -147,7 +189,8 @@ func (s *strictServer) listAudit(ctx context.Context, req server.ListAuditReques
 		return nil, err
 	}
 	items := make([]server.AuditEntry, 0, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		item := server.AuditEntry{Uid: server.UID(row.ID), At: row.At, Action: row.Action,
 			Result: server.AuditEntryResult(row.Result), ActorRef: optionalUID(row.Actor), RequestId: server.UID(row.Request), PlanRef: optionalUID(row.Plan)}
 		var fields struct {
@@ -166,18 +209,29 @@ func (s *strictServer) listAudit(ctx context.Context, req server.ListAuditReques
 	return server.ListAudit200JSONResponse{Items: items, NextPageToken: next}, nil
 }
 
-func (s *strictServer) historyFilters(org, project, env, app, target *server.UID, from, until *time.Time) (ports.HistoryQuery, error) {
-	// The reader uses zero values to mean an omitted filter. Reject explicit
-	// zeros before they can turn a scoped request into a wider query.
-	for _, ref := range []*server.UID{org, project, env, app, target} {
+// Readers use zero values to mean an omitted filter. Reject explicit zeros
+// before they can turn a scoped request into a wider query.
+func hasZeroRef(refs ...*server.UID) bool {
+	for _, ref := range refs {
 		if ref != nil && *ref == (server.UID{}) {
-			return ports.HistoryQuery{}, errcode.REQ001
+			return true
 		}
 	}
+	return false
+}
+
+func validTimeFilters(from, until *time.Time) bool {
 	for _, bound := range []*time.Time{from, until} {
 		if bound != nil && (bound.IsZero() || bound.UTC().Year() < 1 || bound.UTC().Year() > 9999) {
-			return ports.HistoryQuery{}, errcode.REQ001
+			return false
 		}
+	}
+	return true
+}
+
+func (s *strictServer) historyFilters(org, project, env, app, target *server.UID, from, until *time.Time) (ports.HistoryQuery, error) {
+	if hasZeroRef(org, project, env, app, target) || !validTimeFilters(from, until) {
+		return ports.HistoryQuery{}, errcode.REQ001
 	}
 	return ports.HistoryQuery{
 		Scope:       s.hierarchyRef(deref(org), deref(project), deref(env)),
@@ -202,8 +256,9 @@ func (s *strictServer) listOperations(ctx context.Context, req server.ListOperat
 		return nil, err
 	}
 	items := make([]server.Operation, 0, len(rows))
-	for _, row := range rows {
-		item, err := representation.ReleaseOperation(row.Operation, ports.RequestIDFromContext(ctx))
+	requestID := ports.RequestIDFromContext(ctx)
+	for i := range rows {
+		item, err := representation.ReleaseOperation(rows[i].Operation, requestID)
 		if err != nil {
 			return nil, err
 		}
@@ -224,7 +279,8 @@ func (s *strictServer) listEvents(ctx context.Context, req server.ListEventsRequ
 		return nil, err
 	}
 	items := make([]server.CloudEvent, 0, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		var data server.EventData
 		if err := json.Unmarshal(row.Payload, &data); err != nil {
 			return nil, errcode.New(errcode.PLATFORM001, err)

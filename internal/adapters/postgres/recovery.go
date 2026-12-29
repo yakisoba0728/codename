@@ -129,8 +129,32 @@ func initializeRecovery(ctx context.Context, tx pgx.Tx, state recovery.State, im
 	if saved.RowsAffected() != 1 {
 		return recovery.ErrRestore
 	}
+	if state.Cause == recovery.Restored {
+		if err := markRestoredSecrets(ctx, tx, state.Installation); err != nil {
+			return err
+		}
+	}
 	_, err = tx.Exec(ctx, `DELETE FROM recovery_targets WHERE installation_id=$1`, postgresID(state.Installation))
 	return databaseError("could not reset recovery targets", err)
+}
+
+// Set the review hold before publishing any restored login. The recovery role
+// can mark references in a bound organization but cannot read their values.
+func markRestoredSecrets(ctx context.Context, tx pgx.Tx, installation work.ID) error {
+	orgs, err := recoveryOrganizations(ctx, tx, installation)
+	if err != nil {
+		return err
+	}
+	for _, org := range orgs {
+		if err := sqlgen.New(tx).BindIdentityOrganization(ctx, postgresID(org)); err != nil {
+			return databaseError("could not bind restored secret organization", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE secret_refs SET needs_review=true
+			WHERE org_id=$1 AND NOT needs_review`, postgresID(org)); err != nil {
+			return databaseError("could not flag restored secrets for review", err)
+		}
+	}
+	return nil
 }
 
 func (s *RecoveryStore) Replay(ctx context.Context, installation work.ID, expected recovery.Head, entries []recovery.Checkpoint, key ed25519.PublicKey) error {

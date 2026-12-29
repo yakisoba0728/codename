@@ -53,6 +53,7 @@ type Config struct {
 	RootFile   string        `json:"rootFile"`
 	RootSHA256 string        `json:"rootSHA256"`
 	Channel    string        `json:"channel"`
+	MinorPin   string        `json:"minorPin,omitempty"`
 	StateDir   string        `json:"-"`
 	Component  string        `json:"-"`
 	Keyless    KeylessPolicy `json:"keyless"`
@@ -68,7 +69,7 @@ type Repository struct {
 }
 
 func NewRepository(policy Config, transport Fetch, notice io.Writer) (Repository, error) {
-	signature, err := policy.Keyless.verifier()
+	signature, err := policy.Keyless.Verifier()
 	if err != nil {
 		return Repository{}, err
 	}
@@ -162,7 +163,7 @@ func (r Repository) refresh(ctx context.Context, client *updater.Updater, store 
 		prefix:        path.Join(r.policy.Channel, runtime.GOOS, runtime.GOARCH, r.policy.Component),
 		targetsSHA256: sha256.Sum256(raw), expiresAt: expiresAt,
 	}
-	v.latest, _, err = v.target(path.Join(v.prefix, "latest"))
+	v.latest, _, err = v.target(v.latestPath())
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +189,10 @@ func (v *View) Regression() error {
 }
 
 func (c Config) anchor() ([]byte, error) {
-	if !filepath.IsAbs(c.RootFile) || (c.Component != Server && c.Component != Agent) ||
+	if c.MinorPin != "" && (!ValidVersion(c.MinorPin+".0") || MinorLine(c.MinorPin) != c.MinorPin) {
+		return nil, ErrPolicy
+	}
+	if !validPath(c.RootFile) || !validPath(c.StateDir) || (c.Component != Server && c.Component != Agent) ||
 		(c.Channel != "stable" && c.Channel != "beta" && c.Channel != "nightly") {
 		return nil, ErrPolicy
 	}
@@ -215,6 +219,16 @@ func ValidVersion(version string) bool {
 
 func CompareVersion(a, b string) int { return semver.Compare(a, b) }
 
+// MinorLine is the signed vX.Y alias used by a minor-pinned installation.
+func MinorLine(version string) string { return semver.MajorMinor(version) }
+
+func (v *View) latestPath() string {
+	if pin := v.repo.policy.MinorPin; pin != "" {
+		return path.Join(v.prefix, pin)
+	}
+	return path.Join(v.prefix, "latest")
+}
+
 func (v *View) target(name string) (Release, *metadata.TargetFiles, error) {
 	target := v.top[name]
 	if !boundedTarget(target, maxArtifact) || target.Custom == nil {
@@ -229,10 +243,17 @@ func (v *View) target(name string) (Release, *metadata.TargetFiles, error) {
 
 func (v *View) validRelease(r Release) bool {
 	c := v.repo.policy
+	return (c.MinorPin == "" || MinorLine(r.Version) == c.MinorPin) &&
+		r.ValidFor(c.Channel, c.Component, runtime.GOOS, runtime.GOARCH, time.Now())
+}
+
+// ValidFor checks the signed release fields at the given time. The offline
+// publisher applies the same policy before asking for a targets signature.
+func (r Release) ValidFor(channel, component, osName, arch string, now time.Time) bool {
 	return ValidVersion(r.Version) && ValidVersion(r.MinSafeVersion) && CompareVersion(r.Version, r.MinSafeVersion) >= 0 &&
-		r.Channel == c.Channel && r.Component == c.Component && r.OS == runtime.GOOS && r.Arch == runtime.GOARCH &&
+		r.Channel == channel && r.Component == component && r.OS == osName && r.Arch == arch &&
 		!r.PublishedAt.IsZero() && !r.ObservedSince.IsZero() && r.PublishedAt.Sub(r.ObservedSince) >= 48*time.Hour &&
-		!r.PublishedAt.After(time.Now()) && r.CompatibleUntil.After(r.PublishedAt) &&
+		!r.PublishedAt.After(now) && r.CompatibleUntil.After(r.PublishedAt) &&
 		(r.Recalled || r.RecallReason == "") && utf8.RuneCountInString(r.RecallReason) <= maxRecallReason &&
 		validate.Text(r.RecallReason, utf8.UTFMax*maxRecallReason) == nil
 }
@@ -265,13 +286,32 @@ func (v *View) versionTarget(version string) (*metadata.TargetFiles, error) {
 	if err != nil || release.Version != version {
 		return nil, ErrPolicy
 	}
+	if err := v.checkLineFloor(version); err != nil {
+		return nil, err
+	}
 	if version == v.latest.Version {
-		latest := v.top[path.Join(v.prefix, "latest")]
+		latest := v.top[v.latestPath()]
 		if !bytes.Equal(latest.Hashes["sha256"], target.Hashes["sha256"]) || release != v.latest {
 			return nil, ErrPolicy
 		}
 	}
 	return target, nil
+}
+
+// A backport can raise the minimum for a previous minor without changing
+// the global latest. Enforce that signed decision on unpinned reverts too.
+func (v *View) checkLineFloor(version string) error {
+	line := MinorLine(version)
+	alias := path.Join(v.prefix, line)
+	if _, exists := v.top[alias]; !exists {
+		return nil // A pre-pin repository only has the global floor.
+	}
+	head, _, err := v.target(alias)
+	if err != nil || MinorLine(head.Version) != line || CompareVersion(version, head.Version) > 0 ||
+		CompareVersion(version, head.MinSafeVersion) < 0 {
+		return ErrPolicy
+	}
+	return nil
 }
 
 // Download verifies both offline TUF authority and CI keyless signing before
@@ -292,17 +332,33 @@ func (v *View) Download(ctx context.Context, version string, pin *Pin) ([]byte, 
 		return nil, ErrPolicy
 	}
 	name := path.Join(v.prefix, version)
+	// A signed recall preserves the digest of an installed release. It
+	// must still prevent selecting that binary for a rollback or a pin.
+	release, _, err := v.target(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := release.Recall(); err != nil {
+		return nil, err
+	}
 	bundle := v.top[name+".sigstore.json"]
 	if !boundedTarget(bundle, maxBundle) {
 		return nil, ErrPolicy
 	}
 	artifact, err := v.download(ctx, v.top[name], bundle)
-	if err == nil && latest {
-		// Only a release that passed both TUF and keyless verification moves the floor.
-		err = v.store.acceptRelease(v.observed)
-	}
 	if err != nil {
 		return nil, err
+	}
+	// Download and signature verification can outlive the metadata. Never
+	// advance the release floor or return a binary from an expired view.
+	if _, err := v.Digest(version); err != nil {
+		return nil, err
+	}
+	if latest {
+		// Only a release that passed both TUF and keyless verification moves the floor.
+		if err := v.store.acceptRelease(v.observed); err != nil {
+			return nil, err
+		}
 	}
 	return artifact, nil
 }

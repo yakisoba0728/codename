@@ -23,7 +23,9 @@ type KeylessPolicy struct {
 	TrustedRoot string `json:"trustedRoot"`
 }
 
-func (p KeylessPolicy) verifier() (SignatureVerifier, error) {
+// Verifier binds the offline Cosign invocation used by both release staging
+// and installed clients to this identity, issuer and trusted root.
+func (p KeylessPolicy) Verifier() (SignatureVerifier, error) {
 	if p.Identity == "" || p.Issuer == "" || !filepath.IsAbs(p.TrustedRoot) {
 		return nil, ErrPolicy
 	}

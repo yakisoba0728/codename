@@ -20,7 +20,7 @@ import (
 
 var _ ports.ReleaseReader = (*Store)(nil)
 
-func (store *Store) readReleaseHistory(ctx context.Context, query ports.ReleaseQuery, read func(*sqlgen.Queries, sqlgen.ReadReleasesParams) error) error {
+func (store *Store) readReleaseHistory(ctx context.Context, query ports.ReleaseQuery, read func(*tenantTx, sqlgen.ReadReleasesParams) error) error {
 	if store.role != API || query.Scope.Kind() != work.ScopeEnvironment ||
 		query.Application == (ports.ID{}) || query.AsOf.IsZero() || query.Limit < 1 || query.Limit > 101 ||
 		(query.Before == (ports.ID{})) != query.BeforeTime.IsZero() {
@@ -35,8 +35,8 @@ func (store *Store) readReleaseHistory(ctx context.Context, query ports.ReleaseQ
 	}
 	options := pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}
 	return store.inScopedTx(ctx, query.Scope, options, false, func(ctx context.Context, txn ports.TenantTx) error {
-		queries := txn.(*tenantTx).queries
-		exists, err := queries.ReleaseApplicationExists(ctx, sqlgen.ReleaseApplicationExistsParams{
+		tx := txn.(*tenantTx)
+		exists, err := tx.queries.ReleaseApplicationExists(ctx, sqlgen.ReleaseApplicationExistsParams{
 			OrgID: params.OrgID, ProjectID: params.ProjectID, EnvironmentID: params.EnvironmentID, ID: params.ApplicationID,
 		})
 		if err != nil {
@@ -45,14 +45,14 @@ func (store *Store) readReleaseHistory(ctx context.Context, query ports.ReleaseQ
 		if !exists {
 			return errcode.RES001
 		}
-		return read(queries, params)
+		return read(tx, params)
 	})
 }
 
 func (store *Store) Revisions(ctx context.Context, query ports.ReleaseQuery) ([]ports.RevisionRecord, error) {
 	var result []ports.RevisionRecord
-	err := store.readReleaseHistory(ctx, query, func(queries *sqlgen.Queries, params sqlgen.ReadReleasesParams) error {
-		rows, err := queries.ReadRevisions(ctx, sqlgen.ReadRevisionsParams(params))
+	err := store.readReleaseHistory(ctx, query, func(tx *tenantTx, params sqlgen.ReadReleasesParams) error {
+		rows, err := tx.queries.ReadRevisions(ctx, sqlgen.ReadRevisionsParams(params))
 		if err != nil {
 			return databaseError("could not read revisions", err)
 		}
@@ -74,47 +74,96 @@ func (store *Store) Revisions(ctx context.Context, query ports.ReleaseQuery) ([]
 
 func (store *Store) Releases(ctx context.Context, query ports.ReleaseQuery) ([]ports.ReleaseRecord, error) {
 	var result []ports.ReleaseRecord
-	err := store.readReleaseHistory(ctx, query, func(queries *sqlgen.Queries, params sqlgen.ReadReleasesParams) error {
-		rows, err := queries.ReadReleases(ctx, params)
+	err := store.readReleaseHistory(ctx, query, func(tx *tenantTx, params sqlgen.ReadReleasesParams) error {
+		rows, err := tx.queries.ReadReleases(ctx, params)
 		if err != nil {
 			return databaseError("could not read releases", err)
 		}
-		result = make([]ports.ReleaseRecord, 0, len(rows))
-		for _, row := range rows {
-			record := ports.ReleaseRecord{
+		page := make([]ports.ReleaseRecord, len(rows))
+		for i, row := range rows {
+			page[i] = ports.ReleaseRecord{
 				ID: row.ID.Bytes, Revision: row.RevisionID.Bytes, Generation: row.Generation,
 				ObservedGeneration: row.ObservedGeneration, Phase: row.Phase, CreatedAt: row.CreatedAt.Time.UTC(),
 			}
-			if err := readReleaseProgress(ctx, queries, params.OrgID, row.ID, &record); err != nil {
-				return err
-			}
-			result = append(result, record)
 		}
+		if err := tx.readReleaseProgress(ctx, page); err != nil {
+			return err
+		}
+		result = page
 		return nil
 	})
 	return result, err
 }
 
-func readReleaseProgress(ctx context.Context, queries *sqlgen.Queries, org, id pgtype.UUID, record *ports.ReleaseRecord) error {
-	placements, err := queries.ReadReleasePlacements(ctx, sqlgen.ReadReleasePlacementsParams{OrgID: org, ReleaseID: id})
-	if err != nil {
-		return databaseError("could not read release placements", err)
+// Current placement state is shared by every release of the placement.
+// Resolve its rollback candidate once, with the same ordering as ReadReleasePlacements.
+const releasePagePlacements = `
+WITH selected AS (
+    SELECT placement_id, array_agg(release_id) AS release_ids
+    FROM release_placements
+    WHERE org_id = $1 AND release_id = ANY($2::uuid[])
+    GROUP BY placement_id
+)
+SELECT p.release_ids, p.placement_id, s.active_revision_id, s.last_healthy_revision_id,
+    CASE WHEN s.active_revision_id = s.last_healthy_revision_id THEN
+        (SELECT r.revision_id
+         FROM releases r JOIN release_placements rp ON rp.org_id = r.org_id AND rp.release_id = r.id
+         WHERE r.org_id = s.org_id AND r.application_id = s.application_id AND rp.placement_id = s.placement_id
+             AND r.phase = 'Ready' AND r.revision_id <> s.active_revision_id
+         ORDER BY r.created_at DESC, r.id DESC LIMIT 1)
+    END
+FROM selected p
+LEFT JOIN release_placement_states s ON s.org_id = $1 AND s.placement_id = p.placement_id
+ORDER BY p.placement_id`
+
+const releasePageTargets = `
+SELECT release_id, target_id, serving_revision_id, phase, observed_at
+FROM release_target_states
+WHERE org_id = $1 AND release_id = ANY($2::uuid[])
+ORDER BY release_id, placement_id, target_id`
+
+// Read both sets in the same tenant snapshot as the page. Keep the release
+// order from ReadReleases and the placement and target order from each query.
+func (tx *tenantTx) readReleaseProgress(ctx context.Context, page []ports.ReleaseRecord) error {
+	if len(page) == 0 {
+		return nil
 	}
-	for _, row := range placements {
-		record.Placements = append(record.Placements, ports.ReleasePlacementRecord{
-			ID: row.PlacementID.Bytes, Active: row.ActiveRevisionID.Bytes, LastHealthy: row.LastHealthyRevisionID.Bytes,
+	ids := make([]pgtype.UUID, len(page))
+	byID := make(map[ports.ID]*ports.ReleaseRecord, len(page))
+	for i := range page {
+		ids[i] = postgresID(page[i].ID)
+		byID[page[i].ID] = &page[i]
+	}
+	var batch pgx.Batch
+	batch.Queue(releasePagePlacements, tx.org(), ids).Query(func(rows pgx.Rows) error {
+		var releases []pgtype.UUID
+		var row sqlgen.ReadReleasePlacementsRow
+		_, err := pgx.ForEachRow(rows, []any{&releases, &row.PlacementID, &row.ActiveRevisionID, &row.LastHealthyRevisionID, &row.PreviousRevision}, func() error {
+			placement := ports.ReleasePlacementRecord{
+				ID: row.PlacementID.Bytes, Active: row.ActiveRevisionID.Bytes, LastHealthy: row.LastHealthyRevisionID.Bytes,
+				Rollback: rollbackCandidate(row.ActiveRevisionID, row.LastHealthyRevisionID, row.PreviousRevision).Bytes,
+			}
+			for _, id := range releases {
+				record := byID[id.Bytes]
+				record.Placements = append(record.Placements, placement)
+			}
+			return nil
 		})
-	}
-	targets, err := queries.ReadReleaseTargets(ctx, sqlgen.ReadReleaseTargetsParams{OrgID: org, ReleaseID: id})
-	if err != nil {
-		return databaseError("could not read release targets", err)
-	}
-	for _, row := range targets {
-		record.Targets = append(record.Targets, ports.ReleaseTargetRecord{
-			ID: row.TargetID.Bytes, Revision: row.ServingRevisionID.Bytes, Phase: row.Phase, ObservedAt: row.ObservedAt.Time.UTC(),
+		return err
+	})
+	batch.Queue(releasePageTargets, tx.org(), ids).Query(func(rows pgx.Rows) error {
+		var id pgtype.UUID
+		var row sqlgen.ReadReleaseTargetsRow
+		_, err := pgx.ForEachRow(rows, []any{&id, &row.TargetID, &row.ServingRevisionID, &row.Phase, &row.ObservedAt}, func() error {
+			record := byID[id.Bytes]
+			record.Targets = append(record.Targets, ports.ReleaseTargetRecord{
+				ID: row.TargetID.Bytes, Revision: row.ServingRevisionID.Bytes, Phase: row.Phase, ObservedAt: row.ObservedAt.Time.UTC(),
+			})
+			return nil
 		})
-	}
-	return nil
+		return err
+	})
+	return databaseError("could not read release progress", tx.raw.SendBatch(ctx, &batch).Close())
 }
 
 func (s *Store) ReleaseOperation(ctx context.Context, installation ports.ID, actor ports.Principal,

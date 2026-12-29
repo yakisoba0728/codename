@@ -3,6 +3,32 @@ package ports
 import (
 	"context"
 	"time"
+
+	"github.com/codename-dev/codename/internal/platform/work"
+)
+
+// ReclaimStep describes one physical step of the operation being read.
+// Creator is the earlier operation that left the candidate behind. Only
+// Docker distinguishes instances of the revision by restart ordinal.
+type ReclaimStep struct {
+	Step              work.StepNumber
+	Attempt           uint32
+	Revision, Creator ID
+	Ordinal           *uint64
+	Result            ReclaimResult
+	At                time.Time
+}
+
+type ReclaimResult string
+
+const (
+	ReclaimPending   ReclaimResult = "Pending"
+	ReclaimReissuing ReclaimResult = "Reissuing"
+	ReclaimSucceeded ReclaimResult = "Succeeded"
+	ReclaimFailed    ReclaimResult = "Failed"
+	ReclaimRejected  ReclaimResult = "Rejected"
+	ReclaimSkipped   ReclaimResult = "Skipped"
+	ReclaimUnknown   ReclaimResult = "Unknown"
 )
 
 type ReleaseQuery struct {
@@ -39,6 +65,7 @@ type ReleasePlacementRecord struct {
 	ID          ID
 	Active      ID
 	LastHealthy ID
+	Rollback    ID
 }
 
 type ReleaseTargetRecord struct {

@@ -36,6 +36,12 @@ func routeShiftBackends(replicas uint32, placement work.ID, current runtime.Rout
 		if slices.ContainsFunc(backends, func(seen runtime.RouteWorkBackend) bool { return seen.Server == backend.Server }) {
 			return nil, errcode.RUN002
 		}
+		// A rolling switch may temporarily serve two revisions. Carry each
+		// previously signed path with its own endpoint.
+		backend.Health, ok = agentwire.DecodeEdgeHealth(endpoint.GetHealth())
+		if !ok {
+			return nil, errcode.RUN002
+		}
 		backends = append(backends, backend)
 	}
 	slices.SortFunc(backends, func(a, b runtime.RouteWorkBackend) int { return slices.Compare(a.Server[:], b.Server[:]) })
