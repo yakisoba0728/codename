@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/spf13/cobra"
@@ -107,11 +108,11 @@ func (s *session) readBackupDestination(cmd *cobra.Command, f *planForm, input *
 // Resolve only a usable organization-level backup secret. An older server
 // without versionRef or purpose must not silently substitute the SecretRef UID.
 func (s *session) backupVersion(ctx context.Context, api client.ClientInterface, org, id client.UID, guard protector) (client.UID, error) {
-	response, err := api.GetSecret(ctx, org, id, &client.GetSecretParams{AcceptLanguage: &s.language})
+	response, err := rest.TakeResponse(api.GetSecret(ctx, org, id, &client.GetSecretParams{AcceptLanguage: &s.language}))
 	if err != nil {
 		return client.UID{}, executionError(err)
 	}
-	item, err := inspectSecret(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard, org, id)
+	item, err := inspectSecret(replyFrom(response), guard, org, id)
 	if err != nil {
 		return client.UID{}, err
 	}
@@ -187,11 +188,11 @@ func (s *session) readBackupJob(cmd *cobra.Command, f *planForm, input *request,
 		return issue(errcode.CLI001, "required", "--base-generation")
 	}
 	input.resolve = func(ctx context.Context, api client.ClientInterface, _ []client.UID, guard protector) (any, error) {
-		response, err := api.GetBackupPolicy(ctx, policy, &client.GetBackupPolicyParams{AcceptLanguage: &s.language})
+		response, err := rest.TakeResponse(api.GetBackupPolicy(ctx, policy, &client.GetBackupPolicyParams{AcceptLanguage: &s.language}))
 		if err != nil {
 			return nil, executionError(err)
 		}
-		current, err := reviewedResource[client.BackupPolicy](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+		current, err := reviewedResource[client.BackupPolicy](replyFrom(response), guard)
 		if err != nil {
 			return nil, err
 		}

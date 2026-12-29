@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/spf13/cobra"
@@ -109,11 +110,11 @@ func (s *session) resolveAppPlan(ctx context.Context, api client.ClientInterface
 		if len(ids) != 4 {
 			return nil, issue(errcode.CLI001, "arguments", "")
 		}
-		response, err := api.GetApp(ctx, ids[0], ids[1], ids[2], ids[3], &client.GetAppParams{AcceptLanguage: &s.language})
+		response, err := rest.TakeResponse(api.GetApp(ctx, ids[0], ids[1], ids[2], ids[3], &client.GetAppParams{AcceptLanguage: &s.language}))
 		if err != nil {
 			return nil, executionError(err)
 		}
-		data, err := readJSON(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+		data, err := readJSON(replyFrom(response), guard)
 		if err != nil {
 			return nil, err
 		}

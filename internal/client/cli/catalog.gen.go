@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 )
 
@@ -15,11 +16,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.AcceptMemberInvitationWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.AcceptMemberInvitationWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "applyChangePlan", Command: "plan apply", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "approveApproval", Command: "approval approve", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "approval-id"}, query: []queryFlag{}, body: true, headers: []string{"If-Match", "Idempotency-Key", "Codename-Step-Up"},
@@ -28,11 +29,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ApproveApprovalWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.ApproveApprovalWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "approveApprovalBatch", Command: "approval approve-batch", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -40,11 +41,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ApproveApprovalBatchWithBody(ctx, &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.ApproveApprovalBatchWithBody(ctx, &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "approveEnrollment", Command: "enrollment approve", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "enrollment-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -52,11 +53,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ApproveEnrollmentWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.ApproveEnrollmentWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "bootstrapBegin", Command: "codename-server init", Aliases: []string(nil), Transport: "unix", ExcludedReason: "", Flow: "direct", Then: []string{"bootstrapComplete"}, Flags: map[string]string(nil)}},
 	{Operation: Operation{ID: "bootstrapComplete", Command: "codename-server init", Aliases: []string(nil), Transport: "unix", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}},
@@ -67,11 +68,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.CreateMemberInvitationWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.CreateMemberInvitationWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "createToken", Command: "token create", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -79,11 +80,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.CreateTokenWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.CreateTokenWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "denyApproval", Command: "approval deny", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "approval-id"}, query: []queryFlag{}, body: true, headers: []string{"If-Match", "Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -91,11 +92,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.DenyApprovalWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.DenyApprovalWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "diffSpec", Command: "spec diff", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{}, body: true, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -103,11 +104,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.DiffSpecWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.DiffSpecWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "disableAI", Command: "ai disable", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -115,11 +116,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.DisableAIWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.DisableAIWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "enableAI", Command: "ai enable", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -127,11 +128,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.EnableAIWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.EnableAIWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "exchangeOIDCCode", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "explainPlacement", Command: "placement explain", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{}, body: true, headers: []string(nil),
@@ -140,11 +141,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ExplainPlacementWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.ExplainPlacementWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "exportSpec", Command: "spec export", Aliases: []string{"export"}, Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -152,11 +153,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ExportSpec(ctx, input.ids[0], input.ids[1], input.ids[2], &params)
+			response, err := rest.TakeResponse(api.ExportSpec(ctx, input.ids[0], input.ids[1], input.ids[2], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "finishLogin", Command: "auth login", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "finishOIDCLogin", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
@@ -168,11 +169,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetAccess(ctx, &params)
+			response, err := rest.TakeResponse(api.GetAccess(ctx, &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getAgent", Command: "agent show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "agent-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -180,11 +181,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetAgent(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetAgent(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getApp", Command: "app status", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -192,11 +193,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetApp(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params)
+			response, err := rest.TakeResponse(api.GetApp(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getAppLogs", Command: "app logs", Aliases: []string{"logs"}, Transport: "", ExcludedReason: "", Flow: "stream", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id"}, query: []queryFlag{{"service", "service", "string"}, {"release-ref", "releaseRef", "uid"}, {"from", "from", "timestamp"}, {"until", "until", "timestamp"}, {"limit", "limit", "int"}, {"cursor", "cursor", "string"}, {"follow", "follow", "bool"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -204,11 +205,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetAppLogs(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params)
+			response, err := rest.TakeResponse(api.GetAppLogs(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getApproval", Command: "approval show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "approval-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -216,11 +217,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetApproval(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetApproval(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getArtifact", Command: "artifact show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "artifact-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -228,11 +229,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetArtifact(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params)
+			response, err := rest.TakeResponse(api.GetArtifact(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getAssignment", Command: "assignment show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "assignment-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -240,11 +241,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetAssignment(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params)
+			response, err := rest.TakeResponse(api.GetAssignment(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getBackup", Command: "backup show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"backup-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -252,11 +253,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetBackup(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.GetBackup(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getBackupDestination", Command: "backup-destination show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"target-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -264,11 +265,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetBackupDestination(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.GetBackupDestination(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getBackupPolicy", Command: "backup-policy show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"backup-policy-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -276,11 +277,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetBackupPolicy(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.GetBackupPolicy(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getBuildPool", Command: "build-pool show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "build-pool-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -288,11 +289,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetBuildPool(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetBuildPool(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getChangePlan", Command: "plan show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"plan-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -300,11 +301,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetChangePlan(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.GetChangePlan(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getCluster", Command: "cluster show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "cluster-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -312,11 +313,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetCluster(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetCluster(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getEnrollment", Command: "enrollment show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "enrollment-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -324,11 +325,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetEnrollment(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetEnrollment(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getEnv", Command: "env show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -336,11 +337,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetEnv(ctx, input.ids[0], input.ids[1], input.ids[2], &params)
+			response, err := rest.TakeResponse(api.GetEnv(ctx, input.ids[0], input.ids[1], input.ids[2], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getNotification", Command: "notification show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "notification-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -348,11 +349,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetNotification(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetNotification(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getOIDCSettings", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "getOIDCStatus", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
@@ -363,11 +364,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetOperation(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.GetOperation(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getOrg", Command: "org show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -375,11 +376,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetOrg(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.GetOrg(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getPlacementGroup", Command: "placement-group show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "placement-group-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -387,11 +388,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetPlacementGroup(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetPlacementGroup(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getProject", Command: "project show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -399,11 +400,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetProject(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetProject(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getProviderAccount", Command: "provider-account show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "provider-account-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -411,11 +412,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetProviderAccount(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetProviderAccount(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getRegistry", Command: "registry show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "registry-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -423,11 +424,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetRegistry(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetRegistry(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getRelease", Command: "release show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id", "release-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -435,11 +436,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetRelease(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], input.ids[4], &params)
+			response, err := rest.TakeResponse(api.GetRelease(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], input.ids[4], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getRevision", Command: "revision show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id", "revision-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -447,11 +448,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetRevision(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], input.ids[4], &params)
+			response, err := rest.TakeResponse(api.GetRevision(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], input.ids[4], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getRoute", Command: "route show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "route-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -459,11 +460,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetRoute(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params)
+			response, err := rest.TakeResponse(api.GetRoute(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getSecret", Command: "secret show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "secret-ref-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -471,11 +472,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetSecret(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetSecret(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getServer", Command: "server show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "server-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -483,11 +484,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetServer(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetServer(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getSession", Command: "auth status", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -495,11 +496,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetSession(ctx, &params)
+			response, err := rest.TakeResponse(api.GetSession(ctx, &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getSource", Command: "source show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "source-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -507,11 +508,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetSource(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetSource(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getTarget", Command: "target show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "target-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -519,11 +520,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetTarget(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetTarget(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getTunnel", Command: "tunnel show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "tunnel-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -531,11 +532,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetTunnel(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.GetTunnel(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "getVolumeClaim", Command: "volume-claim show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "volume-claim-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -543,11 +544,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.GetVolumeClaim(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params)
+			response, err := rest.TakeResponse(api.GetVolumeClaim(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "issueTailnetJoin", Command: "server add --network tailscale", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "listAgent", Command: "agent list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"target-ref", "targetRef", "uid"}}, body: false, headers: []string(nil),
@@ -556,11 +557,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListAgent(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListAgent(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listApp", Command: "app list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -568,11 +569,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListApp(ctx, input.ids[0], input.ids[1], input.ids[2], &params)
+			response, err := rest.TakeResponse(api.ListApp(ctx, input.ids[0], input.ids[1], input.ids[2], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listApproval", Command: "approval list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -580,11 +581,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListApproval(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListApproval(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listArtifact", Command: "artifact list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"application-ref", "applicationRef", "uid"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -592,11 +593,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListArtifact(ctx, input.ids[0], input.ids[1], input.ids[2], &params)
+			response, err := rest.TakeResponse(api.ListArtifact(ctx, input.ids[0], input.ids[1], input.ids[2], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listAssignment", Command: "assignment list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"application-ref", "applicationRef", "uid"}, {"group-ref", "groupRef", "uid"}, {"target-ref", "targetRef", "uid"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -604,11 +605,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListAssignment(ctx, input.ids[0], input.ids[1], input.ids[2], &params)
+			response, err := rest.TakeResponse(api.ListAssignment(ctx, input.ids[0], input.ids[1], input.ids[2], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listAudit", Command: "audit list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"from", "from", "timestamp"}, {"until", "until", "timestamp"}, {"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"action", "action", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -616,11 +617,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListAudit(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListAudit(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listBackup", Command: "backup list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -628,11 +629,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListBackup(ctx, &params)
+			response, err := rest.TakeResponse(api.ListBackup(ctx, &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listBackupDestination", Command: "backup-destination list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -640,11 +641,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListBackupDestination(ctx, &params)
+			response, err := rest.TakeResponse(api.ListBackupDestination(ctx, &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listBackupPolicy", Command: "backup-policy list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -652,11 +653,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListBackupPolicy(ctx, &params)
+			response, err := rest.TakeResponse(api.ListBackupPolicy(ctx, &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listBuildPool", Command: "build-pool list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -664,11 +665,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListBuildPool(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListBuildPool(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listCluster", Command: "cluster list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -676,11 +677,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListCluster(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListCluster(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listEnrollment", Command: "enrollment list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -688,11 +689,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListEnrollment(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListEnrollment(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listEnv", Command: "env list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -700,11 +701,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListEnv(ctx, input.ids[0], input.ids[1], &params)
+			response, err := rest.TakeResponse(api.ListEnv(ctx, input.ids[0], input.ids[1], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listEvents", Command: "event list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{{"from", "from", "timestamp"}, {"until", "until", "timestamp"}, {"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"scope", "scope", "string"}, {"organization-ref", "organizationRef", "uid"}, {"project-ref", "projectRef", "uid"}, {"environment-ref", "environmentRef", "uid"}, {"type", "type", "string"}, {"application-ref", "applicationRef", "uid"}, {"target-ref", "targetRef", "uid"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -712,11 +713,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListEvents(ctx, &params)
+			response, err := rest.TakeResponse(api.ListEvents(ctx, &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listMember", Command: "member list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -724,11 +725,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListMember(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListMember(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listMemberInvitation", Command: "member invites", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -736,11 +737,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListMemberInvitation(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListMemberInvitation(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listNotification", Command: "notification list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -748,11 +749,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListNotification(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListNotification(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listOperations", Command: "operation list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{{"from", "from", "timestamp"}, {"until", "until", "timestamp"}, {"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"scope", "scope", "string"}, {"organization-ref", "organizationRef", "uid"}, {"project-ref", "projectRef", "uid"}, {"environment-ref", "environmentRef", "uid"}, {"application-ref", "applicationRef", "uid"}, {"target-ref", "targetRef", "uid"}, {"phase", "phase", "strings"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -760,11 +761,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListOperations(ctx, &params)
+			response, err := rest.TakeResponse(api.ListOperations(ctx, &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listOrg", Command: "org list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -772,11 +773,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListOrg(ctx, &params)
+			response, err := rest.TakeResponse(api.ListOrg(ctx, &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listPasskeys", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 동일 출처 패스키 설정 전용", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "listPlacementGroup", Command: "placement-group list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"runtime", "runtime", "string"}}, body: false, headers: []string(nil),
@@ -785,11 +786,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListPlacementGroup(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListPlacementGroup(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listProject", Command: "project list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -797,11 +798,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListProject(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListProject(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listProviderAccount", Command: "provider-account list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -809,11 +810,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListProviderAccount(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListProviderAccount(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listRegistry", Command: "registry list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -821,11 +822,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListRegistry(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListRegistry(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listRelease", Command: "release list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -833,11 +834,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListRelease(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params)
+			response, err := rest.TakeResponse(api.ListRelease(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listRevision", Command: "revision list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -845,11 +846,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListRevision(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params)
+			response, err := rest.TakeResponse(api.ListRevision(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listRoute", Command: "route list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"application-ref", "applicationRef", "uid"}, {"service", "service", "string"}, {"group-ref", "groupRef", "uid"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -857,11 +858,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListRoute(ctx, input.ids[0], input.ids[1], input.ids[2], &params)
+			response, err := rest.TakeResponse(api.ListRoute(ctx, input.ids[0], input.ids[1], input.ids[2], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listSecrets", Command: "secret list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"project-ref", "projectRef", "uid"}, {"environment-ref", "environmentRef", "uid"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -869,11 +870,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListSecrets(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListSecrets(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listServer", Command: "server list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"group-ref", "groupRef", "uid"}, {"runtime", "runtime", "string"}, {"role", "role", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -881,11 +882,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListServer(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListServer(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listSource", Command: "source list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -893,11 +894,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListSource(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListSource(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listTarget", Command: "target list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"runtime", "runtime", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -905,11 +906,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListTarget(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListTarget(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listTokens", Command: "token list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"kind", "kind", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -917,11 +918,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListTokens(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListTokens(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listTunnel", Command: "tunnel list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}, {"group-ref", "groupRef", "uid"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -929,11 +930,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListTunnel(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.ListTunnel(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "listVolumeClaim", Command: "volume-claim list", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{{"page-size", "pageSize", "int"}, {"page-token", "pageToken", "string"}}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -941,11 +942,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ListVolumeClaim(ctx, input.ids[0], input.ids[1], input.ids[2], &params)
+			response, err := rest.TakeResponse(api.ListVolumeClaim(ctx, input.ids[0], input.ids[1], input.ids[2], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "logout", Command: "auth logout", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{}, body: true, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -953,11 +954,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.LogoutWithBody(ctx, &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.LogoutWithBody(ctx, &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planAdoptOperationTransition", Command: "operation adopt-transition", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"operation-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -965,11 +966,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanAdoptOperationTransitionWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanAdoptOperationTransitionWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planAgentRevoke", Command: "agent revoke", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "agent-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -977,11 +978,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanAgentRevokeWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanAgentRevokeWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planAppDelete", Command: "app delete", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -989,11 +990,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanAppDeleteWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanAppDeleteWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planAppDeploy", Command: "app deploy", Aliases: []string{"deploy"}, Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1001,11 +1002,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanAppDeployWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanAppDeployWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planAppRestart", Command: "app restart", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1013,11 +1014,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanAppRestartWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanAppRestartWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planAppScale", Command: "app scale", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1025,11 +1026,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanAppScaleWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanAppScaleWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planArtifactSubmit", Command: "artifact submit", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1037,11 +1038,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanArtifactSubmitWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanArtifactSubmitWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planBackupCreate", Command: "backup create", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1049,11 +1050,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanBackupCreateWithBody(ctx, &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanBackupCreateWithBody(ctx, &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planBackupDestination", Command: "backup-destination set", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1061,11 +1062,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanBackupDestinationWithBody(ctx, &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanBackupDestinationWithBody(ctx, &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planBackupPolicySet", Command: "backup-policy set", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1073,11 +1074,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanBackupPolicySetWithBody(ctx, &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanBackupPolicySetWithBody(ctx, &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planBackupVerify", Command: "backup verify", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"backup-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1085,11 +1086,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanBackupVerifyWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanBackupVerifyWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planBuildPoolSet", Command: "build-pool set", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1097,11 +1098,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanBuildPoolSetWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanBuildPoolSetWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planClusterConnect", Command: "cluster connect", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1109,11 +1110,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanClusterConnectWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanClusterConnectWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planClusterRemove", Command: "cluster remove", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "cluster-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1121,11 +1122,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanClusterRemoveWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanClusterRemoveWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planEnvironmentAIPolicy", Command: "env ai-policy", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1133,11 +1134,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanEnvironmentAIPolicyWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanEnvironmentAIPolicyWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planEnvironmentCreate", Command: "env create", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1145,11 +1146,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanEnvironmentCreateWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanEnvironmentCreateWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planImportBundle", Command: "import bundle", Aliases: []string{"import"}, Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1157,11 +1158,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanImportBundleWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanImportBundleWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planNotificationSet", Command: "notification set", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1169,11 +1170,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanNotificationSetWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanNotificationSetWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planNotificationTest", Command: "notification test", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "notification-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1181,11 +1182,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanNotificationTestWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanNotificationTestWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planOperationCancel", Command: "operation cancel", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"operation-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1193,11 +1194,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanOperationCancelWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanOperationCancelWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planPlacementGroupSet", Command: "placement-group set", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1205,11 +1206,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanPlacementGroupSetWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanPlacementGroupSetWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planProjectCreate", Command: "project create", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1217,11 +1218,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanProjectCreateWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanProjectCreateWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planProviderAccountConnect", Command: "provider-account connect", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1229,11 +1230,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanProviderAccountConnectWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanProviderAccountConnectWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planProviderAccountRevoke", Command: "provider-account revoke", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "provider-account-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1241,11 +1242,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanProviderAccountRevokeWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanProviderAccountRevokeWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planRegistrySet", Command: "registry set", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1253,11 +1254,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanRegistrySetWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanRegistrySetWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planReleaseRollback", Command: "release rollback", Aliases: []string{"rollback"}, Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "app-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1265,11 +1266,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanReleaseRollbackWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanReleaseRollbackWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planResolveHeldOperation", Command: "operation resolve-held", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"operation-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1277,11 +1278,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanResolveHeldOperationWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanResolveHeldOperationWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planRouteDelete", Command: "route delete", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "route-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1289,11 +1290,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanRouteDeleteWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanRouteDeleteWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planRouteSet", Command: "route set", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1301,11 +1302,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanRouteSetWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanRouteSetWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planSecretBind", Command: "secret bind", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "secret-ref-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1313,11 +1314,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanSecretBindWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanSecretBindWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planSecretRevoke", Command: "secret revoke", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "secret-ref-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1325,11 +1326,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanSecretRevokeWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanSecretRevokeWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planSecretSet", Command: "secret set", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string{"body.value": "--from-stdin"}}, exposed: true},
 	{Operation: Operation{ID: "planServerAdd", Command: "server add", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string{"issueTailnetJoin"}, Flags: map[string]string{"body.spec.network.provider": "--network"}}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
@@ -1338,11 +1339,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanServerAddWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanServerAddWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planServerEdit", Command: "server edit", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string{"body.spec.network.provider": "--network"}}, exposed: true, paths: []string{"org-id", "server-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1350,11 +1351,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanServerEditWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanServerEditWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planServerRemove", Command: "server remove", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "server-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1362,11 +1363,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanServerRemoveWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanServerRemoveWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planSourceConnect", Command: "source connect", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1374,11 +1375,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanSourceConnectWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanSourceConnectWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planSpecApply", Command: "spec apply", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1386,11 +1387,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanSpecApplyWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanSpecApplyWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planTunnelConnect", Command: "tunnel connect", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1398,11 +1399,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanTunnelConnectWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanTunnelConnectWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planTunnelDelete", Command: "tunnel delete", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "tunnel-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1410,11 +1411,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanTunnelDeleteWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanTunnelDeleteWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planTunnelRotate", Command: "tunnel rotate", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "tunnel-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1422,11 +1423,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanTunnelRotateWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanTunnelRotateWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "planUserAccountDelete", Command: "user delete", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "plan-apply", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "user-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1434,11 +1435,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.PlanUserAccountDeleteWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.PlanUserAccountDeleteWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "reauthenticate", Command: "auth reauth", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "receiveGitHubWebhook", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "외부 공급자가 전송하는 서명 웹훅", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}},
@@ -1448,11 +1449,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ReleaseAgentQuarantineWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.ReleaseAgentQuarantineWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "revokeMember", Command: "member revoke", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "user-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1460,11 +1461,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.RevokeMemberWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.RevokeMemberWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "revokeMemberInvitation", Command: "member cancel", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "invitation-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1472,11 +1473,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.RevokeMemberInvitationWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.RevokeMemberInvitationWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "revokePasskey", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 동일 출처 패스키 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "revokeToken", Command: "token revoke", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "token-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
@@ -1485,11 +1486,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.RevokeTokenWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.RevokeTokenWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "startLogin", Command: "auth login", Aliases: []string{"login"}, Transport: "", ExcludedReason: "", Flow: "direct", Then: []string{"finishLogin"}, Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "startOIDCLogin", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
@@ -1501,11 +1502,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.StreamOperation(ctx, input.ids[0], &params)
+			response, err := rest.TakeResponse(api.StreamOperation(ctx, input.ids[0], &params))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "validateSpec", Command: "spec validate", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{}, body: true, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1513,11 +1514,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.ValidateSpecWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.ValidateSpecWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "verifyBackupDestination", Command: "backup-destination verify", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"target-id"}, query: []queryFlag{}, body: true, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1525,11 +1526,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.VerifyBackupDestinationWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.VerifyBackupDestinationWithBody(ctx, input.ids[0], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "verifyCluster", Command: "cluster verify", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "cluster-id"}, query: []queryFlag{}, body: true, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1537,11 +1538,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.VerifyClusterWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.VerifyClusterWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "verifyProviderAccount", Command: "provider-account verify", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "provider-account-id"}, query: []queryFlag{}, body: true, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1549,11 +1550,11 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.VerifyProviderAccountWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.VerifyProviderAccountWithBody(ctx, input.ids[0], input.ids[1], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 	{Operation: Operation{ID: "verifyRoute", Command: "route verify", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id", "route-id"}, query: []queryFlag{}, body: true, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1561,10 +1562,10 @@ var operations = []operation{
 			if err != nil {
 				return reply{}, err
 			}
-			response, err := api.VerifyRouteWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body))
+			response, err := rest.TakeResponse(api.VerifyRouteWithBody(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params, "application/json", bytes.NewReader(input.body)))
 			if err != nil {
 				return reply{}, err
 			}
-			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
+			return replyFrom(response), nil
 		}},
 }

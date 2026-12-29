@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"regexp"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/spf13/cobra"
@@ -127,11 +128,11 @@ func (s *session) tailnetTOTP(ctx context.Context, cmd *cobra.Command) (string, 
 func (s *session) receiveJoinKey(ctx context.Context, api client.ClientInterface, claim tailnetClaim, proof string, guard protector) error {
 	key := sha256.Sum256(append([]byte("codename-cli-tailnet-join:"), claim.operation[:]...))
 	params := &client.IssueTailnetJoinParams{IdempotencyKey: hex.EncodeToString(key[:]), CodenameStepUp: proof, AcceptLanguage: &s.language}
-	response, err := api.IssueTailnetJoin(ctx, claim.org, claim.server, params, client.JoinClaim{OperationRef: claim.operation})
+	response, err := rest.TakeResponse(api.IssueTailnetJoin(ctx, claim.org, claim.server, params, client.JoinClaim{OperationRef: claim.operation}))
 	if err != nil {
 		return executionError(err)
 	}
-	issued, err := credentialResponse[client.JoinMaterialIssued](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	issued, err := credentialResponse[client.JoinMaterialIssued](replyFrom(response), guard)
 	if err != nil {
 		return err
 	}
@@ -149,12 +150,12 @@ func (s *session) preflightTailnet(ctx context.Context, cmd *cobra.Command, api 
 	if input.join == nil && !waitsForApply(cmd) && (cmd.Flags().Changed("join-key-file") || cmd.Flags().Changed("join-totp-file")) {
 		return issue(errcode.CLI001, "join.no-wait", "--no-wait")
 	}
-	response, err := api.GetAccess(ctx, &client.GetAccessParams{AcceptLanguage: &s.language})
+	response, err := rest.TakeResponse(api.GetAccess(ctx, &client.GetAccessParams{AcceptLanguage: &s.language}))
 	if err != nil {
 		return executionError(err)
 	}
 	status, err := credentialResponse[client.AccessStatus](
-		reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+		replyFrom(response), guard)
 	if err != nil {
 		return err
 	}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/spf13/cobra"
@@ -141,11 +142,11 @@ func (s *session) apply(ctx context.Context, cmd *cobra.Command, api client.Clie
 	if err != nil {
 		return err
 	}
-	response, err := api.GetChangePlan(ctx, id, &client.GetChangePlanParams{AcceptLanguage: &s.language})
+	response, err := rest.TakeResponse(api.GetChangePlan(ctx, id, &client.GetChangePlanParams{AcceptLanguage: &s.language}))
 	if err != nil {
 		return executionError(err)
 	}
-	data, err := readJSON(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	data, err := readJSON(replyFrom(response), guard)
 	if err != nil {
 		return err
 	}
@@ -281,11 +282,11 @@ func (s *session) submitApply(ctx context.Context, cmd *cobra.Command, api clien
 		params.CodenameStepUp = &proof
 		guard = append(guard, proof)
 	}
-	response, err := api.ApplyChangePlan(ctx, plan.Metadata.Uid, params, body)
+	response, err := rest.TakeResponse(api.ApplyChangePlan(ctx, plan.Metadata.Uid, params, body))
 	if err != nil {
 		return executionError(err)
 	}
-	data, err := readJSON(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	data, err := readJSON(replyFrom(response), guard)
 	if err != nil {
 		return err
 	}
@@ -456,11 +457,11 @@ func (s *session) setSecret(ctx context.Context, cmd *cobra.Command, api client.
 	body.Value = &value
 	guard = append(guard, value)
 	params := &client.PlanSecretSetParams{IdempotencyKey: key, AcceptLanguage: &s.language}
-	response, err := api.PlanSecretSet(ctx, input.ids[0], params, body)
+	response, err := rest.TakeResponse(api.PlanSecretSet(ctx, input.ids[0], params, body))
 	if err != nil {
 		return executionError(err)
 	}
-	data, err := readJSON(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	data, err := readJSON(replyFrom(response), guard)
 	if err != nil {
 		return err
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	platformconfig "github.com/codename-dev/codename/internal/platform/config"
 	"github.com/codename-dev/codename/internal/platform/errcode"
@@ -176,11 +177,11 @@ func (config *nodeInstallConfig) resolveTarget(ctx context.Context, api client.C
 	params := &client.ListTargetParams{Runtime: new(client.RuntimeDocker), AcceptLanguage: &language}
 	seen := make(map[string]bool)
 	for {
-		response, err := api.ListTarget(ctx, config.OrganizationID, params)
+		response, err := rest.TakeResponse(api.ListTarget(ctx, config.OrganizationID, params))
 		if err != nil {
 			return executionError(err)
 		}
-		page, err := reviewedResource[client.TargetPage](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+		page, err := reviewedResource[client.TargetPage](replyFrom(response), guard)
 		if err != nil {
 			return err
 		}

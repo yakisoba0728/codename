@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"time"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/spf13/cobra"
@@ -55,11 +56,11 @@ func readReturnEvidence(cmd *cobra.Command, enrollment client.UID) (*returnEvide
 func (s *session) checkReturn(ctx context.Context, api client.ClientInterface, org client.UID, review *enrollmentReview, guard protector, now time.Time) error {
 	receipt := review.returning
 	refused := issue(errcode.AGENT001, "enrollment.return-mismatch", "")
-	response, err := api.GetAgent(ctx, org, receipt.AgentID, &client.GetAgentParams{AcceptLanguage: &s.language})
+	response, err := rest.TakeResponse(api.GetAgent(ctx, org, receipt.AgentID, &client.GetAgentParams{AcceptLanguage: &s.language}))
 	if err != nil {
 		return executionError(err)
 	}
-	agent, err := reviewedResource[client.Agent](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	agent, err := reviewedResource[client.Agent](replyFrom(response), guard)
 	if err != nil {
 		return err
 	}
@@ -69,11 +70,11 @@ func (s *session) checkReturn(ctx context.Context, api client.ClientInterface, o
 		agent.Status.CertificateExpiresAt.IsZero() || agent.Status.CertificateExpiresAt.After(now) {
 		return refused
 	}
-	response, err = api.GetTarget(ctx, org, receipt.TargetID, &client.GetTargetParams{AcceptLanguage: &s.language})
+	response, err = rest.TakeResponse(api.GetTarget(ctx, org, receipt.TargetID, &client.GetTargetParams{AcceptLanguage: &s.language}))
 	if err != nil {
 		return executionError(err)
 	}
-	target, err := reviewedResource[client.Target](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	target, err := reviewedResource[client.Target](replyFrom(response), guard)
 	if err != nil {
 		return err
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/validate"
@@ -77,11 +78,11 @@ type workloadLookup struct {
 }
 
 func (l workloadLookup) volume(ctx context.Context, id client.UID) (client.VolumeClaim, error) {
-	response, err := l.api.GetVolumeClaim(ctx, l.ids[0], l.ids[1], l.ids[2], id, &client.GetVolumeClaimParams{AcceptLanguage: &l.lang})
+	response, err := rest.TakeResponse(l.api.GetVolumeClaim(ctx, l.ids[0], l.ids[1], l.ids[2], id, &client.GetVolumeClaimParams{AcceptLanguage: &l.lang}))
 	if err != nil {
 		return client.VolumeClaim{}, executionError(err)
 	}
-	item, err := reviewedResource[client.VolumeClaim](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, l.guard)
+	item, err := reviewedResource[client.VolumeClaim](replyFrom(response), l.guard)
 	if err != nil {
 		return item, err
 	}
@@ -95,11 +96,11 @@ func (l workloadLookup) volume(ctx context.Context, id client.UID) (client.Volum
 }
 
 func (l workloadLookup) dockerServer(ctx context.Context, group, server client.UID) error {
-	response, err := l.api.GetPlacementGroup(ctx, l.ids[0], group, &client.GetPlacementGroupParams{AcceptLanguage: &l.lang})
+	response, err := rest.TakeResponse(l.api.GetPlacementGroup(ctx, l.ids[0], group, &client.GetPlacementGroupParams{AcceptLanguage: &l.lang}))
 	if err != nil {
 		return executionError(err)
 	}
-	item, err := reviewedResource[client.PlacementGroup](reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, l.guard)
+	item, err := reviewedResource[client.PlacementGroup](replyFrom(response), l.guard)
 	if err != nil {
 		return err
 	}
@@ -114,11 +115,11 @@ func (l workloadLookup) dockerServer(ctx context.Context, group, server client.U
 }
 
 func (l workloadLookup) runtimeSecret(ctx context.Context, id client.UID, flag string) error {
-	response, err := l.api.GetSecret(ctx, l.ids[0], id, &client.GetSecretParams{AcceptLanguage: &l.lang})
+	response, err := rest.TakeResponse(l.api.GetSecret(ctx, l.ids[0], id, &client.GetSecretParams{AcceptLanguage: &l.lang}))
 	if err != nil {
 		return executionError(err)
 	}
-	item, err := inspectSecret(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, l.guard, l.ids[0], id)
+	item, err := inspectSecret(replyFrom(response), l.guard, l.ids[0], id)
 	if err != nil {
 		return err
 	}

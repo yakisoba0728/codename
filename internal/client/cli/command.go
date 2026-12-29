@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
@@ -129,6 +130,10 @@ type reply struct {
 	status int
 	mime   string
 	body   io.ReadCloser
+}
+
+func replyFrom(response rest.Response) reply {
+	return reply{status: response.StatusCode, mime: response.MediaType, body: response.Body}
 }
 
 func New(ctx context.Context, options Options) *cobra.Command {

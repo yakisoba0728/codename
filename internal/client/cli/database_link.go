@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/managedpg"
@@ -70,11 +71,11 @@ func (l workloadLookup) linkApp(ctx context.Context, id client.UID) (*client.App
 	if len(l.ids) != 3 {
 		return nil, issue(errcode.CLI001, "arguments", "")
 	}
-	res, err := l.api.GetApp(ctx, l.ids[0], l.ids[1], l.ids[2], id, &client.GetAppParams{AcceptLanguage: &l.lang})
+	res, err := rest.TakeResponse(l.api.GetApp(ctx, l.ids[0], l.ids[1], l.ids[2], id, &client.GetAppParams{AcceptLanguage: &l.lang}))
 	if err != nil {
 		return nil, executionError(err)
 	}
-	app, err := reviewedResource[client.Application](reply{res.StatusCode, res.Header.Get("Content-Type"), res.Body}, l.guard)
+	app, err := reviewedResource[client.Application](replyFrom(res), l.guard)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/codename-dev/codename/internal/client/rest"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/spf13/cobra"
@@ -64,11 +65,11 @@ func (s *session) streamLogs(ctx context.Context, api client.ClientInterface, in
 	mode.follow = params.Follow != nil && *params.Follow
 	_, err = s.streamPages(ctx, params.Cursor, guard, mode, func(cursor *string) (reply, error) {
 		params.Cursor = cursor
-		response, err := api.GetAppLogs(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params)
+		response, err := rest.TakeResponse(api.GetAppLogs(ctx, input.ids[0], input.ids[1], input.ids[2], input.ids[3], &params))
 		if err != nil {
 			return reply{}, executionError(err)
 		}
-		return streamReply(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, response.Header.Get("Retry-After"), guard)
+		return streamReply(replyFrom(response), response.RetryAfter, guard)
 	})
 	return err
 }
@@ -357,11 +358,11 @@ func (s *session) readProgress(ctx context.Context, api client.ClientInterface, 
 	mode := streamMode{operation: id, follow: emit}
 	result, err := sink.streamPages(ctx, params.Cursor, guard, mode, func(cursor *string) (reply, error) {
 		params.Cursor = cursor
-		response, err := api.StreamOperation(ctx, id, &params)
+		response, err := rest.TakeResponse(api.StreamOperation(ctx, id, &params))
 		if err != nil {
 			return reply{}, executionError(err)
 		}
-		return streamReply(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, response.Header.Get("Retry-After"), guard)
+		return streamReply(replyFrom(response), response.RetryAfter, guard)
 	})
 	if emit {
 		s.streamStarted = sink.streamStarted
@@ -377,11 +378,11 @@ func (s *session) readProgress(ctx context.Context, api client.ClientInterface, 
 }
 
 func (s *session) operationState(ctx context.Context, api client.ClientInterface, id client.UID, guard protector) ([]byte, bool, error) {
-	response, err := api.GetOperation(ctx, id, &client.GetOperationParams{AcceptLanguage: &s.language})
+	response, err := rest.TakeResponse(api.GetOperation(ctx, id, &client.GetOperationParams{AcceptLanguage: &s.language}))
 	if err != nil {
 		return nil, false, operationError(executionError(err), id)
 	}
-	data, err := readJSON(reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, guard)
+	data, err := readJSON(replyFrom(response), guard)
 	if err != nil {
 		return nil, false, operationError(err, id)
 	}
