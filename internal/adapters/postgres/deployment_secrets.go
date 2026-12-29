@@ -41,7 +41,7 @@ func (db *tenantTx) supplySecrets(ctx context.Context, app work.ID, git *ports.D
 		for _, secret := range references {
 			pin, ok := pins[secret]
 			if !ok {
-				pin, err = db.pinSourceSecret(ctx, ref.ProjectID, ref.EnvironmentID, secret)
+				pin, err = db.pinSourceSecret(ctx, app, ref.ProjectID, ref.EnvironmentID, secret)
 				if err != nil {
 					return nil, err
 				}
@@ -107,10 +107,10 @@ func readSourceSecretRefs(raw, pinned []byte, git *ports.DeploymentGitSource) ([
 	return result, nil
 }
 
-func (db *tenantTx) pinSourceSecret(ctx context.Context, project, environment work.ID, ref sourceSecretRef) (ports.SupplySecret, error) {
+func (db *tenantTx) pinSourceSecret(ctx context.Context, app, project, environment work.ID, ref sourceSecretRef) (ports.SupplySecret, error) {
 	version, err := db.queries.ReadSupplySecret(ctx, sqlgen.ReadSupplySecretParams{
 		OrgID: db.org(), ID: postgresID(ref.id), ProjectID: postgresID(project), EnvironmentID: postgresID(environment),
-		Purpose: string(ref.purpose), VersionID: postgresID(ref.version),
+		Purpose: string(ref.purpose), VersionID: postgresID(ref.version), ApplicationID: postgresID(app),
 	})
 	if err != nil {
 		return ports.SupplySecret{}, sourceLookup(err)

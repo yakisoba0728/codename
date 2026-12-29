@@ -44,7 +44,7 @@ func prepareLiveScale(ctx context.Context, tx *tenantTx, evaluation *PlanEvaluat
 			return err
 		}
 	}
-	if err := tx.checkScaleRevision(ctx, placement); err != nil {
+	if err := tx.checkScaleRevision(ctx, placement, input.Replicas == 0); err != nil {
 		return err
 	}
 	snapshot, err := tx.resolveRevisionRollout(ctx, app, placement.Revision.Bytes, []work.ID{input.Placement}, &input.Replicas)
@@ -124,7 +124,7 @@ func validateLiveScale(binding sqlgen.ReadLiveScaleBoundaryRow, before, after in
 
 // Reuse the worker's image, port and placement checks before accepting a live
 // change. An older revision can predate the currently supported runtime shape.
-func (tx *tenantTx) checkScaleRevision(ctx context.Context, binding sqlgen.ReadLiveScaleBoundaryRow) error {
+func (tx *tenantTx) checkScaleRevision(ctx context.Context, binding sqlgen.ReadLiveScaleBoundaryRow, stop bool) error {
 	var supported bool
 	var checks []byte
 	err := tx.raw.QueryRow(ctx, `
@@ -138,7 +138,10 @@ JOIN artifact_submissions artifact ON (artifact.org_id,artifact.id)=(ra.org_id,r
 JOIN registry_accounts registry ON (registry.org_id,registry.id)=(artifact.org_id,artifact.registry_id)
 `+revisionImageJoin+`
 WHERE (placement.org_id,placement.id)=($1,$2)
-  AND ((true`+matchesRevisionImage+`) OR ($5 AND EXISTS (
+  AND ((true`+matchesRevisionImage+` AND ($4::text<>'docker' OR (`+dockerReservationSupported+`))) OR
+      -- Stopping a revoked PR never delivers its secrets. It must still be
+      -- possible after a version is revoked or the variables grant expires.
+      ($5 AND $4::text='docker' AND (`+dockerReservationShape+`) AND EXISTS (
       SELECT FROM preview_instances pr
       JOIN verified_builder_evidence build ON (build.org_id,build.id,build.operation_id) =
           (revision.org_id,revision.verified_build_ref,revision.origin_operation_id)
@@ -147,9 +150,8 @@ WHERE (placement.org_id,placement.id)=($1,$2)
       WHERE (pr.org_id,pr.application_id,pr.source_id,pr.head_sha)=(placement.org_id,placement.application_id,build.source_id,build.verified_commit)
         AND pr.revoked_at IS NOT NULL AND pr.retired_at IS NULL AND build.image_digest=artifact.digest
         AND build.approved_ref='refs/pull/' || pr.number::text || '/head'
-        AND launched.authority='github-trigger' AND launched.action='planAppDeploy')))
-  AND ($4::text <> 'docker' OR (`+dockerReservationSupported+`))`, tx.org(), binding.ID, binding.Revision, binding.Runtime,
-		tx.session.scope.Subject().Kind() == model.SubjectSystem).Scan(&supported, &checks)
+        AND launched.authority='github-trigger' AND launched.action='planAppDeploy')))`, tx.org(), binding.ID, binding.Revision, binding.Runtime,
+		stop && tx.session.scope.Subject().Kind() == model.SubjectSystem).Scan(&supported, &checks)
 	if err != nil {
 		return databaseError("could not check the serving revision for scale", err)
 	}

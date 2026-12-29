@@ -121,8 +121,8 @@ JOIN LATERAL (
     ORDER BY v.version_no DESC LIMIT 1
 ) version ON true
 WHERE ref.org_id = $1 AND ref.id = $2 AND ref.archived_at IS NULL AND NOT ref.needs_review AND version.revoked_at IS NULL
-    AND (ref.project_id IS NULL OR ref.project_id = sqlc.arg(project_id)::uuid)
-    AND (ref.environment_id IS NULL OR ref.environment_id = sqlc.arg(environment_id)::uuid);
+    AND runtime_secret_in_scope(ref.org_id,sqlc.arg(project_id)::uuid,sqlc.arg(environment_id)::uuid,sqlc.arg(application_id)::uuid,
+        ref.project_id,ref.environment_id,ref.secret_key,version.id,sqlc.arg(purpose)::text);
 
 -- name: InsertSupplyRevisionSecret :exec
 INSERT INTO revision_secrets (org_id, project_id, environment_id, application_id, revision_id, service_id, version_id, purpose)

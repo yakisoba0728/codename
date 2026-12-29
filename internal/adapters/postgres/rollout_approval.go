@@ -96,14 +96,18 @@ func (db *tenantTx) approvedRollout(ctx context.Context, ref model.ScopeRef, app
 	}
 	release := accepted[0]
 	var revision deploy.Vector
-	if _, err := db.revisionVector(ctx, params.OrgID, postgresID(app), release.RevisionID, &revision); err != nil {
+	scale := row.Action == string(deploy.ScaleAction)
+	retiring := scale && row.ActorKind == "system"
+	if _, err := db.readRevisionVector(ctx, params.OrgID, postgresID(app), release.RevisionID, &revision, retiring); err != nil {
 		return releases.Plan{}, err
 	}
-	scale := row.Action == string(deploy.ScaleAction)
 	selected := releases.Revision{ID: release.RevisionID.Bytes, Digest: revision.Image}
 	lifecycle, err := db.approvedScaleLifecycle(ctx, row, app, selected)
 	if err != nil {
 		return releases.Plan{}, err
+	}
+	if retiring && (lifecycle == nil || !lifecycle.Stop) {
+		return releases.Plan{}, errcode.PLAN003
 	}
 	deployments, err := db.approvedRolloutPlacements(ctx, params.OrgID, postgresID(app), row.ReleaseID, selected, scale, lifecycle)
 	if err != nil {

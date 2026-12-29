@@ -73,7 +73,8 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
        -- Detail only. A list page must not fan out to hundreds of pulls per application.
        coalesce((SELECT jsonb_build_object('uid',g.id,'generation',g.generation,
            'spec',jsonb_build_object('applicationRef',g.application_id,'sourceRef',g.source_id,'placementGroupRef',g.placement_group_id,
-                'variablesEnvironmentRef',g.variables_environment_id,'ttlSeconds',g.ttl_seconds,'maxActive',g.max_active,'enabled',g.enabled,'autoDeploy',g.auto_deploy),
+                'variablesEnvironmentRef',g.variables_environment_id,'ttlSeconds',g.ttl_seconds,'maxActive',g.max_active,'enabled',g.enabled,'autoDeploy',g.auto_deploy)
+                || CASE WHEN cardinality(g.runtime_keys)>0 THEN jsonb_build_object('runtimeKeys',g.runtime_keys) ELSE '{}'::jsonb END,
            'candidates',coalesce((
                 SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('number',p.number,'phase',p.phase,
                     'headSha',p.head_sha,'generation',p.candidate_generation,'expiresAt',p.expires_at,'reason',p.reason,

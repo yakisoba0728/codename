@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -22,6 +24,7 @@ type previewSettings struct {
 	ApplicationRef, SourceRef, PlacementGroupRef, VariablesEnvironmentRef work.ID
 	TTLSeconds, MaxActive                                                 int32
 	Enabled, AutoDeploy                                                   bool
+	RuntimeKeys                                                           []string
 }
 
 func previewSettingsDescription(raw json.RawMessage) string {
@@ -32,7 +35,8 @@ func previewSettingsDescription(raw json.RawMessage) string {
 	if !s.Enabled {
 		return "disabled"
 	}
-	return fmt.Sprintf("autoDeploy=%t source=%s group=%s variables=%s ttl=%ds max=%d", s.AutoDeploy, s.SourceRef, s.PlacementGroupRef, s.VariablesEnvironmentRef, s.TTLSeconds, s.MaxActive)
+	return fmt.Sprintf("autoDeploy=%t source=%s group=%s variables=%s ttl=%ds max=%d runtimeKeys=[%s]",
+		s.AutoDeploy, s.SourceRef, s.PlacementGroupRef, s.VariablesEnvironmentRef, s.TTLSeconds, s.MaxActive, strings.Join(s.RuntimeKeys, ","))
 }
 
 // Review against live dependencies. Never let a second document replace a
@@ -88,6 +92,9 @@ func (tx *tenantTx) validatePreviewGroup(ctx context.Context, doc plans.Specific
 	if json.Unmarshal(doc.Spec, &s) != nil || s.MaxActive < 1 || s.MaxActive > 100 || s.TTLSeconds < 3600 || s.TTLSeconds > 2592000 {
 		return errcode.REQ006
 	}
+	if !ports.ValidPreviewRuntimeKeys(s.RuntimeKeys) || (s.Enabled && !s.AutoDeploy && len(s.RuntimeKeys) != 0) {
+		return errcode.REQ006
+	}
 	if current.Generation != 0 {
 		var previous previewSettings
 		if json.Unmarshal(current.Spec, &previous) != nil || previous.ApplicationRef != s.ApplicationRef || previous.SourceRef != s.SourceRef {
@@ -96,13 +103,12 @@ func (tx *tenantTx) validatePreviewGroup(ctx context.Context, doc plans.Specific
 		if !s.Enabled {
 			// Pausing must still work if the previously granted placement or
 			// Git reference is no longer usable. Nothing else may change.
-			previous.Enabled, previous.AutoDeploy = false, false
-			if previous != s {
+			if s.AutoDeploy || s.TTLSeconds != previous.TTLSeconds || s.MaxActive != previous.MaxActive || !s.sameInputs(previous) {
 				return errcode.REQ006
 			}
 			return nil
 		}
-		if previous.Enabled && (previous.AutoDeploy != s.AutoDeploy || previous.PlacementGroupRef != s.PlacementGroupRef || previous.VariablesEnvironmentRef != s.VariablesEnvironmentRef) {
+		if previous.Enabled && (previous.AutoDeploy != s.AutoDeploy || !s.sameInputs(previous)) {
 			return errcode.RES002
 		}
 		if err := tx.previewCapacity(ctx, current.ID, s.MaxActive); err != nil {
@@ -112,6 +118,11 @@ func (tx *tenantTx) validatePreviewGroup(ctx context.Context, doc plans.Specific
 		return errcode.REQ006
 	}
 	return tx.validatePreviewTemplate(ctx, doc.Name, s)
+}
+
+func (s previewSettings) sameInputs(other previewSettings) bool {
+	return s.PlacementGroupRef == other.PlacementGroupRef && s.VariablesEnvironmentRef == other.VariablesEnvironmentRef &&
+		slices.Equal(s.RuntimeKeys, other.RuntimeKeys)
 }
 
 func (tx *tenantTx) validatePreviewTemplate(ctx context.Context, name string, s previewSettings) error {
@@ -156,7 +167,7 @@ func (tx *tenantTx) writePreviewGroup(ctx context.Context, change specChange, gr
 		return configurationWrite(tx.queries.CreatePreviewGroup(ctx, sqlgen.CreatePreviewGroupParams{
 			OrgID: tx.org(), ID: postgresID(group), ProjectID: postgresID(tx.session.scope.Ref().ProjectID), ApplicationID: postgresID(s.ApplicationRef),
 			SourceID: postgresID(s.SourceRef), PlacementGroupID: postgresID(s.PlacementGroupRef), VariablesEnvironmentID: postgresID(s.VariablesEnvironmentRef),
-			TtlSeconds: s.TTLSeconds, MaxActive: s.MaxActive, AutoDeploy: s.AutoDeploy,
+			TtlSeconds: s.TTLSeconds, MaxActive: s.MaxActive, AutoDeploy: s.AutoDeploy, RuntimeKeys: append([]string{}, s.RuntimeKeys...),
 		}))
 	}
 	generation, err := tx.queries.LockPreviewSettings(ctx, sqlgen.LockPreviewSettingsParams{OrgID: tx.org(), ID: postgresID(group)})
@@ -174,7 +185,7 @@ func (tx *tenantTx) writePreviewGroup(ctx context.Context, change specChange, gr
 	if err := configurationWrite(tx.queries.UpdatePreviewGroup(ctx, sqlgen.UpdatePreviewGroupParams{
 		OrgID: tx.org(), ID: postgresID(group), ApplicationID: postgresID(s.ApplicationRef), BaseGeneration: generation, Enabled: s.Enabled,
 		SourceID: postgresID(s.SourceRef), PlacementGroupID: postgresID(s.PlacementGroupRef), VariablesEnvironmentID: postgresID(s.VariablesEnvironmentRef),
-		TtlSeconds: s.TTLSeconds, MaxActive: s.MaxActive, AutoDeploy: s.AutoDeploy,
+		TtlSeconds: s.TTLSeconds, MaxActive: s.MaxActive, AutoDeploy: s.AutoDeploy, RuntimeKeys: append([]string{}, s.RuntimeKeys...),
 	})); err != nil {
 		return err
 	}

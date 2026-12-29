@@ -19,17 +19,19 @@ import (
 )
 
 type previewCandidate struct {
-	workID, group, source, project, placement, registry pgtype.UUID
-	number                                              int32
-	generation, trust                                   int64
-	head, name, base                                    string
-	expires                                             pgtype.Timestamptz
-	spec                                                []byte
+	workID, group, source, project, placement, registry, variables pgtype.UUID
+	keys                                                           []string
+	bindings                                                       []ports.PreviewSecretRef
+	number                                                         int32
+	generation, trust                                              int64
+	head, name, base                                               string
+	expires                                                        pgtype.Timestamptz
+	spec                                                           []byte
 }
 
 const nextPreviewDeployment = `
 SELECT w.id,g.id,g.source_id,g.project_id,g.placement_group_id,a.registry_id,
-       w.number,w.candidate_generation,i.trust_generation::bigint,w.head_sha,a.name::text,s.approved_branch,p.expires_at,a.spec
+       w.number,w.candidate_generation,i.trust_generation::bigint,w.head_sha,a.name::text,s.approved_branch,p.expires_at,a.spec,g.variables_environment_id,g.runtime_keys
 FROM preview_work w
 JOIN preview_groups g ON (g.org_id,g.id)=(w.org_id,w.group_id)
 JOIN preview_pulls p ON (p.org_id,p.group_id,p.number,p.candidate_generation,p.head_sha)=
@@ -81,7 +83,7 @@ func (db *tenantTx) dispatchPreview(ctx context.Context) (bool, error) {
 	}
 	var p previewCandidate
 	err := db.raw.QueryRow(ctx, nextPreviewDeployment, db.org(), postgresID(db.session.scope.Ref().InstallationID)).Scan(
-		&p.workID, &p.group, &p.source, &p.project, &p.placement, &p.registry, &p.number, &p.generation, &p.trust, &p.head, &p.name, &p.base, &p.expires, &p.spec)
+		&p.workID, &p.group, &p.source, &p.project, &p.placement, &p.registry, &p.number, &p.generation, &p.trust, &p.head, &p.name, &p.base, &p.expires, &p.spec, &p.variables, &p.keys)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -129,6 +131,16 @@ func (db *tenantTx) admitPreview(ctx context.Context, p previewCandidate, ids po
 	}
 	if !available {
 		return errcode.RUN002
+	}
+	if len(p.keys) != 0 {
+		bindings, missing, err := db.resolvePreviewSecrets(ctx, p.group.Bytes, p.keys)
+		if err != nil {
+			return err
+		}
+		if len(missing) != 0 || len(bindings) != len(p.keys) || !ports.ValidPreviewRuntimeKeys(p.keys) {
+			return errcode.REQ006
+		}
+		p.bindings = bindings
 	}
 	doc, err := p.render()
 	if err != nil {
@@ -204,9 +216,13 @@ func (db *tenantTx) bindPreview(ctx context.Context, p previewCandidate, app, ob
 	if err != nil {
 		return err
 	}
+	versions := make(map[string]work.ID, len(p.bindings))
+	for _, ref := range p.bindings {
+		versions[ref.Key] = ref.Binding.VersionID
+	}
 	_, err = db.raw.Exec(ctx, `INSERT INTO preview_instances (org_id,project_id,environment_id,application_id,group_id,number,
- candidate_generation,source_id,observation_id,base_branch,head_sha,expires_at)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, db.org(), p.project, postgresID(db.session.scope.Ref().EnvironmentID),
-		postgresID(app), p.group, p.number, p.generation, p.source, postgresID(observation), strings.TrimPrefix(p.base, "refs/heads/"), p.head, p.expires)
+ candidate_generation,source_id,observation_id,base_branch,head_sha,expires_at,variables_environment_id,runtime_versions)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)`, db.org(), p.project, postgresID(db.session.scope.Ref().EnvironmentID),
+		postgresID(app), p.group, p.number, p.generation, p.source, postgresID(observation), strings.TrimPrefix(p.base, "refs/heads/"), p.head, p.expires, p.variables, versions)
 	return err
 }

@@ -3743,6 +3743,8 @@ export interface components {
             sourceRef: components["schemas"]["UID"];
             placementGroupRef: components["schemas"]["UID"];
             variablesEnvironmentRef: components["schemas"]["UID"];
+            /** @description 미리보기 전용 환경에서 파일로 전달할 런타임 시크릿 키. 기본값은 선택 없음이며 빌드에는 제공하지 않는다. */
+            runtimeKeys?: string[];
             /**
              * @description 별도 승인을 받은 경우에만 이후의 동일 저장소 PR을 격리된 환경에서 실행한다.
              * @default false

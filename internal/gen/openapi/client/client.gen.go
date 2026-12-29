@@ -5055,13 +5055,16 @@ type PreviewGroupSpec struct {
 	ApplicationRef UID `json:"applicationRef"`
 
 	// AutoDeploy 별도 승인을 받은 경우에만 이후의 동일 저장소 PR을 격리된 환경에서 실행한다.
-	AutoDeploy              *bool `json:"autoDeploy,omitempty"`
-	Enabled                 bool  `json:"enabled"`
-	MaxActive               int   `json:"maxActive"`
-	PlacementGroupRef       UID   `json:"placementGroupRef"`
-	SourceRef               UID   `json:"sourceRef"`
-	TtlSeconds              int   `json:"ttlSeconds"`
-	VariablesEnvironmentRef UID   `json:"variablesEnvironmentRef"`
+	AutoDeploy        *bool `json:"autoDeploy,omitempty"`
+	Enabled           bool  `json:"enabled"`
+	MaxActive         int   `json:"maxActive"`
+	PlacementGroupRef UID   `json:"placementGroupRef"`
+
+	// RuntimeKeys 미리보기 전용 환경에서 파일로 전달할 런타임 시크릿 키. 기본값은 선택 없음이며 빌드에는 제공하지 않는다.
+	RuntimeKeys             *[]string `json:"runtimeKeys,omitempty"`
+	SourceRef               UID       `json:"sourceRef"`
+	TtlSeconds              int       `json:"ttlSeconds"`
+	VariablesEnvironmentRef UID       `json:"variablesEnvironmentRef"`
 }
 
 // PreviewGroupStatus PR 접수 설정과 후보 상태. 앱 상세에서 활성 후보와 PR 번호가 큰 순서로 종료 후보 5건까지 제공한다.

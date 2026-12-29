@@ -402,5 +402,9 @@ func invalidPreviewGroup(doc declaration) string {
 	if spec.TtlSeconds < 3600 || spec.TtlSeconds > 2592000 {
 		return "/spec/ttlSeconds"
 	}
+	if spec.RuntimeKeys != nil && (!ports.ValidPreviewRuntimeKeys(*spec.RuntimeKeys) ||
+		(spec.Enabled && (spec.AutoDeploy == nil || !*spec.AutoDeploy) && len(*spec.RuntimeKeys) > 0)) {
+		return "/spec/runtimeKeys"
+	}
 	return ""
 }

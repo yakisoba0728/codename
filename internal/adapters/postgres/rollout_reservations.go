@@ -71,9 +71,10 @@ WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='do
 	return databaseError("could not record approved Docker placement members", err)
 }
 
-const dockerReservationSupported = `(` + dockerRevisionVolumes + `)
+const dockerReservationSupported = dockerReservationShape + ` AND (` + dockerReservationEnvironmentPredicate + `)`
+
+const dockerReservationShape = `(` + dockerRevisionVolumes + `)
        AND (` + dockerRevisionNetwork + `)
-       AND (` + dockerReservationEnvironmentPredicate + `)
        AND NOT EXISTS (
            SELECT FROM jsonb_array_elements(revision.immutable_spec->'placements') declared
            WHERE declared->>'name'=placement.name::text AND declared->'scheduling' ? 'require'

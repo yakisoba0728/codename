@@ -11013,6 +11013,14 @@ components:
           $ref: '#/components/schemas/UID'
         variablesEnvironmentRef:
           $ref: '#/components/schemas/UID'
+        runtimeKeys:
+          description: 미리보기 전용 환경에서 파일로 전달할 런타임 시크릿 키. 기본값은 선택 없음이며 빌드에는 제공하지 않는다.
+          type: array
+          maxItems: 64
+          uniqueItems: true
+          items:
+            type: string
+            pattern: '^[A-Z_][A-Z0-9_]{0,63}$'
         autoDeploy:
           type: boolean
           default: false

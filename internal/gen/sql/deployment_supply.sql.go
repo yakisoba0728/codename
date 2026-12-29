@@ -481,8 +481,8 @@ JOIN LATERAL (
     ORDER BY v.version_no DESC LIMIT 1
 ) version ON true
 WHERE ref.org_id = $1 AND ref.id = $2 AND ref.archived_at IS NULL AND NOT ref.needs_review AND version.revoked_at IS NULL
-    AND (ref.project_id IS NULL OR ref.project_id = $5::uuid)
-    AND (ref.environment_id IS NULL OR ref.environment_id = $6::uuid)
+    AND runtime_secret_in_scope(ref.org_id,$5::uuid,$6::uuid,$7::uuid,
+        ref.project_id,ref.environment_id,ref.secret_key,version.id,$3::text)
 `
 
 type ReadSupplySecretParams struct {
@@ -492,6 +492,7 @@ type ReadSupplySecretParams struct {
 	VersionID     pgtype.UUID
 	ProjectID     pgtype.UUID
 	EnvironmentID pgtype.UUID
+	ApplicationID pgtype.UUID
 }
 
 type ReadSupplySecretRow struct {
@@ -508,6 +509,7 @@ func (q *Queries) ReadSupplySecret(ctx context.Context, arg ReadSupplySecretPara
 		arg.VersionID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ApplicationID,
 	)
 	var i ReadSupplySecretRow
 	err := row.Scan(&i.SecretKey, &i.ID, &i.VersionNo)

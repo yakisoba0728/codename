@@ -220,7 +220,12 @@ func (db *tenantTx) deploymentSnapshot(ctx context.Context, app, revision work.I
 	if len(targets) == 0 || len(targets) > 500 {
 		return deploy.Snapshot{}, errcode.RUN002
 	}
-	current, desired, artifacts, err := db.deployVectors(ctx, org, application, revision, placements[0].ActiveRevisionID, lock.Generation, source)
+	// A system stop only observes the active revision it will remove. It
+	// neither consumes credentials nor authorizes a replacement.
+	active := placements[0].ActiveRevisionID
+	retiring := scale != nil && *scale == 0 && active.Valid && active.Bytes == revision &&
+		db.session.scope.Subject().Kind() == model.SubjectSystem
+	current, desired, artifacts, err := db.deployVectors(ctx, org, application, revision, active, lock.Generation, source, retiring)
 	if err != nil {
 		return deploy.Snapshot{}, err
 	}
@@ -287,7 +292,7 @@ func applyScaleReview(placements []sqlgen.ReadDeployPlacementsRow, wanted int, s
 }
 
 func (db *tenantTx) deployVectors(ctx context.Context, org, app pgtype.UUID, revision work.ID, active pgtype.UUID,
-	generation int64, source *ports.DeploymentSource) (deploy.Vector, deploy.Vector, []sqlgen.ResolveDeployRevisionRow, error) {
+	generation int64, source *ports.DeploymentSource, retiring bool) (deploy.Vector, deploy.Vector, []sqlgen.ResolveDeployRevisionRow, error) {
 	base := deploy.Vector{}
 	desired := deploy.Vector{}
 	if generation <= 0 {
@@ -325,12 +330,8 @@ func (db *tenantTx) deployVectors(ctx context.Context, org, app pgtype.UUID, rev
 		}
 		return base, desired, nil, nil
 	}
-	artifacts, err := db.revisionVector(ctx, org, app, postgresID(revision), &desired)
+	artifacts, err := db.readRevisionVector(ctx, org, app, postgresID(revision), &desired, retiring)
 	return base, desired, artifacts, err
-}
-
-func (db *tenantTx) revisionVector(ctx context.Context, org, app, revision pgtype.UUID, out *deploy.Vector) ([]sqlgen.ResolveDeployRevisionRow, error) {
-	return db.readRevisionVector(ctx, org, app, revision, out, false)
 }
 
 func (db *tenantTx) readRevisionVector(ctx context.Context, org, app, revision pgtype.UUID, out *deploy.Vector, observedOnly bool) ([]sqlgen.ResolveDeployRevisionRow, error) {
