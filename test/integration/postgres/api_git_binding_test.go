@@ -60,6 +60,7 @@ func (b *imageBinding) checkGitApplication(t *testing.T) {
 	b.accepted(t, plan)
 	app, generation := b.application(t, application)
 	b.requireColumns(t, app, registry.String(), source.String())
+	t.Run("PreviewControls", func(t *testing.T) { b.checkPreviewControls(t, app, source) })
 
 	sourcePlan.BaseGeneration = 2
 	b.checkBoundGitSource(t, sourcePlan)
