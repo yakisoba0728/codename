@@ -38,9 +38,10 @@ type HierarchyRecord struct {
 	RetainedAt time.Time
 	// Placements maps an application's declared placement names to their
 	// server-assigned IDs.
-	Placements map[string]work.ID
-	Services   []ServiceObservation
-	GitTrigger *ApplicationGitTrigger
+	Placements   map[string]work.ID
+	Services     []ServiceObservation
+	GitTrigger   *ApplicationGitTrigger
+	PreviewGroup json.RawMessage
 }
 
 // ApplicationGitTrigger is tied to the approved head for this application.

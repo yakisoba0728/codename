@@ -4329,6 +4329,18 @@ ALTER TABLE notification_deliveries
     );
 CREATE INDEX notification_delivery_history ON notification_deliveries (org_id, channel_id, created_at DESC, id DESC);
 
+-- 0178 · Allow a reviewed pause of PR admission and retire live candidates.
+ALTER TABLE preview_groups
+    DROP CONSTRAINT preview_groups_org_id_source_id_key,
+    ADD COLUMN enabled boolean NOT NULL DEFAULT true,
+    ADD CONSTRAINT preview_template_unique UNIQUE (org_id, application_id);
+CREATE UNIQUE INDEX preview_enabled_source ON preview_groups (org_id, source_id) WHERE enabled;
+ALTER TABLE preview_pulls DROP CONSTRAINT preview_pulls_reason_check,
+    ADD CONSTRAINT preview_pulls_reason_check CHECK (reason IN ('closed', 'fork', 'base-branch', 'expired', 'disabled'));
+ALTER TABLE preview_work DROP CONSTRAINT preview_work_reason_check,
+    ADD CONSTRAINT preview_work_reason_check CHECK (reason IN ('closed', 'fork', 'base-branch', 'expired', 'disabled'));
+CREATE INDEX preview_retired_by_group ON preview_pulls (org_id, group_id, number DESC) WHERE phase = 'retired';
+
 -- +goose Down
 -- 빈 DB 왕복과 폐기 가능한 시험 인스턴스에서만 사용한다. 운영 복귀는 보존 가능한 expand/contract를 따른다.
 DROP SCHEMA codename CASCADE;

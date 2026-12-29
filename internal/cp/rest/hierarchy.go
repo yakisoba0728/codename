@@ -286,6 +286,11 @@ func applicationView(ref model.ScopeRef, row ports.HierarchyRecord) (server.Appl
 		return server.Application{}, err
 	}
 	body.Status.Placements = applicationPlacements(body.Spec, row.Placements)
+	if len(row.PreviewGroup) != 0 {
+		if err := json.Unmarshal(row.PreviewGroup, &body.Status.PreviewGroup); err != nil {
+			return server.Application{}, err
+		}
+	}
 	if trigger := row.GitTrigger; trigger != nil {
 		status := &server.GitHubTriggerStatus{HeadSha: trigger.Commit, Deferred: trigger.Deferred}
 		if !trigger.Deferred {

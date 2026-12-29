@@ -14,7 +14,7 @@ export type Declarations = {
 };
 export const maxSpecBytes = 1 << 20;
 const secretKey = /^[A-Z_][A-Z0-9_]{0,63}$/;
-const kinds = new Set(["Application", "PlacementGroup", "Route", "VolumeClaim", "SecretRef"]);
+const kinds = new Set(["Application", "PlacementGroup", "Route", "VolumeClaim", "SecretRef", "PreviewGroup"]);
 const object = (input: unknown): input is Record<string, unknown> =>
   typeof input === "object" && input !== null && !Array.isArray(input);
 

@@ -3500,8 +3500,43 @@ export interface components {
             operationRef?: components["schemas"]["UID"];
             phase?: components["schemas"]["OperationPhase"];
         };
+        PreviewGroupSpec: {
+            applicationRef: components["schemas"]["UID"];
+            sourceRef: components["schemas"]["UID"];
+            placementGroupRef: components["schemas"]["UID"];
+            variablesEnvironmentRef: components["schemas"]["UID"];
+            ttlSeconds: number;
+            maxActive: number;
+            enabled: boolean;
+        };
+        PreviewGroupDeclaration: {
+            apiVersion: components["schemas"]["APIVersion"];
+            /** @enum {string} */
+            kind: "PreviewGroup";
+            metadata: components["schemas"]["InputMetadata"];
+            spec: components["schemas"]["PreviewGroupSpec"];
+        };
+        /** @description PR 접수 설정과 후보 상태. 앱 상세에서 활성 후보와 PR 번호가 큰 순서로 종료 후보 5건까지 제공한다. */
+        PreviewGroupStatus: {
+            uid: components["schemas"]["UID"];
+            generation: number;
+            spec: components["schemas"]["PreviewGroupSpec"];
+            candidates: components["schemas"]["PreviewCandidate"][];
+        };
+        /** @description GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다. */
+        PreviewCandidate: {
+            number: number;
+            /** @enum {string} */
+            phase: "active" | "retired";
+            generation: number;
+            headSha?: string;
+            expiresAt?: components["schemas"]["Timestamp"];
+            /** @enum {string} */
+            reason?: "closed" | "fork" | "base-branch" | "expired" | "disabled";
+        };
         ApplicationStatus: {
             gitTrigger?: components["schemas"]["GitHubTriggerStatus"];
+            previewGroup?: components["schemas"]["PreviewGroupStatus"];
             /** @enum {string} */
             phase: "Pending" | "Ready" | "Unknown" | "Degraded" | "Diverged" | "Progressing" | "Reconciled" | "Mixed";
             observedGeneration: number;
@@ -4033,7 +4068,7 @@ export interface components {
             checkedAt: components["schemas"]["Timestamp"];
             conditions: components["schemas"]["Condition"][];
         };
-        Declaration: components["schemas"]["ApplicationDeclaration"] | components["schemas"]["PlacementGroupDeclaration"] | components["schemas"]["RouteDeclaration"] | components["schemas"]["SecretRefDeclaration"] | components["schemas"]["VolumeClaimDeclaration"];
+        Declaration: components["schemas"]["ApplicationDeclaration"] | components["schemas"]["PlacementGroupDeclaration"] | components["schemas"]["RouteDeclaration"] | components["schemas"]["SecretRefDeclaration"] | components["schemas"]["VolumeClaimDeclaration"] | components["schemas"]["PreviewGroupDeclaration"];
         SpecInput: {
             documents: components["schemas"]["Declaration"][];
         };
@@ -4059,7 +4094,7 @@ export interface components {
         };
         BundleReferenceMapping: {
             /** @enum {string} */
-            kind: "Application" | "PlacementGroup" | "VolumeClaim" | "SecretRef" | "Server" | "ProviderAccount" | "Tunnel";
+            kind: "Application" | "PlacementGroup" | "VolumeClaim" | "SecretRef" | "Environment" | "SourceConnection" | "Server" | "ProviderAccount" | "Tunnel";
             exportedRef: components["schemas"]["UID"];
             targetRef: components["schemas"]["UID"];
         };

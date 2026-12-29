@@ -49,6 +49,7 @@ const (
 	Fork       Reason = "fork"
 	BaseBranch Reason = "base-branch"
 	Expired    Reason = "expired"
+	Disabled   Reason = "disabled"
 )
 
 type Effect uint8

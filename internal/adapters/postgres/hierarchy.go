@@ -140,6 +140,7 @@ func readHierarchyApplications(ctx context.Context, q *sqlgen.Queries, input por
 	for _, row := range rows {
 		record := ports.HierarchyRecord{ID: row.ID.Bytes, Name: row.Name, Generation: row.Generation,
 			Version: row.Version, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time, Spec: row.Spec, Phase: row.Phase, ObservedGeneration: row.ObservedGeneration}
+		record.PreviewGroup = row.PreviewGroup
 		if row.TriggerSha != "" {
 			record.GitTrigger = &ports.ApplicationGitTrigger{
 				Commit: row.TriggerSha, Deferred: row.TriggerDeferred,

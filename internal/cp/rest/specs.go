@@ -139,6 +139,17 @@ func invalidDeclaration(doc declaration) string {
 			return "/spec/runtime"
 		}
 		return invalidPlacementGroup(spec)
+	case "PreviewGroup":
+		var spec server.PreviewGroupSpec
+		if json.Unmarshal(doc.Spec, &spec) != nil {
+			return "/spec"
+		}
+		if spec.MaxActive < 1 || spec.MaxActive > 100 {
+			return "/spec/maxActive"
+		}
+		if spec.TtlSeconds < 3600 || spec.TtlSeconds > 2592000 {
+			return "/spec/ttlSeconds"
+		}
 	case "VolumeClaim":
 		var spec server.VolumeClaimSpec
 		if json.Unmarshal(doc.Spec, &spec) != nil || !validVolumeSize(spec.Size) {

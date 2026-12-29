@@ -10335,6 +10335,85 @@ components:
           $ref: '#/components/schemas/UID'
         phase:
           $ref: '#/components/schemas/OperationPhase'
+    PreviewGroupSpec:
+      type: object
+      additionalProperties: false
+      required: [applicationRef, sourceRef, placementGroupRef, variablesEnvironmentRef, ttlSeconds, maxActive, enabled]
+      properties:
+        applicationRef:
+          $ref: '#/components/schemas/UID'
+        sourceRef:
+          $ref: '#/components/schemas/UID'
+        placementGroupRef:
+          $ref: '#/components/schemas/UID'
+        variablesEnvironmentRef:
+          $ref: '#/components/schemas/UID'
+        ttlSeconds:
+          type: integer
+          minimum: 3600
+          maximum: 2592000
+        maxActive:
+          type: integer
+          minimum: 1
+          maximum: 100
+        enabled:
+          type: boolean
+    PreviewGroupDeclaration:
+      type: object
+      additionalProperties: false
+      required: [apiVersion, kind, metadata, spec]
+      properties:
+        apiVersion:
+          $ref: '#/components/schemas/APIVersion'
+        kind:
+          type: string
+          enum: [PreviewGroup]
+        metadata:
+          $ref: '#/components/schemas/InputMetadata'
+        spec:
+          $ref: '#/components/schemas/PreviewGroupSpec'
+    PreviewGroupStatus:
+      type: object
+      additionalProperties: false
+      description: PR 접수 설정과 후보 상태. 앱 상세에서 활성 후보와 PR 번호가 큰 순서로 종료 후보 5건까지 제공한다.
+      required: [uid, generation, spec, candidates]
+      properties:
+        uid:
+          $ref: '#/components/schemas/UID'
+        generation:
+          type: integer
+          minimum: 1
+        spec:
+          $ref: '#/components/schemas/PreviewGroupSpec'
+        candidates:
+          type: array
+          maxItems: 105
+          items:
+            $ref: '#/components/schemas/PreviewCandidate'
+    PreviewCandidate:
+      type: object
+      additionalProperties: false
+      description: GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다.
+      required: [number, phase, generation]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        phase:
+          type: string
+          enum: [active, retired]
+        generation:
+          type: integer
+          minimum: 1
+        headSha:
+          type: string
+          pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+        reason:
+          type: string
+          enum: [closed, fork, base-branch, expired, disabled]
     ApplicationStatus:
       type: object
       additionalProperties: false
@@ -10345,6 +10424,8 @@ components:
       properties:
         gitTrigger:
           $ref: '#/components/schemas/GitHubTriggerStatus'
+        previewGroup:
+          $ref: '#/components/schemas/PreviewGroupStatus'
         phase:
           type: string
           enum:
@@ -12080,6 +12161,7 @@ components:
       - $ref: '#/components/schemas/RouteDeclaration'
       - $ref: '#/components/schemas/SecretRefDeclaration'
       - $ref: '#/components/schemas/VolumeClaimDeclaration'
+      - $ref: '#/components/schemas/PreviewGroupDeclaration'
     SpecInput:
       type: object
       additionalProperties: false
@@ -12180,6 +12262,8 @@ components:
           - PlacementGroup
           - VolumeClaim
           - SecretRef
+          - Environment
+          - SourceConnection
           - Server
           - ProviderAccount
           - Tunnel

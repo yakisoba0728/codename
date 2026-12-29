@@ -573,19 +573,23 @@ func (e BuildPoolSpecArchitecture) Valid() bool {
 
 // Defines values for BundleReferenceMappingKind.
 const (
-	BundleReferenceMappingKindApplication     BundleReferenceMappingKind = "Application"
-	BundleReferenceMappingKindPlacementGroup  BundleReferenceMappingKind = "PlacementGroup"
-	BundleReferenceMappingKindProviderAccount BundleReferenceMappingKind = "ProviderAccount"
-	BundleReferenceMappingKindSecretRef       BundleReferenceMappingKind = "SecretRef"
-	BundleReferenceMappingKindServer          BundleReferenceMappingKind = "Server"
-	BundleReferenceMappingKindTunnel          BundleReferenceMappingKind = "Tunnel"
-	BundleReferenceMappingKindVolumeClaim     BundleReferenceMappingKind = "VolumeClaim"
+	BundleReferenceMappingKindApplication      BundleReferenceMappingKind = "Application"
+	BundleReferenceMappingKindEnvironment      BundleReferenceMappingKind = "Environment"
+	BundleReferenceMappingKindPlacementGroup   BundleReferenceMappingKind = "PlacementGroup"
+	BundleReferenceMappingKindProviderAccount  BundleReferenceMappingKind = "ProviderAccount"
+	BundleReferenceMappingKindSecretRef        BundleReferenceMappingKind = "SecretRef"
+	BundleReferenceMappingKindServer           BundleReferenceMappingKind = "Server"
+	BundleReferenceMappingKindSourceConnection BundleReferenceMappingKind = "SourceConnection"
+	BundleReferenceMappingKindTunnel           BundleReferenceMappingKind = "Tunnel"
+	BundleReferenceMappingKindVolumeClaim      BundleReferenceMappingKind = "VolumeClaim"
 )
 
 // Valid indicates whether the value is a known member of the BundleReferenceMappingKind enum.
 func (e BundleReferenceMappingKind) Valid() bool {
 	switch e {
 	case BundleReferenceMappingKindApplication:
+		return true
+	case BundleReferenceMappingKindEnvironment:
 		return true
 	case BundleReferenceMappingKindPlacementGroup:
 		return true
@@ -594,6 +598,8 @@ func (e BundleReferenceMappingKind) Valid() bool {
 	case BundleReferenceMappingKindSecretRef:
 		return true
 	case BundleReferenceMappingKindServer:
+		return true
+	case BundleReferenceMappingKindSourceConnection:
 		return true
 	case BundleReferenceMappingKindTunnel:
 		return true
@@ -1474,6 +1480,66 @@ func (e PortObservationProtocol) Valid() bool {
 	case PortObservationProtocolTcp:
 		return true
 	case PortObservationProtocolUdp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewCandidatePhase.
+const (
+	Active  PreviewCandidatePhase = "active"
+	Retired PreviewCandidatePhase = "retired"
+)
+
+// Valid indicates whether the value is a known member of the PreviewCandidatePhase enum.
+func (e PreviewCandidatePhase) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Retired:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewCandidateReason.
+const (
+	PreviewCandidateReasonBaseBranch PreviewCandidateReason = "base-branch"
+	PreviewCandidateReasonClosed     PreviewCandidateReason = "closed"
+	PreviewCandidateReasonDisabled   PreviewCandidateReason = "disabled"
+	PreviewCandidateReasonExpired    PreviewCandidateReason = "expired"
+	PreviewCandidateReasonFork       PreviewCandidateReason = "fork"
+)
+
+// Valid indicates whether the value is a known member of the PreviewCandidateReason enum.
+func (e PreviewCandidateReason) Valid() bool {
+	switch e {
+	case PreviewCandidateReasonBaseBranch:
+		return true
+	case PreviewCandidateReasonClosed:
+		return true
+	case PreviewCandidateReasonDisabled:
+		return true
+	case PreviewCandidateReasonExpired:
+		return true
+	case PreviewCandidateReasonFork:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewGroupDeclarationKind.
+const (
+	PreviewGroup PreviewGroupDeclarationKind = "PreviewGroup"
+)
+
+// Valid indicates whether the value is a known member of the PreviewGroupDeclarationKind enum.
+func (e PreviewGroupDeclarationKind) Valid() bool {
+	switch e {
+	case PreviewGroup:
 		return true
 	default:
 		return false
@@ -3188,7 +3254,10 @@ type ApplicationStatus struct {
 
 	// Placements 앱이 선언한 배치의 이름과 서버가 정한 배치 UID. `spec.placements[]` 순서를 따른다. Release·Assignment의 `placementRef`를 배치 이름으로 읽는 데 쓴다. 서버가 채우는 읽기 전용 값이며 `ApplicationSpec`에는 없다.
 	Placements *[]ApplicationPlacementRef `json:"placements,omitempty"`
-	Services   *[]ServiceObservation      `json:"services,omitempty"`
+
+	// PreviewGroup PR 접수 설정과 후보 상태. 앱 상세에서 활성 후보와 PR 번호가 큰 순서로 종료 후보 5건까지 제공한다.
+	PreviewGroup *PreviewGroupStatus   `json:"previewGroup,omitempty"`
+	Services     *[]ServiceObservation `json:"services,omitempty"`
 }
 
 // ApplicationStatusPhase defines model for ApplicationStatus.Phase.
@@ -4489,6 +4558,52 @@ type PortObservation struct {
 
 // PortObservationProtocol defines model for PortObservation.Protocol.
 type PortObservationProtocol string
+
+// PreviewCandidate GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다.
+type PreviewCandidate struct {
+	ExpiresAt  *Timestamp              `json:"expiresAt,omitempty"`
+	Generation int                     `json:"generation"`
+	HeadSha    *string                 `json:"headSha,omitempty"`
+	Number     int                     `json:"number"`
+	Phase      PreviewCandidatePhase   `json:"phase"`
+	Reason     *PreviewCandidateReason `json:"reason,omitempty"`
+}
+
+// PreviewCandidatePhase defines model for PreviewCandidate.Phase.
+type PreviewCandidatePhase string
+
+// PreviewCandidateReason defines model for PreviewCandidate.Reason.
+type PreviewCandidateReason string
+
+// PreviewGroupDeclaration defines model for PreviewGroupDeclaration.
+type PreviewGroupDeclaration struct {
+	ApiVersion APIVersion                  `json:"apiVersion"`
+	Kind       PreviewGroupDeclarationKind `json:"kind"`
+	Metadata   InputMetadata               `json:"metadata"`
+	Spec       PreviewGroupSpec            `json:"spec"`
+}
+
+// PreviewGroupDeclarationKind defines model for PreviewGroupDeclaration.Kind.
+type PreviewGroupDeclarationKind string
+
+// PreviewGroupSpec defines model for PreviewGroupSpec.
+type PreviewGroupSpec struct {
+	ApplicationRef          UID  `json:"applicationRef"`
+	Enabled                 bool `json:"enabled"`
+	MaxActive               int  `json:"maxActive"`
+	PlacementGroupRef       UID  `json:"placementGroupRef"`
+	SourceRef               UID  `json:"sourceRef"`
+	TtlSeconds              int  `json:"ttlSeconds"`
+	VariablesEnvironmentRef UID  `json:"variablesEnvironmentRef"`
+}
+
+// PreviewGroupStatus PR 접수 설정과 후보 상태. 앱 상세에서 활성 후보와 PR 번호가 큰 순서로 종료 후보 5건까지 제공한다.
+type PreviewGroupStatus struct {
+	Candidates []PreviewCandidate `json:"candidates"`
+	Generation int                `json:"generation"`
+	Spec       PreviewGroupSpec   `json:"spec"`
+	Uid        UID                `json:"uid"`
+}
 
 // PrivateNetwork defines model for PrivateNetwork.
 type PrivateNetwork struct {
@@ -7816,6 +7931,32 @@ func (t *Declaration) FromVolumeClaimDeclaration(v VolumeClaimDeclaration) error
 
 // MergeVolumeClaimDeclaration performs a merge with any union data inside the Declaration, using the provided VolumeClaimDeclaration
 func (t *Declaration) MergeVolumeClaimDeclaration(v VolumeClaimDeclaration) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPreviewGroupDeclaration returns the union data inside the Declaration as a PreviewGroupDeclaration
+func (t Declaration) AsPreviewGroupDeclaration() (PreviewGroupDeclaration, error) {
+	var body PreviewGroupDeclaration
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPreviewGroupDeclaration overwrites any union data inside the Declaration as the provided PreviewGroupDeclaration
+func (t *Declaration) FromPreviewGroupDeclaration(v PreviewGroupDeclaration) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergePreviewGroupDeclaration performs a merge with any union data inside the Declaration, using the provided PreviewGroupDeclaration
+func (t *Declaration) MergePreviewGroupDeclaration(v PreviewGroupDeclaration) error {
 	b, err := runtime.JSONMarshal(v)
 	if err != nil {
 		return err

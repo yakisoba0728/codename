@@ -181,6 +181,16 @@ func remapBundleDocument(doc declaration, m bundleMapping) (json.RawMessage, err
 			}
 		}
 		return json.Marshal(spec)
+	case "PreviewGroup":
+		var spec server.PreviewGroupSpec
+		if json.Unmarshal(doc.Spec, &spec) != nil {
+			return nil, errcode.REQ006
+		}
+		m.replace("Application", &spec.ApplicationRef)
+		m.replace("PlacementGroup", &spec.PlacementGroupRef)
+		m.replace("Environment", &spec.VariablesEnvironmentRef)
+		m.replace("SourceConnection", &spec.SourceRef)
+		return json.Marshal(spec)
 	case "VolumeClaim":
 		var spec server.VolumeClaimSpec
 		if json.Unmarshal(doc.Spec, &spec) != nil {

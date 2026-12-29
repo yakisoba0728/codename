@@ -16,7 +16,8 @@ INSERT INTO preview_pulls (org_id, group_id, number, lookup_fence_no, lookup_exp
 SELECT g.org_id, g.id, $1::integer, 1, clock_timestamp() + interval '30 seconds'
 FROM preview_groups g JOIN organizations o ON o.id = g.org_id
 WHERE g.org_id = $2 AND g.source_id = $3
-    AND o.installation_id = $4
+    AND o.installation_id = $4 AND g.enabled
+FOR SHARE OF g
 ON CONFLICT (org_id, group_id, number) DO UPDATE
 SET lookup_fence_no = CASE WHEN preview_pulls.lookup_expires_at > statement_timestamp()
         THEN preview_pulls.lookup_fence_no ELSE preview_pulls.lookup_fence_no + 1 END,
@@ -51,6 +52,21 @@ func (q *Queries) BeginPullRequestLookup(ctx context.Context, arg BeginPullReque
 	return i, err
 }
 
+const cancelPreviewLookups = `-- name: CancelPreviewLookups :exec
+UPDATE preview_pulls SET lookup_expires_at=NULL, lookup_pending=false
+WHERE org_id=$1 AND group_id=$2 AND (lookup_expires_at IS NOT NULL OR lookup_pending)
+`
+
+type CancelPreviewLookupsParams struct {
+	OrgID   pgtype.UUID
+	GroupID pgtype.UUID
+}
+
+func (q *Queries) CancelPreviewLookups(ctx context.Context, arg CancelPreviewLookupsParams) error {
+	_, err := q.db.Exec(ctx, cancelPreviewLookups, arg.OrgID, arg.GroupID)
+	return err
+}
+
 const countActivePreviews = `-- name: CountActivePreviews :one
 SELECT count(*)::bigint FROM preview_pulls WHERE org_id = $1 AND group_id = $2 AND phase = 'active'
 `
@@ -65,6 +81,42 @@ func (q *Queries) CountActivePreviews(ctx context.Context, arg CountActivePrevie
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const createPreviewGroup = `-- name: CreatePreviewGroup :execrows
+INSERT INTO preview_groups(org_id, id, project_id, application_id, source_id, placement_group_id, variables_environment_id, ttl_seconds, max_active)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+ON CONFLICT DO NOTHING
+`
+
+type CreatePreviewGroupParams struct {
+	OrgID                  pgtype.UUID
+	ID                     pgtype.UUID
+	ProjectID              pgtype.UUID
+	ApplicationID          pgtype.UUID
+	SourceID               pgtype.UUID
+	PlacementGroupID       pgtype.UUID
+	VariablesEnvironmentID pgtype.UUID
+	TtlSeconds             int32
+	MaxActive              int32
+}
+
+func (q *Queries) CreatePreviewGroup(ctx context.Context, arg CreatePreviewGroupParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createPreviewGroup,
+		arg.OrgID,
+		arg.ID,
+		arg.ProjectID,
+		arg.ApplicationID,
+		arg.SourceID,
+		arg.PlacementGroupID,
+		arg.VariablesEnvironmentID,
+		arg.TtlSeconds,
+		arg.MaxActive,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const finishPullRequestLookup = `-- name: FinishPullRequestLookup :one
@@ -146,7 +198,7 @@ SELECT g.id, g.ttl_seconds, g.max_active, s.repository_id, s.approved_branch
 FROM preview_groups g
 JOIN source_connections s ON (s.org_id, s.id) = (g.org_id, g.source_id)
 JOIN organizations o ON o.id = g.org_id
-WHERE g.org_id = $1 AND g.source_id = $2 AND o.installation_id = $3::uuid
+WHERE g.org_id = $1 AND g.source_id = $2 AND o.installation_id = $3::uuid AND g.enabled
 FOR UPDATE OF g
 `
 
@@ -219,6 +271,101 @@ func (q *Queries) LockPreviewPull(ctx context.Context, arg LockPreviewPullParams
 	return i, err
 }
 
+const lockPreviewSettings = `-- name: LockPreviewSettings :one
+SELECT generation::bigint FROM preview_groups WHERE org_id=$1 AND id=$2 FOR UPDATE
+`
+
+type LockPreviewSettingsParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+func (q *Queries) LockPreviewSettings(ctx context.Context, arg LockPreviewSettingsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockPreviewSettings, arg.OrgID, arg.ID)
+	var generation int64
+	err := row.Scan(&generation)
+	return generation, err
+}
+
+const previewTemplate = `-- name: PreviewTemplate :one
+SELECT a.spec, v.name::text AS variables_name,
+    EXISTS (SELECT FROM preview_groups p WHERE p.enabled AND p.org_id = a.org_id AND p.source_id = a.source_id AND p.application_id <> a.id) AS busy
+FROM applications a
+JOIN environments v ON (v.org_id,v.project_id,v.id) = (a.org_id,a.project_id,$1::uuid)
+JOIN placement_group_grants grant_row ON (grant_row.org_id,grant_row.project_id,grant_row.environment_id) = (a.org_id,a.project_id,a.environment_id)
+JOIN placement_groups g ON (g.org_id,g.id) = (grant_row.org_id,grant_row.group_id)
+WHERE (a.org_id,a.project_id,a.environment_id,a.id) = ($2,$3,$4,$5)
+    AND a.name::text = $6::text AND a.source_id = $7 AND a.archived_at IS NULL
+    AND g.id = $8 AND g.runtime = 'docker'
+    AND EXISTS (SELECT FROM placement_group_targets t WHERE (t.org_id,t.group_id) = (g.org_id,g.id))
+`
+
+type PreviewTemplateParams struct {
+	VariablesEnvironmentID pgtype.UUID
+	OrgID                  pgtype.UUID
+	ProjectID              pgtype.UUID
+	EnvironmentID          pgtype.UUID
+	ApplicationID          pgtype.UUID
+	Name                   string
+	SourceID               pgtype.UUID
+	PlacementGroupID       pgtype.UUID
+}
+
+type PreviewTemplateRow struct {
+	Spec          []byte
+	VariablesName string
+	Busy          bool
+}
+
+func (q *Queries) PreviewTemplate(ctx context.Context, arg PreviewTemplateParams) (PreviewTemplateRow, error) {
+	row := q.db.QueryRow(ctx, previewTemplate,
+		arg.VariablesEnvironmentID,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ApplicationID,
+		arg.Name,
+		arg.SourceID,
+		arg.PlacementGroupID,
+	)
+	var i PreviewTemplateRow
+	err := row.Scan(&i.Spec, &i.VariablesName, &i.Busy)
+	return i, err
+}
+
+const readApplicationPreview = `-- name: ReadApplicationPreview :one
+SELECT id, enabled, source_id, placement_group_id, variables_environment_id, generation::bigint AS generation
+FROM preview_groups WHERE org_id = $1 AND application_id = $2
+`
+
+type ReadApplicationPreviewParams struct {
+	OrgID         pgtype.UUID
+	ApplicationID pgtype.UUID
+}
+
+type ReadApplicationPreviewRow struct {
+	ID                     pgtype.UUID
+	Enabled                bool
+	SourceID               pgtype.UUID
+	PlacementGroupID       pgtype.UUID
+	VariablesEnvironmentID pgtype.UUID
+	Generation             int64
+}
+
+func (q *Queries) ReadApplicationPreview(ctx context.Context, arg ReadApplicationPreviewParams) (ReadApplicationPreviewRow, error) {
+	row := q.db.QueryRow(ctx, readApplicationPreview, arg.OrgID, arg.ApplicationID)
+	var i ReadApplicationPreviewRow
+	err := row.Scan(
+		&i.ID,
+		&i.Enabled,
+		&i.SourceID,
+		&i.PlacementGroupID,
+		&i.VariablesEnvironmentID,
+		&i.Generation,
+	)
+	return i, err
+}
+
 const readPreviewSecrets = `-- name: ReadPreviewSecrets :many
 SELECT ref.secret_key, ref.id AS secret_id, version.id AS version_id, version.version_no::bigint AS version_no
 FROM preview_groups g
@@ -228,7 +375,7 @@ JOIN LATERAL (
     FROM secret_versions v WHERE (v.org_id, v.secret_id) = (ref.org_id, ref.id) AND v.purpose = 'runtime'
     ORDER BY v.version_no DESC LIMIT 1
 ) version ON true
-WHERE g.org_id = $1 AND g.id = $2 AND ref.secret_key = ANY($3::text[])
+WHERE g.org_id = $1 AND g.enabled AND g.id = $2 AND ref.secret_key = ANY($3::text[])
     AND ref.archived_at IS NULL AND NOT ref.needs_review AND version.revoked_at IS NULL
 ORDER BY ref.secret_key
 `
@@ -277,7 +424,7 @@ SELECT g.project_id AS variables_project_id, g.variables_environment_id, v.name:
 FROM preview_groups g
 JOIN applications a ON (a.org_id, a.id) = (g.org_id, g.application_id)
 JOIN environments v ON (v.org_id, v.project_id, v.id) = (g.org_id, g.project_id, g.variables_environment_id)
-WHERE g.org_id = $1 AND g.id = $2
+WHERE g.org_id = $1 AND g.enabled AND g.id = $2
 `
 
 type ReadPreviewVariablesPlacementParams struct {
@@ -304,4 +451,63 @@ func (q *Queries) ReadPreviewVariablesPlacement(ctx context.Context, arg ReadPre
 		&i.ApplicationEnvironmentID,
 	)
 	return i, err
+}
+
+const retireDisabledPreviews = `-- name: RetireDisabledPreviews :exec
+WITH retired AS (
+    UPDATE preview_pulls SET phase='retired', reason='disabled', expires_at=NULL, lookup_expires_at=NULL, lookup_pending=false
+    WHERE preview_pulls.org_id=$1 AND preview_pulls.group_id=$2 AND phase='active'
+    RETURNING preview_pulls.org_id, preview_pulls.group_id, preview_pulls.number, preview_pulls.candidate_generation, preview_pulls.observed_fence_no
+)
+INSERT INTO preview_work (org_id, group_id, number, effect, candidate_generation, reason, observed_fence_no)
+SELECT org_id, group_id, number, 'retire', candidate_generation, 'disabled', observed_fence_no FROM retired
+`
+
+type RetireDisabledPreviewsParams struct {
+	OrgID   pgtype.UUID
+	GroupID pgtype.UUID
+}
+
+func (q *Queries) RetireDisabledPreviews(ctx context.Context, arg RetireDisabledPreviewsParams) error {
+	_, err := q.db.Exec(ctx, retireDisabledPreviews, arg.OrgID, arg.GroupID)
+	return err
+}
+
+const updatePreviewGroup = `-- name: UpdatePreviewGroup :execrows
+UPDATE preview_groups SET enabled=$4, source_id=$5, placement_group_id=$6, variables_environment_id=$7,
+    ttl_seconds=$8, max_active=$9, generation=generation+1
+WHERE org_id=$1 AND id=$2 AND generation=$10::bigint
+    AND application_id=$3
+`
+
+type UpdatePreviewGroupParams struct {
+	OrgID                  pgtype.UUID
+	ID                     pgtype.UUID
+	ApplicationID          pgtype.UUID
+	Enabled                bool
+	SourceID               pgtype.UUID
+	PlacementGroupID       pgtype.UUID
+	VariablesEnvironmentID pgtype.UUID
+	TtlSeconds             int32
+	MaxActive              int32
+	BaseGeneration         int64
+}
+
+func (q *Queries) UpdatePreviewGroup(ctx context.Context, arg UpdatePreviewGroupParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updatePreviewGroup,
+		arg.OrgID,
+		arg.ID,
+		arg.ApplicationID,
+		arg.Enabled,
+		arg.SourceID,
+		arg.PlacementGroupID,
+		arg.VariablesEnvironmentID,
+		arg.TtlSeconds,
+		arg.MaxActive,
+		arg.BaseGeneration,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

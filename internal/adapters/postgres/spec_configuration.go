@@ -48,6 +48,7 @@ type specApplication struct {
 	Build struct {
 		Secrets     []work.ID
 		RegistryRef work.ID
+		Strategy    string
 	}
 	Services   map[string]specService
 	Placements []specPlacement
@@ -55,6 +56,7 @@ type specApplication struct {
 
 type specService struct {
 	serviceChecks
+	Type         string
 	Image        string
 	Availability string
 	Build        struct{ Secrets []work.ID }
@@ -144,6 +146,10 @@ func evaluateSpecification(ctx context.Context, tx *tenantTx, action model.Actio
 
 func specificationDifference(key string, change specChange) ports.PlanDifferenceRecord {
 	difference := ports.PlanDifferenceRecord{Component: key, Change: change.change}
+	if change.document.Kind == "PreviewGroup" {
+		difference.Before = previewSettingsDescription(change.current.Spec)
+		difference.After = previewSettingsDescription(change.document.Spec)
+	}
 	if git := change.document.Git; git != nil {
 		difference.After = git.SourceName + " (" + git.RepositoryID + ")"
 	}
@@ -152,7 +158,7 @@ func specificationDifference(key string, change specChange) ports.PlanDifference
 
 func sensitiveSpecChange(change specChange) bool {
 	switch change.document.Kind {
-	case "SecretRef", "Route", "PlacementGroup", "VolumeClaim":
+	case "SecretRef", "Route", "PlacementGroup", "VolumeClaim", "PreviewGroup":
 		return true
 	case "Application":
 		return changedApplicationConfiguration(change)
@@ -216,6 +222,9 @@ func reviewSpecification(ctx context.Context, tx *tenantTx, request plans.Specif
 		}
 		changes = append(changes, specChange{document: doc, current: row, change: change})
 	}
+	if !independentPreviewChanges(changes) {
+		return nil, nil, errcode.REQ006
+	}
 	return changes, generations, nil
 }
 
@@ -243,6 +252,8 @@ func reviewSpecDocument(ctx context.Context, tx *tenantTx, doc plans.Specificati
 
 func validateSpecChange(ctx context.Context, tx *tenantTx, doc plans.SpecificationDocument, row ports.DeclarationRecord) error {
 	switch doc.Kind {
+	case "PreviewGroup":
+		return tx.validatePreviewGroup(ctx, doc, row)
 	case "Application":
 		return validateSpecApplication(ctx, tx, doc, row)
 	case "PlacementGroup":
@@ -406,6 +417,9 @@ func validateExistingApplication(ctx context.Context, tx *tenantTx, app specAppl
 		return errcode.REQ006
 	}
 	application := postgresID(row.ID)
+	if err := tx.checkPreviewTemplate(ctx, row.ID, app); err != nil {
+		return err
+	}
 	if specInventoryChanges(old, app) {
 		if err := specDependency(tx.queries.SpecApplicationHasReleaseWork(ctx, sqlgen.SpecApplicationHasReleaseWorkParams{
 			OrgID: tx.org(), SubjectID: application,
@@ -586,6 +600,8 @@ func lockSpecificationApplications(ctx context.Context, db *tenantTx, documents 
 	for _, doc := range documents {
 		if doc.Kind == "Application" {
 			keys = append(keys, doc.Key())
+		} else if doc.Kind == "PreviewGroup" {
+			keys = append(keys, "Application/"+doc.Name)
 		}
 	}
 	if len(keys) == 0 {
@@ -618,6 +634,8 @@ func writeSpecDocument(ctx context.Context, db *tenantTx, change specChange) err
 	}
 	project, environment := postgresID(ref.ProjectID), postgresID(ref.EnvironmentID)
 	switch doc.Kind {
+	case "PreviewGroup":
+		return db.writePreviewGroup(ctx, change, target)
 	case "Application":
 		return writeSpecApplication(ctx, db, change, target)
 	case "PlacementGroup":

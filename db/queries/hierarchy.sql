@@ -35,6 +35,24 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
        git.operation_id AS trigger_operation_id,
        coalesce(git.phase, '')::text AS trigger_phase,
        coalesce(git.deferred, false)::boolean AS trigger_deferred,
+       -- Detail only. A list page must not fan out to hundreds of pulls per application.
+       coalesce((SELECT jsonb_build_object('uid',g.id,'generation',g.generation,
+           'spec',jsonb_build_object('applicationRef',g.application_id,'sourceRef',g.source_id,'placementGroupRef',g.placement_group_id,
+                'variablesEnvironmentRef',g.variables_environment_id,'ttlSeconds',g.ttl_seconds,'maxActive',g.max_active,'enabled',g.enabled),
+           'candidates',coalesce((
+                SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('number',p.number,'phase',p.phase,
+                    'headSha',p.head_sha,'generation',p.candidate_generation,'expiresAt',p.expires_at,'reason',p.reason))
+                    ORDER BY p.phase, p.number DESC)
+                FROM (
+                    (SELECT number, phase, head_sha, candidate_generation, expires_at, reason
+                       FROM preview_pulls WHERE org_id=g.org_id AND group_id=g.id AND phase='active' ORDER BY number DESC LIMIT 100)
+                    UNION ALL
+                    (SELECT number, phase, head_sha, candidate_generation, expires_at, reason
+                       FROM preview_pulls WHERE org_id=g.org_id AND group_id=g.id AND phase='retired' ORDER BY number DESC LIMIT 5)
+                ) p
+           ),'[]'::jsonb))
+          FROM preview_groups g WHERE sqlc.narg(id)::uuid IS NOT NULL
+              AND (g.org_id,g.project_id,g.application_id)=(a.org_id,a.project_id,a.id)), 'null'::jsonb)::jsonb AS preview_group,
        -- The declared placements' server-assigned IDs. Both arrays use the same
        -- order; a name is unique within its application.
        ARRAY(SELECT p.name::text FROM placements p
