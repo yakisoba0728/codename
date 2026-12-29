@@ -163,29 +163,33 @@ func (s *session) imageOptions(id string, profile func(*planForm) storedImage) w
 		}
 		check := profile(f)
 		f.read = func(input *request) error {
-			if f.Changed("base-generation") && *gen < 1 {
-				return invalidOption("base-generation")
-			}
-			if cmd.Flags().Changed("idempotency-key") && *gen == 0 {
-				return issue(errcode.CLI001, "required", "--base-generation")
-			}
-			var registry *client.UID
-			if id == "planArtifactSubmit" || f.Changed("registry-id") || f.Changed("registry-name") {
-				registry = new(client.UID)
-				if err := f.reference(input, "registry", registry); err != nil {
-					return err
-				}
-			}
-			input.appPlan = &appPlanInput{generation: *gen, inspect: true, build: func(g int64, app *client.Application) (any, error) {
-				image, err := check(app)
-				if err != nil {
-					return nil, err
-				}
-				return storedImagePlan(id, g, image, registry)
-			}}
-			return nil
+			return f.readImagePlan(cmd, input, id, *gen, check)
 		}
 	}
+}
+
+func (f *planForm) readImagePlan(cmd *cobra.Command, input *request, id string, gen int64, check storedImage) error {
+	if f.Changed("base-generation") && gen < 1 {
+		return invalidOption("base-generation")
+	}
+	if cmd.Flags().Changed("idempotency-key") && gen == 0 {
+		return issue(errcode.CLI001, "required", "--base-generation")
+	}
+	var registry *client.UID
+	if id == "planArtifactSubmit" || f.Changed("registry-id") || f.Changed("registry-name") {
+		registry = new(client.UID)
+		if err := f.reference(input, "registry", registry); err != nil {
+			return err
+		}
+	}
+	input.appPlan = &appPlanInput{generation: gen, inspect: true, build: func(g int64, app *client.Application) (any, error) {
+		image, err := check(app)
+		if err != nil {
+			return nil, err
+		}
+		return storedImagePlan(id, g, image, registry)
+	}}
+	return nil
 }
 
 func storedImagePlan(id string, gen int64, image string, registry *client.UID) (any, error) {

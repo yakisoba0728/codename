@@ -131,16 +131,21 @@ func TestCatalogDatabaseRequiresTheSignedExclusiveProfile(t *testing.T) {
 			if err != nil || !runtime.ManagedPostgreSQL(bound.Action().(runtime.DockerAction).Placement()) {
 				t.Fatalf("signed catalog failed: %v", err)
 			}
-			caps := workcodec.DockerCompatibility().Capabilities
-			if !workcodec.AllowsDockerPostgreSQL(msg, caps) {
-				t.Fatal("new agent rejected")
-			}
-			for _, needed := range []string{workcodec.DockerPostgreSQLCapability, workcodec.DockerTmpfsCapability, workcodec.DockerVolumeCapability} {
-				old := slices.DeleteFunc(slices.Clone(caps), func(capability string) bool { return capability == needed })
-				if workcodec.AllowsDockerPostgreSQL(msg, old) {
-					t.Errorf("missing %s was ignored", needed)
-				}
-			}
+			checkDatabaseCapabilities(t, msg)
 		})
+	}
+}
+
+func checkDatabaseCapabilities(t *testing.T, msg *workcodec.SignedEnvelope) {
+	t.Helper()
+	caps := workcodec.DockerCompatibility().Capabilities
+	if !workcodec.AllowsDockerPostgreSQL(msg, caps) {
+		t.Fatal("new agent rejected")
+	}
+	for _, needed := range []string{workcodec.DockerPostgreSQLCapability, workcodec.DockerTmpfsCapability, workcodec.DockerVolumeCapability} {
+		old := slices.DeleteFunc(slices.Clone(caps), func(capability string) bool { return capability == needed })
+		if workcodec.AllowsDockerPostgreSQL(msg, old) {
+			t.Errorf("missing %s was ignored", needed)
+		}
 	}
 }

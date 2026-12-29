@@ -241,15 +241,8 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 			return err
 		}
 	}
-	if input.resolve != nil {
-		input.prepare = func() (any, error) { return input.resolve(ctx, api, input.ids, guard) }
-	}
-	if input.prepare != nil {
-		body, err := input.prepare()
-		if err != nil {
-			return err
-		}
-		if err = input.encodePlan(body); err != nil {
+	if input.prepare != nil || input.resolve != nil {
+		if err := input.preparePlan(ctx, api, guard); err != nil {
 			return err
 		}
 		defer clear(input.body)
@@ -287,6 +280,20 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 		return errors.Join(err, s.clearSavedSession(ctx, saved))
 	}
 	return err
+}
+
+func (input *request) preparePlan(ctx context.Context, api client.ClientInterface, guard protector) error {
+	var body any
+	var err error
+	if input.resolve != nil {
+		body, err = input.resolve(ctx, api, input.ids, guard)
+	} else {
+		body, err = input.prepare()
+	}
+	if err != nil {
+		return err
+	}
+	return input.encodePlan(body)
 }
 
 func (s *session) operationConnection(ctx context.Context, cmd *cobra.Command, op operation, saved SavedContext, scopes map[string]string, accept string) (Connection, error) {

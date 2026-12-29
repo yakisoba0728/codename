@@ -78,21 +78,28 @@ func (tx *tenantTx) reviewVolumeBindings(ctx context.Context, doc plans.Specific
 				return err
 			}
 		}
-		if len(service.Volumes) == 0 {
-			continue
-		}
-		p, ok := singleWriterPlacement(app, name)
-		if !ok || service.hasSecret() && !managed {
-			return errcode.WithDetail(errcode.REQ006, "쓰기 볼륨에는 서버에 고정된 단일 배치가 필요합니다. 파일 비밀은 관리형 PostgreSQL 프로필에서만 사용할 수 있습니다.")
-		}
-		for _, mount := range service.Volumes {
-			if err := tx.reviewVolumeOwner(ctx, row.ID, name, p, mount); err != nil {
-				return err
-			}
+		if err := tx.reviewServiceMounts(ctx, row.ID, app, name, service, managed); err != nil {
+			return err
 		}
 	}
 	if managed {
 		return tx.reviewDatabasePassword(ctx, instance.Password)
+	}
+	return nil
+}
+
+func (tx *tenantTx) reviewServiceMounts(ctx context.Context, appID work.ID, app specApplication, name string, service specService, managed bool) error {
+	if len(service.Volumes) == 0 {
+		return nil
+	}
+	p, ok := singleWriterPlacement(app, name)
+	if !ok || service.hasSecret() && !managed {
+		return errcode.WithDetail(errcode.REQ006, "쓰기 볼륨에는 서버에 고정된 단일 배치가 필요합니다. 파일 비밀은 관리형 PostgreSQL 프로필에서만 사용할 수 있습니다.")
+	}
+	for _, mount := range service.Volumes {
+		if err := tx.reviewVolumeOwner(ctx, appID, name, p, mount); err != nil {
+			return err
+		}
 	}
 	return nil
 }

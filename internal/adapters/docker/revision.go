@@ -119,14 +119,8 @@ func (e *Executor) inspectOwnedContainer(ctx context.Context, input runtime.Reso
 
 func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement, current container.InspectResponse,
 	netID, imageID string, writer revisionWriter, replacing bool, values []runtime.DockerSecretValue) error {
-	if writer.id != "" && len(input.Docker.Secrets) != 0 {
-		// A stopped secret wrapper needs its original stdin frames. Refuse
-		// to interrupt a writer we cannot safely restart on candidate failure.
-		prior, err := e.inspectContainer(ctx, writer.id)
-		if err != nil || !recoverableWriter(prior, input, writer.id, netID, imageID) ||
-			!matchesRuntimeSecretValues(input.Docker.Secrets, values) {
-			return conflict()
-		}
+	if err := e.checkWriterRecovery(ctx, input, writer, netID, imageID, values); err != nil {
+		return err
 	}
 	if current.ID == "" {
 		var err error
@@ -157,6 +151,20 @@ func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement,
 		return errcode.RUN002
 	}
 	return err
+}
+
+func (e *Executor) checkWriterRecovery(ctx context.Context, input runtime.ResolvedPlacement, writer revisionWriter,
+	netID, imageID string, values []runtime.DockerSecretValue) error {
+	if writer.id != "" && len(input.Docker.Secrets) != 0 {
+		// A stopped secret wrapper needs its original stdin frames. Refuse
+		// to interrupt a writer we cannot safely restart on candidate failure.
+		prior, err := e.inspectContainer(ctx, writer.id)
+		if err != nil || !recoverableWriter(prior, input, writer.id, netID, imageID) ||
+			!matchesRuntimeSecretValues(input.Docker.Secrets, values) {
+			return conflict()
+		}
+	}
+	return nil
 }
 
 func recoverableWriter(prior container.InspectResponse, input runtime.ResolvedPlacement, id, netID, imageID string) bool {

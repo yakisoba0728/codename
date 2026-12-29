@@ -87,37 +87,41 @@ func (s *session) stackPlanOptions(planOnly bool) workloadOptions {
 			}
 		}
 		f.read = func(input *request) error {
-			name, err := f.name("name")
-			if err != nil {
-				return err
-			}
-			stack, err := f.composeInput(name)
-			if err != nil {
-				return err
-			}
-			for _, p := range stack.problems {
-				_, _ = fmt.Fprintf(s.Stderr, "%s %s %s\n", p.Severity, p.Rule, cell(p.Path))
-			}
-			if stack.problems.HasErrors() {
-				return issue(errcode.CLI001, "invalid", "--file")
-			}
-			var group, server client.UID
-			if err := f.reference(input, "group", &group); err != nil {
-				return err
-			}
-			if err := f.reference(input, "server", &server); err != nil {
-				return err
-			}
-			input.resolve = func(ctx context.Context, api client.ClientInterface, ids []client.UID, guard protector) (any, error) {
-				lookup := workloadLookup{api, ids, s.language, guard}
-				if err := stack.checkReferences(ctx, lookup, group, server); err != nil {
-					return nil, err
-				}
-				return stack.plan(group, server)
-			}
-			return nil
+			return s.readComposePlan(f, input)
 		}
 	}
+}
+
+func (s *session) readComposePlan(f *planForm, input *request) error {
+	name, err := f.name("name")
+	if err != nil {
+		return err
+	}
+	stack, err := f.composeInput(name)
+	if err != nil {
+		return err
+	}
+	for _, p := range stack.problems {
+		_, _ = fmt.Fprintf(s.Stderr, "%s %s %s\n", p.Severity, p.Rule, cell(p.Path))
+	}
+	if stack.problems.HasErrors() {
+		return issue(errcode.CLI001, "invalid", "--file")
+	}
+	var group, server client.UID
+	if err := f.reference(input, "group", &group); err != nil {
+		return err
+	}
+	if err := f.reference(input, "server", &server); err != nil {
+		return err
+	}
+	input.resolve = func(ctx context.Context, api client.ClientInterface, ids []client.UID, guard protector) (any, error) {
+		lookup := workloadLookup{api, ids, s.language, guard}
+		if err := stack.checkReferences(ctx, lookup, group, server); err != nil {
+			return nil, err
+		}
+		return stack.plan(group, server)
+	}
+	return nil
 }
 
 type composeInput struct {

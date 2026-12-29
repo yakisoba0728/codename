@@ -90,6 +90,11 @@ volumes:
 		len(plan.Documents) != 2 || plan.BaseGenerations["Application/demo-api"] != 7 || plan.BaseGenerations["Application/demo-worker"] != 0 {
 		t.Fatalf("review failed: %d %s", exit, out)
 	}
+	checkComposeDeclarations(t, plan, pin)
+}
+
+func checkComposeDeclarations(t *testing.T, plan client.SpecPlan, pin string) {
+	t.Helper()
 	for _, doc := range plan.Documents {
 		decl, err := doc.AsApplicationDeclaration()
 		if err != nil || len(decl.Spec.Placements) != 1 || len(decl.Spec.Services) != 1 {
