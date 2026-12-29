@@ -1,7 +1,8 @@
 import { GitPullRequest } from "lucide-react";
 import type { Application, Schemas } from "@/api/types";
-import { TextField } from "@/components/ActionFields";
-import { ToneBadge } from "@/components/PhaseBadge";
+import { CheckField, TextField } from "@/components/ActionFields";
+import { TextLink } from "@/components/TextLink";
+import { ToneBadge, PhaseBadge } from "@/components/PhaseBadge";
 import { PlanDialog, type Fields } from "@/components/PlanDialog";
 import { ResourceField } from "@/components/ResourceFields";
 import { Section, SectionNote } from "@/components/Section";
@@ -37,6 +38,8 @@ export function PullRequestPreviews({ app, scope }: Props) {
         {group ? <span className="mr-auto text-sm tabular-nums">{ko ?
           `활성 후보 ${formatNumber(active)} / ${formatNumber(group.spec.maxActive)}개 · 유지 시간 ${formatNumber(group.spec.ttlSeconds / 3600)}시간` :
           `${formatNumber(active)} / ${formatNumber(group.spec.maxActive)} active candidates · ${formatNumber(group.spec.ttlSeconds / 3600)} hours`}</span> : null}
+        {enabled ? <ToneBadge tone="neutral">{group?.spec.autoDeploy ?
+          (ko ? "자동 배포" : "Auto-deploy") : (ko ? "후보만 수집" : "Intake only")}</ToneBadge> : null}
         {eligible ? <PreviewDialog app={app} scope={scope} /> : null}
         {enabled ? <PreviewDialog app={app} scope={scope} pause /> : null}
       </div>
@@ -66,6 +69,18 @@ function Candidate({ row }: { row: Schemas["PreviewCandidate"] }) {
       </ToneBadge>
       <span className="text-muted-foreground">{ko ? `${row.generation}세대` : `Generation ${row.generation}`}</span>
       {row.headSha && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(row.headSha) ? <code>{row.headSha.slice(0, 12)}</code> : null}
+      {row.operationRef && row.operationPhase ? (
+        <TextLink to={{ name: "operation", params: { operation: row.operationRef } }}>
+          <PhaseBadge phase={row.operationPhase} /> {ko ? "배포 작업" : "Deployment"}
+        </TextLink>
+      ) : null}
+      {row.phase === "active" && row.failure ? <ToneBadge tone="warn">{({
+        configuration: ko ? "설정 확인 필요" : "Check configuration",
+        capacity: ko ? "빌더 또는 실행 용량 확인" : "Check builder or runtime capacity",
+        blocked: ko ? "권한 또는 변경 충돌" : "Permission or change conflict",
+        unavailable: ko ? "잠시 후 재시도" : "Retry pending",
+      })[row.failure]}</ToneBadge> : null}
+      {row.retiredAt ? <span>{ko ? "정리 완료 " : "Cleanup completed "}<Time value={row.retiredAt} /></span> : null}
       {row.reason ? <span>{reasons[row.reason]?.[ko ? 0 : 1]}</span> : null}
       {row.expiresAt ? <span className="ml-auto text-xs text-muted-foreground">{ko ? "만료 " : "Expires "}<Time value={row.expiresAt} /></span> : null}
     </li>
@@ -78,6 +93,7 @@ function PreviewDialog({ app, scope, pause = false }: Props & { pause?: boolean 
   const settings = group?.spec;
   const path = { orgId: scope.org, projectId: scope.project, environmentId: scope.env };
   const makePlan = (input: Fields) => previewPlan(app, scope, pause ? "pause" : {
+    autoDeploy: settings?.enabled ? Boolean(settings.autoDeploy) : input.checked("autoDeploy"),
     ttlSeconds: Math.round(input.number("hours") * 3600), maxActive: input.number("limit"),
     placementGroupRef: settings?.enabled ? settings.placementGroupRef : input.get("placement"),
     variablesEnvironmentRef: settings?.enabled ? settings.variablesEnvironmentRef : input.get("variables"),
@@ -111,6 +127,9 @@ function PreviewDialog({ app, scope, pause = false }: Props & { pause?: boolean 
               { path: { orgId: scope.org, projectId: scope.project }, query: { pageSize: 100, pageToken }, signal })}
             accepts={(e) => e.kind === "Environment" && e.metadata.org === scope.org && e.metadata.project === scope.project &&
               e.metadata.uid !== scope.env && !e.metadata.name.startsWith("preview-pr-") && e.status.phase !== "Decommissioned"} />
+          <CheckField name="autoDeploy" label={ko ?
+            "이후 PR 커밋을 별도의 보호 환경에서 자동 빌드·배포합니다. 운영 앱의 환경변수와 빌드 인자, 시크릿은 복사하지 않습니다." :
+            "Build and deploy future PR commits in separate protected environments. Application variables, build arguments and secrets are excluded."} />
         </> : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <TextField name="hours" label={ko ? "유지 시간 (시간)" : "Lifetime (hours)"} required type="number" min={1} max={720}

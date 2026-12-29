@@ -113,7 +113,13 @@ func (b *imageBinding) checkAutomaticPreview(t *testing.T, app, source work.ID) 
 	row := g.Candidates[0]
 	if row.OperationRef == nil || row.EnvironmentRef == nil || row.ApplicationRef == nil {
 		var failure string
-		require(t, b.admin.QueryRow(b.ctx, "SELECT coalesce(failure_code,'none') FROM codename.preview_work WHERE org_id=$1 AND number=65", b.org).Scan(&failure))
+		require(t, b.admin.QueryRow(b.ctx, `SELECT concat('code=',coalesce(w.failure_code,'none'),', consumed=',w.consumed_at IS NOT NULL,
+        ', op=',w.operation_id IS NOT NULL,', enabled=',g.enabled,', auto=',g.auto_deploy,', due=',w.dispatch_after<=clock_timestamp(),
+        ', scheduled=',EXISTS(SELECT FROM codename.dispatch_organizations WHERE org_id=w.org_id),', expired=',p.expires_at<=clock_timestamp(),
+        ', placement=',EXISTS(SELECT FROM codename.placement_group_grants r WHERE r.org_id=g.org_id AND r.group_id=g.placement_group_id))
+        FROM codename.preview_work w JOIN codename.preview_groups g ON (w.org_id,w.group_id)=(g.org_id,g.id)
+        JOIN codename.preview_pulls p ON (p.org_id,p.group_id,p.number)=(w.org_id,w.group_id,w.number)
+        WHERE w.org_id=$1 AND w.number=65`, b.org).Scan(&failure))
 		t.Fatalf("no isolated operation, reason=%s", failure)
 	}
 	if work.ID(*row.ApplicationRef) == app || work.ID(*row.EnvironmentRef) == b.environment {

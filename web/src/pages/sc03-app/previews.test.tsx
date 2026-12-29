@@ -29,6 +29,8 @@ describe("GitHub PR preview controls", () => {
       documents: [{ apiVersion: "codename.example/v1alpha1", kind: "PreviewGroup", metadata: { name: "api" }, spec }],
       baseGenerations: { "PreviewGroup/api": 0 },
     });
+    expect(previewPlan(template(), scope, { ...limits, autoDeploy: true })?.documents[0]?.spec).toEqual({ ...spec, autoDeploy: true });
+    expect(previewPlan(template(group), scope, { ...limits, autoDeploy: true, maxActive: 2 })).toBeUndefined();
     expect(JSON.stringify(body)).not.toMatch(/prod|secretRef|MODE/);
   });
   it("excludes mismatched scopes, existing bindings, build secrets and invalid limits", () => {
@@ -49,7 +51,7 @@ describe("GitHub PR preview controls", () => {
     expect(previewPlan(app, scope, { ...limits, maxActive: 2 })?.baseGenerations).toEqual({ "PreviewGroup/api": 6 });
     expect(previewPlan(app, scope, { ...limits, variablesEnvironmentRef: OP_ID })).toBeUndefined();
     delete app.spec.source;
-    expect(previewPlan(app, scope, "pause")?.documents[0]?.spec).toEqual({ ...spec, enabled: false });
+    expect(previewPlan(app, scope, "pause")?.documents[0]?.spec).toEqual({ ...spec, enabled: false, autoDeploy: false });
     expect(previewPlan(app, scope, limits)).toBeUndefined();
     const paused = template({ ...group, spec: { ...spec, enabled: false } });
     expect(previewPlan(paused, scope, "pause")).toBeUndefined();

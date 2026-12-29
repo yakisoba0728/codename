@@ -4,7 +4,7 @@ import type { AppScope } from "./app";
 import { applicationIssue } from "./plan";
 
 export type PreviewSettings = Schemas["PreviewGroupSpec"];
-type Limits = Pick<PreviewSettings, "ttlSeconds" | "maxActive" | "placementGroupRef" | "variablesEnvironmentRef">;
+type Limits = Pick<PreviewSettings, "autoDeploy" | "ttlSeconds" | "maxActive" | "placementGroupRef" | "variablesEnvironmentRef">;
 
 export function supportsPreviews({ metadata, spec, status }: Application) {
   const git = spec.source?.git;
@@ -28,7 +28,7 @@ export function previewPlan(app: Application, scope: AppScope, limits: Limits | 
   let spec: PreviewSettings;
   if (limits === "pause") {
     if (!group?.spec.enabled) return;
-    spec = { ...group.spec, enabled: false };
+    spec = { ...group.spec, enabled: false, autoDeploy: false };
   } else {
     const sourceRef = app.spec.source?.git?.sourceRef;
     if (!supportsPreviews(app) || !sourceRef) return;
@@ -37,10 +37,11 @@ export function previewPlan(app: Application, scope: AppScope, limits: Limits | 
         app.spec.placements.some((p) => p.groupRef === placementGroupRef) || !Number.isSafeInteger(ttlSeconds) ||
         ttlSeconds < 3600 || ttlSeconds > 2592000 || !Number.isSafeInteger(maxActive) || maxActive < 1 || maxActive > 100 ||
         (group && group.candidates.filter((c) => c.phase === "active").length > maxActive)) return;
-    if (group?.spec.enabled && (group.spec.placementGroupRef !== placementGroupRef ||
+    if (group?.spec.enabled && (Boolean(group.spec.autoDeploy) !== Boolean(limits.autoDeploy) || group.spec.placementGroupRef !== placementGroupRef ||
         group.spec.variablesEnvironmentRef !== variablesEnvironmentRef ||
         (group.spec.ttlSeconds === ttlSeconds && group.spec.maxActive === maxActive))) return;
-    spec = { applicationRef: scope.app, sourceRef, placementGroupRef, variablesEnvironmentRef, ttlSeconds, maxActive, enabled: true };
+    spec = { applicationRef: scope.app, sourceRef, placementGroupRef, variablesEnvironmentRef, ttlSeconds, maxActive, enabled: true,
+      ...(limits.autoDeploy ? { autoDeploy: true } : {}) };
   }
   return {
     documents: [{ apiVersion: "codename.example/v1alpha1", kind: "PreviewGroup", metadata: { name: metadata.name }, spec }],
