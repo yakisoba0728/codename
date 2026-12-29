@@ -122,17 +122,7 @@ func TestMemberCLIProtectsInvitationAndBindsFreshProof(t *testing.T) {
 	if err != nil || string(data) != invitationCode+"\n" {
 		t.Fatal("file does not contain exactly one code")
 	}
-	// Windows mode bits only report the read-only attribute. Check the
-	// opened object's owner and ACL there, and retain the exact Unix mode.
-	saved, err := os.Open(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := saved.Stat()
-	private := validate.AllowsFile(saved, validate.PrivateFile)
-	if closeErr := saved.Close(); err != nil || closeErr != nil || !private || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-		t.Fatal("invitation file is not private")
-	}
+	requirePrivateCLIOutput(t, file)
 	if run("invite", invite...) == 0 || len(server.intents) != 1 {
 		t.Fatal("occupied destination was not rejected before MFA")
 	}
@@ -215,5 +205,20 @@ func TestMemberCLIRequiresMatchingRevocationReceipt(t *testing.T) {
 		if (status == 0) != tc.ok || server.requests != 1 || !tc.ok && strings.Contains(output, memberProject) {
 			t.Errorf("invalid %s status or output: %d %s", tc.action, status, output)
 		}
+	}
+}
+
+func requirePrivateCLIOutput(t *testing.T, file string) {
+	t.Helper()
+	// Windows mode bits only report the read-only attribute. Check the
+	// opened object's owner and ACL there, and retain the exact Unix mode.
+	saved, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := saved.Stat()
+	private := validate.AllowsFile(saved, validate.PrivateFile)
+	if closeErr := saved.Close(); err != nil || closeErr != nil || !private || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatal("sensitive output file is not private")
 	}
 }

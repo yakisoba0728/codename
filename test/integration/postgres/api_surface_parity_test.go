@@ -70,7 +70,8 @@ var exposedExpectations = map[string][]string{
 		"planServerRemove", "planSourceConnect", "planSpecApply", "validateSpec", "planRouteSet", "planRouteDelete",
 		"planTunnelConnect", "planTunnelRotate", "planTunnelDelete", "planUserAccountDelete"},
 	"E-RES-001": {"getAssignment", "getBackup", "getBackupDestination", "getBackupPolicy", "getBuildPool",
-		"getEnrollment", "getNotification", "getSecret", "getSource", "getTunnel", "getVolumeClaim", "verifyBackupDestination"},
+		"getEnrollment", "getNotification", "getPreviewAccess", "getSecret", "getSource", "getTunnel", "getVolumeClaim",
+		"openPreview", "revokePreview", "sharePreview", "verifyBackupDestination"},
 }
 
 // The AI reader can see the seeded resources and never sees the human's plan.
@@ -481,6 +482,9 @@ func (s *surfaces) rest(t *testing.T, op surfaceOp, token, body, key string) (ou
 	if op.Method == http.MethodPost {
 		headers["Idempotency-Key"] = key
 	}
+	if op.ID == "sharePreview" || op.ID == "revokePreview" {
+		headers["Codename-Step-Up"] = missingPreviewProof
+	}
 	var payload any
 	if op.Body {
 		payload = json.RawMessage(body)
@@ -535,6 +539,41 @@ func (s *apiFixture) cliOptions(token string, stdin *strings.Reader, stdout, std
 	}
 }
 
+// Both surfaces must hide a nonexistent preview group even when the request
+// has a well-formed target. TestPreviewAccess exercises an active group.
+const missingPreviewProof = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+func missingPreviewRequest(t *testing.T, id string) (string, string, []string) {
+	t.Helper()
+	head := strings.Repeat("d", 40)
+	fields := map[string]any{"number": 71, "generation": 1, "headSha": head}
+	args := []string{"--number", "71", "--generation", "1", "--head-sha", head}
+	var stdin string
+	if id != "openPreview" {
+		stdin = missingPreviewProof
+		args = append(args, "--step-up-stdin")
+	}
+	if id == "revokePreview" {
+		link := newFixtureID(t).String()
+		fields["linkRef"] = link
+		args = append(args, "--link-id", link)
+	} else {
+		path := filepath.Join(t.TempDir(), "preview.url")
+		args = append(args, "--link-file", path)
+		t.Cleanup(func() {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Error("failed preview request left a link file")
+			}
+		})
+		if id == "sharePreview" {
+			fields["ttlSeconds"] = 3600
+		}
+	}
+	body, err := json.Marshal(fields)
+	require(t, err)
+	return string(body), stdin, args
+}
+
 // Generic requests use an empty object body. Every row must give its listed answer the same way on both
 // surfaces, with the same Problem fields and transport signal and the same audit count, and leave no plan or
 // operation behind (exposedExpectations). Successful writes are covered by PlanReplayAndEventIDs.
@@ -566,6 +605,9 @@ func (s *surfaces) exposedOperations(t *testing.T) {
 		}
 		key := "parity-" + strings.ToLower(rand.Text())
 		body, stdin, extra := "{}", "{}", []string(nil)
+		if id == "openPreview" || id == "sharePreview" || id == "revokePreview" {
+			body, stdin, extra = missingPreviewRequest(t, id)
+		}
 		if id == "listAudit" {
 			// Freeze the result before either surface records its own audit.
 			op.Path += "?until=" + until + "&pageSize=100&action=createToken"

@@ -131,10 +131,7 @@ func TestPreviewCLI(t *testing.T) {
 		if err != nil || string(raw) != "https://"+previewHost+previewaccess.ExchangePath+"#"+testPreviewCode+"\n" {
 			t.Fatal("unexpected link")
 		}
-		info, err := os.Stat(file)
-		if err != nil || info.Mode().Perm() != 0o600 {
-			t.Fatal("non-private file")
-		}
+		requirePrivateCLIOutput(t, file)
 		if api.run(action, "--link-file", file) == 0 {
 			t.Fatal("overwrote existing file")
 		}
