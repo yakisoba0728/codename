@@ -1,5 +1,6 @@
 import { validId } from "@/api/changes";
 import type { Schemas, SecretRef, Application } from "@/api/types";
+import { usableSecretVersion } from "@/lib/secretVersion";
 import { isRepository, isResourceName } from "@/lib/cli";
 import type { EnvPath } from "@/components/ResourceFields";
 
@@ -29,9 +30,7 @@ export function validClaim(claim: Claim, path: EnvPath) {
 }
 
 export function activePassword(secret: SecretRef, path: EnvPath) {
-  const { status } = secret;
-  return secret.kind === "SecretRef" && inEnvironment(secret, path) && status.phase === "Ready" &&
-    status.purpose === "runtime" && !status.needsReview && (status.version ?? 0) > 0 && !status.platformGenerated;
+  return inEnvironment(secret, path) && usableSecretVersion(secret)?.purpose === "runtime";
 }
 
 export const passwordKey = (name: string) => "PG_" + name.toUpperCase().replaceAll("-", "_") + "_PASSWORD";

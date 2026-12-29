@@ -8,7 +8,7 @@ import { SecretActions, SetSecret } from "./SecretActions";
 const root = "/api/v1/organizations/" + ORG_ID;
 const post = "POST " + root + "/secret-refs/";
 const projectPath = root + "/projects/" + PROJECT_ID + "/environments";
-const scoped = () => secretRef(TARGET_ID, "db", "DB_PASSWORD", { version: 5 }, { project: PROJECT_ID, environment: ENV_ID, generation: 7 });
+const scoped = () => secretRef(TARGET_ID, "db", "DB_PASSWORD", { version: 5, observedGeneration: 7, purpose: "runtime", versionRef: APP_ID }, { project: PROJECT_ID, environment: ENV_ID, generation: 7 });
 
 describe("secret management", () => {
   it("keeps the selected project and environment, and preserves bytes including whitespace", async () => {

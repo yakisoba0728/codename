@@ -17,7 +17,7 @@ const planPath = "POST " + ENV_PATH + "/spec/plan";
 const dbKey = "GET " + ENV_PATH + "/applications/" + dbId;
 const appKey = "GET " + APP_PATH.replace(APP_ID, consumerId);
 const secretKey = "GET /api/v1/organizations/" + ORG_ID + "/secret-refs/" + passwordId;
-const password = secretRef(passwordId, "password", "PG_STORE_PASSWORD", { purpose: "runtime", version: 1 },
+const password = secretRef(passwordId, "password", "PG_STORE_PASSWORD", { purpose: "runtime", version: 1, versionRef: SERVER_ID },
   { project: PROJECT_ID, environment: ENV_ID });
 
 function database(image = postgresImage) {

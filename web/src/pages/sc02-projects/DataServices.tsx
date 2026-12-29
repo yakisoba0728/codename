@@ -156,6 +156,11 @@ export function PostgresAction({ path, claim }: Scope & { claim: Claim }) {
         assertResponse(validClaim(current, path) && current.metadata.uid === claim.metadata.uid &&
           current.metadata.generation === claim.metadata.generation && current.spec.serverRef === claim.spec.serverRef &&
           current.spec.size === claim.spec.size && validId(input.get("group")) && validId(input.get("password")));
+        const secret = await client.get("/api/v1/organizations/{orgId}/secret-refs/{secretRefId}", {
+          path: { orgId: path.orgId, secretRefId: input.get("password") }, signal: options.signal,
+        });
+        assertResponse(activePassword(secret, path) && secret.metadata.uid === input.get("password") &&
+          secret.status.versionRef === input.get("passwordVersion") && secret.metadata.generation === input.number("passwordGeneration"));
         let image = postgresImage;
         if (input.checked("useMirror")) {
           const repo = input.get("mirror");
@@ -183,7 +188,14 @@ export function PostgresAction({ path, claim }: Scope & { claim: Claim }) {
           path: { orgId: path.orgId }, query: { pageSize: 100, pageToken }, signal,
         })}
         accepts={(secret) => activePassword(secret, path)}
-        describe={(secret) => secret.spec.key + " · v" + secret.status.version} />
+        describe={(secret) => secret.spec.key + " · v" + secret.status.version}>
+        {(secret) => (
+          <>
+            <input type="hidden" name="passwordVersion" value={secret.status.versionRef} />
+            <input type="hidden" name="passwordGeneration" value={secret.metadata.generation} />
+          </>
+        )}
+      </ResourceField>
       <p className="text-sm text-muted-foreground">{ko ?
         "초기화에만 쓰는 비밀번호입니다. 이후 시크릿 교체만으로는 기존 DB의 로그인 정보가 변경되지 않습니다." :
         "This password initializes PostgreSQL. Rotating the secret alone will not update the login on an existing database."}</p>

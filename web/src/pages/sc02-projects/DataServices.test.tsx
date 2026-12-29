@@ -78,18 +78,22 @@ describe("data service plans", () => {
     await closePlan(form);
   });
 
-  it.each(["catalog", "stale", "mirror", "removed"])("rechecks the volume and pinned image before submission, case=%s", async (mode) => {
+  it.each(["catalog", "stale", "mirror", "removed", "rotated"])("rechecks the volume and pinned image before submission, case=%s", async (mode) => {
     const stale = mode === "stale";
     const mirror = mode === "mirror" || mode === "removed";
     const repo = "registry.example.test/team/postgres";
     const registry = { uid: GROUP_ID, name: "pg", origin: "https://registry.example.test", repository: "team/postgres", generation: 3 };
     let calls = 0;
     const group = placementGroup(GROUP_ID, "docker");
-    const secret = secretRef(APP_ID, "database", "PG_STORE_PASSWORD", { purpose: "runtime", version: 1 },
+    const secret = secretRef(APP_ID, "database", "PG_STORE_PASSWORD", { purpose: "runtime", version: 1, versionRef: SERVER_ID },
       { project: PROJECT_ID, environment: ENV_ID });
     const page = await renderPage(<PostgresAction path={path} claim={claim} />, { routes: {
       ["GET " + org + "/registries"]: () => json({ items: ++calls > 1 && mode === "removed" ? [] : [registry] }),
+      ["GET " + org + "/secret-refs/" + APP_ID]: json(mode === "rotated" ?
+        { ...secret, status: { ...secret.status, version: 2, versionRef: GROUP_ID } } : secret),
       ["GET " + org + "/secret-refs"]: json({ items: [
+        { ...secret, status: { ...secret.status, observedGeneration: 0 } },
+        { ...secret, status: { ...secret.status, versionRef: APP_ID } },
         secret, { ...secret, metadata: { ...secret.metadata, environment: APP_ID, uid: PROJECT_ID } },
       ] }),
       ["GET " + org + "/placement-groups"]: json({ items: [group] }),
@@ -106,7 +110,7 @@ describe("data service plans", () => {
       await select(form, "mirror", repo);
     }
     await submit(form);
-    if (stale || mode === "removed") {
+    if (stale || mode === "removed" || mode === "rotated") {
       expect(page.calls.some((call) => call.method === "POST")).toBe(false);
       await closePlan(form);
       return;

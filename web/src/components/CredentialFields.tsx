@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { validId } from "@/api/changes";
 import { collectPages } from "@/api/paging";
 import type { Schemas, SecretRef } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
@@ -8,6 +7,7 @@ import { SelectField } from "@/components/ActionFields";
 import { IdField } from "@/components/PlanDialog";
 import { Button } from "@/components/ui/button";
 import { useApi } from "@/hooks/useApi";
+import { usableSecretVersion } from "@/lib/secretVersion";
 import { useI18n } from "@/i18n/I18nProvider";
 
 type Purpose = NonNullable<SecretRef["status"]["purpose"]>;
@@ -21,13 +21,11 @@ type Field = {
 
 /** Integration APIs expect a version UUID, not the key UUID or its ordinal. */
 export function credentialChoices(items: SecretRef[], orgId: string): Choice[] {
-  return items.flatMap(({ metadata, spec, status, kind }) => {
-    const { versionRef, version, purpose } = status;
-    if (kind !== "SecretRef" || metadata.org !== orgId || metadata.project || metadata.environment ||
-      status.phase !== "Ready" || status.needsReview || status.platformGenerated || !purpose ||
-      !validId(versionRef) || !version || !Number.isSafeInteger(version) || version < 1 ||
-      !/^[A-Z_][A-Z0-9_]{0,63}$/.test(spec.key)) return [];
-    return [{ id: versionRef, key: spec.key, version, purpose }];
+  return items.flatMap((item) => {
+    const { metadata, spec } = item;
+    const version = usableSecretVersion(item);
+    if (!version || metadata.org !== orgId || metadata.project || metadata.environment || !/^[A-Z_][A-Z0-9_]{0,63}$/.test(spec.key)) return [];
+    return [{ ...version, key: spec.key }];
   });
 }
 

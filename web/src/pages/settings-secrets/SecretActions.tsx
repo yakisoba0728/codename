@@ -7,7 +7,7 @@ import { PlanDialog, type Fields } from "@/components/PlanDialog";
 import { ApplicationFields, EnvironmentFields, ProjectField } from "@/components/ResourceFields";
 import { UntrustedText } from "@/components/UntrustedText";
 import { useI18n } from "@/i18n/I18nProvider";
-import { versionOf } from "./secrets";
+import { usableSecretVersion } from "@/lib/secretVersion";
 
 type Purpose = Schemas["ScopedSecretValuePlan"]["purpose"];
 type Props = { orgId: string; secret: SecretRef };
@@ -109,9 +109,9 @@ export function SetSecret({ orgId, secret }: { orgId: string; secret?: SecretRef
 
 function BindSecret({ orgId, secret }: Props) {
   const ko = useI18n().locale === "ko";
-  const version = versionOf(secret);
-  if (!version || version < 1 || secret.status.phase !== "Ready" ||
-    (secret.status.purpose && secret.status.purpose !== "runtime")) return null;
+  const current = usableSecretVersion(secret);
+  if (!current || current.purpose !== "runtime") return null;
+  const { version } = current;
   return (
     <PlanDialog title={ko ? "서비스 연결" : "Bind to service"} icon={Link2}
       target={secret.metadata.uid + ":" + version + ":" + secret.metadata.generation}
