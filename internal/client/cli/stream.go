@@ -116,21 +116,21 @@ func (s *session) streamPages(ctx context.Context, cursor *string, guard protect
 		if err != nil || !mode.follow || !result.resume() {
 			return result, err
 		}
-		if previous == result.cursor {
-			if result.reason == client.StreamEndReasonLimit {
-				return result, issue(errcode.PLATFORM002, "stream", "")
-			}
-			// An idle operation may already be held. Check its state before
-			// opening another long-lived request.
-			if nonzeroID(mode.operation) {
-				return result, nil
-			}
-			if !delay(ctx, time.Second) {
-				break
-			}
+		if previous != result.cursor {
+			cursor = new(result.cursor)
 			continue
 		}
-		cursor = new(result.cursor)
+		if result.reason == client.StreamEndReasonLimit {
+			return result, issue(errcode.PLATFORM002, "stream", "")
+		}
+		// An idle operation may already be held. Check its state before
+		// opening another long-lived request.
+		if nonzeroID(mode.operation) {
+			return result, nil
+		}
+		if !delay(ctx, time.Second) {
+			break
+		}
 	}
 	return result, issue(errcode.CLI002, "stream", "")
 }

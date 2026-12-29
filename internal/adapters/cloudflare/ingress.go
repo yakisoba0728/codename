@@ -72,7 +72,8 @@ func (t *Tunnel) ApplyIngress(ctx context.Context, ref ports.ProviderTunnelRef, 
 	// PUT replaces the entire ingress list. A version alone does not prove
 	// that the other hosts, their targets and origin settings are still ours.
 	before := tunnelIngress(t.binding.Routes, intent.Host, intent.HTTP01Target.IsValid())
-	if !current.matches(ref, before) && !(len(t.binding.Routes) == 1 && current.initial()) {
+	firstRoute := len(t.binding.Routes) == 1 && current.initial()
+	if !current.matches(ref, before) && !firstRoute {
 		return ports.ConfigurationReceipt{}, &Failure{unknown: true, code: errcode.TUN001}
 	}
 	return t.writeConfig(ctx, path, ref, intent.Version, desired)

@@ -143,14 +143,8 @@ func TestManualExpiryAndCancellationRequirePreviousPath(t *testing.T) {
 					return nil
 				},
 			}
-			state, err := AdvanceExposure(t.Context(), base, effects, now)
-			if err != nil || !state.VerifyBy.Equal(now.Add(24*time.Hour)) {
-				t.Fatalf("manual deadline=%v, err=%v", state.VerifyBy, err)
-			}
-			state, err = AdvanceExposure(t.Context(), state, effects, now.Add(time.Hour))
-			if err != nil || state.Phase != VerifyExposure {
-				t.Fatalf("manual wait=%+v, err=%v", state, err)
-			}
+			state := waitForManualVerification(t, base, effects, now)
+			var err error
 			if tc.cancel {
 				state, err = CancelManualExposure(t.Context(), state, effects)
 			} else {
@@ -165,6 +159,19 @@ func TestManualExpiryAndCancellationRequirePreviousPath(t *testing.T) {
 			}
 		})
 	}
+}
+
+func waitForManualVerification(t *testing.T, base ExposureTransition, effects TransitionEffects, now time.Time) ExposureTransition {
+	t.Helper()
+	state, err := AdvanceExposure(t.Context(), base, effects, now)
+	if err != nil || !state.VerifyBy.Equal(now.Add(24*time.Hour)) {
+		t.Fatalf("manual deadline=%v, err=%v", state.VerifyBy, err)
+	}
+	state, err = AdvanceExposure(t.Context(), state, effects, now.Add(time.Hour))
+	if err != nil || state.Phase != VerifyExposure {
+		t.Fatalf("manual wait=%+v, err=%v", state, err)
+	}
+	return state
 }
 
 func TestExposureRetryPreservesPreparedPathsAndProviderDelay(t *testing.T) {

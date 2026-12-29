@@ -94,23 +94,29 @@ func checkOverrides(base string) error {
 		if role != "" && !missing(path) {
 			return fmt.Errorf("existing systemd instance %s would override the template", path)
 		}
-		dir := path + ".d"
-		if !missing(dir) && !execargv.TrustedDirectory(dir) {
-			return fmt.Errorf("check systemd drop-in directory ownership and permissions for %s", dir)
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := checkDropIns(path+".d", role != ""); err != nil {
 			return err
 		}
-		for _, entry := range entries {
-			// A crash before or just after linking sockets.conf can leave
-			// our staging file here. systemd only reads *.conf drop-ins.
-			if strings.HasPrefix(entry.Name(), ".codename-") && !strings.HasSuffix(entry.Name(), ".conf") && entry.Type().IsRegular() {
-				continue
-			}
-			if role == "" || entry.Name() != "sockets.conf" {
-				return fmt.Errorf("check existing overrides in %s.d", path)
-			}
+	}
+	return nil
+}
+
+func checkDropIns(dir string, allowSockets bool) error {
+	if !missing(dir) && !execargv.TrustedDirectory(dir) {
+		return fmt.Errorf("check systemd drop-in directory ownership and permissions for %s", dir)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, entry := range entries {
+		// A crash during publication can leave a regular staging file.
+		// systemd only reads *.conf drop-ins.
+		if strings.HasPrefix(entry.Name(), ".codename-") && !strings.HasSuffix(entry.Name(), ".conf") && entry.Type().IsRegular() {
+			continue
+		}
+		if !allowSockets || entry.Name() != "sockets.conf" {
+			return fmt.Errorf("check existing overrides in %s", dir)
 		}
 	}
 	return nil

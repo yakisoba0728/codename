@@ -1112,6 +1112,23 @@ func TestRecoveryRequiresHoldBeforeRestoringBinary(t *testing.T) {
 	}
 }
 
+func TestCommitRefusesOpenFinishTransaction(t *testing.T) {
+	run, _, state, _ := testCoordinator()
+	state.locked = true
+	j := state.journal()
+	j.Attempt = Attempt{ID: work.ID{2}, FinishXact: 42, Outcome: Outcome{Action: "finished"}}
+	if err := state.Save(j); err != nil {
+		t.Fatal(err)
+	}
+	before := string(state.saved)
+	if err := run.commit(t.Context(), j, TransactionInProgress); !errors.Is(err, ErrInProgress) {
+		t.Fatalf("open transaction: %v", err)
+	}
+	if string(state.saved) != before || len(state.events) != 0 || !state.locked {
+		t.Fatal("open transaction changed the journal, events or write lock")
+	}
+}
+
 func TestUnknownFenceTransactionKeepsAttemptOpen(t *testing.T) {
 	for _, point := range []string{"begin", "finish"} {
 		t.Run(point, func(t *testing.T) {

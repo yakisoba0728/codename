@@ -93,29 +93,34 @@ func TestAppNameOnNestedReadsAndFilteredPages(t *testing.T) {
 		t.Run(tc.command, func(t *testing.T) {
 			api := formAPI{t: t}
 			api.readOverride = func(r *http.Request) string {
-				q := r.URL.Query()
-				if strings.HasSuffix(r.URL.Path, "/applications") {
-					if q.Get("pageToken") != "" || q.Get("pageSize") != "100" || q.Has("phase") {
-						t.Fatalf("list options reached name resolution: %s", r.URL)
-					}
-					return `{"items":[` + appWorkflowStatus + `]}`
-				}
-				if !strings.HasSuffix(r.URL.Path, tc.suffix) {
-					t.Fatalf("wrong target: %s", r.URL)
-				}
-				if strings.Contains(tc.command, " list") && (q.Get("applicationRef") != formApp || q.Get("pageToken") != "resume") {
-					t.Fatalf("wrong filters: %s", r.URL)
-				}
-				if strings.HasPrefix(tc.command, "operation") && !slices.Equal(q["phase"], []string{"Held", "Failed", "Queued"}) {
-					t.Fatalf("phase filters lost: %s", r.URL)
-				}
-				return `{"items":[]}`
+				return appLookupReply(t, r, tc.command, tc.suffix)
 			}
 			if exit, out := api.invoke(strings.Fields(tc.command + " --app-name hello -o json")...); exit != 0 || api.reads != 2 || api.body != nil {
 				t.Fatalf("read %d %s", exit, out)
 			}
 		})
 	}
+}
+
+func appLookupReply(t *testing.T, r *http.Request, command, suffix string) string {
+	t.Helper()
+	q := r.URL.Query()
+	if strings.HasSuffix(r.URL.Path, "/applications") {
+		if q.Get("pageToken") != "" || q.Get("pageSize") != "100" || q.Has("phase") {
+			t.Fatalf("list options reached name resolution: %s", r.URL)
+		}
+		return `{"items":[` + appWorkflowStatus + `]}`
+	}
+	if !strings.HasSuffix(r.URL.Path, suffix) {
+		t.Fatalf("wrong target: %s", r.URL)
+	}
+	if strings.Contains(command, " list") && (q.Get("applicationRef") != formApp || q.Get("pageToken") != "resume") {
+		t.Fatalf("wrong filters: %s", r.URL)
+	}
+	if strings.HasPrefix(command, "operation") && !slices.Equal(q["phase"], []string{"Held", "Failed", "Queued"}) {
+		t.Fatalf("phase filters lost: %s", r.URL)
+	}
+	return `{"items":[]}`
 }
 
 func TestInvalidAppFiltersStayLocal(t *testing.T) {

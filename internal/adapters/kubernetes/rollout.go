@@ -73,11 +73,7 @@ func (e *Executor) shiftRevision(ctx context.Context, stamp meta.ObjectMeta, act
 		return errcode.WORK002
 	}
 	if !pending && matchesStamp(active, stamp) && active.Spec.Selector[revisionKey] == revision {
-		prior := ""
-		if action.ExpectedActiveRevisionID != (runtime.ID{}) {
-			prior = action.ExpectedActiveRevisionID.String()
-		}
-		if active.Annotations[selectionFromKey] != prior {
+		if !matchesPreviousSelection(active, action.ExpectedActiveRevisionID) {
 			return ErrStaleResource
 		}
 		return e.verifySelectedRevision(ctx, active, stamp, action)
@@ -108,6 +104,13 @@ func (e *Executor) shiftRevision(ctx context.Context, stamp meta.ObjectMeta, act
 		return err
 	}
 	return e.switchRevision(ctx, active, stamp, switchAction{Ref: action.Ref, RevisionID: action.RevisionID, routes: routes}, action.Replicas)
+}
+
+func matchesPreviousSelection(active *core.Service, expected runtime.ID) bool {
+	if expected == (runtime.ID{}) {
+		return active.Annotations[selectionFromKey] == ""
+	}
+	return active.Annotations[selectionFromKey] == expected.String()
 }
 
 func checkShiftService(active *core.Service, stamp meta.ObjectMeta, resource runtime.ID) error {
@@ -566,8 +569,7 @@ func pollRollout(ctx context.Context, check wait.ConditionWithContextFunc) error
 			return false, nil
 		}
 		ready, err := check(ctx)
-		if err == nil || !(apierrors.IsServiceUnavailable(err) || apierrors.IsTooManyRequests(err) ||
-			apierrors.IsServerTimeout(err) || apierrors.IsTimeout(err)) {
+		if err == nil || !retryableRolloutRead(err) {
 			return ready, err
 		}
 		if delay, ok := apierrors.SuggestsClientDelay(err); ok && delay > 0 {
@@ -575,6 +577,11 @@ func pollRollout(ctx context.Context, check wait.ConditionWithContextFunc) error
 		}
 		return false, nil
 	})
+}
+
+func retryableRolloutRead(err error) bool {
+	return apierrors.IsServiceUnavailable(err) || apierrors.IsTooManyRequests(err) ||
+		apierrors.IsServerTimeout(err) || apierrors.IsTimeout(err)
 }
 
 func (e *Executor) revisionDeployment(ctx context.Context, stamp meta.ObjectMeta, revision runtime.ID) (*apps.Deployment, error) {

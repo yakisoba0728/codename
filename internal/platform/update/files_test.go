@@ -59,6 +59,14 @@ func TestReadFileRejectsUnsafeFiles(t *testing.T) {
 	if err := os.Remove(hard); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestReleaseFileRejectsWritableFileAndDirectory(t *testing.T) {
+	dir := privateDir(t)
+	name := filepath.Join(dir, "config.json")
+	if err := WriteFile(name, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, mode := range []os.FileMode{0o664, 0o646} {
 		if err := os.Chmod(name, mode); err != nil {
 			t.Fatal(err)

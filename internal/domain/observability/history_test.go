@@ -62,15 +62,20 @@ func TestLogGapCursorAtPageBoundary(t *testing.T) {
 				t.Fatal("page did not end at the log cursor")
 			}
 			req.Cursor = cursor(t, last[1])
-			empty := collect(t, svc, req)
-			if len(empty) != 1 {
-				t.Fatalf("replayed data after the final cursor: %+v", empty)
-			}
-			assertEnd(t, empty[0], "complete")
-			if cursor(t, empty[0]) != req.Cursor {
-				t.Fatal("empty resume lost the last committed position")
-			}
+			assertEmptyResume(t, svc, req)
 		})
+	}
+}
+
+func assertEmptyResume(t *testing.T, svc *obs.Service, req obs.Request) {
+	t.Helper()
+	empty := collect(t, svc, req)
+	if len(empty) != 1 {
+		t.Fatalf("replayed data after the final cursor: %+v", empty)
+	}
+	assertEnd(t, empty[0], "complete")
+	if cursor(t, empty[0]) != req.Cursor {
+		t.Fatal("empty resume lost the last committed position")
 	}
 }
 

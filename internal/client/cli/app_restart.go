@@ -17,9 +17,7 @@ func (s *session) showApp(data []byte, guard protector, ids []client.UID) error 
 		return nil
 	}
 	m := app.Metadata
-	if m.Uid != ids[3] || !nonzeroID(m.Uid) || m.Generation <= 0 ||
-		nonzeroID(m.Org) && m.Org != ids[0] || nonzeroID(m.Project) && m.Project != ids[1] ||
-		nonzeroID(m.Environment) && m.Environment != ids[2] {
+	if !matchesAppScope(m, ids) {
 		return nil
 	}
 	scope := fmt.Sprintf(" --org %s --project %s --environment %s", ids[0], ids[1], ids[2])
@@ -37,6 +35,12 @@ func (s *session) showApp(data []byte, guard protector, ids []client.UID) error 
 		}
 	}
 	return nil
+}
+
+func matchesAppScope(m client.EnvironmentMetadata, ids []client.UID) bool {
+	return len(ids) == 4 && m.Uid == ids[3] && nonzeroID(m.Uid) && m.Generation > 0 &&
+		(!nonzeroID(m.Org) || m.Org == ids[0]) && (!nonzeroID(m.Project) || m.Project == ids[1]) &&
+		(!nonzeroID(m.Environment) || m.Environment == ids[2])
 }
 
 func (s *session) appServices(w io.Writer, object map[string]any) error {

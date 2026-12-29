@@ -801,14 +801,20 @@ func TestUPF11SystemHostJournal(t *testing.T) {
 	}
 }
 
-func TestSettledReleaseClearsOnlyOutdatedNotice(t *testing.T) {
+func noticeHostDirectory(t *testing.T) string {
+	t.Helper()
 	dir := privateDir(t)
-	host := fixtureHost(dir)
 	for _, sub := range []string{"state", "run"} {
 		if err := os.Mkdir(filepath.Join(dir, sub), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
+	return dir
+}
+
+func TestSettledReleaseClearsOnlyOutdatedNotice(t *testing.T) {
+	dir := noticeHostDirectory(t)
+	host := fixtureHost(dir)
 	path := filepath.Join(dir, "run", "available.json")
 	now := time.Now()
 	latest := update.Release{Version: nextVersion, MinSafeVersion: priorVersion}
@@ -943,15 +949,7 @@ func TestUPF11ProgressFile(t *testing.T) {
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a settled journal kept the progress file: %v", err)
 	}
-	for _, expires := range []time.Duration{0, progressLifetime + time.Minute, time.Minute} {
-		raw, err := json.Marshal(Progress{Attempt: open.Attempt.ID, Version: nextVersion, Stage: stageBackup, ExpiresAt: time.Now().Add(expires)})
-		if err == nil {
-			err = update.WriteFile(path, raw, 0o644)
-		}
-		if err != nil || ReadProgress(path, time.Now()) != (expires == time.Minute) {
-			t.Fatalf("progress expiring in %v: %v", expires, err)
-		}
-	}
+	checkProgressLifetime(t, path, open.Attempt.ID)
 	first.Stage = "unknown"
 	raw, err := json.Marshal(first)
 	if err != nil || update.WriteFile(path, raw, 0o644) != nil || ReadProgress(path, time.Now()) {
@@ -962,6 +960,20 @@ func TestUPF11ProgressFile(t *testing.T) {
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a run without an open attempt kept a leftover progress file: %v", err)
+	}
+}
+
+func checkProgressLifetime(t *testing.T, path string, id work.ID) {
+	t.Helper()
+	now := time.Now()
+	for _, expires := range []time.Duration{0, progressLifetime + time.Minute, time.Minute} {
+		raw, err := json.Marshal(Progress{Attempt: id, Version: nextVersion, Stage: stageBackup, ExpiresAt: now.Add(expires)})
+		if err == nil {
+			err = update.WriteFile(path, raw, 0o644)
+		}
+		if err != nil || ReadProgress(path, now) != (expires == time.Minute) {
+			t.Fatalf("progress expiring in %v: %v", expires, err)
+		}
 	}
 }
 

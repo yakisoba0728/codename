@@ -23,6 +23,18 @@ func checkpointStorage(t *testing.T, outbound outboundFunc) *S3 {
 	return store
 }
 
+func checkpointPageToken(t *testing.T, request ports.BoundedRequest) string {
+	t.Helper()
+	target, err := url.Parse(request.URL)
+	must(t, err)
+	query := target.Query()
+	if target.Path != "/checkpoint" || query.Get("prefix") != "scope/checkpoints/" ||
+		query.Get("X-Amz-Signature") == "" || query.Get("list-type") != "2" || request.Method != "GET" {
+		t.Fatal("checkpoint listing was not signed for its approved bucket and prefix")
+	}
+	return query.Get("continuation-token")
+}
+
 func TestCheckpointEndUsesNumericTailAndScopedPagination(t *testing.T) {
 	list := func(content string) []byte {
 		return []byte("<ListBucketResult>" + content + "</ListBucketResult>")
@@ -54,15 +66,8 @@ func TestCheckpointEndUsesNumericTailAndScopedPagination(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			outbound := outboundFunc(func(request ports.BoundedRequest) (ports.BoundedResponse, error) {
-				target, err := url.Parse(request.URL)
-				must(t, err)
-				query := target.Query()
-				if target.Path != "/checkpoint" || query.Get("prefix") != "scope/checkpoints/" ||
-					query.Get("X-Amz-Signature") == "" || query.Get("list-type") != "2" || request.Method != "GET" {
-					t.Fatal("checkpoint listing was not signed for its approved bucket and prefix")
-				}
 				body := test.first
-				if query.Get("continuation-token") == "next" {
+				if checkpointPageToken(t, request) == "next" {
 					body = test.second
 				}
 				return ports.BoundedResponse{Status: test.status, Body: body}, nil

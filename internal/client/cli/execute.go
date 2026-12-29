@@ -538,10 +538,14 @@ func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
 	if op.ID == "releaseAgentQuarantine" && cmd.Flags().Changed("incident-id") {
 		return quarantineRequest(cmd, input)
 	}
-	if emptyHumanBody(op.ID) && !cmd.Flags().Changed("request-file") && !cmd.Flags().Changed("from-stdin") {
+	if emptyHumanBody(op.ID) && !raw {
 		input.body = []byte("{}")
 		return nil
 	}
+	return readJSONOperationBody(cmd, op, input)
+}
+
+func readJSONOperationBody(cmd *cobra.Command, op operation, input *request) error {
 	body, err := requestBody(cmd)
 	if err != nil {
 		return err

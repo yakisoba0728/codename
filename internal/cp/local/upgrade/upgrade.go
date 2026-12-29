@@ -484,6 +484,8 @@ func (c Coordinator) commit(ctx context.Context, j Journal, recorded Transaction
 	var err error
 	switch recorded {
 	case TransactionCommitted:
+	case TransactionInProgress:
+		return fmt.Errorf("%w (transaction %d)", ErrInProgress, a.FinishXact)
 	case TransactionForgotten:
 		err = fmt.Errorf("%w: terminal event of attempt %s", ErrForgotten, a.ID)
 	case TransactionAborted:
