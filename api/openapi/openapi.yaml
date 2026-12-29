@@ -11064,7 +11064,8 @@ components:
           $ref: '#/components/schemas/PreviewGroupSpec'
         candidates:
           type: array
-          maxItems: 105
+          description: 활성 후보와 정리 대기 중인 종료 후보를 각각 최대 100건, 그 밖의 종료 기록을 최대 5건 표시한다.
+          maxItems: 205
           items:
             $ref: '#/components/schemas/PreviewCandidate'
     PreviewCandidate:
@@ -11109,6 +11110,10 @@ components:
         retirementOperationRef:
           $ref: '#/components/schemas/UID'
         retirementOperationPhase:
+          $ref: '#/components/schemas/OperationPhase'
+        retirementBlockerRef:
+          $ref: '#/components/schemas/UID'
+        retirementBlockerPhase:
           $ref: '#/components/schemas/OperationPhase'
         retirementFailure:
           type: string

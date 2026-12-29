@@ -81,14 +81,30 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
                     'applicationRef',pr.application_id, 'environmentRef',pr.environment_id, 'operationRef',pw.operation_id,
                     'operationPhase',po.phase, 'failure',pw.failure_code,
                     'retirementGeneration',retiring.candidate_generation, 'retirementFailure',retiring.retire_failure,
+                    'retirementBlockerRef',blocker.id, 'retirementBlockerPhase',blocker.phase,
                     'retirementOperationRef',stopped.id, 'retirementOperationPhase',stopped.phase, 'retiredAt',retiring.retired_at))
                     ORDER BY p.phase, p.number DESC)
                 FROM (
                     (SELECT number, phase, head_sha, candidate_generation, expires_at, reason
                        FROM preview_pulls WHERE org_id=g.org_id AND group_id=g.id AND phase='active' ORDER BY number DESC LIMIT 100)
                     UNION ALL
-                    (SELECT number, phase, head_sha, candidate_generation, expires_at, reason
-                       FROM preview_pulls WHERE org_id=g.org_id AND group_id=g.id AND phase='retired' ORDER BY number DESC LIMIT 5)
+                    -- Pending retirements still occupy runtime capacity. The
+                    -- history limit must never hide them behind newer PRs.
+                    (SELECT q.number,q.phase,q.head_sha,q.candidate_generation,q.expires_at,q.reason
+                       FROM preview_pulls q
+                      WHERE (q.org_id,q.group_id)=(g.org_id,g.id) AND q.phase='retired'
+                        AND EXISTS (SELECT FROM preview_instances pending
+                             WHERE (pending.org_id,pending.group_id,pending.number)=(q.org_id,q.group_id,q.number)
+                               AND pending.revoked_at IS NOT NULL AND pending.retired_at IS NULL)
+                      ORDER BY q.number DESC LIMIT 100)
+                    UNION ALL
+                    (SELECT q.number,q.phase,q.head_sha,q.candidate_generation,q.expires_at,q.reason
+                       FROM preview_pulls q
+                      WHERE (q.org_id,q.group_id)=(g.org_id,g.id) AND q.phase='retired'
+                        AND NOT EXISTS (SELECT FROM preview_instances pending
+                             WHERE (pending.org_id,pending.group_id,pending.number)=(q.org_id,q.group_id,q.number)
+                               AND pending.revoked_at IS NOT NULL AND pending.retired_at IS NULL)
+                      ORDER BY q.number DESC LIMIT 5)
                 ) p
                 LEFT JOIN preview_work pw ON (pw.org_id,pw.group_id,pw.number,pw.effect,pw.candidate_generation)
                     = (g.org_id,g.id,p.number,'deploy',p.candidate_generation)
@@ -98,7 +114,7 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
                 -- A new head can be waiting for its predecessor to stop. Never
                 -- attach that predecessor's deployment or access to the new head.
                 LEFT JOIN LATERAL (
-                    SELECT r.application_id,r.candidate_generation,r.retire_failure,r.stop_operation_id,r.retired_at
+                    SELECT r.application_id,r.observation_id,r.candidate_generation,r.retire_failure,r.stop_operation_id,r.retired_at
                       FROM preview_instances r
                      WHERE (r.org_id,r.group_id,r.number)=(g.org_id,g.id,p.number)
                        AND r.revoked_at IS NOT NULL AND r.candidate_generation<=p.candidate_generation
@@ -107,6 +123,20 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
                 ) retiring ON true
                 LEFT JOIN operations stopped ON (stopped.org_id,stopped.id,stopped.subject_id)
                     =(g.org_id,retiring.stop_operation_id,retiring.application_id) AND stopped.authority='preview-retire'
+                -- A previous generation may have been held before the first
+                -- healthy revision. Never imply that an automatic stop has
+                -- started or attach its operation to the replacement.
+                LEFT JOIN operations blocker ON (blocker.org_id,blocker.subject_id,blocker.trigger_ref)
+                    =(g.org_id,retiring.application_id,retiring.observation_id)
+                   AND retiring.retired_at IS NULL AND retiring.stop_operation_id IS NULL
+                   AND blocker.authority='github-trigger' AND blocker.action='planAppDeploy'
+                   AND (blocker.phase='Held' OR (blocker.phase IN ('Failed','Cancelled','PartiallyApplied')
+                       AND EXISTS (SELECT FROM assignments s WHERE (s.org_id,s.application_id)=(g.org_id,retiring.application_id)
+                                   AND s.retired_at IS NULL)
+                       AND NOT EXISTS (SELECT FROM placements pl JOIN release_placement_states rs
+                                        ON (rs.org_id,rs.placement_id)=(pl.org_id,pl.id)
+                                       WHERE (pl.org_id,pl.application_id)=(g.org_id,retiring.application_id)
+                                         AND pl.archived_at IS NULL AND rs.last_healthy_revision_id IS NOT NULL)))
            ),'[]'::jsonb))
           FROM preview_groups g WHERE $1::uuid IS NOT NULL
               AND (g.org_id,g.project_id,g.application_id)=(a.org_id,a.project_id,a.id)), 'null'::jsonb)::jsonb AS preview_group,

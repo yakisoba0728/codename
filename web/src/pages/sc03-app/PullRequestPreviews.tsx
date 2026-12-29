@@ -52,8 +52,8 @@ export function PullRequestPreviews({ app, scope }: Props) {
           {group.spec.runtimeKeys?.length ? <SectionNote>
             {ko ? "미리보기 전용 파일 키" : "Preview file keys"} · <code className="break-all">{group.spec.runtimeKeys.join(", ")}</code>
           </SectionNote> : null}
-          <SectionNote>{ko ? "활성은 배포 후보 상태입니다. 종료 기록은 PR 번호가 큰 순서로 5건까지 표시합니다." :
-            "Active PRs are deployment candidates. Up to five retired PRs are listed by descending PR number."}</SectionNote>
+          <SectionNote>{ko ? "활성은 배포 후보 상태입니다. 정리 대기 중인 PR은 계속 표시하며 그 밖의 종료 기록은 PR 번호가 큰 순서로 5건까지 표시합니다." :
+            "Active PRs are deployment candidates. PRs awaiting cleanup stay visible alongside up to five other closed PRs by descending number."}</SectionNote>
           {group.candidates.length ? <ul className="divide-y">
             {group.candidates.map((row) => <Candidate key={row.number} row={row} />)}
           </ul> : <p className="text-sm text-muted-foreground">{ko ? "아직 확인된 PR이 없습니다." : "No verified PRs yet."}</p>}
@@ -97,11 +97,19 @@ function Cleanup({ row }: { row: Schemas["PreviewCandidate"] }) {
   const generation = row.retirementGeneration;
   if (!generation) return null;
   const waiting = row.phase === "active" && generation < row.generation;
+  const held = row.retirementOperationPhase === "Held" || row.retirementBlockerPhase === "Held";
+  const blocked = held || Boolean(row.retirementBlockerRef);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-muted-foreground">{waiting
+      {blocked ? <ToneBadge tone="warn">{ko ? `${generation}세대 정리 보류` : `Generation ${generation} cleanup blocked`}</ToneBadge> :
+        <span className="text-muted-foreground">{waiting
         ? ko ? `${generation}세대 정리 후 배포` : `Waiting for generation ${generation} cleanup`
-        : ko ? "정리 중" : "Cleaning up"}</span>
+        : ko ? "정리 중" : "Cleaning up"}</span>}
+      {row.retirementBlockerRef && row.retirementBlockerRef !== row.operationRef && (
+        <TextLink to={{ name: "operation", params: { operation: row.retirementBlockerRef } }}>
+          {ko ? "이전 배포 작업" : "Previous deployment"}
+        </TextLink>
+      )}
       {row.retirementOperationRef && row.retirementOperationPhase ? (
         <TextLink to={{ name: "operation", params: { operation: row.retirementOperationRef } }}>
           <PhaseBadge phase={row.retirementOperationPhase} /> {ko ? "정리 작업" : "Cleanup operation"}
@@ -112,6 +120,11 @@ function Cleanup({ row }: { row: Schemas["PreviewCandidate"] }) {
         blocked: ko ? "정리 권한 또는 변경 충돌 확인" : "Check permissions or conflicting changes",
         unavailable: ko ? "정리 재시도 대기" : "Cleanup retry pending",
       })[row.retirementFailure]}</ToneBadge> : null}
+      {blocked && <span className="basis-full text-xs text-muted-foreground">{held
+        ? ko ? "보류된 작업에서 실행 결과와 복구 방법을 확인하세요. 정리가 끝날 때까지 용량을 사용합니다."
+          : "Check the held operation for the outcome and recovery options. Capacity remains reserved until cleanup completes."
+        : ko ? "정상 판정을 받지 못한 배포에 할당이 남아 있습니다. 배포 작업과 서버 상태를 확인하세요."
+          : "The deployment still has an allocation without a healthy revision. Check the deployment and the host."}</span>}
     </div>
   );
 }

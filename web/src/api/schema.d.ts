@@ -3766,6 +3766,7 @@ export interface components {
             uid: components["schemas"]["UID"];
             generation: number;
             spec: components["schemas"]["PreviewGroupSpec"];
+            /** @description 활성 후보와 정리 대기 중인 종료 후보를 각각 최대 100건, 그 밖의 종료 기록을 최대 5건 표시한다. */
             candidates: components["schemas"]["PreviewCandidate"][];
         };
         /** @description GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다. */
@@ -3788,6 +3789,8 @@ export interface components {
             retirementGeneration?: number;
             retirementOperationRef?: components["schemas"]["UID"];
             retirementOperationPhase?: components["schemas"]["OperationPhase"];
+            retirementBlockerRef?: components["schemas"]["UID"];
+            retirementBlockerPhase?: components["schemas"]["OperationPhase"];
             /** @enum {string} */
             retirementFailure?: "capacity" | "blocked" | "unavailable";
             retiredAt?: components["schemas"]["Timestamp"];

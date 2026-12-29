@@ -80,6 +80,23 @@ describe("GitHub PR preview controls", () => {
     expect(rows[0]?.textContent).toContain("활성 후보");
     expect(rows[1]?.textContent).toContain("기한 만료");
   });
+  it("keeps blocked cleanup distinct from an active replacement and a running stop", async () => {
+    const app = template({ ...group, candidates: [
+      { number: 9, phase: "active", generation: 4, retirementGeneration: 3, retirementBlockerRef: OP_ID, retirementBlockerPhase: "Held" },
+      { number: 8, phase: "retired", generation: 2, retirementGeneration: 2, retirementOperationRef: OP_ID, retirementOperationPhase: "Held" },
+      { number: 7, phase: "retired", generation: 1, retirementGeneration: 1,
+        operationRef: OP_ID, operationPhase: "Cancelled", retirementBlockerRef: OP_ID, retirementBlockerPhase: "Cancelled" },
+    ] });
+    const { container } = await renderPage(<PullRequestPreviews app={app} scope={scope} />, { routes: {} });
+    const rows = container.querySelectorAll("li");
+    expect(rows[0]?.textContent).toContain("3세대 정리 보류");
+    expect(rows[0]?.textContent).toContain("이전 배포 작업");
+    expect(rows[0]?.querySelector("a")?.getAttribute("href")).toContain(OP_ID);
+    expect(rows[1]?.textContent).toContain("보류된 작업");
+    expect(rows[1]?.textContent).not.toContain("정리 중");
+    expect(rows[2]?.textContent).toContain("할당이 남아 있습니다");
+    expect(rows[2]?.querySelectorAll("a")).toHaveLength(1);
+  });
   it("shows which generation blocks a replacement and links cleanup separately", async () => {
     const app = template({ ...group, candidates: [
       { number: 9, phase: "active", generation: 4, retirementGeneration: 3, retirementFailure: "blocked" },
