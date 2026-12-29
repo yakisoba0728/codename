@@ -16,6 +16,7 @@ export async function scopedList<T extends { metadata: { uid: string } }>(
   load: (token: string | undefined) => Promise<Page<T>>,
   belongs: (item: T) => boolean,
   signal: AbortSignal,
+  maxPages?: number,
 ): Promise<ScopedList<T>> {
   const seen = new Map<string, T>();
   let failure: ScopedList<T>["failure"];
@@ -33,7 +34,7 @@ export async function scopedList<T extends { metadata: { uid: string } }>(
         seen.set(id, item);
       }
       return page;
-    });
+    }, maxPages);
     complete = list.complete;
   } catch (error) {
     if (signal.aborted || isAbortError(error)) throw error;

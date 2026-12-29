@@ -17,7 +17,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import type { AccessStatus } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -47,16 +47,27 @@ import { cli, serverAddBody } from "@/lib/cli";
 import { cn } from "@/lib/utils";
 import { overviewCopy } from "./copy";
 import {
-  createActivityReader, filterAttention, inventorySections, loadInventory,
+  createActivityReader, filterAttention, inventorySections, loadInventory, summarize,
   type ActivityReader, type AttentionItem, type InventorySummary, type OrgInventory,
 } from "./inventory";
+import { createMetricHistory, type Observation } from "./metrics";
 import { RecentOperations } from "./RecentOperations";
+import { ServerMetrics } from "./ServerMetrics";
+import { canWatch, watchServers } from "./watchServers";
 
 export function OverviewPage(_props: PageProps<"overview">) {
-  const { client, orgs, orgsComplete, access } = useAppContext();
+  const { client, orgs, orgsComplete, access, session, currentOrg } = useAppContext();
   const { t } = useI18n();
   const readActivity = useMemo(() => createActivityReader(client), [client]);
-  const inventory = useApi(async (signal) => inventorySections(await loadInventory(client, orgs, signal)), [client, orgs]);
+  // Explicit refreshes may extend a series, navigation and scope changes never do.
+  const record = useMemo(createMetricHistory, [client, session, orgs, currentOrg?.metadata.uid, access.managementOrigin]);
+  const inventory = useApi(async (signal) => {
+    const sections = inventorySections(await loadInventory(client, orgs, signal));
+    signal.throwIfAborted();
+    return sections.map(({ inventory, summary }) => ({
+      inventory, summary, observations: record(inventory.org.metadata.uid, inventory.servers.items),
+    }));
+  }, [record]);
 
   return (
     <>
@@ -73,13 +84,56 @@ export function OverviewPage(_props: PageProps<"overview">) {
         isEmpty={(data) => orgsComplete && data.length === 0}
         empty={<EmptyState icon={Building2}>{t("overview.emptyOrgs")}</EmptyState>}
       >
-        {(data) => data.map(({ inventory: item, summary }) => (
-          <OrgSection key={item.org.metadata.uid} inventory={item} summary={summary} retry={inventory.reload} readActivity={readActivity} />
-        ))}
+        {(data) => <InventorySections initial={data} record={record} retry={inventory.reload} readActivity={readActivity} />}
       </AsyncContent>
       <AccessSummary access={access} />
     </>
   );
+}
+
+interface InventorySection {
+  inventory: OrgInventory;
+  summary: InventorySummary;
+  observations: Observation[];
+}
+
+function InventorySections({ initial, record, retry, readActivity }: {
+  initial: InventorySection[];
+  record: ReturnType<typeof createMetricHistory>;
+  retry: () => void;
+  readActivity: ActivityReader;
+}) {
+  const { client } = useAppContext();
+  const [sections, setSections] = useState(initial);
+  const [watched, setWatched] = useState<string>();
+  useEffect(() => {
+    if (!watched) return;
+    return watchServers(client, watched, (servers) => {
+      const observations = record(watched, servers.items);
+      // Update the existing section in place in the ordering. A background
+      // read should not move another organization out from under the reader.
+      setSections((current) => current.map((section) => {
+        if (section.inventory.org.metadata.uid !== watched) return section;
+        const inventory = { ...section.inventory, servers };
+        return { inventory, summary: summarize(inventory), observations };
+      }));
+      if (!canWatch(servers)) setWatched(undefined);
+    });
+  }, [client, record, watched]);
+
+  return sections.map((section) => {
+    const id = section.inventory.org.metadata.uid;
+    return (
+      <OrgSection
+        key={id}
+        {...section}
+        retry={retry}
+        readActivity={readActivity}
+        watching={watched === id}
+        onWatch={(enabled) => setWatched(enabled ? id : undefined)}
+      />
+    );
+  });
 }
 
 function AccessSummary({ access }: { access: AccessStatus }) {
@@ -106,11 +160,11 @@ function AttentionBadge({ count }: { count: number }) {
   return <ToneBadge tone="warn">{t("overview.attentionCount", { count: formatNumber(count) })}</ToneBadge>;
 }
 
-function OrgSection({ inventory, summary, retry, readActivity }: {
-  inventory: OrgInventory;
-  summary: InventorySummary;
+function OrgSection({ inventory, summary, observations, retry, readActivity, watching, onWatch }: InventorySection & {
   retry: () => void;
   readActivity: ActivityReader;
+  watching: boolean;
+  onWatch: (enabled: boolean) => void;
 }) {
   const { t, locale, formatNumber } = useI18n();
   const copy = overviewCopy[locale];
@@ -193,6 +247,14 @@ function OrgSection({ inventory, summary, retry, readActivity }: {
             </StatCard>
           </ul>
           <AttentionTable orgId={orgId} items={summary.attention} complete={summary.complete} />
+          {observations.length ? (
+            <ServerMetrics
+              rows={observations}
+              available={canWatch(servers)}
+              watching={watching}
+              onWatch={onWatch}
+            />
+          ) : null}
           <RecentOperations orgId={orgId} read={readActivity} />
           {summary.servers.workloadReady > 0 ? (
             <NextStep command={cli.specApply({ org: orgId })}>{t("overview.nextDeploy")}</NextStep>

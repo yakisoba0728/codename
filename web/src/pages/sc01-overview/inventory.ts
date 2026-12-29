@@ -15,6 +15,21 @@ export interface OrgInventory {
   clusters: ScopedList<Cluster>;
 }
 
+export const SERVER_PAGE_SIZE = 100;
+
+export function loadOverviewServers(client: ApiClient, orgId: string, signal: AbortSignal, maxPages?: number) {
+  return scopedList<Server>(
+    (pageToken) => client.get("/api/v1/organizations/{orgId}/servers", {
+      path: { orgId },
+      query: { pageSize: SERVER_PAGE_SIZE, pageToken },
+      signal,
+    }),
+    (s) => s.kind === "Server" && s.metadata.org === orgId,
+    signal,
+    maxPages,
+  );
+}
+
 /** listServer and listCluster for every organization, all pages up to collectPages' cap. */
 export function loadInventory(
   client: ApiClient,
@@ -28,15 +43,7 @@ export function loadInventory(
     async (org) => {
       const orgId = org.metadata.uid;
       const [servers, clusters] = await Promise.all([
-        scopedList<Server>(
-          (pageToken) => client.get("/api/v1/organizations/{orgId}/servers", {
-            path: { orgId },
-            query: { pageSize: 100, pageToken },
-            signal,
-          }),
-          (s) => s.kind === "Server" && s.metadata.org === orgId,
-          signal,
-        ),
+        loadOverviewServers(client, orgId, signal),
         scopedList<Cluster>(
           (pageToken) => client.get("/api/v1/organizations/{orgId}/clusters", {
             path: { orgId },
