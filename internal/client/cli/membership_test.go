@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/client/cli"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 	"github.com/codename-dev/codename/internal/platform/requestproof"
+	"github.com/codename-dev/codename/internal/platform/validate"
 )
 
 const (
@@ -119,8 +121,15 @@ func TestMemberCLIProtectsInvitationAndBindsFreshProof(t *testing.T) {
 	if err != nil || string(data) != invitationCode+"\n" {
 		t.Fatal("file does not contain exactly one code")
 	}
-	info, err := os.Stat(file)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	// Windows mode bits only report the read-only attribute. Check the
+	// opened object's owner and ACL there, and retain the exact Unix mode.
+	saved, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := saved.Stat()
+	private := validate.AllowsFile(saved, validate.PrivateFile)
+	if closeErr := saved.Close(); err != nil || closeErr != nil || !private || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatal("invitation file is not private")
 	}
 	if run("invite", invite...) == 0 || len(server.intents) != 1 {
@@ -129,7 +138,7 @@ func TestMemberCLIProtectsInvitationAndBindsFreshProof(t *testing.T) {
 	if run("accept", "--invitation-id", memberInvite) != 0 || server.requests != 2 {
 		t.Fatal("acceptance failed")
 	}
-	if err := os.Chmod(file, 0o644); err != nil {
+	if err := shareInvitationFixture(file); err != nil {
 		t.Fatal(err)
 	}
 	if run("accept", "--invitation-id", memberInvite) == 0 || len(server.intents) != 2 {
