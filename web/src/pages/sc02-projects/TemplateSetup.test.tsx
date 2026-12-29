@@ -8,6 +8,7 @@ import {
 import { enter, select } from "../../../test/plan";
 import { click, renderPage, settle } from "../../../test/render";
 import { TemplateSetup } from "./TemplateSetup";
+import { parseDeclarations } from "./declarations";
 import { currentCatalog, templateCatalog, templateCommands } from "./templateCommands";
 import type { Claim } from "./dataService";
 
@@ -15,6 +16,7 @@ const path = { orgId: ORG_ID, projectId: PROJECT_ID, environmentId: ENV_ID };
 const org = "/api/v1/organizations/" + ORG_ID;
 const start = Date.parse(templateCatalog.issuedAt);
 const now = start + 7_200_000;
+declare const __CODENAME_TEMPLATE_SPECS__: string[];
 
 function claim(uid: string, host: string, size: string): Claim {
   return {
@@ -61,6 +63,19 @@ async function openTemplates() {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("development template guide", () => {
+  it("accepts the create-only declarations checked against CLI output for every example", () => {
+    const services = __CODENAME_TEMPLATE_SPECS__.map((text) => {
+      const result = parseDeclarations(text);
+      expect(result?.baseGenerations).toEqual({ "Application/main": 0 });
+      expect(result?.documents).toHaveLength(1);
+      const doc = result?.documents[0];
+      if (doc?.kind !== "Application") throw new Error("Expected a template application");
+      expect(doc.metadata.name).toBe("main");
+      return Object.keys(doc.spec.services);
+    });
+    expect(services).toEqual(templateCatalog.entries.map((entry) => [entry.name]));
+  });
+
   it("keeps the CLI content pins, scoped plan and offline output separate", () => {
     expect(templateCatalog.entries.map((item) => item.name)).toEqual(["postgresql", "uptime-kuma", "umami"]);
     expect(currentCatalog(start - 1)).toBe(false);

@@ -11,6 +11,8 @@ export default defineConfig(({ mode }) => {
       __CODENAME_POSTGRES_TEST_PROFILE__: JSON.stringify(readFileSync(
         new URL("../internal/platform/managedpg/testdata/console.json", import.meta.url), "utf8",
       )),
+      __CODENAME_TEMPLATE_SPECS__: JSON.stringify(["postgresql", "uptime-kuma", "umami"].map((name) =>
+        readFileSync(new URL(`../docs/examples/template-${name}.json`, import.meta.url), "utf8"))),
     },
     esbuild: { jsx: "automatic" },
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
