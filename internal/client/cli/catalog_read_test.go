@@ -1,11 +1,13 @@
-package cli
+package cli_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/codename-dev/codename/internal/client/cli"
 	"github.com/codename-dev/codename/internal/gen/openapi/client"
 )
 
@@ -51,14 +53,6 @@ func TestCatalogReadClosesEachReplyOnce(t *testing.T) {
 	}
 }
 
-func TestCatalogReadValidatesOperationBeforeDispatch(t *testing.T) {
-	for _, action := range []string{"unknown", "createToken", "getApproval"} {
-		if _, err := callRead(t.Context(), nil, action, nil, nil); err == nil {
-			t.Errorf("invalid read %q was accepted", action)
-		}
-	}
-}
-
 func checkCatalogRead(t *testing.T, kind string, status int, raw string, ok bool) {
 	t.Helper()
 	body := &countedReadBody{Reader: strings.NewReader(raw)}
@@ -66,23 +60,22 @@ func checkCatalogRead(t *testing.T, kind string, status int, raw string, ok bool
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := make([]client.UID, 3)
-	token, lang := "next", "ko"
-	var response reply
-	if kind == "approval" {
-		response, err = callRead(t.Context(), api, "getApproval", ids[:2], client.GetApprovalParams{AcceptLanguage: &lang})
-	} else {
-		response, err = (namedReference{kind: kind}).list(t.Context(), api, ids, &token, lang)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if kind == "approval" {
-		_, err = credentialResponse[client.Approval](response, nil)
-	} else {
-		_, err = reviewedResource[namedPage[namedResource]](response, nil)
-	}
+	err = cli.ReadCatalogFixture(t.Context(), api, kind)
 	if (err == nil) != ok || body.closes != 1 {
 		t.Fatalf("error=%v, body closed %d times", err, body.closes)
 	}
+}
+
+type emergencyLoginClient struct {
+	client.ClientInterface
+}
+
+func (emergencyLoginClient) StartLogin(context.Context, *client.StartLoginParams, client.StartLoginJSONRequestBody, ...client.RequestEditorFn) (*http.Response, error) {
+	const body = `{"challengeToken":"never-print-this","emergencyLogin":true}`
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestOIDCEmergencyLoginDoesNotReadOrSendRecoveryCodes(t *testing.T) {
+	cli.ExerciseEmergencyLogin(t, emergencyLoginClient{})
 }

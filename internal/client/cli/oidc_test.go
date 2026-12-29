@@ -2,10 +2,7 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"errors"
-	"io"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -14,17 +11,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type emergencyLoginClient struct {
-	client.ClientInterface
-}
-
-func (emergencyLoginClient) StartLogin(context.Context, *client.StartLoginParams, client.StartLoginJSONRequestBody, ...client.RequestEditorFn) (*http.Response, error) {
-	const body = `{"challengeToken":"never-print-this","emergencyLogin":true}`
-	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
-		Body: io.NopCloser(strings.NewReader(body))}, nil
-}
-
-func TestOIDCEmergencyLoginDoesNotReadOrSendRecoveryCodes(t *testing.T) {
+// ExerciseEmergencyLogin checks both interactive and JSON login without an actual identity provider.
+func ExerciseEmergencyLogin(t *testing.T, api client.ClientInterface) {
+	t.Helper()
 	var log bytes.Buffer
 	s := &session{Options: Options{Stderr: &log}, language: "en"}
 	cmd := &cobra.Command{}
@@ -40,7 +29,6 @@ func TestOIDCEmergencyLoginDoesNotReadOrSendRecoveryCodes(t *testing.T) {
 			t.Fatalf("expected an emergency sign-in hint, got %v", err)
 		}
 	}
-	api := emergencyLoginClient{}
 	check(s.login(t.Context(), cmd, api, SavedContext{}, Connection{}, "owner", "test-password", read, nil))
 	input := []byte(`{"account":"owner","password":"test-password","recoveryCode":"test-code"}`)
 	_, err := s.loginJSON(t.Context(), api, input, nil)
