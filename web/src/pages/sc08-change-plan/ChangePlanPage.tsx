@@ -1,8 +1,6 @@
 // SC-08 change review (docs/design/05-ux.md §9, §5.7, §8.1): one ChangePlan with
 // its target, the before/after difference per field path, impact and risk,
-// required approvals, expiry and digest. Read-only in v0.2: approval and apply
-// belong to the CLI (and to the v0.3 approval inbox), so the page shows the
-// command instead of a button.
+// required approvals, expiry and digest. Apply only the reviewed, ready plan.
 import {
   ClipboardCheck,
   Clock,
@@ -19,6 +17,8 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ChangePlan } from "@/api/types";
+import { assertResponse } from "@/api/changes";
+import { ApplyReviewedPlan } from "@/components/ReviewActions";
 import { useAppContext } from "@/app/AppContext";
 import { useAppName, useClusterName, useEnvName, useProjectName, useServerName } from "@/app/names";
 import type { PageProps } from "@/app/page";
@@ -80,7 +80,11 @@ export function ChangePlanPage({ params }: PageProps<"changePlan">) {
   const { client } = useAppContext();
   const { t } = useI18n();
   const plan = useApi(
-    (signal) => client.get("/api/v1/change-plans/{planId}", { path: { planId: params.plan }, signal }),
+    async (signal) => {
+      const current = await client.get("/api/v1/change-plans/{planId}", { path: { planId: params.plan }, signal });
+      assertResponse(current?.kind === "ChangePlan" && current.metadata?.uid === params.plan);
+      return current;
+    },
     [client, params.plan],
   );
 
@@ -125,6 +129,9 @@ function PlanView({ plan }: { plan: ChangePlan }) {
       <Approvals requirements={status.requiredApprovals} />
       {status.ownershipChallenge ? <OwnershipChallenge challenge={status.ownershipChallenge} /> : null}
       <Conditions conditions={status.conditions} />
+      {expiry.state === "active" && status.phase === "Ready" ? (
+        <ApplyReviewedPlan key={status.digest} plan={plan} />
+      ) : null}
     </>
   );
 }
@@ -341,7 +348,12 @@ function NextSteps({ plan, expiry }: { plan: ChangePlan; expiry: Expiry }) {
         <NextStepList label={t("changePlan.nextTitle")}>
           <NextStep command={action.reviewCommand}>{t("changePlan.nextReview")}</NextStep>
           <NextStep icon={KeyRound} command={action.approvalCommand}>
-            {t("changePlan.nextApprove")}
+            {t("changePlan.nextApprove")}{" "}
+            {plan.metadata.org ? (
+              <TextLink to={{ name: "approvals", params: { org: plan.metadata.org }, query: { status: "pending" } }}>
+                {t("screen.approvals")}
+              </TextLink>
+            ) : null}
           </NextStep>
         </NextStepList>
       );

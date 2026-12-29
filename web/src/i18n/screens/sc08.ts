@@ -4,7 +4,7 @@
 export const PREFIXES = ["changePlan."] as const;
 
 const ko = {
-  "changePlan.description": "대상, 변경 전후, 영향·위험, 만료를 검토합니다. 승인과 적용은 CLI에서 합니다.",
+  "changePlan.description": "적용 전에 대상, 변경 내용, 영향과 만료 시각을 확인합니다.",
   "changePlan.summaryTitle": "계획 요약",
   "changePlan.id": "계획 ID",
   "changePlan.subject": "대상",
@@ -82,7 +82,7 @@ const ko = {
   "changePlan.showAll": "{lines}줄 모두 보기",
   "changePlan.showLess": "접기",
   "changePlan.approvalsTitle": "필요한 승인",
-  "changePlan.approvalsDescription": "승인은 CLI에서 사람이 동작별 MFA로 합니다. 웹에서는 할 수 없습니다.",
+  "changePlan.approvalsDescription": "필요한 승인은 승인 요청 상세에서 확인합니다. 각 결정에는 새 인증 코드가 필요합니다.",
   "changePlan.approvalsNone": "필요한 승인이 없습니다.",
   "changePlan.approval.person": "사람 승인",
   "changePlan.approval.mfa": "MFA",
@@ -96,14 +96,14 @@ const ko = {
   "changePlan.conditionsTitle": "조건",
   "changePlan.nextTitle": "다음 단계",
   "changePlan.nextReview": "요청자는 이 계획의 대상과 변경 내용, 위험, ID, digest를 다른 승인자에게 안전하게 전달합니다.",
-  "changePlan.nextApprove": "승인자는 같은 계획 ID와 digest를 찾아 CLI에서 승인하거나 거부합니다. 승인 후에는 요청자가 승인 상세의 --approval-ref가 포함된 명령으로 적용합니다.",
-  "changePlan.nextApply": "이 계획을 적용하려면 CLI를 씁니다. 웹은 조회 전용입니다.",
+  "changePlan.nextApprove": "승인자는 계획 ID와 digest를 대조한 뒤 승인 요청을 결정합니다.",
+  "changePlan.nextApply": "아래 변경 내용을 확인하세요. CLI에서도 이 계획을 적용할 수 있습니다.",
   "changePlan.nextApplied": "이미 적용한 계획입니다. 진행과 결과는 작업에서 봅니다.",
   "changePlan.nextReplan": "이 계획은 더 적용할 수 없습니다. 원래 변경을 CLI로 다시 계획해 새 계획을 만듭니다.",
 } as const;
 
 const en: Record<keyof typeof ko, string> = {
-  "changePlan.description": "Review the target, before and after, impact and risk, and expiry. Approval and apply happen in the CLI.",
+  "changePlan.description": "Check the target, changes, impact and expiry before applying.",
   "changePlan.summaryTitle": "Plan summary",
   "changePlan.id": "Plan ID",
   "changePlan.subject": "Target",
@@ -181,7 +181,7 @@ const en: Record<keyof typeof ko, string> = {
   "changePlan.showAll": "Show all {lines} lines",
   "changePlan.showLess": "Show less",
   "changePlan.approvalsTitle": "Required approvals",
-  "changePlan.approvalsDescription": "A person approves in the CLI with a per-action MFA. The web UI cannot.",
+  "changePlan.approvalsDescription": "Review approval requests in the inbox. Each decision needs a fresh authenticator code.",
   "changePlan.approvalsNone": "No approval is required.",
   "changePlan.approval.person": "Person approval",
   "changePlan.approval.mfa": "MFA",
@@ -195,8 +195,8 @@ const en: Record<keyof typeof ko, string> = {
   "changePlan.conditionsTitle": "Conditions",
   "changePlan.nextTitle": "Next steps",
   "changePlan.nextReview": "As the requester, securely share the target, changes, risk, plan ID and digest with another reviewer.",
-  "changePlan.nextApprove": "As the reviewer, match the plan ID and digest before approving or denying in the CLI. After approval, the requester can use the command with --approval-ref in the approval details.",
-  "changePlan.nextApply": "Apply this plan with the CLI. The web UI is read-only.",
+  "changePlan.nextApprove": "Reviewers should match the plan ID and digest before deciding.",
+  "changePlan.nextApply": "Review the changes below. You can also apply this plan with the CLI.",
   "changePlan.nextApplied": "This plan is already applied. See its progress and result in the operation.",
   "changePlan.nextReplan": "This plan can no longer be applied. Plan the original change again with the CLI to get a new plan.",
 };

@@ -2,8 +2,7 @@
 // it is bound to (the plan and its digest), the target, a summary of the
 // differences with a link to the plan review (SC-08), risk, expiry, state, the
 // approvals and MFA the plan requires, and the operation once the plan was
-// applied (SC-05). Read-only: approving and denying are CLI actions, shown as
-// commands. An approval is never shown as "executed"; the operation is linked.
+// applied (SC-05). Each decision requires fresh, action-bound MFA.
 import { Ban, ClipboardCheck, Clock, GitCompare, KeyRound, ListChecks, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ChangePlan } from "@/api/types";
@@ -19,6 +18,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { PhaseBadge, ToneBadge } from "@/components/PhaseBadge";
 import { ProblemCard } from "@/components/ProblemCard";
 import { RefreshButton } from "@/components/RefreshButton";
+import { ApplyReviewedPlan, DecideApproval } from "@/components/ReviewActions";
 import { Section, SectionNote } from "@/components/Section";
 import { TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
@@ -103,6 +103,7 @@ export function ApprovalPage({ params, query }: PageProps<"approval">) {
 function ApprovalView({ org, detail, now, reload }: { org: string; detail: ApprovalDetail; now: number; reload: () => void }) {
   const { approval, plan } = detail;
   const state = stateOf(approval, plan, now);
+  const step = reviewStep(detail, now);
   return (
     <>
       {/* Same order as SC-08: what it is, then what to do, then the details. */}
@@ -113,6 +114,12 @@ function ApprovalView({ org, detail, now, reload }: { org: string; detail: Appro
       {plan ? <Requirements requirements={plan.status.requiredApprovals} /> : null}
       <OperationSection plan={plan} state={state} />
       <ConditionsSectionOf conditions={approval.status.conditions} />
+      {detail.planError === undefined && (step === "decide" || step === "external") ? (
+        <DecideApproval key={approval.spec.planDigest} approval={approval} plan={plan} reload={reload} />
+      ) : null}
+      {step === "apply" && plan ? (
+        <ApplyReviewedPlan key={approval.spec.planDigest} plan={plan} approval={approval} />
+      ) : null}
     </>
   );
 }

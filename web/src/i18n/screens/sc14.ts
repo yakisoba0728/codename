@@ -5,7 +5,7 @@ export const PREFIXES = ["approvals.", "approval."] as const;
 
 const ko = {
   // List
-  "approvals.description": "계획에 결속된 승인 요청입니다. 승인과 거부는 CLI에서 사람이 동작별 새 MFA로 합니다.",
+  "approvals.description": "계획에 연결된 승인 요청입니다. 결정할 때마다 새 인증 코드가 필요합니다.",
   "approvals.tableTitle": "승인 요청",
   "approvals.tableHint": "대기 중인 요청이 먼저 나오고, 만료가 가까운 순입니다. 승인은 적용이 아닙니다. 실행은 작업에서 봅니다.",
   "approvals.colRequest": "요청",
@@ -33,10 +33,10 @@ const ko = {
   "approvals.kind.mfa": "MFA",
   "approvals.kind.fresh-mfa": "새 MFA",
   "approvals.noDiff": "차이 없음",
-  "approvals.nextList": "승인 요청은 CLI에서 확인하고 결정합니다. 웹은 조회 전용입니다.",
+  "approvals.nextList": "요청을 열어 검토하거나 CLI에서 목록을 확인합니다.",
 
   // Detail
-  "approval.description": "요청이 묶인 계획의 대상, 변경 차이, 위험, 만료와 digest입니다. 승인과 거부는 CLI에서 합니다.",
+  "approval.description": "요청에 연결된 계획의 대상, 변경 내용, 위험, 만료 시각과 digest를 확인합니다.",
   "approval.back": "승인함",
   "approval.summaryTitle": "요청 요약",
   "approval.state": "상태",
@@ -61,7 +61,7 @@ const ko = {
   "approval.diffMore": "경로 {count}건이 더 있습니다. 계획 검토에서 모두 봅니다.",
   "approval.diffEmpty": "이 계획에는 변경 차이가 없습니다.",
   "approval.mfaTitle": "필요한 승인과 MFA",
-  "approval.mfaDescription": "승인과 거부는 사람이 CLI에서 동작마다 새 MFA 증명으로 합니다. 증명은 이 요청과 계획 digest에 결속됩니다.",
+  "approval.mfaDescription": "각 결정에 쓰는 일회용 인증은 이 요청과 계획 digest에 연결됩니다.",
   "approval.mfaNone": "계획이 따로 요구하는 승인이 없습니다. 이 요청의 승인·거부에는 그래도 사람의 새 MFA가 필요합니다.",
   "approval.operationTitle": "관련 작업",
   "approval.operationDescription": "승인은 적용을 허락할 뿐이고 실행이 아닙니다. 계획을 적용하면 작업이 생기고, 진행과 결과는 작업에서 봅니다.",
@@ -74,9 +74,9 @@ const ko = {
   "approval.expiresIn": "{duration} 후 만료",
   "approval.expiredAgo": "{duration} 전에 만료",
   "approval.nextTitle": "다음 단계",
-  "approval.nextPending": "웹은 조회 전용입니다. 요청자와 다른 사람이 검토를 마치면 CLI에서 승인 또는 거부 중 하나를 선택합니다. 결정할 때 새 MFA 코드가 필요합니다.",
+  "approval.nextPending": "요청자와 다른 사람이 계획을 검토하고 새 인증 코드로 승인 또는 거부합니다. CLI에서도 결정할 수 있습니다.",
   "approval.nextDeny": "거부하려면 같은 요청 ID와 digest로 이 명령을 실행합니다.",
-  "approval.nextApproved": "원래 요청자가 계획을 다시 검토한 뒤 만료 전에 --approval-ref로 이 승인을 지정해 적용합니다. 작업에서 실행 결과를 확인할 수 있습니다.",
+  "approval.nextApproved": "원래 요청자가 계획을 다시 검토한 뒤 만료 전에 적용할 수 있습니다. CLI에서는 --approval-ref로 이 승인을 지정합니다.",
   "approval.nextConsumed": "이 승인은 계획 적용에 사용됐습니다. 진행과 결과는 작업에서 봅니다.",
   "approval.nextDenied": "거부된 요청입니다. 필요하면 원래 변경을 CLI로 다시 계획해 새 요청을 만듭니다.",
   "approval.nextSuperseded": "이 계획은 새 계획으로 대체됐습니다. 이 요청으로는 적용할 수 없습니다. 승인함에서 새 계획의 요청을 찾습니다.",
@@ -87,7 +87,7 @@ const ko = {
 
 const en: Record<keyof typeof ko, string> = {
   // List
-  "approvals.description": "Approval requests bound to a plan. A person approves or denies in the CLI with a fresh per-action MFA.",
+  "approvals.description": "Approval requests are tied to plans. Each decision requires a fresh authenticator code.",
   "approvals.tableTitle": "Approval requests",
   "approvals.tableHint": "Pending requests come first, soonest expiry first. An approval is not an apply: see the operation for the execution.",
   "approvals.colRequest": "Request",
@@ -115,10 +115,10 @@ const en: Record<keyof typeof ko, string> = {
   "approvals.kind.mfa": "MFA",
   "approvals.kind.fresh-mfa": "Fresh MFA",
   "approvals.noDiff": "No differences",
-  "approvals.nextList": "List and decide approval requests in the CLI. The web is read-only.",
+  "approvals.nextList": "Open a request to review it, or list requests with the CLI.",
 
   // Detail
-  "approval.description": "The target, differences, risk, expiry and digest of the plan this request is bound to. Approve or deny in the CLI.",
+  "approval.description": "Review the target, changes, risk, expiry and digest of the requested plan.",
   "approval.back": "Approvals",
   "approval.summaryTitle": "Request summary",
   "approval.state": "State",
@@ -143,7 +143,7 @@ const en: Record<keyof typeof ko, string> = {
   "approval.diffMore": "{count} more paths. See them all in the plan review.",
   "approval.diffEmpty": "This plan has no differences.",
   "approval.mfaTitle": "Required approvals and MFA",
-  "approval.mfaDescription": "A person approves or denies in the CLI with a fresh MFA proof for each action. The proof is bound to this request and the plan digest.",
+  "approval.mfaDescription": "Each decision requires fresh authentication bound to this request and plan digest.",
   "approval.mfaNone": "The plan asks for no further approval. Approving or denying this request still needs the person's fresh MFA.",
   "approval.operationTitle": "Related operation",
   "approval.operationDescription": "An approval only allows the apply; it is not the execution. Applying the plan creates an operation, and its progress and result are there.",
@@ -156,9 +156,9 @@ const en: Record<keyof typeof ko, string> = {
   "approval.expiresIn": "Expires in {duration}",
   "approval.expiredAgo": "Expired {duration} ago",
   "approval.nextTitle": "Next steps",
-  "approval.nextPending": "The web is read-only. A reviewer other than the requester can approve or deny in the CLI after reviewing the plan. Each decision requires a fresh MFA code.",
+  "approval.nextPending": "A reviewer other than the requester can approve or deny with a fresh code here or in the CLI.",
   "approval.nextDeny": "To deny, run this command with the same request ID and digest.",
-  "approval.nextApproved": "The original requester can review the plan again and apply it before expiry using this approval's --approval-ref. Check the operation for the result.",
+  "approval.nextApproved": "The original requester can review and apply the plan before expiry. Use --approval-ref in the CLI to identify this approval.",
   "approval.nextConsumed": "This approval was used to apply the plan. See the operation for its progress and result.",
   "approval.nextDenied": "This request was denied. If needed, plan the change again in the CLI to create a new request.",
   "approval.nextSuperseded": "A newer plan replaced this plan. This request cannot apply it. Look for the new plan's request in the approvals.",

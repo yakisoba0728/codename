@@ -85,7 +85,7 @@ describe("SC-08 change review", () => {
     expect(text).toContain("codename approval list");
     expect(text).toContain(`codename plan show ${PLAN_ID} -o json`);
     expect(text).not.toContain("codename plan apply");
-    // Read-only: no control changes state; the only buttons are refresh and copy.
+    // A plan awaiting approval must not offer direct actions on SC-08.
     const labels = [...page.container.querySelectorAll("button")].map((b) => b.textContent);
     expect(labels).not.toContain("승인");
     expect(page.container.querySelector("form")).toBeNull();
