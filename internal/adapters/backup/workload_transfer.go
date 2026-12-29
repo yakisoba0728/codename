@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/url"
@@ -25,6 +26,7 @@ var ErrTransferConfig = errors.New("check the workload archive ID, private paths
 type WorkloadTransfer struct {
 	Action, Directory, CredentialFile, VerificationKeyFile, ID string
 	MaxBytes                                                   int64
+	DestinationDigest                                          string
 }
 
 type workloadCredential struct {
@@ -59,7 +61,8 @@ func (w WorkloadTransfer) credentials() (workloadCredential, backupstream.Worklo
 		return c, trust, ErrTransferConfig
 	}
 	endpoint, err := url.Parse(c.Endpoint)
-	if err != nil || endpoint.Path != "" && endpoint.Path != "/" {
+	if err != nil || endpoint.User != nil || endpoint.ForceQuery || endpoint.RawQuery != "" || endpoint.Fragment != "" ||
+		endpoint.Path != "" && endpoint.Path != "/" {
 		return c, trust, ErrTransferConfig
 	}
 	pub, err := w.readFile(w.VerificationKeyFile)
@@ -70,15 +73,46 @@ func (w WorkloadTransfer) credentials() (workloadCredential, backupstream.Worklo
 	return c, trust, nil
 }
 
+func (w WorkloadTransfer) validDirectory() bool {
+	return w.MaxBytes >= 1 && w.MaxBytes <= 1<<40 && privateDirectory(w.Directory) && execargv.TrustedDirectory(w.Directory)
+}
+
+func (c workloadCredential) destination(trust backupstream.WorkloadTrust) (backupstream.WorkloadDestination, error) {
+	endpoint, _, err := ports.BackupStorageScope(c.Endpoint, c.Bucket, c.Prefix)
+	if err != nil || !keyPart.MatchString(c.Region) || !keyPart.MatchString(c.AccessKey) {
+		return backupstream.WorkloadDestination{}, ErrTransferConfig
+	}
+	return backupstream.WorkloadDestination{Installation: c.Installation, Organization: c.Organization,
+		Endpoint: endpoint, Bucket: c.Bucket, Prefix: c.Prefix, Region: c.Region, KeySHA256: work.Digest(sha256.Sum256(trust.Key)).String()}, nil
+}
+
+// Destination performs a local-only review. Do not instantiate an S3 client
+// or print any component of a credential before validation succeeds.
+func (w WorkloadTransfer) Destination() (backupstream.WorkloadDestination, error) {
+	if !w.validDirectory() {
+		return backupstream.WorkloadDestination{}, ErrTransferConfig
+	}
+	c, trust, err := w.credentials()
+	if err != nil {
+		return backupstream.WorkloadDestination{}, err
+	}
+	return c.destination(trust)
+}
+
 func (w WorkloadTransfer) Run(ctx context.Context, outbound ports.Egress) (int64, error) {
 	id, ok := backupstream.ParseDigest(w.ID)
-	if !ok || outbound == nil || w.MaxBytes < 1 || w.MaxBytes > 1<<40 || !privateDirectory(w.Directory) ||
-		!execargv.TrustedDirectory(w.Directory) {
+	if !ok || outbound == nil || !w.validDirectory() {
 		return 0, ErrTransferConfig
 	}
 	c, trust, err := w.credentials()
 	if err != nil {
 		return 0, err
+	}
+	// Pin the very same credential snapshot used for signing the requests.
+	// A changed endpoint, prefix, tenant or key must fail before any egress.
+	destination, err := c.destination(trust)
+	if err != nil || w.DestinationDigest != "" && destination.Digest() != w.DestinationDigest {
+		return 0, ErrTransferConfig
 	}
 	key := secretvalue.New([]byte(c.Secret))
 	defer key.Destroy()

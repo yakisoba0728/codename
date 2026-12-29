@@ -15,7 +15,9 @@ import (
 	"github.com/codename-dev/codename/internal/transport/egress"
 )
 
-const workloadArchiveUsage = "usage: codename-server workload-archive upload|verify|download --directory STORE --credential-file S3_JSON --verification-key-file SIGNING_PUB --id ARCHIVE [--max-bytes N]\nFor upload, --id - reads one successful codename-agent backup create result from stdin."
+const workloadArchiveUsage = `usage: codename-server workload-archive inspect --directory STORE --credential-file S3_JSON --verification-key-file SIGNING_PUB
+       codename-server workload-archive upload|verify|download --directory STORE --credential-file S3_JSON --verification-key-file SIGNING_PUB --id ARCHIVE [--max-bytes N] [--destination-digest SHA256]
+Inspect checks only the local destination configuration. For upload, --id - reads one successful codename-agent backup create result from stdin.`
 
 func runWorkloadArchive(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cmd, err := parseWorkloadArchive(args, os.Stdin)
@@ -26,6 +28,17 @@ func runWorkloadArchive(ctx context.Context, args []string, stdout, stderr io.Wr
 		}
 		return 2
 	}
+	if cmd.Action == "inspect" {
+		destination, err := cmd.Destination()
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, workloadTransferFailure(err))
+			return 1
+		}
+		if json.NewEncoder(stdout).Encode(map[string]any{"destination": destination, "destinationDigest": destination.Digest()}) != nil {
+			return 1
+		}
+		return 0
+	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Hour)
 	defer cancel()
 	size, err := cmd.Run(ctx, egress.New())
@@ -33,7 +46,11 @@ func runWorkloadArchive(ctx context.Context, args []string, stdout, stderr io.Wr
 		_, _ = fmt.Fprintln(stderr, workloadTransferFailure(err))
 		return 1
 	}
-	if json.NewEncoder(stdout).Encode(map[string]any{"id": cmd.ID, "bytes": size, "action": cmd.Action, "status": "ciphertext-verified"}) != nil {
+	result := map[string]any{"id": cmd.ID, "bytes": size, "action": cmd.Action, "status": "ciphertext-verified"}
+	if cmd.DestinationDigest != "" {
+		result["destinationDigest"] = cmd.DestinationDigest
+	}
+	if json.NewEncoder(stdout).Encode(result) != nil {
 		return 1
 	}
 	return 0
@@ -46,13 +63,16 @@ func parseWorkloadArchive(args []string, stdin io.Reader) (backup.WorkloadTransf
 	}
 	c.Action = args[0]
 	switch c.Action {
-	case "upload", "verify", "download":
+	case "upload", "verify", "download", "inspect":
 	default:
 		return c, errUsage
 	}
 	f := flag.NewFlagSet(c.Action, flag.ContinueOnError)
 	f.SetOutput(io.Discard)
-	f.StringVar(&c.ID, "id", "", "")
+	if c.Action != "inspect" {
+		f.StringVar(&c.ID, "id", "", "")
+		f.StringVar(&c.DestinationDigest, "destination-digest", "", "")
+	}
 	f.StringVar(&c.Directory, "directory", "", "")
 	f.StringVar(&c.CredentialFile, "credential-file", "", "")
 	f.StringVar(&c.VerificationKeyFile, "verification-key-file", "", "")
@@ -60,7 +80,7 @@ func parseWorkloadArchive(args []string, stdin io.Reader) (backup.WorkloadTransf
 	if err := f.Parse(args[1:]); err != nil {
 		return c, err
 	}
-	if f.NArg() != 0 || c.ID == "" || c.CredentialFile == "" || c.VerificationKeyFile == "" || c.Directory == "" || c.MaxBytes < 1 || c.MaxBytes > 1<<40 {
+	if f.NArg() != 0 || c.Action != "inspect" && c.ID == "" || c.CredentialFile == "" || c.VerificationKeyFile == "" || c.Directory == "" || c.MaxBytes < 1 || c.MaxBytes > 1<<40 {
 		return c, errUsage
 	}
 	if c.ID == "-" {

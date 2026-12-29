@@ -324,3 +324,51 @@ func TestWorkloadWriteRequiresOneCreateOnlyCondition(t *testing.T) {
 		}
 	}
 }
+
+func TestScheduledTransferPinsTheReviewedDestinationAndNotTheSecret(t *testing.T) {
+	f := makeTransferFixture(t, false)
+	approved, err := f.command.Destination()
+	must(t, err)
+	view, err := json.Marshal(approved)
+	must(t, err)
+	if approved.Installation != f.trust.Installation || approved.Organization != f.trust.Organization ||
+		approved.Endpoint != f.credential.Endpoint || approved.Prefix != f.credential.Prefix ||
+		approved.Bucket != f.credential.Bucket || approved.Region != f.credential.Region ||
+		len(approved.KeySHA256) != 64 || bytes.Contains(view, []byte("fixture-")) {
+		t.Fatal("inspection exposed a credential or omitted reviewed storage coordinates")
+	}
+	f.command.DestinationDigest = approved.Digest()
+	offline := outboundFunc(func(ports.BoundedRequest) (ports.BoundedResponse, error) {
+		t.Fatal("storage contacted after a change to the reviewed destination")
+		return ports.BoundedResponse{}, nil
+	})
+	for _, edit := range []func(*workloadCredential){
+		func(c *workloadCredential) { c.Installation = work.ID{2} },
+		func(c *workloadCredential) { c.Organization = work.ID{3} },
+		func(c *workloadCredential) { c.Endpoint = "https://another.example.test" },
+		func(c *workloadCredential) { c.Endpoint += "?token=private" },
+		func(c *workloadCredential) { c.Bucket = "other-bucket" },
+		func(c *workloadCredential) { c.Prefix = "project/elsewhere" },
+		func(c *workloadCredential) { c.Region = "other" },
+	} {
+		c := f.credential
+		edit(&c)
+		f.writeCredential(t, c)
+		_, err = f.command.Run(t.Context(), offline)
+		requireError(t, err, ErrTransferConfig)
+	}
+	rotated := f.credential
+	rotated.Secret, rotated.Token, rotated.AccessKey = "rotated-value", "rotated-token", "rotated-id"
+	f.writeCredential(t, rotated)
+	other, _, err := ed25519.GenerateKey(nil)
+	must(t, err)
+	must(t, os.WriteFile(f.command.VerificationKeyFile, other, 0o600))
+	_, err = f.command.Run(t.Context(), offline)
+	requireError(t, err, ErrTransferConfig)
+	must(t, os.WriteFile(f.command.VerificationKeyFile, f.trust.Key, 0o600))
+	size, err := f.command.Run(t.Context(), f.storage(t))
+	must(t, err)
+	if size != f.archive.Size {
+		t.Fatal("rotated credentials did not upload the approved ciphertext")
+	}
+}
