@@ -177,8 +177,12 @@ func backupView(ref model.ScopeRef, row ports.BackupRecord) (server.Backup, stri
 	return body, tag, err
 }
 
-func backupDestinationView(_ model.ScopeRef, row ports.BackupDestinationRecord) (server.BackupDestinationSummary, string, error) {
+func backupDestinationView(ref model.ScopeRef, row ports.BackupDestinationRecord) (server.BackupDestinationSummary, string, error) {
 	body := server.BackupDestinationSummary{Uid: server.UID(row.ID), Name: row.Name, Bucket: row.Bucket, CheckedAt: row.Checked}
+	body.InstallationRef, body.OrganizationRef = optionalUID(ref.InstallationID), optionalUID(ref.OrganizationID)
+	if row.Generation > 0 {
+		body.Generation = &row.Generation
+	}
 	if row.Prefix != "" {
 		body.Prefix = new(row.Prefix)
 	}

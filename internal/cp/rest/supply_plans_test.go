@@ -25,6 +25,22 @@ func TestRegistrySummaryIncludesCurrentTrustGeneration(t *testing.T) {
 	}
 }
 
+func TestManagementViewsIncludeEditCoordinates(t *testing.T) {
+	src := sourceView(ports.SourceRecord{SupplyMetadata: ports.SupplyMetadata{Generation: 3}}, false)
+	if src.Generation == nil || *src.Generation != 3 {
+		t.Fatal("missing source generation")
+	}
+	ref := model.ScopeRef{InstallationID: work.ID{1}, OrganizationID: work.ID{2}}
+	row := ports.BackupDestinationRecord{}
+	row.Generation = 8
+	dest, _, err := backupDestinationView(ref, row)
+	if err != nil || dest.InstallationRef == nil || work.ID(*dest.InstallationRef) != ref.InstallationID ||
+		dest.OrganizationRef == nil || work.ID(*dest.OrganizationRef) != ref.OrganizationID ||
+		dest.Generation == nil || *dest.Generation != 8 {
+		t.Fatal("missing destination generation or installation scope", err)
+	}
+}
+
 func TestSecretViewReturnsOnlyAnEligibleVersionReference(t *testing.T) {
 	org := work.ID{1}
 	record := ports.SecretRecord{

@@ -31,8 +31,9 @@ function ServerFields({ existing }: { existing?: Server }) {
       ) : null}
       {tailscale ? (
         <IdField name="provider" label={ko ? "연결된 Tailscale 계정 ID" : "Linked Tailscale account ID"}
-          hint={existing ? (ko ? "계정 ID는 자동 입력되지 않습니다. 검토할 때 기존 연결과 같은지 확인하세요." :
-            "The account is not prefilled. Confirm the existing account in the plan before applying.") :
+          defaultValue={existing?.status.providerAccountRef}
+          hint={existing ? (ko ? "검토할 때 기존 연결과 같은지 확인합니다." :
+            "Confirm the linked account when reviewing the plan.") :
             (ko ? "네트워크 가입 키는 설치 호스트에서 CLI로 수령합니다." : "Claim network enrollment credentials on the install host with the CLI.")} />
       ) : null}
       <TextField name="address" defaultValue={existing?.spec.network.privateAddress} maxLength={253}

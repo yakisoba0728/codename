@@ -60,7 +60,8 @@ func (store *Store) FleetServers(ctx context.Context, query ports.FleetQuery) ([
 	}, func(row sqlgen.ReadFleetServersRow) ports.FleetServer {
 		return ports.FleetServer{FleetObject: fleetObject(row.ID, row.Name, row.Generation, row.CreatedAt, row.UpdatedAt),
 			Roles: row.Roles, Network: row.NetworkProvider, PrivateAddress: row.PrivateAddress, Labels: row.Labels,
-			Connection: ports.FleetConnection(row.ConnectionState), Metrics: fleetServerMetrics(row),
+			ProviderAccount: row.ProviderAccountID.Bytes,
+			Connection:      ports.FleetConnection(row.ConnectionState), Metrics: fleetServerMetrics(row),
 			IsolationDegraded: row.IsolationDegraded, OpenTailnetAccepted: row.OpenTailnetAccepted,
 			LastSeen: fleetTime(row.LastSeenAt), Decommissioned: fleetTime(row.DecommissionedAt),
 			SessionCapabilities: fleetSessionCapabilities(row)}

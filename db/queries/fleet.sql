@@ -1,5 +1,5 @@
 -- name: ReadFleetServers :many
-SELECT s.id, s.name::text AS name, s.roles::text[] AS roles, s.network_provider, s.private_address, s.labels,
+SELECT s.id, s.name::text AS name, s.roles::text[] AS roles, s.network_provider, s.private_address, s.labels, s.provider_account_id,
        s.generation::bigint AS generation, s.created_at, s.updated_at, s.open_tailnet_accepted, s.isolation_degraded, s.decommissioned_at,
        coalesce(peer.last_seen, s.last_seen_at)::timestamptz AS last_seen_at,
        CASE WHEN peer.id IS NULL THEN 'pending'

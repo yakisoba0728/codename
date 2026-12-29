@@ -85,6 +85,9 @@ func fleetServerView(scope ports.TenantScope, row ports.FleetServer) server.Serv
 		spec.Roles = append(spec.Roles, server.AgentRole(role))
 	}
 	status := &server.ServerStatus{Phase: server.CommonPhaseUnknown, Conditions: []server.Condition{}, LastSeenAt: row.LastSeen}
+	if row.Network == "tailscale" {
+		status.ProviderAccountRef = optionalUID(row.ProviderAccount)
+	}
 	switch {
 	case row.Decommissioned != nil:
 		status.Phase = server.CommonPhaseDecommissioned

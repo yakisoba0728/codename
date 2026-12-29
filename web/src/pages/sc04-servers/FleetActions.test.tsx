@@ -17,6 +17,18 @@ const options = () => ({ signal: new AbortController().signal, headers: { "Idemp
 const path = "/api/v1/organizations/" + ORG_ID;
 
 describe("fleet management", () => {
+  it("preserves the linked Tailscale provider when editing a server", async () => {
+    const existing = server(SERVER_ID, "work", "Ready");
+    existing.spec.network.provider = "tailscale";
+    existing.status.providerAccountRef = TARGET_ID;
+    const page = await renderPage(<ServerPlanButton orgId={ORG_ID} server={existing} />, {
+      routes: { ["POST " + path + "/servers/" + SERVER_ID + "/edit/plan"]: json(changePlan(), 201) },
+    });
+    await click(page.container.querySelector("button")!);
+    await submit(document.querySelector("form")!);
+    expect(page.calls[0]?.body).toMatchObject({ providerAccountRef: TARGET_ID });
+  });
+
   it("adds a workload host without issuing enrollment credentials", async () => {
     const page = await renderPage(<ServerPlanButton orgId={ORG_ID} />, {
       routes: { ["POST " + path + "/servers/plan"]: json(changePlan(), 201) },

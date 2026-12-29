@@ -130,6 +130,14 @@ func TestFleetServerShowsSessionCapabilities(t *testing.T) {
 	if status.Architecture != nil || status.DataReachable != nil || status.Ports != nil {
 		t.Fatalf("unobserved fields were filled: %+v", status)
 	}
+	row.ProviderAccount = work.ID{8}
+	if fleetServerView(scope, row).Status.ProviderAccountRef != nil {
+		t.Fatal("unexpected account on a BYO server")
+	}
+	row.Network = "tailscale"
+	if account := fleetServerView(scope, row).Status.ProviderAccountRef; account == nil || work.ID(*account) != row.ProviderAccount {
+		t.Fatal("missing account on a Tailscale server")
+	}
 	row.SessionCapabilities = nil
 	if status := fleetServerView(scope, row).Status; status.Capabilities != nil {
 		t.Fatalf("a session without confirmations showed %v", *status.Capabilities)

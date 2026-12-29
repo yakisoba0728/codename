@@ -3400,11 +3400,18 @@ type BackupCreatePlan struct {
 
 // BackupDestinationSummary defines model for BackupDestinationSummary.
 type BackupDestinationSummary struct {
-	Bucket    string     `json:"bucket"`
-	CheckedAt *Timestamp `json:"checkedAt,omitempty"`
-	Name      Name       `json:"name"`
-	Prefix    *string    `json:"prefix,omitempty"`
-	Uid       UID        `json:"uid"`
+	Bucket     string      `json:"bucket"`
+	CheckedAt  *Timestamp  `json:"checkedAt,omitempty"`
+	Generation *Generation `json:"generation,omitempty"`
+
+	// InstallationRef 제어면 백업 정책의 targetRef에 사용할 설치 ID다.
+	InstallationRef *UID `json:"installationRef,omitempty"`
+	Name            Name `json:"name"`
+
+	// OrganizationRef 백업 자격 버전을 소유하는 설치 소유 조직의 ID다.
+	OrganizationRef *UID    `json:"organizationRef,omitempty"`
+	Prefix          *string `json:"prefix,omitempty"`
+	Uid             UID     `json:"uid"`
 }
 
 // BackupDestinationSummaryPage defines model for BackupDestinationSummaryPage.
@@ -3997,6 +4004,7 @@ type GitHubSourcePlan struct {
 // GitHubSourceSummary defines model for GitHubSourceSummary.
 type GitHubSourceSummary struct {
 	ApprovedBranch UntrustedBlock `json:"approvedBranch"`
+	Generation     *Generation    `json:"generation,omitempty"`
 	Name           Name           `json:"name"`
 	RepositoryId   string         `json:"repositoryId"`
 	Uid            UID            `json:"uid"`
@@ -5132,6 +5140,9 @@ type ServerStatus struct {
 	ObservedGeneration int                    `json:"observedGeneration"`
 	Phase              CommonPhase            `json:"phase"`
 	Ports              *[]PortObservation     `json:"ports,omitempty"`
+
+	// ProviderAccountRef Tailscale 네트워크 편집 때 보존할 공급자 계정 참조다.
+	ProviderAccountRef *UID `json:"providerAccountRef,omitempty"`
 }
 
 // ServiceObservation defines model for ServiceObservation.

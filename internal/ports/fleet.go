@@ -44,6 +44,7 @@ type FleetServer struct {
 	FleetObject
 	Roles               []string
 	Network             string
+	ProviderAccount     work.ID
 	PrivateAddress      *netip.Addr
 	Labels              json.RawMessage
 	Connection          FleetConnection

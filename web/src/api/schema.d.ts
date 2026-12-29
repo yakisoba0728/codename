@@ -3148,6 +3148,8 @@ export interface components {
             observedGeneration: number;
             conditions: components["schemas"]["Condition"][];
             lastSeenAt?: components["schemas"]["Timestamp"];
+            /** @description Tailscale 네트워크 편집 때 보존할 공급자 계정 참조다. */
+            providerAccountRef?: components["schemas"]["UID"];
             architecture?: string;
             capabilities?: {
                 [key: string]: components["schemas"]["Capability"];
@@ -4138,6 +4140,11 @@ export interface components {
         };
         BackupDestinationSummary: {
             uid: components["schemas"]["UID"];
+            generation?: components["schemas"]["Generation"];
+            /** @description 제어면 백업 정책의 targetRef에 사용할 설치 ID다. */
+            installationRef?: components["schemas"]["UID"];
+            /** @description 백업 자격 버전을 소유하는 설치 소유 조직의 ID다. */
+            organizationRef?: components["schemas"]["UID"];
             name: components["schemas"]["Name"];
             bucket: string;
             prefix?: string;
@@ -4210,6 +4217,7 @@ export interface components {
         };
         GitHubSourceSummary: {
             uid: components["schemas"]["UID"];
+            generation?: components["schemas"]["Generation"];
             name: components["schemas"]["Name"];
             repositoryId: string;
             approvedBranch: components["schemas"]["UntrustedBlock"];

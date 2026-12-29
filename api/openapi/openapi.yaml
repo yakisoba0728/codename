@@ -9343,6 +9343,9 @@ components:
           maxItems: 64
         lastSeenAt:
           $ref: '#/components/schemas/Timestamp'
+        providerAccountRef:
+          $ref: '#/components/schemas/UID'
+          description: Tailscale 네트워크 편집 때 보존할 공급자 계정 참조다.
         architecture:
           type: string
           maxLength: 32
@@ -12422,6 +12425,14 @@ components:
       properties:
         uid:
           $ref: '#/components/schemas/UID'
+        generation:
+          $ref: '#/components/schemas/Generation'
+        installationRef:
+          $ref: '#/components/schemas/UID'
+          description: 제어면 백업 정책의 targetRef에 사용할 설치 ID다.
+        organizationRef:
+          $ref: '#/components/schemas/UID'
+          description: 백업 자격 버전을 소유하는 설치 소유 조직의 ID다.
         name:
           $ref: '#/components/schemas/Name'
         bucket:
@@ -12638,6 +12649,8 @@ components:
       properties:
         uid:
           $ref: '#/components/schemas/UID'
+        generation:
+          $ref: '#/components/schemas/Generation'
         name:
           $ref: '#/components/schemas/Name'
         repositoryId:

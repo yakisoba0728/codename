@@ -60,6 +60,9 @@ func registryView(r ports.RegistryRecord) server.RegistrySummary {
 func sourceView(r ports.SourceRecord, webhookAvailable bool) server.GitHubSourceSummary {
 	view := server.GitHubSourceSummary{Uid: server.UID(r.ID), Name: r.Name, RepositoryId: r.RepositoryID,
 		ApprovedBranch: server.UntrustedBlock{Source: "github.branch", Text: r.Branch, Untrusted: true}}
+	if generation := supplyGeneration(r.Generation); generation > 0 {
+		view.Generation = &generation
+	}
 	if webhookAvailable {
 		view.WebhookPath = new(strings.Replace(webhookPath, "{hookId}", r.ID.String(), 1))
 	}
