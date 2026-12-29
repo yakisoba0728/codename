@@ -1,0 +1,28 @@
+[Unit]
+Description=Capture and verify Codename workload backup %i
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=codename-node
+Group=codename-node
+UMask=0077
+ExecStart=/usr/local/bin/codename-agent backup run --job-dir /var/lib/codename-workload-backups/job-%i/schedule
+TimeoutStartSec=8h10min
+TimeoutStopSec=5min
+StandardOutput=journal
+StandardError=journal
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/codename-node /var/lib/codename-workload-backups/job-%i/schedule /var/lib/codename-workload-backups/job-%i/store
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

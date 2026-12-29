@@ -95,7 +95,7 @@ func initBackupKeys(dir, recoveryFile string) error {
 	})
 }
 
-func readBackupKeys(dir, recoveryFile string, sign bool) (backupKeys, error) {
+func readBackupPublic(dir string) (backupKeys, error) {
 	if !privateBackupDir(dir) {
 		return backupKeys{}, errLocalKeys
 	}
@@ -107,7 +107,14 @@ func readBackupKeys(dir, recoveryFile string, sign bool) (backupKeys, error) {
 	if err != nil || !backupstream.CheckpointRecipientValid(string(recipient)) {
 		return backupKeys{}, errLocalKeys
 	}
-	keys := backupKeys{public: public, recipient: string(recipient)}
+	return backupKeys{public: public, recipient: string(recipient)}, nil
+}
+
+func readBackupKeys(dir, recoveryFile string, sign bool) (backupKeys, error) {
+	keys, err := readBackupPublic(dir)
+	if err != nil {
+		return backupKeys{}, err
+	}
 	if sign {
 		seed, err := config.ReadPrivate(filepath.Join(dir, backupSeedFile))
 		defer clear(seed)
@@ -115,7 +122,7 @@ func readBackupKeys(dir, recoveryFile string, sign bool) (backupKeys, error) {
 			return backupKeys{}, errLocalKeys
 		}
 		keys.private = ed25519.NewKeyFromSeed(seed)
-		if !bytes.Equal(keys.private[ed25519.SeedSize:], public) {
+		if !bytes.Equal(keys.private[ed25519.SeedSize:], keys.public) {
 			keys.destroy()
 			return backupKeys{}, errLocalKeys
 		}

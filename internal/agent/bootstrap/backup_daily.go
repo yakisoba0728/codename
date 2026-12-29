@@ -45,21 +45,29 @@ func (b *localBackup) record(p nodeBackupPlan, m backupstream.Manifest) error {
 }
 
 func (b *localBackup) due(ctx context.Context, p nodeBackupPlan, now time.Time) (bool, error) {
+	result, err := b.existingDaily(ctx, p, now)
+	if err != nil || result == nil {
+		return result == nil && err == nil, err
+	}
+	return false, json.NewEncoder(b.cmd.output).Encode(result)
+}
+
+func (b *localBackup) existingDaily(ctx context.Context, p nodeBackupPlan, now time.Time) (*backupResult, error) {
 	plan := p.digest()
 	name := receiptName(plan, now)
 	data, err := backupstream.ReadFile(b.objects.Root, name, 4096)
 	if errors.Is(err, os.ErrNotExist) {
-		return true, nil
+		return nil, nil
 	}
 	var r backupReceipt
 	if err != nil || json.Unmarshal(data, &r) != nil || r.Plan != plan || name != receiptName(r.Plan, r.Created) ||
 		!ed25519.Verify(b.keys.public, r.message(), r.Signature) {
-		return false, errLocalIntegrity
+		return nil, errLocalIntegrity
 	}
 	artifact, ok := backupstream.ParseDigest(r.Artifact)
 	manifest, valid := backupstream.ParseDigest(r.Manifest)
 	if !ok || !valid || b.archive.VerifyStored(ctx, artifact, manifest, r.Size) != nil {
-		return false, errLocalIntegrity
+		return nil, errLocalIntegrity
 	}
-	return false, json.NewEncoder(b.cmd.output).Encode(backupResult{Status: "already-captured", ID: r.Artifact, Created: r.Created, Size: r.Size})
+	return &backupResult{Status: "already-captured", ID: r.Artifact, Created: r.Created, Size: r.Size}, nil
 }

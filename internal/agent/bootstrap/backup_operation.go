@@ -105,6 +105,11 @@ func (b *localBackup) create(ctx context.Context, source backupstream.WorkloadDu
 		return err
 	}
 	if b.cmd.daily {
+		if b.cmd.beforeDaily != nil {
+			if err := b.cmd.beforeDaily(now); err != nil {
+				return err
+			}
+		}
 		due, err := b.due(ctx, p, now)
 		if !due || err != nil {
 			return err

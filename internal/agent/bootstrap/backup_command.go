@@ -19,11 +19,14 @@ import (
 
 const backupUsage = `usage: codename-agent backup init --key-dir DIR --recovery-file FILE
        codename-agent backup create --state-dir NODE --directory STORE --key-dir DIR --kind postgresql|volume --environment-id UUID --application-id UUID --claim-id UUID [--database postgres] [--if-due] (--dry-run | --confirm-plan SHA256)
+       codename-agent backup schedule --job-dir JOB --at HH:MM (--local-only | --credential-file S3_JSON) --state-dir NODE --directory STORE --key-dir DIR --kind postgresql|volume --environment-id UUID --application-id UUID --claim-id UUID [--database postgres] (--dry-run | --confirm-plan SHA256)
+       codename-agent backup run --job-dir JOB [--skip-incomplete YYYY-MM-DD]
+       codename-agent backup status --job-dir JOB
        codename-agent backup verify --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE --id ARCHIVE
        codename-agent backup prepare-upload --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE --id ARCHIVE
        codename-agent backup list --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE
        codename-agent backup restore --state-dir NODE --directory STORE --key-dir DIR --recovery-file FILE --id ARCHIVE --kind postgresql|volume --environment-id UUID --application-id UUID --claim-id UUID (--new-database NAME | --new-claim-id UUID) (--dry-run | --confirm-plan SHA256)
-Use private, separate 0700 directories. Volume capture pauses its writer. --if-due runs at most once per UTC day per approved plan when invoked by your scheduler. No schedule is installed. --max-bytes limits ciphertext per archive (default 32 GiB, maximum 1 TiB).`
+Use private, separate 0700 directories. Volume capture pauses its writer. --if-due captures at most once per UTC day per approved plan. Schedule saves a signed daily plan in UTC. Invoke run from a timer to capture and retry pending transfers. No timer is installed. --max-bytes limits ciphertext per archive (default 32 GiB, maximum 1 TiB).`
 
 type backupCommand struct {
 	action, dir, store, keyDir, recovery, kind, confirm, newDatabase string
@@ -32,6 +35,7 @@ type backupCommand struct {
 	id                                                               work.Digest
 	limit                                                            int64
 	dryRun, daily                                                    bool
+	beforeDaily                                                      func(time.Time) error
 	output                                                           io.Writer
 }
 
@@ -131,6 +135,9 @@ func (c *backupCommand) validateWorkload() error {
 }
 
 func runNodeBackup(ctx context.Context, args []string, output io.Writer) int {
+	if len(args) > 0 && (args[0] == "schedule" || args[0] == "run" || args[0] == "status") {
+		return runBackupSchedule(ctx, args, output, nodeScheduleRuntime())
+	}
 	cmd, err := parseBackupCommand(args, output)
 	if err != nil {
 		_, _ = fmt.Fprintln(output, backupUsage)
