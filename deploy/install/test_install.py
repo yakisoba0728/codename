@@ -264,6 +264,9 @@ class CandidateTest(unittest.TestCase):
                       ["--bundled", "--fetch-docker", "--node-user", "worker"],
                       ["--bundled", "--fetch-docker", "--docker-archive", "/root/docker.tgz"],
                       ["--database-admin-dsn-file", "/root/admin", "--fetch-docker"],
+                      ["--database-admin-dsn-file", "/root/admin", "--postgres-archive", "/root/db.tar"],
+                      ["--verify-only", "--postgres-archive", "/root/db.tar"],
+                      ["--node-only", "--postgres-archive", "/root/db.tar"],
                       ["--bundled", "--first-admin", CANARY, "--apply", "--yes"],
                       ["--bundled", "--first-admin", "owner\nbad"],
                       ["--database-admin-dsn-file", "/root/admin", "--docker-archive", "/root/docker.tgz"]):
@@ -796,6 +799,72 @@ class CandidateTest(unittest.TestCase):
         with mock.patch.object(app, "docker", return_value=""):
             with self.assertRaisesRegex(app.Failure, "Missing recorded"):
                 database.resource("network")
+
+    def postgres_archive(self):
+        members = {}
+
+        def blob(raw):
+            key = app.hashlib.sha256(raw).hexdigest()
+            members["blobs/sha256/" + key] = raw
+            return {"digest": "sha256:" + key, "size": len(raw)}
+
+        layer = blob(b"layer")
+        manifest = blob(json.dumps({"config": blob(b"config"), "layers": [layer]}).encode())
+        manifest["platform"] = {"os": "linux", "architecture": "amd64"}
+        index = blob(json.dumps({"manifests": [manifest]}).encode())
+        self.enterContext(mock.patch.object(app, "PG_DIGEST", index["digest"]))
+        members["index.json"] = b'{"manifests":[{"annotations":{"io.containerd.image.name":"unrelated:latest"}}]}'
+        members["manifest.json"] = b'[{"RepoTags":["unrelated:latest"]}]'
+        blob(b"unrelated")
+        return members, "blobs/" + layer["digest"].replace(":", "/")
+
+    def write_postgres_archive(self, members):
+        path = self.root / "database.tar"
+        with tarfile.open(path, "w") as tar:
+            for name, data in members:
+                entry = tarfile.TarInfo(name)
+                entry.size = len(data)
+                tar.addfile(entry, io.BytesIO(data))
+        return path
+
+    def test_offline_postgres_rebuilds_only_the_pinned_graph(self):
+        members, layer = self.postgres_archive()
+        path = self.write_postgres_archive(members.items())
+        args = app.parse_args(self.inputs + ["--bundled", "--postgres-archive", str(path)])
+        with app.staged_inputs(args):
+            staged = args.postgres_archive
+            self.assertNotEqual(path, staged)
+            path.write_bytes(b"replaced after staging")
+            with tarfile.open(staged, "r:") as tar:
+                self.assertEqual(len(tar.getmembers()), 6)
+                self.assertEqual(tar.extractfile(layer).read(), b"layer")
+                top, = json.load(tar.extractfile("index.json"))["manifests"]
+                self.assertEqual(top["digest"], app.PG_DIGEST)
+                self.assertNotIn("annotations", top)
+            self.assertNotIn(b"unrelated", staged.read_bytes())
+        self.assertFalse(staged.exists())
+
+    def test_offline_postgres_rejects_different_missing_and_duplicate_content(self):
+        members, layer = self.postgres_archive()
+        root = "blobs/" + app.PG_DIGEST.replace(":", "/")
+        for files in ({**members, layer: b"other"}.items(), {**members, root: b"{}"}.items(),
+                      [(k, v) for k, v in members.items() if k != layer],
+                      [*members.items(), (layer, b"layer")]):
+            path = self.write_postgres_archive(files)
+            args = app.parse_args(self.inputs + ["--bundled", "--postgres-archive", str(path)])
+            with self.assertRaisesRegex(app.Failure, "PostgreSQL 18.7"):
+                with app.staged_inputs(args):
+                    self.fail("unverified image was staged")
+
+    def test_offline_postgres_does_not_pull_or_adopt_a_mismatched_import(self):
+        selection, _ = app.select(self.args)
+        db = app.Postgres(selection, self.root / "postgres.tar")
+        with (mock.patch.object(db, "inspect", return_value=(None, None, None)),
+              mock.patch.object(db, "image_id", return_value=None),
+              mock.patch.object(db, "docker") as docker,
+              self.assertRaisesRegex(app.Failure, "pinned PostgreSQL image")):
+            db.ensure("")
+        docker.assert_called_once_with("image", "load", "--input", str(db.archive), timeout=600)
 
     def test_offline_image_requires_the_exact_linux_index_without_a_tag(self):
         selection, _ = app.select(self.args)

@@ -8,6 +8,7 @@ import gzip
 import grp
 import hashlib
 import http.client
+import io
 import ipaddress
 import json
 import os
@@ -121,6 +122,7 @@ def parse_args(argv):
     engine.add_argument("--fetch-docker", action="store_true", help="download and provision pinned Docker on a fresh host")
     parser.add_argument("--node-user", help="dedicated user with a private primary group for a new workload engine (root-equivalent)")
     parser.add_argument("--postgres-port", type=int, help="loopback TCP port for --bundled (default 15432)")
+    parser.add_argument("--postgres-archive", type=absolute, help="offline pinned PostgreSQL OCI image from docker image save")
     parser.add_argument("--installation", help="nonzero lowercase UUID, generated on first apply if omitted")
     parser.add_argument("--isolation", choices=["standard", "evaluation"])
     parser.add_argument("--gateway-ip")
@@ -135,6 +137,7 @@ def parse_args(argv):
             (args.installation, args.isolation, args.gateway_ip, args.postgres_port))
             or args.verify_only and args.apply
             or managed and not (args.bundled or args.resume or args.node_only)
+            or args.postgres_archive and not (args.bundled or args.resume)
             or (args.node_user is not None) != (managed and args.node_only)
             or args.node_user is not None and (args.yes or not re.fullmatch("[a-z_][a-z0-9_-]{0,30}", args.node_user))
             or args.first_admin is not None and (args.verify_only or args.node_only or args.yes
@@ -331,9 +334,67 @@ def fetch_cosign(path):
     path.chmod(0o500)
 
 
+def stage_postgres_image(source, destination):
+    """Rebuild a tag-free OCI archive from the pinned Linux amd64 graph only."""
+    problem = "Supply an uncompressed docker image save of the pinned PostgreSQL 18.7 index for Linux amd64."
+    parents(source)
+    check(exists(source) and 0 < trusted(source).st_size <= 512 * MIB, problem)
+    check_space(destination.parent, 512 * MIB)
+    try:
+        with tarfile.open(source, "r:", tarinfo=PackageMember) as archive:
+            blobs = {}
+            for count, entry in enumerate(archive, 1):
+                check(count <= 1024 and entry.offset_data + entry.size <= 512 * MIB, problem)
+                match = re.fullmatch(r"blobs/sha256/([0-9a-f]{64})", entry.name.removeprefix("./"))
+                if match:
+                    key = "sha256:" + match[1]
+                    check(entry.isreg() and not entry.sparse and key not in blobs, problem)
+                    blobs[key] = entry
+
+            def metadata(key):
+                check(0 < blobs[key].size <= MIB, problem)
+                with archive.extractfile(blobs[key]) as stream:
+                    data = stream.read()
+                check("sha256:" + hashlib.sha256(data).hexdigest() == key, problem)
+                return json.loads(data)
+
+            index = metadata(PG_DIGEST)
+            platform, = [item for item in index["manifests"] if item["platform"].get("os") == "linux"
+                         and item["platform"].get("architecture") == "amd64"]
+            manifest = metadata(platform["digest"])
+            top = {"mediaType": "application/vnd.oci.image.index.v1+json", "digest": PG_DIGEST,
+                   "size": blobs[PG_DIGEST].size}
+            descriptors = [top, platform, manifest["config"], *manifest["layers"]]
+            with tarfile.open(destination, "x:") as out:
+                for name, value in (("oci-layout", {"imageLayoutVersion": "1.0.0"}),
+                                    ("index.json", {"schemaVersion": 2, "manifests": [top]})):
+                    data = json.dumps(value).encode()
+                    member = tarfile.TarInfo(name)
+                    member.size = len(data)
+                    out.addfile(member, io.BytesIO(data))
+                # Ignore the input tags, index, layer paths and all unrelated images.
+                # Emit only generated names and descriptors rooted in PG_DIGEST.
+                for item in descriptors:
+                    key = item["digest"]
+                    entry = blobs[key]
+                    check(entry.size == item["size"], problem)
+                    member = tarfile.TarInfo("blobs/" + key.replace(":", "/"))
+                    member.size = entry.size
+                    with archive.extractfile(entry) as stream:
+                        out.addfile(member, stream)
+        # Verify the staged bytes that Docker will actually import.
+        with tarfile.open(destination, "r:") as staged:
+            for entry in staged:
+                if entry.name.startswith("blobs/sha256/"):
+                    with staged.extractfile(entry) as stream:
+                        check(hashlib.file_digest(stream, "sha256").hexdigest() == Path(entry.name).name, problem)
+    except (OSError, ValueError, EOFError, KeyError, TypeError, tarfile.TarError, RecursionError) as error:
+        raise Failure(problem) from error
+
+
 @contextlib.contextmanager
 def staged_inputs(args):
-    if not (args.archive or args.fetch_cosign or args.docker_archive or args.fetch_docker):
+    if not (args.archive or args.fetch_cosign or args.docker_archive or args.fetch_docker or args.postgres_archive):
         yield
         return
     parents(STATE)
@@ -360,6 +421,10 @@ def staged_inputs(args):
             check(exists(args.docker_archive) and trusted(args.docker_archive).st_size <= 256 * MIB
                   and digest(args.docker_archive) == DOCKER_SHA, "Expected pinned docker-29.10.1.tgz for Linux x86_64.")
             unpack(args.docker_archive, args.engine)
+        if args.postgres_archive:
+            check(not args.postgres_archive.is_relative_to(args.bundle), "Supply the PostgreSQL image separately.")
+            stage_postgres_image(args.postgres_archive, stage / "postgres.tar")
+            args.postgres_archive = stage / "postgres.tar"
         yield
 
 
@@ -916,7 +981,8 @@ WantedBy=multi-user.target
 class Postgres:
     """Manage only this installation's private bridge, container and data bind."""
 
-    def __init__(self, selection):
+    def __init__(self, selection, archive=None):
+        self.archive = archive
         self.executable = ENGINE_DIR / "docker" if selection.get("docker") else DOCKER
         self.name = "codename-pg-" + selection["options"]["ID"]
         self.port = selection["port"]
@@ -1018,7 +1084,8 @@ class Postgres:
         if not image:
             check(not container, "Restore the original pinned PostgreSQL image.")
             check_space(absolute(self.docker("info", "--format", "{{.DockerRootDir}}")), 1024 * MIB)
-            check_registry()
+            if not self.archive:
+                check_registry()
         elif container:
             check(image == container["Image"], "PostgreSQL container image differs from the release pin.")
         return network, container, image
@@ -1026,9 +1093,12 @@ class Postgres:
     def ensure(self, phase):
         network, container, image = self.inspect(phase)
         if not image:
-            self.docker("image", "pull", "--platform=linux/amd64", IMAGE, timeout=600)
+            if self.archive:
+                self.docker("image", "load", "--input", str(self.archive), timeout=600)
+            else:
+                self.docker("image", "pull", "--platform=linux/amd64", IMAGE, timeout=600)
             image = self.image_id()
-            check(image, "Check the pinned PostgreSQL image after pulling.")
+            check(image, "Check the pinned PostgreSQL image after import or pull.")
         if not network:
             self.docker("network", "create", "--driver", "bridge", *self.label_args, self.name)
             network = self.resource("network")
@@ -1257,10 +1327,11 @@ def install(args):
         return install_agent(args, verified)
     if args.resume:
         resume_options(args)
+    check(not args.postgres_archive or args.bundled, "The saved installation uses an external database.")
     had_state = exists(STATE)
     generated_id = not had_state and not args.installation
     selection, phase = select(args)
-    database = Postgres(selection) if args.bundled else None
+    database = Postgres(selection, args.postgres_archive) if args.bundled else None
     engine = BundledEngine(args) if args.docker_archive else None
     plan = control_plane(args, "plan")
     if phase:
@@ -1278,13 +1349,14 @@ def install(args):
         if engine and not engine.inspect(phase):
             check(database.port not in (7400, 7443, 7444), "Conflicting PostgreSQL port.")
             port_available("127.0.0.1", database.port)
-            check_registry()
+            if not database.archive:
+                check_registry()
             print(f"Install Docker {DOCKER_VERSION} in {ENGINE_DIR}. Enable and start {ENGINE_UNIT.name}.")
             print("The root-only Docker daemon manages host networking and firewall rules. Check resources after startup.")
             network, container, image = None, None, None
         else:
             network, container, image = database.inspect(phase)
-        print("Use cached" if image else "Pull", IMAGE)
+        print("Use cached" if image else "Load verified archive" if database.archive else "Pull", IMAGE)
         print("Reuse" if network else "Create", "dedicated Docker network", database.name)
         action = "Create and start" if not container else "Start" if container["State"]["Status"] == "created" else "Reuse"
         print(f"{action} container {database.name}, 127.0.0.1:{database.port}, {STATE}/data.")

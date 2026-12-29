@@ -32,6 +32,7 @@ candidate --bundled --fetch-docker --isolation evaluation --gateway-ip 10.0.0.5 
 | 기존 로컬 Docker에 전용 PostgreSQL 생성 | `--bundled` |
 | Docker가 없는 새 제어면 | `--bundled --fetch-docker` |
 | 새 제어면에 고정 Docker 파일을 별도로 준비함 | `--bundled --docker-archive /root/docker-29.10.1.tgz` |
+| Docker Hub에 연결할 수 없는 제어면 | `--bundled --postgres-archive /root/postgres.tar`와 기존 Docker 또는 `--docker-archive` |
 | 외부 전용 PostgreSQL 18 | `--database-admin-dsn-file /root/codename-db-admin.dsn` |
 
 새 Docker를 선택하면 [버전 잠금](../tools/versions.lock)과 설치기 양쪽에서 Linux x86_64용 29.10.1 압축 파일의
@@ -40,6 +41,16 @@ SHA-256을 대조합니다. `--fetch-docker`는 `download.docker.com`에서 해�
 유닛은 `codename-docker.service`, 데이터는 `/var/lib/codename-install/engine-data`에 둡니다.
 제어면의 관리 소켓은 root 그룹 전용입니다. Docker가 호스트의 네트워크와 방화벽 규칙을 관리하므로
 적용 전에 충돌 여부를 확인하세요. 전용 CLI로 상태를 확인할 때는 `sudo /usr/local/libexec/codename/docker/docker version`을 사용합니다.
+
+**오프라인에서 PostgreSQL 준비하기**. 네트워크에 연결된 준비 호스트의 Docker에서 고정된 인덱스와 Linux amd64 레이어를 저장합니다. 인덱스가 유지되는 containerd 이미지 저장소를 사용합니다.
+
+```bash
+PG_IMAGE=docker.io/library/postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+docker image pull --platform linux/amd64 "$PG_IMAGE"
+docker image save --output postgres.tar "$PG_IMAGE"
+```
+
+압축하지 않은 tar 파일을 후보와 분리해 설치 호스트의 root 전용 경로에 둡니다. 설치 계획과 적용에 `--postgres-archive /root/postgres.tar`를 추가합니다. 설치기는 512 MiB 이하의 입력에서 고정된 인덱스와 해당 플랫폼이 참조하는 파일만 검증해 가져옵니다. 입력의 태그와 다른 이미지는 무시합니다. 아카이브 지정 시 Docker Hub에서 대체 이미지를 받지 않습니다. 재개할 때 이미지가 이미 캐시에 있으면 이 옵션을 생략할 수 있습니다. Docker와 Cosign도 직접 준비하면 두 도구를 다운로드하지 않습니다. 공식 후보의 서명 검증에 필요한 연결은 별도로 확인합니다.
 
 실제 사설 주소와 옵션을 검토한 뒤 마지막 명령에 `--apply`를 추가하고 `install`을 입력하세요.
 `--first-admin owner`는 서버 기동 확인 후 설치 호스트 터미널에서 기존 `codename setup`으로 이어갑니다.
@@ -82,7 +93,7 @@ sudo /usr/bin/python3 -I /root/install.py --bundle /root/candidate \
 
 - 로컬 시험은 `CHANNEL=local`, `VERSION=local-<SHA>`와 시험 키를 사용한다. 공식 RC는 `--local-key ...`를 `--version v0.1.0-rc.1`처럼 예상 RC 버전으로 바꾼다. 이 모드는 `CHANNEL=rc`와 [출시 워크플로의 신원·발급자](../scripts/release/README.md)를 요구한다. 로컬 키로 대체하지 않는다. 이 절차는 후보 설치용이며 공개 채널 승격·TUF 판정을 대신하지 않는다.
 - 설치기는 `SHA256SUMS.sigstore.json` 및 `linux-amd64/<실행 파일>.sigstore.json`으로 매니페스트와 서버·CLI·에이전트·goose를 검증하고, 전체 파일 목록·체크섬·BOM·도구 잠금·버전 출력을 대조한다. 에이전트 설치는 [노드 설치](node-install.md)에서 진행한다.
-- `--bundled`는 [D-008의 PostgreSQL 18.7 이미지](../tools/versions.lock)를 digest로 고정한다. 이미지가 없으면 DNS와 Docker Hub HTTPS를 점검하고 확인 후 내려받는다. 전용 브리지와 컨테이너 이름은 `codename-pg-<설치 UUID>`다. DB는 호스트의 `127.0.0.1:15432`로 연결하며 다른 포트는 `--postgres-port`로 처음부터 지정한다. `--restart unless-stopped`를 사용한다. 1 GiB 평가는 미리 빌드한 이미지 배포 전용이다.
+- `--bundled`는 [D-008의 PostgreSQL 18.7 이미지](../tools/versions.lock)를 digest로 고정한다. 이미지와 별도 아카이브가 모두 없으면 DNS와 Docker Hub HTTPS를 점검하고 확인 후 내려받는다. 전용 브리지와 컨테이너 이름은 `codename-pg-<설치 UUID>`다. DB는 호스트의 `127.0.0.1:15432`로 연결하며 다른 포트는 `--postgres-port`로 처음부터 지정한다. `--restart unless-stopped`를 사용한다. 1 GiB 평가는 미리 빌드한 이미지 배포 전용이다.
 - 설치기가 첫 적용 시 UUID를 생성한다. 따로 관리하려면 처음부터 `--installation UUID`를 준다. **중단 후에는 원래 패키지와 같은 명령으로 재실행한다.** `/var/lib/codename-install`의 root 전용 기록이 패키지·옵션과 Docker 자원 ID를 고정한다. 다른 설치나 변경된 파일을 덮어쓰지 않는다. 기존 DB·Docker 자원이나 실패한 단계의 데이터를 자동 삭제하지 않는다.
 - 번들 DB의 데이터는 `/var/lib/codename-install/data`에 있다. 관리자 URL `admin.dsn`과 읽기 전용으로 마운트하는 `postgres.password`는 같은 상위 디렉터리의 root 소유 `0400` 파일이다. **컨테이너를 다시 시작할 때도 비밀번호 파일이 필요하다.** 기록과 데이터를 임의로 수정하거나 제거하지 않는다. 중지된 DB는 원인을 확인한 뒤 기록된 컨테이너를 직접 기동한다. 새 컨테이너로 대체하지 않는다.
 

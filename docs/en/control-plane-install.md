@@ -25,7 +25,18 @@ candidate --bundled --fetch-docker --isolation evaluation --gateway-ip 10.0.0.5 
 | Dedicated PostgreSQL on an existing local Docker Engine | `--bundled` |
 | Fresh control plane with no Docker | `--bundled --fetch-docker` |
 | Fresh host with a separately supplied pinned Docker archive | `--bundled --docker-archive /root/docker-29.10.1.tgz` |
+| No Docker Hub access | `--bundled --postgres-archive /root/postgres.tar` with existing Docker or `--docker-archive` |
 | Dedicated external PostgreSQL 18 | `--database-admin-dsn-file /root/codename-db-admin.dsn` |
+
+**Prepare PostgreSQL offline.** On a connected staging host, use Docker with a containerd image store that retains the pinned index.
+
+```bash
+PG_IMAGE=docker.io/library/postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+docker image pull --platform linux/amd64 "$PG_IMAGE"
+docker image save --output postgres.tar "$PG_IMAGE"
+```
+
+Transfer the uncompressed tar file separately to a protected root-owned path. Include `--postgres-archive /root/postgres.tar` in the plan and apply commands. The installer accepts up to 512 MiB, checks the pinned index and rebuilds the Linux amd64 image from its referenced blobs. It discards input tags and unrelated images and never falls back to Docker Hub when this option is present. You may omit the option on resume once the image is cached. Supply Docker and Cosign locally to avoid downloading those tools. Official signature verification can still require network access.
 
 The installer and the candidate's signed [version lock](../../tools/versions.lock) must agree on the SHA-256 of the Linux x86_64 Docker 29.10.1 archive. `--fetch-docker` downloads that file from `download.docker.com`. The installer refuses to take over existing Docker binaries, data or services. The managed binaries live in `/usr/local/libexec/codename/docker`. The `codename-docker.service` unit uses `/var/lib/codename-install/engine-data` and a socket restricted to the root group. Docker manages host networking and firewall rules. Review possible conflicts before applying. Inspect the daemon with `sudo /usr/local/libexec/codename/docker/docker version`.
 
@@ -65,7 +76,7 @@ sudo /usr/bin/python3 -I /root/install.py --bundle /root/candidate \
 
 - Local tests require `CHANNEL=local`, `VERSION=local-<SHA>` and the test key. For an official RC, replace `--local-key ...` with the expected version, for example `--version v0.1.0-rc.1`. This mode requires `CHANNEL=rc` and the [release workflow identity and issuer](../../scripts/release/README.md). It never falls back to local keys. Public channel promotion and TUF acceptance are separate steps.
 - The installer checks `SHA256SUMS.sigstore.json` and `linux-amd64/<binary>.sigstore.json` for the manifest, server, CLI, agent and goose. It compares the complete file inventory, checksums, BOM, tool pins and executable versions. Follow [node installation](node-install.md) to install the agent separately.
-- `--bundled` pins the [D-008 PostgreSQL 18.7 image](../../tools/versions.lock) by digest. If it is missing, the installer checks DNS and Docker Hub HTTPS access, then pulls the image after confirmation. The private bridge and container are both named `codename-pg-<installation UUID>`. The host connects on `127.0.0.1:15432`. Use `--postgres-port` from the start to choose another port. The container uses `--restart unless-stopped`. On 1 GiB, evaluation supports prebuilt image deployments only.
+- `--bundled` pins the [D-008 PostgreSQL 18.7 image](../../tools/versions.lock) by digest. If both the cached image and the archive are absent, the installer checks DNS and Docker Hub HTTPS access, then pulls the image after confirmation. The private bridge and container are both named `codename-pg-<installation UUID>`. The host connects on `127.0.0.1:15432`. Use `--postgres-port` from the start to choose another port. The container uses `--restart unless-stopped`. On 1 GiB, evaluation supports prebuilt image deployments only.
 - The first apply generates the UUID unless you supply `--installation UUID`. **After an interruption, repeat the same command with the original package.** Root-only records in `/var/lib/codename-install` bind the package, options and Docker resource IDs. The installer refuses to overwrite a different installation or changed files. It never automatically deletes existing databases, Docker resources or partially prepared data.
 - Bundled database files live in `/var/lib/codename-install/data`. The administrator URL `admin.dsn` and the read-only mounted `postgres.password` are root-owned `0400` files in the parent directory. **The container needs the password file on restart.** Preserve the installation records and data. If the database is stopped, check why and start the recorded container manually. Do not replace it.
 
