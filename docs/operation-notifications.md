@@ -130,16 +130,17 @@ REST에서는 `POST /api/v1/organizations/{orgId}/notifications/plan`과 `POST /
 
 | 접두사 | 끝 단어 | 대상 |
 | --- | --- | --- |
-| `example.codename.operation.` | `queued`, `succeeded`, `failed`, `cancelled` | 일반 작업 전체 |
-| `example.codename.deployment.` | 위 네 가지와 `recovered` | 앱 배포와 릴리스 롤백 |
-| `example.codename.backup.` | 위 네 가지와 `recovered` | 백업 생성과 검증 |
-| `example.codename.route.` | 위 네 가지와 `recovered` | 경로(도메인) 설정과 삭제 작업 |
+| `example.codename.operation.` | `queued`, `held`, `succeeded`, `failed`, `cancelled` | 일반 작업 전체 |
+| `example.codename.deployment.` | 위 다섯 가지와 `recovered` | 앱 배포와 릴리스 롤백 |
+| `example.codename.backup.` | 위 다섯 가지와 `recovered` | 백업 생성과 검증 |
+| `example.codename.route.` | 위 다섯 가지와 `recovered` | 경로(도메인) 설정과 삭제 작업 |
 
 - `queued`는 작업 생성 시점이다. 생성과 동시에 종료된 작업도 생성과 종료 사건이 각각 있다. `Failed`와 `PartiallyApplied`는 `failed`에 해당한다. `Held`, `RetryWait` 등 미완료 상태는 종료 알림을 만들지 않는다. 알림 설정·시험 작업과 복구 전용 DB 역할의 수동 상태 변경은 제외한다.
+- `held`는 운영자 확인이 필요해 작업이 보류로 바뀌는 순간에 선택한 채널로만 보낸다. 예를 들어 배포 보류는 `--event-type example.codename.deployment.held`로 구독한다. 사유만 갱신하거나 같은 알림을 재전송해도 사건 ID가 바뀌지 않는다. 작업을 재개한 뒤 다시 보류되면 새 사건 ID가 생긴다. 알림에 사유나 오류 전문은 담지 않으므로 작업 상세에서 현재 상태와 다음 조치를 확인한다.
 - `recovered`는 같은 조직·신뢰 세대·대상에서 직전 완료 결과가 실패 또는 부분 적용이고 이번에 성공한 경우다. 취소는 건너뛴다. 배포와 롤백은 같은 앱을 기준으로 함께 판정하며 백업 생성은 정책별, 검증은 백업별로 따로 판정한다. 경로는 경로별로, 설정과 삭제를 따로 판정한다. 판정 시점에 DB에서 보이는 완료 시각 순서를 사용한다. 동시 완료의 전역 순서나 서비스의 실제 정상 동작까지 보장하지 않는다.
 - 한 채널에 여러 유형이 일치하면 복구, 배포·백업·경로 전용, 일반 작업 순으로 하나를 선택한다. 이후 구독을 추가해도 과거 사건은 재생하지 않는다. 서버 관측이나 백업 일정 자체를 생성하지 않는다.
 
-같은 작업의 종료 알림이 `queued`보다 먼저 도착할 수 있다. 수신기는 `data.operationRef`로 묶은 작업이 이미 종료됐으면 늦게 도착한 `queued`로 상태를 되돌리지 않는다. `recovered`의 `operationRef`는 복구에 성공한 작업을 가리킨다. 이후 다른 작업이 실패해도 이미 기록한 복구 사건의 귀속은 바뀌지 않는다.
+같은 작업의 종료 알림이 `queued`나 `held`보다 먼저 도착할 수 있다. 수신기는 `data.operationRef`로 묶은 작업이 이미 종료됐으면 늦게 도착한 `queued`나 `held`로 상태를 되돌리지 않는다. `recovered`의 `operationRef`는 복구에 성공한 작업을 가리킨다. 이후 다른 작업이 실패해도 이미 기록한 복구 사건의 귀속은 바뀌지 않는다.
 
 ## 전송과 재시도
 

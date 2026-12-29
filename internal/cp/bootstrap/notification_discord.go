@@ -38,7 +38,7 @@ var discordSubjects = map[string][2]string{
 }
 
 var discordStates = map[string][2]string{
-	"queued": {"queued", "대기"}, "succeeded": {"succeeded", "성공"},
+	"queued": {"queued", "대기"}, "held": {"held", "보류"}, "succeeded": {"succeeded", "성공"},
 	"cancelled": {"cancelled", "취소"}, "failed": {"failed", "실패"}, "recovered": {"recovered", "복구"},
 }
 

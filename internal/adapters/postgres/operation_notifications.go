@@ -47,9 +47,12 @@ type OperationNotification struct {
 
 func operationNotificationEvent(scope model.ScopeRef, row sqlgen.LockOperationNotificationRow) (observability.Notification, bool) {
 	phase := model.OperationPhase(row.Phase)
-	// Queueing is immutable even if the operation has since finished.
-	if strings.HasSuffix(row.EventType, ".queued") {
+	// Project the committed transition even after a resume or completion.
+	switch {
+	case strings.HasSuffix(row.EventType, ".queued"):
 		phase = model.OperationQueued
+	case strings.HasSuffix(row.EventType, ".held"):
+		phase = model.OperationHeld
 	}
 	eventScope := scope
 	eventScope.ProjectID, eventScope.EnvironmentID = row.ProjectID.Bytes, row.EnvironmentID.Bytes

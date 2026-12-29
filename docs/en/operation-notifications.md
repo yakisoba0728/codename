@@ -56,7 +56,8 @@ For edits or token rotation, repeat `notification set` with the same name, the l
 
 - Discord uses the [Bot authorization header](../research/sources-operation-notifications.md#discord-bot-authentication) only in the worker. REST clients use the exact `endpoint` value `https://discord.com/api/v10/channels/<numeric-id>/messages` with an organization notification secret version UUID in `credentialRef`. Discord incoming webhook URLs with embedded tokens are rejected.
 - For a generic HTTPS receiver, use `--endpoint-file ./receiver.url` in place of `--discord-channel-id`. The private file must contain only the HTTPS endpoint without user info, query or fragment. A generic receiver accepts structured CloudEvents and an optional Bearer credential. Deduplicate by `source` and `id`.
-- Subscribe to `example.codename.<family>.<phase>` with one `--event-type` per event. Families are `operation`, `deployment`, `backup` and `route`. All support `queued`, `succeeded`, `failed` and `cancelled`. Only deployment, backup and route support `recovered`. If subscriptions overlap, recovery takes priority, followed by the specific family and then the generic operation.
+- Subscribe to `example.codename.<family>.<phase>` with one `--event-type` per event. Families are `operation`, `deployment`, `backup` and `route`. All support `queued`, `held`, `succeeded`, `failed` and `cancelled`. Only deployment, backup and route support `recovered`. If subscriptions overlap, recovery takes priority, followed by the specific family and then the generic operation.
+- To receive a notice when a deployment needs attention, add `--event-type example.codename.deployment.held`. A reason update does not emit a notice. Retries retain the event ID, and a second hold after a resume gets a new ID. A delayed notification may arrive after completion. Use `data.operationRef` to check the current state and reason. The payload omits the reason and error details.
 
 ## Diagnose a delivery
 

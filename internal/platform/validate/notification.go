@@ -19,7 +19,7 @@ func OperationSubscription(event string) (family, phase string, ok bool) {
 	switch family {
 	case "deployment", "backup", "route", "operation":
 		switch phase {
-		case "queued", "succeeded", "failed", "cancelled":
+		case "queued", "held", "succeeded", "failed", "cancelled":
 			return family, phase, true
 		case "recovered":
 			return family, phase, family != "operation"

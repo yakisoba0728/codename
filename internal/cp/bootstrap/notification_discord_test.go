@@ -181,7 +181,7 @@ func TestDiscordNoncesAndSupportedEvents(t *testing.T) {
 		t.Fatal("nonce reused across events")
 	}
 	for _, family := range []string{"operation", "deployment", "backup", "route"} {
-		for _, phase := range []string{"queued", "failed", "cancelled", "succeeded", "recovered"} {
+		for _, phase := range []string{"queued", "held", "failed", "cancelled", "succeeded", "recovered"} {
 			kind := observability.EventType("example.codename." + family + "." + phase)
 			title, supported := discordTitle(kind)
 			if supported != (family != "operation" || phase != "recovered") || supported && !strings.Contains(title, phase) {

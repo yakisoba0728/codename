@@ -10,7 +10,7 @@ import { readReceiver, ReceiverFields } from "./ReceiverFields";
 const families = [["deployment", "배포", "Deployments"], ["backup", "백업", "Backups"],
   ["route", "경로", "Routes"], ["operation", "모든 작업", "All operations"]] as const;
 const phases = [["failed", "실패", "Failed"], ["recovered", "복구", "Recovered"], ["succeeded", "성공", "Succeeded"],
-  ["cancelled", "취소", "Cancelled"], ["queued", "대기", "Queued"]] as const;
+  ["held", "보류", "Held"], ["cancelled", "취소", "Cancelled"], ["queued", "대기", "Queued"]] as const;
 const prefix = "example.codename.";
 const defaultEvents = ["deployment.failed", "deployment.recovered", "backup.failed", "route.failed"].map((e) => prefix + e);
 const known = new Set(families.flatMap(([family]) => phases.flatMap(([phase]) =>

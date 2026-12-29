@@ -32,14 +32,19 @@ describe("notification plans", () => {
     await enter(form, "discordChannel", "1234567890123456789");
     expect(form.checkValidity()).toBe(false);
     await select(form, "discordCredential-choice", APP_ID);
+    const holds = Array.from(form.querySelectorAll<HTMLInputElement>('input[name="events"][value$=".held"]'));
+    expect(holds).toHaveLength(4);
+    expect(holds.every((input) => !input.checked)).toBe(true);
+    await click(holds.find((input) => input.value === "example.codename.deployment.held")!);
     await submit(form);
     expect(page.calls.map(({ method, path }) => method + " " + path)).toEqual(["GET " + root + "/secret-refs", post + "plan"]);
     expect(page.calls[1]?.body).toEqual({
       name: "chat-alerts", baseGeneration: 0, enabled: true, credentialRef: APP_ID,
       endpoint: "https://discord.com/api/v10/channels/1234567890123456789/messages",
-      eventTypes: expect.arrayContaining(["example.codename.deployment.failed", "example.codename.backup.failed"]),
+      eventTypes: expect.arrayContaining(["example.codename.deployment.failed", "example.codename.backup.failed", "example.codename.deployment.held"]),
     });
     expect(JSON.stringify(page.calls[1]?.body)).not.toContain("example.org");
+    expect(JSON.stringify(page.calls[1]?.body)).not.toContain("example.codename.operation.held");
   });
 
   it("rejects token-bearing URLs, invalid IDs and credential carryover between methods", async () => {

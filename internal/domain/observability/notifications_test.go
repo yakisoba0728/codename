@@ -17,6 +17,13 @@ func TestNotificationActionAndPhase(t *testing.T) {
 		want   bool
 	}{
 		{model.OperationPartiallyApplied, "planAppDeploy", obs.OperationFailed, true},
+		{model.OperationHeld, "planAppDeploy", obs.OperationHeld, true},
+		{model.OperationHeld, "planReleaseRollback", "example.codename.deployment.held", true},
+		{model.OperationHeld, "planBackupVerify", "example.codename.backup.held", true},
+		{model.OperationHeld, "planBackupVerify", "example.codename.deployment.held", false},
+		{model.OperationHeld, "planRouteSet", "example.codename.route.recovered", false},
+		{model.OperationHeld, "planNotificationTest", obs.OperationHeld, false},
+		{model.OperationFailed, "planAppDeploy", obs.OperationHeld, false},
 		{model.OperationPartiallyApplied, "planBackupCreate", "example.codename.backup.failed", true},
 		{model.OperationPartiallyApplied, "planAppDeploy", "example.codename.deployment.recovered", false},
 		{model.OperationSucceeded, "planReleaseRollback", "example.codename.deployment.recovered", true},
@@ -50,6 +57,7 @@ func TestRouteEventFamily(t *testing.T) {
 			want  obs.EventType
 		}{
 			{model.OperationQueued, "example.codename.route.queued"},
+			{model.OperationHeld, "example.codename.route.held"},
 			{model.OperationSucceeded, "example.codename.route.succeeded"},
 			{model.OperationFailed, "example.codename.route.failed"},
 			{model.OperationPartiallyApplied, "example.codename.route.failed"},

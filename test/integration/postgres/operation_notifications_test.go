@@ -96,7 +96,17 @@ func (n *localNotifications) receive(t *testing.T, op work.ID, kind string) []by
 	}
 }
 
-func TestOperationNotifications(t *testing.T) {
+type operationNoticeLab struct {
+	admin      *pgx.Conn
+	org        work.ID
+	worker     *postgres.Store
+	receiver   *localNotifications
+	handler    bootstrap.OperationNotifications
+	dispatcher *queue.River
+}
+
+func newOperationNoticeLab(t *testing.T) (context.Context, operationNoticeLab) {
+	t.Helper()
 	ctx, admin, dsns := migratedPostgres(t)
 	runSQLFixture(t, ctx, admin, dsns, "seed.sql")
 	var org, installation stringID
@@ -104,14 +114,105 @@ func TestOperationNotifications(t *testing.T) {
 	provisionBackupRiver(t, ctx, dsns["migrator"], work.ID(installation))
 	worker, err := postgres.OpenWorker(ctx, dsns["worker"], work.ID(installation), 8, postgres.DefaultLeaseTTL)
 	require(t, err)
-	defer worker.Close()
+	t.Cleanup(worker.Close)
 	receiver := newLocalNotifications(t)
 	handler := bootstrap.OperationNotifications{Store: worker, Installation: work.ID(installation), Egress: receiver}
 	dispatcher, err := queue.NewRiver(worker.QueuePool(), worker.DispatchBinder, queue.RiverConfig{NotificationHandler: handler.Deliver})
 	require(t, err)
+	return ctx, operationNoticeLab{admin, work.ID(org), worker, receiver, handler, dispatcher}
+}
+
+func TestOperationNotificationHolds(t *testing.T) {
+	ctx, lab := newOperationNoticeLab(t)
+	_, err := lab.admin.Exec(ctx, `INSERT INTO codename.notification_channels (org_id,id,name,endpoint,event_types,enabled)
+		SELECT $1,gen_random_uuid(),channel,$2, CASE channel
+			WHEN 'specific' THEN ARRAY['example.codename.deployment.held']
+			WHEN 'generic' THEN ARRAY['example.codename.operation.held']
+			WHEN 'unrelated' THEN ARRAY['example.codename.backup.held','example.codename.deployment.failed']
+			ELSE ARRAY['example.codename.deployment.held','example.codename.operation.held'] END,
+			channel <> 'disabled'
+		FROM unnest(ARRAY['specific','both','generic','unrelated','disabled']) AS channel`, lab.org, notificationURL)
+	require(t, err)
+	op := newFixtureID(t)
+	_, err = lab.admin.Exec(ctx, `INSERT INTO codename.operations (org_id,id,project_id,environment_id,plan_id,plan_digest,
+		actor_id,subject_kind,subject_id,action,scope_kind,authority,authority_ref,trust_generation,policy_generation,phase,reason)
+		SELECT org_id,$1,project_id,environment_id,id,plan_digest,actor_id,subject_kind,subject_id,action,
+			'environment','managed',actor_id,trust_generation,base_policy_generation,'Held','policy-changed'
+		FROM codename.change_plans`, op)
+	require(t, err)
+
+	// Rewriting the reason never starts another incident. A rolled-back
+	// resume and hold must not leave a notice either.
+	tx, err := lab.admin.Begin(ctx)
+	require(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, "SET LOCAL ROLE codename_worker; SET LOCAL search_path=codename,pg_catalog")
+	require(t, err)
+	_, err = tx.Exec(ctx, "SELECT set_config('app.org_id',$1,true),set_config('app.installation_id',$2,true)", lab.org.String(), lab.handler.Installation.String())
+	require(t, err)
+	update := func(phase, reason string) {
+		t.Helper()
+		result, updateErr := tx.Exec(ctx, `UPDATE operations SET phase=$2,reason=nullif($3,''),
+			finished_at=CASE WHEN $2='Succeeded' THEN clock_timestamp() END WHERE id=$1`, op, phase, reason)
+		require(t, updateErr)
+		if result.RowsAffected() != 1 {
+			t.Fatal("operation not visible to worker")
+		}
+	}
+	update("Held", "result-unknown")
+	_, err = tx.Exec(ctx, "SAVEPOINT before_resume")
+	require(t, err)
+	update("Prepare", "")
+	update("Held", "policy-changed")
+	_, err = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT before_resume")
+	require(t, err)
+	update("Prepare", "")
+	update("Held", "risk-escalated")
+	update("Succeeded", "")
+	require(t, tx.Commit(ctx))
+
+	// The operation is now successful. Both original facts must survive,
+	// with the same event ID for channels that selected the same type.
+	_, batch, err := lab.worker.NextDispatchBatch(ctx, time.Second)
+	require(t, err)
+	if len(batch) != 6 {
+		t.Fatalf("expected 2 holds on 3 channels, got %d notices", len(batch))
+	}
+	seen := make(map[work.ID]int)
+	for _, ref := range batch {
+		var kind string
+		require(t, lab.admin.QueryRow(ctx, `SELECT CASE WHEN c.name='generic' THEN 'example.codename.operation.held'
+			ELSE 'example.codename.deployment.held' END FROM codename.outbox b JOIN codename.notification_channels c
+			ON c.id::text=b.payload->>'channel' AND b.org_id=c.org_id WHERE b.id=$1`, ref.OutboxID).Scan(&kind))
+		require(t, lab.dispatcher.Dispatch(ctx, ref))
+		for range 2 {
+			_, err = lab.handler.Deliver(ctx, ref)
+			require(t, err)
+		}
+		var event observability.CloudEvent
+		require(t, json.Unmarshal(lab.receiver.receive(t, op, kind), &event))
+		seen[event.ID]++
+		if len(lab.receiver.bodies) != 0 {
+			t.Fatal("replaying a dispatch sent another hold")
+		}
+	}
+	if len(seen) != 4 {
+		t.Fatalf("expected two distinct events of each type, got %v", seen)
+	}
+	for id, count := range seen {
+		if count > 2 {
+			t.Fatalf("event %s spans more than one hold", id)
+		}
+	}
+}
+
+func TestOperationNotifications(t *testing.T) {
+	ctx, lab := newOperationNoticeLab(t)
+	admin, org, worker := lab.admin, lab.org, lab.worker
+	receiver, handler, dispatcher := lab.receiver, lab.handler, lab.dispatcher
 
 	op := newFixtureID(t)
-	_, err = admin.Exec(ctx, `INSERT INTO codename.operations (org_id,id,project_id,environment_id,plan_id,plan_digest,
+	_, err := admin.Exec(ctx, `INSERT INTO codename.operations (org_id,id,project_id,environment_id,plan_id,plan_digest,
 		actor_id,subject_kind,subject_id,action,scope_kind,authority,authority_ref,trust_generation,policy_generation)
 		SELECT org_id,$1,project_id,environment_id,id,plan_digest,actor_id,subject_kind,subject_id,action,
 			'environment','managed',actor_id,trust_generation,base_policy_generation FROM codename.change_plans`, op)
@@ -132,7 +233,7 @@ func TestOperationNotifications(t *testing.T) {
 	require(t, err)
 	var pending stringID
 	require(t, tx.QueryRow(ctx, "SELECT id::text FROM codename.outbox WHERE operation_id=$1 LIMIT 1", op).Scan(&pending))
-	require(t, dispatcher.Dispatch(ctx, ports.DispatchRef{OrganizationID: work.ID(org), OutboxID: work.ID(pending)}))
+	require(t, dispatcher.Dispatch(ctx, ports.DispatchRef{OrganizationID: org, OutboxID: work.ID(pending)}))
 	_, batch, err := worker.NextDispatchBatch(ctx, time.Second)
 	require(t, err)
 	if len(batch) != 0 {
@@ -145,7 +246,7 @@ func TestOperationNotifications(t *testing.T) {
 		t.Fatal("rollback retained an outbox notice")
 	}
 
-	failure := ports.SupplyWorkRef{Organization: work.ID(org), Operation: ports.OperationID(op), TrustGeneration: 1}
+	failure := ports.SupplyWorkRef{Organization: org, Operation: ports.OperationID(op), TrustGeneration: 1}
 	require(t, worker.RejectConflictingSupply(ctx, failure))
 	require(t, worker.RejectConflictingSupply(ctx, failure))
 	_, batch, err = worker.NextDispatchBatch(ctx, time.Second)
@@ -157,7 +258,7 @@ func TestOperationNotifications(t *testing.T) {
 	for _, ref := range batch {
 		var name string
 		require(t, admin.QueryRow(ctx, `SELECT c.name FROM codename.outbox b JOIN codename.notification_channels c
-			ON c.org_id=b.org_id AND c.id::text=b.payload->>'channel' WHERE b.org_id=$1 AND b.id=$2`, work.ID(org), ref.OutboxID).Scan(&name))
+			ON c.org_id=b.org_id AND c.id::text=b.payload->>'channel' WHERE b.org_id=$1 AND b.id=$2`, org, ref.OutboxID).Scan(&name))
 		refs[name] = ref
 		require(t, dispatcher.Dispatch(ctx, ref))
 		require(t, dispatcher.Dispatch(ctx, ref))
@@ -375,20 +476,11 @@ func checkBackupFailureNotification(t *testing.T, ctx context.Context, admin *pg
 }
 
 func TestOperationNotificationRecovery(t *testing.T) {
-	ctx, admin, dsns := migratedPostgres(t)
-	runSQLFixture(t, ctx, admin, dsns, "seed.sql")
-	var org, installation stringID
-	require(t, admin.QueryRow(ctx, "SELECT org_id::text,installation_id::text FROM codename.installation_owners").Scan(&org, &installation))
-	provisionBackupRiver(t, ctx, dsns["migrator"], work.ID(installation))
-	store, err := postgres.OpenWorker(ctx, dsns["worker"], work.ID(installation), 4, postgres.DefaultLeaseTTL)
-	require(t, err)
-	defer store.Close()
-	receiver := newLocalNotifications(t)
-	handler := bootstrap.OperationNotifications{Store: store, Installation: work.ID(installation), Egress: receiver}
-	dispatcher, err := queue.NewRiver(store.QueuePool(), store.DispatchBinder, queue.RiverConfig{NotificationHandler: handler.Deliver})
-	require(t, err)
-	_, err = admin.Exec(ctx, `INSERT INTO codename.notification_channels (org_id,id,name,endpoint,event_types)
-		VALUES ($1,gen_random_uuid(),'recovery',$2,ARRAY['example.codename.deployment.recovered'])`, work.ID(org), notificationURL)
+	ctx, lab := newOperationNoticeLab(t)
+	admin, org, installation := lab.admin, lab.org, lab.handler.Installation
+	store, handler, dispatcher, receiver := lab.worker, lab.handler, lab.dispatcher, lab.receiver
+	_, err := admin.Exec(ctx, `INSERT INTO codename.notification_channels (org_id,id,name,endpoint,event_types)
+		VALUES ($1,gen_random_uuid(),'recovery',$2,ARRAY['example.codename.deployment.recovered'])`, org, notificationURL)
 	require(t, err)
 
 	// The API can insert an already-terminal operation in one transaction.
@@ -400,7 +492,7 @@ func TestOperationNotificationRecovery(t *testing.T) {
 		defer func() { _ = tx.Rollback(ctx) }()
 		_, err = tx.Exec(ctx, "SET LOCAL ROLE codename_api; SET LOCAL search_path=codename,pg_catalog")
 		require(t, err)
-		_, err = tx.Exec(ctx, "SELECT set_config('app.org_id',$1,true),set_config('app.installation_id',$2,true)", work.ID(org).String(), work.ID(installation).String())
+		_, err = tx.Exec(ctx, "SELECT set_config('app.org_id',$1,true),set_config('app.installation_id',$2,true)", org.String(), installation.String())
 		require(t, err)
 		_, err = tx.Exec(ctx, `WITH plan AS (
 			INSERT INTO change_plans (org_id,id,project_id,environment_id,actor_id,actor_kind,action,subject_kind,subject_id,
@@ -450,7 +542,7 @@ func TestOperationNotificationRecovery(t *testing.T) {
 	// Even with the same UUID, verification cannot recover archive creation.
 	// A later success on another policy must not consume the recovery either.
 	_, err = admin.Exec(ctx, `INSERT INTO codename.notification_channels (org_id,id,name,endpoint,event_types)
-		VALUES ($1,gen_random_uuid(),'backup',$2,ARRAY['example.codename.backup.recovered'])`, work.ID(org), notificationURL)
+		VALUES ($1,gen_random_uuid(),'backup',$2,ARRAY['example.codename.backup.recovered'])`, org, notificationURL)
 	require(t, err)
 	policy := newFixtureID(t)
 	insert(policy, "planBackupCreate", "PartiallyApplied")
@@ -465,7 +557,7 @@ func TestOperationNotificationRecovery(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("expected one backup recovery, got %d", count)
 	}
-	backupRef := ports.DispatchRef{OrganizationID: work.ID(org), OutboxID: work.ID(backupOutbox)}
+	backupRef := ports.DispatchRef{OrganizationID: org, OutboxID: work.ID(backupOutbox)}
 	require(t, dispatcher.Dispatch(ctx, backupRef))
 	_, err = handler.Deliver(ctx, backupRef)
 	require(t, err)
@@ -475,7 +567,7 @@ func TestOperationNotificationRecovery(t *testing.T) {
 	// type outranks the generic one, and a deployment subscription sees nothing.
 	_, err = admin.Exec(ctx, `INSERT INTO codename.notification_channels (org_id,id,name,endpoint,event_types)
 		VALUES ($1,gen_random_uuid(),'route',$2,ARRAY['example.codename.route.recovered',
-			'example.codename.route.failed','example.codename.operation.failed'])`, work.ID(org), notificationURL)
+			'example.codename.route.failed','example.codename.operation.failed'])`, org, notificationURL)
 	require(t, err)
 	route := newFixtureID(t)
 	failedSet := insert(route, "planRouteSet", "Failed")
@@ -510,7 +602,7 @@ func TestOperationNotificationRecovery(t *testing.T) {
 
 	_, err = admin.Exec(ctx, `INSERT INTO codename.notification_channels (org_id,id,name,endpoint,event_types)
 		VALUES ($1,gen_random_uuid(),'lifecycle',$2,ARRAY['example.codename.operation.queued',
-			'example.codename.deployment.cancelled','example.codename.operation.cancelled'])`, work.ID(org), notificationURL)
+			'example.codename.deployment.cancelled','example.codename.operation.cancelled'])`, org, notificationURL)
 	require(t, err)
 	cancelled := insert(app, "planAppDeploy", "Cancelled")
 	// A queued fact is still deliverable after its terminal fact.
@@ -518,7 +610,7 @@ func TestOperationNotificationRecovery(t *testing.T) {
 		var id stringID
 		require(t, admin.QueryRow(ctx, `SELECT id::text FROM codename.outbox WHERE operation_id=$1
 			AND event_kind='operation.notification' AND payload->>'type'=$2`, cancelled, kind).Scan(&id))
-		ref := ports.DispatchRef{OrganizationID: work.ID(org), OutboxID: work.ID(id)}
+		ref := ports.DispatchRef{OrganizationID: org, OutboxID: work.ID(id)}
 		require(t, dispatcher.Dispatch(ctx, ref))
 		for range 2 {
 			_, err = handler.Deliver(ctx, ref)

@@ -134,11 +134,14 @@ const lockOperationNotification = `-- name: LockOperationNotification :one
 SELECT o.id AS operation_id, o.project_id, o.environment_id, o.action, o.phase,
        b.created_at AS occurred_at, (b.payload->>'type')::text AS event_type,
        md5(o.org_id::text || '/' || o.id::text || '/' ||
-           regexp_replace(b.payload->>'type', '^example[.]codename[.](operation[.])?', ''))::uuid AS event_id,
+           regexp_replace(b.payload->>'type', '^example[.]codename[.](operation[.])?', '') ||
+           CASE WHEN b.payload->>'type' LIKE '%.held' THEN '/' || (b.payload->>'incident') ELSE '' END)::uuid AS event_id,
        c.id AS channel_id, c.generation::bigint AS channel_generation, i.trust_generation::bigint AS trust_generation,
        c.endpoint, c.event_types, c.credential_version_id, r.id AS secret_id,
        sp.key_id, sp.ciphertext,
        (c.enabled AND c.generation::text=b.payload->>'generation'
+         AND (b.payload->>'type' NOT LIKE '%.held' OR
+            coalesce(b.payload->>'incident', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
          AND i.trust_generation=b.trust_generation AND o.trust_generation=b.trust_generation
          AND (c.credential_version_id IS NULL OR (r.id IS NOT NULL AND sp.version_id IS NOT NULL)))::boolean AS active,
        (i.restore_locked OR i.upgrade_failed_locked OR i.issuance_lock_reason IS NOT DISTINCT FROM 'cp-history-regressed'
