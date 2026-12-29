@@ -73,7 +73,7 @@ FROM codename.applications WHERE org_id=$1 AND name='scoped-ci'`, ref.Organizati
 	require(t, err)
 	t.Run("SignedOCI", func(t *testing.T) { fixture.checkOCI(t, f.workerDSN) })
 	t.Run("GitPoolAndReceipt", func(t *testing.T) { fixture.checkGit(t, store, f.workerDSN) })
-	t.Run("DefersBusyGitHubAppAndRetriesLatestHead", func(t *testing.T) { fixture.checkDeferredGitHubHead(t, store) })
+	t.Run("DefersBusyGitHubAppAndRetriesLatestHead", func(t *testing.T) { fixture.checkDeferredGitHubHead(t, store, backend) })
 	t.Run("DeploymentConflictDuringSourceIntake", fixture.checkDeploymentConflictDuringSourceIntake)
 	t.Run("OnlyOneConcurrentSourceApproval", fixture.checkConcurrentSourceApprovals)
 	t.Run("ConflictingSupplyFinalizationFinishesOnlyItsOwnOperation", func(t *testing.T) {

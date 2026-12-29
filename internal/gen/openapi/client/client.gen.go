@@ -3179,7 +3179,10 @@ type ApplicationSpec struct {
 
 // ApplicationStatus defines model for ApplicationStatus.
 type ApplicationStatus struct {
-	Conditions         []Condition            `json:"conditions"`
+	Conditions []Condition `json:"conditions"`
+
+	// GitTrigger 현재 승인 브랜치에서 확인한 최신 커밋 중 이 앱의 자동 배포 작업이 생성되었거나 선행 작업을 기다리는 경우에만 표시한다.
+	GitTrigger         *GitHubTriggerStatus   `json:"gitTrigger,omitempty"`
 	ObservedGeneration int                    `json:"observedGeneration"`
 	Phase              ApplicationStatusPhase `json:"phase"`
 
@@ -4017,6 +4020,15 @@ type GitHubSourceSummary struct {
 type GitHubSourceSummaryPage struct {
 	Items         []GitHubSourceSummary `json:"items"`
 	NextPageToken *Cursor               `json:"nextPageToken,omitempty"`
+}
+
+// GitHubTriggerStatus 현재 승인 브랜치에서 확인한 최신 커밋 중 이 앱의 자동 배포 작업이 생성되었거나 선행 작업을 기다리는 경우에만 표시한다.
+type GitHubTriggerStatus struct {
+	// Deferred 선행 작업이 끝날 때까지 새 배포 작업 생성이 보류된 상태. 다음 커밋이 이 커밋을 대체할 수 있다.
+	Deferred     bool            `json:"deferred"`
+	HeadSha      string          `json:"headSha"`
+	OperationRef *UID            `json:"operationRef,omitempty"`
+	Phase        *OperationPhase `json:"phase,omitempty"`
 }
 
 // GitSHA defines model for GitSHA.

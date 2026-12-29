@@ -286,6 +286,14 @@ func applicationView(ref model.ScopeRef, row ports.HierarchyRecord) (server.Appl
 		return server.Application{}, err
 	}
 	body.Status.Placements = applicationPlacements(body.Spec, row.Placements)
+	if trigger := row.GitTrigger; trigger != nil {
+		status := &server.GitHubTriggerStatus{HeadSha: trigger.Commit, Deferred: trigger.Deferred}
+		if !trigger.Deferred {
+			status.OperationRef = new(server.UID(trigger.Operation))
+			status.Phase = new(server.OperationPhase(trigger.Phase))
+		}
+		body.Status.GitTrigger = status
+	}
 	if len(row.Services) != 0 {
 		services := make([]server.ServiceObservation, 0, len(row.Services))
 		for _, sample := range row.Services {

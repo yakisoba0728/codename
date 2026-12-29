@@ -40,6 +40,16 @@ type HierarchyRecord struct {
 	// server-assigned IDs.
 	Placements map[string]work.ID
 	Services   []ServiceObservation
+	GitTrigger *ApplicationGitTrigger
+}
+
+// ApplicationGitTrigger is tied to the approved head for this application.
+// A deferred head has no operation until the previous change settles.
+type ApplicationGitTrigger struct {
+	Commit    string
+	Deferred  bool
+	Operation work.ID
+	Phase     model.OperationPhase
 }
 
 // ServiceObservation summarizes current, independently signed slot samples.

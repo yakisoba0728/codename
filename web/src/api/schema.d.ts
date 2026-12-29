@@ -3492,7 +3492,16 @@ export interface components {
             placements: components["schemas"]["Placement"][];
             extensions?: components["schemas"]["RuntimeExtensions"];
         };
+        /** @description 현재 승인 브랜치에서 확인한 최신 커밋 중 이 앱의 자동 배포 작업이 생성되었거나 선행 작업을 기다리는 경우에만 표시한다. */
+        GitHubTriggerStatus: {
+            headSha: string;
+            /** @description 선행 작업이 끝날 때까지 새 배포 작업 생성이 보류된 상태. 다음 커밋이 이 커밋을 대체할 수 있다. */
+            deferred: boolean;
+            operationRef?: components["schemas"]["UID"];
+            phase?: components["schemas"]["OperationPhase"];
+        };
         ApplicationStatus: {
+            gitTrigger?: components["schemas"]["GitHubTriggerStatus"];
             /** @enum {string} */
             phase: "Pending" | "Ready" | "Unknown" | "Degraded" | "Diverged" | "Progressing" | "Reconciled" | "Mixed";
             observedGeneration: number;

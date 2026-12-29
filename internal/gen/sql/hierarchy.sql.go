@@ -66,6 +66,10 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
        a.created_at, a.updated_at, a.spec, coalesce(release.phase, 'Unknown')::text AS phase,
        coalesce(release.observed_generation, 0)::bigint AS observed_generation,
        checkpoint.payload AS retained_checkpoint,
+       coalesce(git.head_sha, '')::text AS trigger_sha,
+       git.operation_id AS trigger_operation_id,
+       coalesce(git.phase, '')::text AS trigger_phase,
+       coalesce(git.deferred, false)::boolean AS trigger_deferred,
        -- The declared placements' server-assigned IDs. Both arrays use the same
        -- order; a name is unique within its application.
        ARRAY(SELECT p.name::text FROM placements p
@@ -75,6 +79,22 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
              WHERE p.org_id = a.org_id AND p.application_id = a.id AND p.archived_at IS NULL
              ORDER BY p.name)::uuid[] AS placement_ids
 FROM applications a
+LEFT JOIN LATERAL (
+    SELECT h.head_sha, op.id AS operation_id, op.phase::text AS phase, op.id IS NULL AS deferred
+    FROM source_connections s
+    JOIN trigger_observation_heads h ON (h.org_id,h.source_id) = (s.org_id,s.id)
+        AND h.source_ref = CASE WHEN left(s.approved_branch,11) = 'refs/heads/' THEN s.approved_branch
+            ELSE 'refs/heads/' || s.approved_branch END
+    JOIN trigger_observations obs ON (obs.org_id,obs.source_id,obs.source_ref,obs.transition_no)
+        = (h.org_id,h.source_id,h.source_ref,h.transition_no) AND obs.observed_sha = h.head_sha
+    LEFT JOIN operations op ON (op.org_id,op.trigger_ref,op.subject_id) = (a.org_id,obs.id,a.id)
+        AND op.project_id = a.project_id AND op.environment_id = a.environment_id
+        AND op.authority = 'github-trigger' AND op.action = 'planAppDeploy'
+    LEFT JOIN deferred_github_triggers d ON (d.org_id,d.application_id) = (a.org_id,a.id)
+        AND (d.source_id,d.source_ref,d.transition_no,d.observation_id) = (s.id,h.source_ref,h.transition_no,obs.id)
+    WHERE (s.org_id,s.id) = (a.org_id,a.source_id) AND (op.id IS NOT NULL OR d.observation_id IS NOT NULL)
+    LIMIT 1
+) git ON a.source_id IS NOT NULL
 LEFT JOIN LATERAL (
     SELECT r.phase, r.observed_generation
     FROM releases r WHERE r.org_id = a.org_id AND r.application_id = a.id
@@ -113,10 +133,16 @@ type ReadHierarchyApplicationsRow struct {
 	Phase              string
 	ObservedGeneration int64
 	RetainedCheckpoint []byte
+	TriggerSha         string
+	TriggerOperationID pgtype.UUID
+	TriggerPhase       string
+	TriggerDeferred    bool
 	PlacementNames     []string
 	PlacementIds       []pgtype.UUID
 }
 
+// Correlate through the current approved ref and its exact observation.
+// Neither a push for a sibling app nor a superseded head is a deployment.
 // Apply the candidate filter after LIMIT so a newer cleanup hides old evidence.
 func (q *Queries) ReadHierarchyApplications(ctx context.Context, arg ReadHierarchyApplicationsParams) ([]ReadHierarchyApplicationsRow, error) {
 	rows, err := q.db.Query(ctx, readHierarchyApplications,
@@ -145,6 +171,10 @@ func (q *Queries) ReadHierarchyApplications(ctx context.Context, arg ReadHierarc
 			&i.Phase,
 			&i.ObservedGeneration,
 			&i.RetainedCheckpoint,
+			&i.TriggerSha,
+			&i.TriggerOperationID,
+			&i.TriggerPhase,
+			&i.TriggerDeferred,
 			&i.PlacementNames,
 			&i.PlacementIds,
 		); err != nil {
