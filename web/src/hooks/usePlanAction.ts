@@ -74,6 +74,9 @@ function review(plan: ChangePlan) {
 }
 
 /** Creating a plan never applies it. The review route fetches it afresh. */
-export function usePlanAction() {
-  return useSubmission<ChangePlan>(review);
+export function usePlanAction(onReview?: () => void) {
+  return useSubmission<ChangePlan>((plan) => {
+    review(plan);
+    onReview?.();
+  });
 }
