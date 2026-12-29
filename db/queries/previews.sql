@@ -83,13 +83,13 @@ SELECT id, enabled, source_id, placement_group_id, variables_environment_id, gen
 FROM preview_groups WHERE org_id = $1 AND application_id = $2;
 
 -- name: CreatePreviewGroup :execrows
-INSERT INTO preview_groups(org_id, id, project_id, application_id, source_id, placement_group_id, variables_environment_id, ttl_seconds, max_active)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+INSERT INTO preview_groups(org_id, id, project_id, application_id, source_id, placement_group_id, variables_environment_id, ttl_seconds, max_active, auto_deploy)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 ON CONFLICT DO NOTHING;
 
 -- name: UpdatePreviewGroup :execrows
 UPDATE preview_groups SET enabled=$4, source_id=$5, placement_group_id=$6, variables_environment_id=$7,
-    ttl_seconds=$8, max_active=$9, generation=generation+1
+    ttl_seconds=$8, max_active=$9, auto_deploy=$10, generation=generation+1
 WHERE org_id=$1 AND id=$2 AND generation=sqlc.arg(base_generation)::bigint
     AND application_id=$3;
 

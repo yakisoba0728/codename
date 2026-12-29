@@ -38,10 +38,12 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
        -- Detail only. A list page must not fan out to hundreds of pulls per application.
        coalesce((SELECT jsonb_build_object('uid',g.id,'generation',g.generation,
            'spec',jsonb_build_object('applicationRef',g.application_id,'sourceRef',g.source_id,'placementGroupRef',g.placement_group_id,
-                'variablesEnvironmentRef',g.variables_environment_id,'ttlSeconds',g.ttl_seconds,'maxActive',g.max_active,'enabled',g.enabled),
+                'variablesEnvironmentRef',g.variables_environment_id,'ttlSeconds',g.ttl_seconds,'maxActive',g.max_active,'enabled',g.enabled,'autoDeploy',g.auto_deploy),
            'candidates',coalesce((
                 SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('number',p.number,'phase',p.phase,
-                    'headSha',p.head_sha,'generation',p.candidate_generation,'expiresAt',p.expires_at,'reason',p.reason))
+                    'headSha',p.head_sha,'generation',p.candidate_generation,'expiresAt',p.expires_at,'reason',p.reason,
+                    'applicationRef',pr.application_id, 'environmentRef',pr.environment_id, 'operationRef',pw.operation_id,
+                    'operationPhase',po.phase, 'failure',pw.failure_code, 'retiredAt',pr.retired_at))
                     ORDER BY p.phase, p.number DESC)
                 FROM (
                     (SELECT number, phase, head_sha, candidate_generation, expires_at, reason
@@ -50,6 +52,11 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
                     (SELECT number, phase, head_sha, candidate_generation, expires_at, reason
                        FROM preview_pulls WHERE org_id=g.org_id AND group_id=g.id AND phase='retired' ORDER BY number DESC LIMIT 5)
                 ) p
+                LEFT JOIN preview_work pw ON (pw.org_id,pw.group_id,pw.number,pw.effect,pw.candidate_generation)
+                    = (g.org_id,g.id,p.number,'deploy',p.candidate_generation)
+                LEFT JOIN preview_instances pr ON (pr.org_id,pr.group_id,pr.number,pr.candidate_generation)
+                    = (g.org_id,g.id,p.number,p.candidate_generation)
+                LEFT JOIN operations po ON (po.org_id,po.id,po.subject_id)=(pr.org_id,pw.operation_id,pr.application_id)
            ),'[]'::jsonb))
           FROM preview_groups g WHERE sqlc.narg(id)::uuid IS NOT NULL
               AND (g.org_id,g.project_id,g.application_id)=(a.org_id,a.project_id,a.id)), 'null'::jsonb)::jsonb AS preview_group,

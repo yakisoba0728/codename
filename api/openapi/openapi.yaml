@@ -10348,6 +10348,10 @@ components:
           $ref: '#/components/schemas/UID'
         variablesEnvironmentRef:
           $ref: '#/components/schemas/UID'
+        autoDeploy:
+          type: boolean
+          default: false
+          description: 별도 승인을 받은 경우에만 이후의 동일 저장소 PR을 격리된 환경에서 실행한다.
         ttlSeconds:
           type: integer
           minimum: 3600
@@ -10414,6 +10418,19 @@ components:
         reason:
           type: string
           enum: [closed, fork, base-branch, expired, disabled]
+        applicationRef:
+          $ref: '#/components/schemas/UID'
+        environmentRef:
+          $ref: '#/components/schemas/UID'
+        operationRef:
+          $ref: '#/components/schemas/UID'
+        operationPhase:
+          $ref: '#/components/schemas/OperationPhase'
+        failure:
+          type: string
+          enum: [configuration, capacity, blocked, unavailable]
+        retiredAt:
+          $ref: '#/components/schemas/Timestamp'
     ApplicationStatus:
       type: object
       additionalProperties: false

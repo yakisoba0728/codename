@@ -3505,6 +3505,11 @@ export interface components {
             sourceRef: components["schemas"]["UID"];
             placementGroupRef: components["schemas"]["UID"];
             variablesEnvironmentRef: components["schemas"]["UID"];
+            /**
+             * @description 별도 승인을 받은 경우에만 이후의 동일 저장소 PR을 격리된 환경에서 실행한다.
+             * @default false
+             */
+            autoDeploy?: boolean;
             ttlSeconds: number;
             maxActive: number;
             enabled: boolean;
@@ -3533,6 +3538,13 @@ export interface components {
             expiresAt?: components["schemas"]["Timestamp"];
             /** @enum {string} */
             reason?: "closed" | "fork" | "base-branch" | "expired" | "disabled";
+            applicationRef?: components["schemas"]["UID"];
+            environmentRef?: components["schemas"]["UID"];
+            operationRef?: components["schemas"]["UID"];
+            operationPhase?: components["schemas"]["OperationPhase"];
+            /** @enum {string} */
+            failure?: "configuration" | "capacity" | "blocked" | "unavailable";
+            retiredAt?: components["schemas"]["Timestamp"];
         };
         ApplicationStatus: {
             gitTrigger?: components["schemas"]["GitHubTriggerStatus"];

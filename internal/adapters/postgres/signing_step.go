@@ -207,8 +207,15 @@ LEFT JOIN verified_builder_evidence AS build
    = (o.org_id,o.id,application.source_id,revision.source_sha,artifact.digest)
 LEFT JOIN source_connections AS source
   ON (source.org_id,source.id) = (build.org_id,build.source_id)
-  AND build.approved_ref = CASE WHEN left(source.approved_branch,11) = 'refs/heads/' THEN source.approved_branch
-                              ELSE 'refs/heads/' || source.approved_branch END
+  AND ((build.approved_ref = CASE WHEN left(source.approved_branch,11) = 'refs/heads/' THEN source.approved_branch
+                              ELSE 'refs/heads/' || source.approved_branch END AND p.runbuild_source->'Git'->>'PreviewBase' IS NULL)
+    OR (o.authority='github-trigger' AND EXISTS (
+        SELECT FROM preview_instances pr WHERE (pr.org_id,pr.application_id,pr.observation_id,pr.source_id,pr.head_sha)
+          = (o.org_id,application.id,o.trigger_ref,source.id,build.verified_commit)
+          AND pr.expires_at>clock_timestamp() AND pr.revoked_at IS NULL AND pr.retired_at IS NULL
+          AND pr.base_branch=p.runbuild_source->'Git'->>'PreviewBase'
+          AND pr.base_branch=regexp_replace(source.approved_branch,'^refs/heads/','')
+          AND build.approved_ref='refs/pull/' || pr.number::text || '/head')))
   AND source.generation::text = p.runbuild_source->'Git'->>'Generation'
   AND source.repository_id::text = p.runbuild_source->'Git'->>'Repository'
   AND source.github_installation_id::text = p.runbuild_source->'Git'->>'Installation'

@@ -84,8 +84,8 @@ func (q *Queries) CountActivePreviews(ctx context.Context, arg CountActivePrevie
 }
 
 const createPreviewGroup = `-- name: CreatePreviewGroup :execrows
-INSERT INTO preview_groups(org_id, id, project_id, application_id, source_id, placement_group_id, variables_environment_id, ttl_seconds, max_active)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+INSERT INTO preview_groups(org_id, id, project_id, application_id, source_id, placement_group_id, variables_environment_id, ttl_seconds, max_active, auto_deploy)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 ON CONFLICT DO NOTHING
 `
 
@@ -99,6 +99,7 @@ type CreatePreviewGroupParams struct {
 	VariablesEnvironmentID pgtype.UUID
 	TtlSeconds             int32
 	MaxActive              int32
+	AutoDeploy             bool
 }
 
 func (q *Queries) CreatePreviewGroup(ctx context.Context, arg CreatePreviewGroupParams) (int64, error) {
@@ -112,6 +113,7 @@ func (q *Queries) CreatePreviewGroup(ctx context.Context, arg CreatePreviewGroup
 		arg.VariablesEnvironmentID,
 		arg.TtlSeconds,
 		arg.MaxActive,
+		arg.AutoDeploy,
 	)
 	if err != nil {
 		return 0, err
@@ -475,8 +477,8 @@ func (q *Queries) RetireDisabledPreviews(ctx context.Context, arg RetireDisabled
 
 const updatePreviewGroup = `-- name: UpdatePreviewGroup :execrows
 UPDATE preview_groups SET enabled=$4, source_id=$5, placement_group_id=$6, variables_environment_id=$7,
-    ttl_seconds=$8, max_active=$9, generation=generation+1
-WHERE org_id=$1 AND id=$2 AND generation=$10::bigint
+    ttl_seconds=$8, max_active=$9, auto_deploy=$10, generation=generation+1
+WHERE org_id=$1 AND id=$2 AND generation=$11::bigint
     AND application_id=$3
 `
 
@@ -490,6 +492,7 @@ type UpdatePreviewGroupParams struct {
 	VariablesEnvironmentID pgtype.UUID
 	TtlSeconds             int32
 	MaxActive              int32
+	AutoDeploy             bool
 	BaseGeneration         int64
 }
 
@@ -504,6 +507,7 @@ func (q *Queries) UpdatePreviewGroup(ctx context.Context, arg UpdatePreviewGroup
 		arg.VariablesEnvironmentID,
 		arg.TtlSeconds,
 		arg.MaxActive,
+		arg.AutoDeploy,
 		arg.BaseGeneration,
 	)
 	if err != nil {

@@ -162,7 +162,11 @@ func startReleaseWithPreviews(ctx context.Context, config APIConfig, deps APIDep
 	api.Task = lifecycle.Start(func() error {
 		return waitProductPair(cancel, wait, func() error {
 			return runPreviewExpiry(run, func(cycle context.Context) error {
-				return releases.Store.ExpirePreviewCandidates(cycle, releases.Installation)
+				err := releases.Store.ExpirePreviewCandidates(cycle, releases.Installation)
+				if releases.GitHubPrincipal == (ports.SubjectID{}) || releases.GitHubIntake == (cpipc.Endpoint{}) {
+					return err
+				}
+				return errors.Join(err, releases.Store.DispatchPreviewCandidates(cycle, releases.Installation, releases.GitHubPrincipal))
 			})
 		})
 	})

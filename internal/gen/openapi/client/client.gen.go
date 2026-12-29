@@ -1486,6 +1486,30 @@ func (e PortObservationProtocol) Valid() bool {
 	}
 }
 
+// Defines values for PreviewCandidateFailure.
+const (
+	PreviewCandidateFailureBlocked       PreviewCandidateFailure = "blocked"
+	PreviewCandidateFailureCapacity      PreviewCandidateFailure = "capacity"
+	PreviewCandidateFailureConfiguration PreviewCandidateFailure = "configuration"
+	PreviewCandidateFailureUnavailable   PreviewCandidateFailure = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the PreviewCandidateFailure enum.
+func (e PreviewCandidateFailure) Valid() bool {
+	switch e {
+	case PreviewCandidateFailureBlocked:
+		return true
+	case PreviewCandidateFailureCapacity:
+		return true
+	case PreviewCandidateFailureConfiguration:
+		return true
+	case PreviewCandidateFailureUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PreviewCandidatePhase.
 const (
 	Active  PreviewCandidatePhase = "active"
@@ -4561,13 +4585,22 @@ type PortObservationProtocol string
 
 // PreviewCandidate GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다.
 type PreviewCandidate struct {
-	ExpiresAt  *Timestamp              `json:"expiresAt,omitempty"`
-	Generation int                     `json:"generation"`
-	HeadSha    *string                 `json:"headSha,omitempty"`
-	Number     int                     `json:"number"`
-	Phase      PreviewCandidatePhase   `json:"phase"`
-	Reason     *PreviewCandidateReason `json:"reason,omitempty"`
+	ApplicationRef *UID                     `json:"applicationRef,omitempty"`
+	EnvironmentRef *UID                     `json:"environmentRef,omitempty"`
+	ExpiresAt      *Timestamp               `json:"expiresAt,omitempty"`
+	Failure        *PreviewCandidateFailure `json:"failure,omitempty"`
+	Generation     int                      `json:"generation"`
+	HeadSha        *string                  `json:"headSha,omitempty"`
+	Number         int                      `json:"number"`
+	OperationPhase *OperationPhase          `json:"operationPhase,omitempty"`
+	OperationRef   *UID                     `json:"operationRef,omitempty"`
+	Phase          PreviewCandidatePhase    `json:"phase"`
+	Reason         *PreviewCandidateReason  `json:"reason,omitempty"`
+	RetiredAt      *Timestamp               `json:"retiredAt,omitempty"`
 }
+
+// PreviewCandidateFailure defines model for PreviewCandidate.Failure.
+type PreviewCandidateFailure string
 
 // PreviewCandidatePhase defines model for PreviewCandidate.Phase.
 type PreviewCandidatePhase string
@@ -4588,13 +4621,16 @@ type PreviewGroupDeclarationKind string
 
 // PreviewGroupSpec defines model for PreviewGroupSpec.
 type PreviewGroupSpec struct {
-	ApplicationRef          UID  `json:"applicationRef"`
-	Enabled                 bool `json:"enabled"`
-	MaxActive               int  `json:"maxActive"`
-	PlacementGroupRef       UID  `json:"placementGroupRef"`
-	SourceRef               UID  `json:"sourceRef"`
-	TtlSeconds              int  `json:"ttlSeconds"`
-	VariablesEnvironmentRef UID  `json:"variablesEnvironmentRef"`
+	ApplicationRef UID `json:"applicationRef"`
+
+	// AutoDeploy 별도 승인을 받은 경우에만 이후의 동일 저장소 PR을 격리된 환경에서 실행한다.
+	AutoDeploy              *bool `json:"autoDeploy,omitempty"`
+	Enabled                 bool  `json:"enabled"`
+	MaxActive               int   `json:"maxActive"`
+	PlacementGroupRef       UID   `json:"placementGroupRef"`
+	SourceRef               UID   `json:"sourceRef"`
+	TtlSeconds              int   `json:"ttlSeconds"`
+	VariablesEnvironmentRef UID   `json:"variablesEnvironmentRef"`
 }
 
 // PreviewGroupStatus PR 접수 설정과 후보 상태. 앱 상세에서 활성 후보와 PR 번호가 큰 순서로 종료 후보 5건까지 제공한다.

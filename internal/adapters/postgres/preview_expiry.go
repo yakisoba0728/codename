@@ -17,6 +17,10 @@ func (s *Store) ExpirePreviewCandidates(ctx context.Context, installation work.I
 	if s.role != API || installation == (work.ID{}) {
 		return ErrTenantScope
 	}
+	return s.visitPreviewOrganizations(ctx, installation, func(org pgtype.UUID) error { return s.expirePreviews(ctx, installation, org) })
+}
+
+func (s *Store) visitPreviewOrganizations(ctx context.Context, installation work.ID, visit func(pgtype.UUID) error) error {
 	var after pgtype.UUID
 	var first error
 	for ctx.Err() == nil {
@@ -25,7 +29,7 @@ func (s *Store) ExpirePreviewCandidates(ctx context.Context, installation work.I
 			return errors.Join(first, err)
 		}
 		for _, org := range orgs {
-			if err := s.expirePreviews(ctx, installation, org); err != nil && first == nil {
+			if err := visit(org); err != nil && first == nil {
 				first = err
 			}
 			after = org

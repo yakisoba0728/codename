@@ -7,7 +7,8 @@ WITH declarations AS (
     UNION ALL
     SELECT 'PreviewGroup', a.name::text, g.id, g.generation::bigint,
         jsonb_build_object('applicationRef',g.application_id,'sourceRef',g.source_id,'placementGroupRef',g.placement_group_id,
-          'variablesEnvironmentRef',g.variables_environment_id,'ttlSeconds',g.ttl_seconds,'maxActive',g.max_active,'enabled',g.enabled), NULL, NULL
+          'variablesEnvironmentRef',g.variables_environment_id,'ttlSeconds',g.ttl_seconds,'maxActive',g.max_active,'enabled',g.enabled)
+          || CASE WHEN g.auto_deploy THEN '{"autoDeploy":true}'::jsonb ELSE '{}'::jsonb END, NULL, NULL
     FROM preview_groups g JOIN applications a ON (a.org_id,a.project_id,a.id) = (g.org_id,g.project_id,g.application_id)
     WHERE (a.org_id,a.project_id,a.environment_id) = (sqlc.arg(org_id),sqlc.arg(project_id),sqlc.arg(environment_id)) AND a.archived_at IS NULL
     UNION ALL

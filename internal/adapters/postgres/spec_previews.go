@@ -21,7 +21,7 @@ import (
 type previewSettings struct {
 	ApplicationRef, SourceRef, PlacementGroupRef, VariablesEnvironmentRef work.ID
 	TTLSeconds, MaxActive                                                 int32
-	Enabled                                                               bool
+	Enabled, AutoDeploy                                                   bool
 }
 
 func previewSettingsDescription(raw json.RawMessage) string {
@@ -32,7 +32,7 @@ func previewSettingsDescription(raw json.RawMessage) string {
 	if !s.Enabled {
 		return "disabled"
 	}
-	return fmt.Sprintf("source=%s group=%s variables=%s ttl=%ds max=%d", s.SourceRef, s.PlacementGroupRef, s.VariablesEnvironmentRef, s.TTLSeconds, s.MaxActive)
+	return fmt.Sprintf("autoDeploy=%t source=%s group=%s variables=%s ttl=%ds max=%d", s.AutoDeploy, s.SourceRef, s.PlacementGroupRef, s.VariablesEnvironmentRef, s.TTLSeconds, s.MaxActive)
 }
 
 // Review against live dependencies. Never let a second document replace a
@@ -96,13 +96,13 @@ func (tx *tenantTx) validatePreviewGroup(ctx context.Context, doc plans.Specific
 		if !s.Enabled {
 			// Pausing must still work if the previously granted placement or
 			// Git reference is no longer usable. Nothing else may change.
-			previous.Enabled = false
+			previous.Enabled, previous.AutoDeploy = false, false
 			if previous != s {
 				return errcode.REQ006
 			}
 			return nil
 		}
-		if previous.Enabled && (previous.PlacementGroupRef != s.PlacementGroupRef || previous.VariablesEnvironmentRef != s.VariablesEnvironmentRef) {
+		if previous.Enabled && (previous.AutoDeploy != s.AutoDeploy || previous.PlacementGroupRef != s.PlacementGroupRef || previous.VariablesEnvironmentRef != s.VariablesEnvironmentRef) {
 			return errcode.RES002
 		}
 		if err := tx.previewCapacity(ctx, current.ID, s.MaxActive); err != nil {
@@ -156,7 +156,7 @@ func (tx *tenantTx) writePreviewGroup(ctx context.Context, change specChange, gr
 		return configurationWrite(tx.queries.CreatePreviewGroup(ctx, sqlgen.CreatePreviewGroupParams{
 			OrgID: tx.org(), ID: postgresID(group), ProjectID: postgresID(tx.session.scope.Ref().ProjectID), ApplicationID: postgresID(s.ApplicationRef),
 			SourceID: postgresID(s.SourceRef), PlacementGroupID: postgresID(s.PlacementGroupRef), VariablesEnvironmentID: postgresID(s.VariablesEnvironmentRef),
-			TtlSeconds: s.TTLSeconds, MaxActive: s.MaxActive,
+			TtlSeconds: s.TTLSeconds, MaxActive: s.MaxActive, AutoDeploy: s.AutoDeploy,
 		}))
 	}
 	generation, err := tx.queries.LockPreviewSettings(ctx, sqlgen.LockPreviewSettingsParams{OrgID: tx.org(), ID: postgresID(group)})
@@ -174,7 +174,7 @@ func (tx *tenantTx) writePreviewGroup(ctx context.Context, change specChange, gr
 	if err := configurationWrite(tx.queries.UpdatePreviewGroup(ctx, sqlgen.UpdatePreviewGroupParams{
 		OrgID: tx.org(), ID: postgresID(group), ApplicationID: postgresID(s.ApplicationRef), BaseGeneration: generation, Enabled: s.Enabled,
 		SourceID: postgresID(s.SourceRef), PlacementGroupID: postgresID(s.PlacementGroupRef), VariablesEnvironmentID: postgresID(s.VariablesEnvironmentRef),
-		TtlSeconds: s.TTLSeconds, MaxActive: s.MaxActive,
+		TtlSeconds: s.TTLSeconds, MaxActive: s.MaxActive, AutoDeploy: s.AutoDeploy,
 	})); err != nil {
 		return err
 	}

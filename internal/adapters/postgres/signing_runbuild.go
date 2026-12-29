@@ -96,6 +96,11 @@ func (tx *SigningStepTx) BuildApproval(ctx context.Context) (SigningBuildApprova
 		Application: app.Bytes, Source: approvedSource,
 		Artifact: work.BuildArtifactID(tx.key.OrganizationID, work.ID(tx.key.OperationID), plan.Bytes),
 	}
+	if git.PreviewBase != "" {
+		if err := checkPreviewAuthority(ctx, tx.tx, org, app, observation, git.PreviewBase, git.Revision); err != nil {
+			return SigningBuildApproval{}, err
+		}
+	}
 	return approved, tx.checkBuildBindings(ctx, approved.Job)
 }
 
@@ -111,6 +116,12 @@ func (tx *SigningStepTx) checkBuildBindings(ctx context.Context, job ports.Suppl
 	ref := row.ApprovedBranch.String
 	if !strings.HasPrefix(ref, "refs/heads/") {
 		ref = "refs/heads/" + ref
+	}
+	if git.PreviewBase != "" {
+		if ref != "refs/heads/"+git.PreviewBase || len(git.Build.Secrets) != 0 || len(git.Build.Args) != 0 || len(source.Secrets) != 0 {
+			return ErrTenantScope
+		}
+		ref = string(git.Revision.Ref)
 	}
 	if !row.SourceUsable || row.SourceID.Bytes != work.ID(git.Revision.Source) ||
 		row.SourceGeneration != signedStepGeneration(uint64(git.Generation)) || row.PrivateKeyVersionID.Bytes != git.AppKey ||
