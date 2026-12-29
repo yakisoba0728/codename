@@ -8,6 +8,13 @@ import (
 	"time"
 )
 
+// Only the reviewed rootless image needs the data mount itself to be
+// initialized for the runtime UID. A mirror must preserve the image index.
+const (
+	UptimeKumaIndex = "26b0f4875aba3fb320be37e797bf1f510c79354bf14e722d15146cb7fdf4de50"
+	UptimeKumaMount = "/app/data"
+)
+
 // TemplateTarget is a short-lived observation from an enrolled workload
 // agent. It contains no credentials, engine labels, paths or operator input.
 type TemplateTarget struct {

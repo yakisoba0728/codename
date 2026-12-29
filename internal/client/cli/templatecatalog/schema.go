@@ -68,7 +68,7 @@ func (t Template) valid() bool {
 			slices.Equal(r.Capabilities, append(caps, "docker-volume-revisions", "docker-workload-tmpfs", "docker-postgresql-18"))
 	case UptimeKuma:
 		return t.Kind == "Application" && t.EngineVersion == "" && t.Port == 3001 && t.ReadinessPath == "/" &&
-			t.VolumePath == "/app/data" && r.MinResources.VolumeBytes >= 1<<30 &&
+			image.Digest == work.UptimeKumaIndex && t.VolumePath == work.UptimeKumaMount && r.MinResources.VolumeBytes >= 1<<30 &&
 			slices.Equal(t.Parameters, []Parameter{claim}) && slices.Equal(r.Capabilities, append(caps, "docker-volume-revisions"))
 	case Umami:
 		return t.Kind == "Application" && t.EngineVersion == "" && t.Port == 3000 && t.ReadinessPath == "/api/heartbeat" &&

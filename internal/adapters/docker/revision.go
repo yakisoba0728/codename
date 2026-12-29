@@ -12,7 +12,6 @@ import (
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 )
@@ -339,10 +338,7 @@ func (e *Executor) resumeWriter(ctx context.Context, prior string, values []runt
 }
 
 func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, netID, imageID string) (container.InspectResponse, error) {
-	mounts := make([]mount.Mount, 0, len(input.Docker.Volumes))
-	for _, v := range input.Docker.Volumes {
-		mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: volumeName(v.ClaimID), Target: v.MountPath})
-	}
+	mounts := revisionMounts(input)
 	port, _ := network.PortFrom(input.Docker.Port, network.TCP)
 	labels := containerLabels(input)
 	if e.uplink != nil && !runtime.ManagedPostgreSQL(input) {
