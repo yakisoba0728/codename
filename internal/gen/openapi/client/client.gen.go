@@ -3881,8 +3881,11 @@ type BuildPoolStatus struct {
 
 // Bundle defines model for Bundle.
 type Bundle struct {
-	Documents          []Declaration `json:"documents"`
-	RequiredSecretKeys []string      `json:"requiredSecretKeys"`
+	Documents []Declaration `json:"documents"`
+
+	// PreviewGroups 기존 documents의 종류를 보존하기 위해 미리보기 그룹은 별도로 내보낸다. 두 목록을 합쳐 최대 50개까지 가져올 수 있다.
+	PreviewGroups      *[]PreviewGroupDeclaration `json:"previewGroups,omitempty"`
+	RequiredSecretKeys []string                   `json:"requiredSecretKeys"`
 }
 
 // BundlePlan defines model for BundlePlan.

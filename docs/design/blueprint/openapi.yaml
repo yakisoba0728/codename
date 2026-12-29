@@ -12919,7 +12919,20 @@ components:
         documents:
           type: array
           items:
-            $ref: '#/components/schemas/Declaration'
+            x-go-type: Declaration
+            oneOf:
+            - $ref: '#/components/schemas/ApplicationDeclaration'
+            - $ref: '#/components/schemas/PlacementGroupDeclaration'
+            - $ref: '#/components/schemas/RouteDeclaration'
+            - $ref: '#/components/schemas/SecretRefDeclaration'
+            - $ref: '#/components/schemas/VolumeClaimDeclaration'
+          minItems: 1
+          maxItems: 50
+        previewGroups:
+          description: 기존 documents의 종류를 보존하기 위해 미리보기 그룹은 별도로 내보낸다. 두 목록을 합쳐 최대 50개까지 가져올 수 있다.
+          type: array
+          items:
+            $ref: '#/components/schemas/PreviewGroupDeclaration'
           minItems: 1
           maxItems: 50
         requiredSecretKeys:

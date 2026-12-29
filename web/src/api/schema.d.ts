@@ -4339,7 +4339,9 @@ export interface components {
             };
         };
         Bundle: {
-            documents: components["schemas"]["Declaration"][];
+            documents: (components["schemas"]["ApplicationDeclaration"] | components["schemas"]["PlacementGroupDeclaration"] | components["schemas"]["RouteDeclaration"] | components["schemas"]["SecretRefDeclaration"] | components["schemas"]["VolumeClaimDeclaration"])[];
+            /** @description 기존 documents의 종류를 보존하기 위해 미리보기 그룹은 별도로 내보낸다. 두 목록을 합쳐 최대 50개까지 가져올 수 있다. */
+            previewGroups?: components["schemas"]["PreviewGroupDeclaration"][];
             requiredSecretKeys: string[];
         };
         BundleReferenceMapping: {

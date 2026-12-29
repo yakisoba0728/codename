@@ -3,13 +3,13 @@
 package postgres_test
 
 import (
-	"github.com/codename-dev/codename/internal/model"
-	"github.com/codename-dev/codename/internal/ports"
 	"strings"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
+	"github.com/codename-dev/codename/internal/model"
 	"github.com/codename-dev/codename/internal/platform/work"
+	"github.com/codename-dev/codename/internal/ports"
 )
 
 // All settings changes use REST approval. Only GitHub lookup state is seeded.
@@ -48,6 +48,7 @@ func (b *imageBinding) checkPreviewControls(t *testing.T, app, source work.ID) {
 		return g
 	}
 	configured := read(true, 1)
+	b.checkPreviewExport(t, app)
 	if len(configured.Candidates) != 0 {
 		t.Fatal("unexpected initial PR candidates")
 	}
@@ -85,6 +86,22 @@ func (b *imageBinding) checkPreviewControls(t *testing.T, app, source work.ID) {
 	settings["enabled"] = false
 	b.applySpec(t, doc)
 	read(false, 5)
+}
+
+func (b *imageBinding) checkPreviewExport(t *testing.T, app work.ID) {
+	t.Helper()
+	var bundle server.Bundle
+	b.call(t, false, "GET", b.env+"/spec/export", b.bearer, nil, 200, &bundle)
+	if bundle.PreviewGroups == nil || len(*bundle.PreviewGroups) != 1 ||
+		work.ID((*bundle.PreviewGroups)[0].Spec.ApplicationRef) != app {
+		t.Fatal("preview settings did not survive environment export")
+	}
+	for _, item := range bundle.Documents {
+		group, err := item.AsPreviewGroupDeclaration()
+		if err == nil && group.Kind == "PreviewGroup" {
+			t.Fatal("legacy document list contains a preview group")
+		}
+	}
 }
 
 func (b *imageBinding) checkAutomaticPreview(t *testing.T, app, source work.ID) {

@@ -82,6 +82,12 @@ export function matchingGenerations(generations: unknown, keys: string[]): gener
   });
 }
 
+export function bundleForImport(all: Document[], requiredSecretKeys: string[]): Schemas["Bundle"] {
+  const documents = all.filter((doc) => doc.kind !== "PreviewGroup");
+  const previewGroups = all.filter((doc) => doc.kind === "PreviewGroup");
+  return { documents, requiredSecretKeys, ...(previewGroups.length ? { previewGroups } : {}) };
+}
+
 export function parseDeclarations(text: string): Declarations | undefined {
   if (!text || text.length > maxSpecBytes || new TextEncoder().encode(text).length > maxSpecBytes) return undefined;
   try {
@@ -90,9 +96,14 @@ export function parseDeclarations(text: string): Declarations | undefined {
       return v;
     });
     if (!object(value) || !distinctKeys(text) ||
-      Object.keys(value).some((key) => !["documents", "requiredSecretKeys", "baseGenerations"].includes(key))) return undefined;
-    const { documents, baseGenerations, requiredSecretKeys } = value;
-    if (!Array.isArray(documents) || !documents.length || documents.length > 50 || !documents.every(safeDeclaration)) return undefined;
+      Object.keys(value).some((key) => !["documents", "previewGroups", "requiredSecretKeys", "baseGenerations"].includes(key))) return undefined;
+    const { documents: primary, previewGroups, baseGenerations, requiredSecretKeys } = value;
+    if (!Array.isArray(primary) || !primary.length || primary.length > 50 || !primary.every(safeDeclaration)) return undefined;
+    if (requiredSecretKeys !== undefined && primary.some((doc) => doc.kind === "PreviewGroup")) return undefined;
+    if (previewGroups !== undefined && (requiredSecretKeys === undefined || !Array.isArray(previewGroups) ||
+      !previewGroups.length || primary.length + previewGroups.length > 50 ||
+      !previewGroups.every((group) => safeDeclaration(group) && group.kind === "PreviewGroup"))) return undefined;
+    const documents: Document[] = previewGroups ? [...primary, ...previewGroups] : primary;
     const keys = documents.map(documentKey);
     if (new Set(keys).size !== keys.length) return undefined;
     if (baseGenerations !== undefined && !matchingGenerations(baseGenerations, keys)) return undefined;

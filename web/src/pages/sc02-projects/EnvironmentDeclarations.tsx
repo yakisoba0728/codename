@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useSubmission } from "@/hooks/usePlanAction";
 import { useI18n } from "@/i18n/I18nProvider";
 import { JsonDownload } from "@/router/Link";
-import { compareDeclarations, maxSpecBytes, parseDeclarations, type Comparison } from "./declarations";
+import { bundleForImport, compareDeclarations, maxSpecBytes, parseDeclarations, type Comparison } from "./declarations";
 
 type Scope = { path: EnvPath };
 type Ready = Extract<Comparison, { state: "ready" }>;
@@ -35,7 +35,7 @@ function BundleDownload({ path }: Scope) {
         }}><Download />{ko ? "현재 설정 내보내기" : "Export current configuration"}</Button>
         {bundle ? (
           <JsonDownload data={bundle} name={"environment-" + path.environmentId}>
-            {ko ? "JSON 저장" : "Save JSON"} · {bundle.documents.length}{ko ? "개 선언" : " declarations"}
+            {ko ? "JSON 저장" : "Save JSON"} · {bundle.documents.length + (bundle.previewGroups?.length ?? 0)}{ko ? "개 선언" : " declarations"}
           </JsonDownload>
         ) : null}
       </div>
@@ -73,7 +73,7 @@ function Differences({ path, result: { file, difference } }: Scope & { result: R
           "Create a plan for review. Resources omitted from the file are preserved."}
         create={(client, _, options) => requiredSecretKeys ?
           client.post("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/imports/bundle/plan",
-            { path, body: { bundle: { documents, requiredSecretKeys }, baseGenerations }, ...options }) :
+            { path, body: { bundle: bundleForImport(documents, requiredSecretKeys), baseGenerations }, ...options }) :
           client.post("/api/v1/organizations/{orgId}/projects/{projectId}/environments/{environmentId}/spec/plan",
             { path, body: { documents, baseGenerations }, ...options })}>
         <CheckField name="reviewed" required label={ko ? "대상 환경과 변경 목록을 확인했습니다." : "I reviewed the target environment and changes."} />

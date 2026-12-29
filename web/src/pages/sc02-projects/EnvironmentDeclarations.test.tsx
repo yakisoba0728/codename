@@ -5,10 +5,27 @@ import { changePlan, ENV_ID, ENV_PATH, ORG_ID, PROJECT_ID, SERVER_ID, TARGET_ID 
 import { closePlan, openPlan } from "../../../test/plan";
 import { click, renderPage, settle, submit } from "../../../test/render";
 import { EnvironmentDeclarations } from "./EnvironmentDeclarations";
-import { maxSpecBytes, parseDeclarations } from "./declarations";
+import { bundleForImport, maxSpecBytes, parseDeclarations } from "./declarations";
 
 const path = { orgId: ORG_ID, projectId: PROJECT_ID, environmentId: ENV_ID };
 const apiVersion = "codename.example/v1alpha1";
+it("compares both bundle sections and keeps the legacy document list stable when reimporting", () => {
+  const group = { apiVersion, kind: "PreviewGroup", metadata: { name: "review" }, spec: {
+    applicationRef: TARGET_ID, sourceRef: SERVER_ID, placementGroupRef: ORG_ID, variablesEnvironmentRef: ENV_ID,
+    ttlSeconds: 3600, maxActive: 2, enabled: true,
+  } };
+  const exported = { documents: [claim], requiredSecretKeys: [], previewGroups: [group] };
+  const parsed = parseDeclarations(JSON.stringify(exported));
+  expect(parsed?.documents).toEqual([claim, group]);
+  expect(bundleForImport(parsed!.documents, [])).toEqual(exported);
+  expect(parseDeclarations(JSON.stringify({ documents: [group] }))?.documents).toEqual([group]);
+  for (const invalid of [
+    { ...exported, documents: [group] }, { ...exported, previewGroups: [] },
+    { ...exported, previewGroups: [group, group] }, { ...exported, previewGroups: [claim] },
+    { ...exported, requiredSecretKeys: undefined },
+    { ...exported, previewGroups: Array.from({ length: 50 }, (_, n) => ({ ...group, metadata: { name: "pr-" + n } })) },
+  ]) expect(parseDeclarations(JSON.stringify(invalid))).toBeUndefined();
+});
 const claim = { apiVersion, kind: "VolumeClaim", metadata: { name: "data" },
   spec: { serverRef: SERVER_ID, accessMode: "ReadWriteOnce", size: "2Gi" } };
 const secret = { apiVersion, kind: "SecretRef", metadata: { name: TARGET_ID }, spec: { key: "POSTGRES_PASSWORD" } };

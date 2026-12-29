@@ -352,13 +352,34 @@ func (s *strictServer) exportSpec(ctx context.Context, req server.ExportSpecRequ
 		if err := result.UnmarshalJSON(raw); err != nil {
 			return nil, errcode.PLATFORM001
 		}
-		bundle.Documents = append(bundle.Documents, result)
-		if doc.Kind == "SecretRef" {
-			bundle.RequiredSecretKeys = append(bundle.RequiredSecretKeys, strings.TrimPrefix(doc.key(), "SecretRef/"))
+		if err := appendBundleDocument(&bundle, doc, result); err != nil {
+			return nil, err
 		}
+	}
+	if len(bundle.Documents) == 0 {
+		return nil, errcode.REQ006
 	}
 	slices.Sort(bundle.RequiredSecretKeys)
 	return server.ExportSpec200JSONResponse(bundle), nil
+}
+
+func appendBundleDocument(bundle *server.Bundle, doc declaration, result server.Declaration) error {
+	switch doc.Kind {
+	case "PreviewGroup":
+		group, err := result.AsPreviewGroupDeclaration()
+		if err != nil {
+			return errcode.PLATFORM001
+		}
+		if bundle.PreviewGroups == nil {
+			bundle.PreviewGroups = new([]server.PreviewGroupDeclaration)
+		}
+		*bundle.PreviewGroups = append(*bundle.PreviewGroups, group)
+		return nil
+	case "SecretRef":
+		bundle.RequiredSecretKeys = append(bundle.RequiredSecretKeys, strings.TrimPrefix(doc.key(), "SecretRef/"))
+	}
+	bundle.Documents = append(bundle.Documents, result)
+	return nil
 }
 
 func specOperation(action string) bool {
