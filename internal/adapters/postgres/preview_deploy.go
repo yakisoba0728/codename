@@ -43,6 +43,8 @@ JOIN installations i ON i.id=o.installation_id
 WHERE w.org_id=$1 AND i.id=$2 AND w.consumed_at IS NULL AND w.effect='deploy' AND w.dispatch_after<=statement_timestamp()
     AND g.enabled AND g.auto_deploy AND p.phase='active' AND p.expires_at>clock_timestamp() AND a.archived_at IS NULL
     AND NOT (i.issuance_locked OR i.restore_locked OR i.upgrade_failed_locked)
+    AND NOT EXISTS (SELECT FROM preview_instances prior
+        WHERE (prior.org_id,prior.group_id,prior.number)=(w.org_id,w.group_id,w.number) AND prior.retired_at IS NULL)
 ORDER BY w.dispatch_after,w.id LIMIT 1
 FOR UPDATE OF w,g,p SKIP LOCKED`
 
@@ -114,6 +116,20 @@ func (db *tenantTx) dispatchPreview(ctx context.Context) (bool, error) {
 }
 
 func (db *tenantTx) admitPreview(ctx context.Context, p previewCandidate, ids ports.IDSource) error {
+	// Re-read after taking the group lock. An expired, replaced or closed
+	// pull still occupies a slot until its last workload has been retired.
+	var available bool
+	err := db.raw.QueryRow(ctx, `SELECT count(pr.application_id)<g.max_active
+ AND count(*) FILTER (WHERE pr.number=$3)=0
+ FROM preview_groups g LEFT JOIN preview_instances pr
+ ON (pr.org_id,pr.group_id)=(g.org_id,g.id) AND pr.retired_at IS NULL
+ WHERE (g.org_id,g.id)=($1,$2) GROUP BY g.max_active`, db.org(), p.group, p.number).Scan(&available)
+	if err != nil {
+		return databaseError("could not check preview capacity", err)
+	}
+	if !available {
+		return errcode.RUN002
+	}
 	doc, err := p.render()
 	if err != nil {
 		return err

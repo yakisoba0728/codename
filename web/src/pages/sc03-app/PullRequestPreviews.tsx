@@ -80,10 +80,35 @@ function Candidate({ row }: { row: Schemas["PreviewCandidate"] }) {
         blocked: ko ? "권한 또는 변경 충돌" : "Permission or change conflict",
         unavailable: ko ? "잠시 후 재시도" : "Retry pending",
       })[row.failure]}</ToneBadge> : null}
-      {row.retiredAt ? <span>{ko ? "정리 완료 " : "Cleanup completed "}<Time value={row.retiredAt} /></span> : null}
+      <Cleanup row={row} />
       {row.reason ? <span>{reasons[row.reason]?.[ko ? 0 : 1]}</span> : null}
       {row.expiresAt ? <span className="ml-auto text-xs text-muted-foreground">{ko ? "만료 " : "Expires "}<Time value={row.expiresAt} /></span> : null}
     </li>
+  );
+}
+
+function Cleanup({ row }: { row: Schemas["PreviewCandidate"] }) {
+  const ko = useI18n().locale === "ko";
+  if (row.retiredAt) return <span>{ko ? "정리 완료 " : "Cleanup completed "}<Time value={row.retiredAt} /></span>;
+  const generation = row.retirementGeneration;
+  if (!generation) return null;
+  const waiting = row.phase === "active" && generation < row.generation;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-muted-foreground">{waiting
+        ? ko ? `${generation}세대 정리 후 배포` : `Waiting for generation ${generation} cleanup`
+        : ko ? "정리 중" : "Cleaning up"}</span>
+      {row.retirementOperationRef && row.retirementOperationPhase ? (
+        <TextLink to={{ name: "operation", params: { operation: row.retirementOperationRef } }}>
+          <PhaseBadge phase={row.retirementOperationPhase} /> {ko ? "정리 작업" : "Cleanup operation"}
+        </TextLink>
+      ) : null}
+      {row.retirementFailure ? <ToneBadge tone="warn">{({
+        capacity: ko ? "실행 용량 확인" : "Check runtime capacity",
+        blocked: ko ? "정리 권한 또는 변경 충돌 확인" : "Check permissions or conflicting changes",
+        unavailable: ko ? "정리 재시도 대기" : "Cleanup retry pending",
+      })[row.retirementFailure]}</ToneBadge> : null}
+    </div>
   );
 }
 

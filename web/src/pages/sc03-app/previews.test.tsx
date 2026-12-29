@@ -66,4 +66,20 @@ describe("GitHub PR preview controls", () => {
     expect(rows[0]?.textContent).toContain("활성 후보");
     expect(rows[1]?.textContent).toContain("기한 만료");
   });
+  it("shows which generation blocks a replacement and links cleanup separately", async () => {
+    const app = template({ ...group, candidates: [
+      { number: 9, phase: "active", generation: 4, retirementGeneration: 3, retirementFailure: "blocked" },
+      { number: 8, phase: "retired", generation: 2, retirementGeneration: 2,
+        retirementOperationRef: OP_ID, retirementOperationPhase: "Drain" },
+      { number: 7, phase: "retired", generation: 1, retirementGeneration: 1, retiredAt: "2026-01-03T12:01:00Z" },
+    ] });
+    const { container } = await renderPage(<PullRequestPreviews app={app} scope={scope} />, { routes: {} });
+    const rows = container.querySelectorAll("li");
+    expect(rows[0]?.textContent).toContain("3세대 정리 후 배포");
+    expect(rows[0]?.textContent).toContain("정리 권한");
+    expect(rows[1]?.querySelector("a")?.getAttribute("href")).toContain(OP_ID);
+    expect(rows[1]?.textContent).toContain("정리 작업");
+    expect(rows[2]?.textContent).toContain("정리 완료");
+    expect(rows[2]?.textContent).not.toContain("정리 중");
+  });
 });

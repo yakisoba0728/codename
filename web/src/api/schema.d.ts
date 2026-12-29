@@ -3782,6 +3782,12 @@ export interface components {
             operationPhase?: components["schemas"]["OperationPhase"];
             /** @enum {string} */
             failure?: "configuration" | "capacity" | "blocked" | "unavailable";
+            /** @description 정리 중이거나 정리된 세대. 새 커밋을 기다리는 동안에는 현재 후보보다 이전 세대일 수 있다. */
+            retirementGeneration?: number;
+            retirementOperationRef?: components["schemas"]["UID"];
+            retirementOperationPhase?: components["schemas"]["OperationPhase"];
+            /** @enum {string} */
+            retirementFailure?: "capacity" | "blocked" | "unavailable";
             retiredAt?: components["schemas"]["Timestamp"];
         };
         ApplicationStatus: {

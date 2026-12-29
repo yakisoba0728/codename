@@ -1741,6 +1741,27 @@ func (e PreviewCandidateReason) Valid() bool {
 	}
 }
 
+// Defines values for PreviewCandidateRetirementFailure.
+const (
+	PreviewCandidateRetirementFailureBlocked     PreviewCandidateRetirementFailure = "blocked"
+	PreviewCandidateRetirementFailureCapacity    PreviewCandidateRetirementFailure = "capacity"
+	PreviewCandidateRetirementFailureUnavailable PreviewCandidateRetirementFailure = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the PreviewCandidateRetirementFailure enum.
+func (e PreviewCandidateRetirementFailure) Valid() bool {
+	switch e {
+	case PreviewCandidateRetirementFailureBlocked:
+		return true
+	case PreviewCandidateRetirementFailureCapacity:
+		return true
+	case PreviewCandidateRetirementFailureUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PreviewGroupDeclarationKind.
 const (
 	PreviewGroup PreviewGroupDeclarationKind = "PreviewGroup"
@@ -4986,18 +5007,24 @@ type PortObservationProtocol string
 
 // PreviewCandidate GitHub에서 재확인한 PR 후보이며 active는 배포 성공을 보장하지 않는다.
 type PreviewCandidate struct {
-	ApplicationRef *UID                     `json:"applicationRef,omitempty"`
-	EnvironmentRef *UID                     `json:"environmentRef,omitempty"`
-	ExpiresAt      *Timestamp               `json:"expiresAt,omitempty"`
-	Failure        *PreviewCandidateFailure `json:"failure,omitempty"`
-	Generation     int                      `json:"generation"`
-	HeadSha        *string                  `json:"headSha,omitempty"`
-	Number         int                      `json:"number"`
-	OperationPhase *OperationPhase          `json:"operationPhase,omitempty"`
-	OperationRef   *UID                     `json:"operationRef,omitempty"`
-	Phase          PreviewCandidatePhase    `json:"phase"`
-	Reason         *PreviewCandidateReason  `json:"reason,omitempty"`
-	RetiredAt      *Timestamp               `json:"retiredAt,omitempty"`
+	ApplicationRef    *UID                               `json:"applicationRef,omitempty"`
+	EnvironmentRef    *UID                               `json:"environmentRef,omitempty"`
+	ExpiresAt         *Timestamp                         `json:"expiresAt,omitempty"`
+	Failure           *PreviewCandidateFailure           `json:"failure,omitempty"`
+	Generation        int                                `json:"generation"`
+	HeadSha           *string                            `json:"headSha,omitempty"`
+	Number            int                                `json:"number"`
+	OperationPhase    *OperationPhase                    `json:"operationPhase,omitempty"`
+	OperationRef      *UID                               `json:"operationRef,omitempty"`
+	Phase             PreviewCandidatePhase              `json:"phase"`
+	Reason            *PreviewCandidateReason            `json:"reason,omitempty"`
+	RetiredAt         *Timestamp                         `json:"retiredAt,omitempty"`
+	RetirementFailure *PreviewCandidateRetirementFailure `json:"retirementFailure,omitempty"`
+
+	// RetirementGeneration 정리 중이거나 정리된 세대. 새 커밋을 기다리는 동안에는 현재 후보보다 이전 세대일 수 있다.
+	RetirementGeneration     *int            `json:"retirementGeneration,omitempty"`
+	RetirementOperationPhase *OperationPhase `json:"retirementOperationPhase,omitempty"`
+	RetirementOperationRef   *UID            `json:"retirementOperationRef,omitempty"`
 }
 
 // PreviewCandidateFailure defines model for PreviewCandidate.Failure.
@@ -5008,6 +5035,9 @@ type PreviewCandidatePhase string
 
 // PreviewCandidateReason defines model for PreviewCandidate.Reason.
 type PreviewCandidateReason string
+
+// PreviewCandidateRetirementFailure defines model for PreviewCandidate.RetirementFailure.
+type PreviewCandidateRetirementFailure string
 
 // PreviewGroupDeclaration defines model for PreviewGroupDeclaration.
 type PreviewGroupDeclaration struct {

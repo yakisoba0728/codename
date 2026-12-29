@@ -11094,6 +11094,17 @@ components:
         failure:
           type: string
           enum: [configuration, capacity, blocked, unavailable]
+        retirementGeneration:
+          type: integer
+          minimum: 1
+          description: 정리 중이거나 정리된 세대. 새 커밋을 기다리는 동안에는 현재 후보보다 이전 세대일 수 있다.
+        retirementOperationRef:
+          $ref: '#/components/schemas/UID'
+        retirementOperationPhase:
+          $ref: '#/components/schemas/OperationPhase'
+        retirementFailure:
+          type: string
+          enum: [capacity, blocked, unavailable]
         retiredAt:
           $ref: '#/components/schemas/Timestamp'
     ApplicationStatus:

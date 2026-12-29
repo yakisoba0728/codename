@@ -78,7 +78,9 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
                 SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('number',p.number,'phase',p.phase,
                     'headSha',p.head_sha,'generation',p.candidate_generation,'expiresAt',p.expires_at,'reason',p.reason,
                     'applicationRef',pr.application_id, 'environmentRef',pr.environment_id, 'operationRef',pw.operation_id,
-                    'operationPhase',po.phase, 'failure',pw.failure_code, 'retiredAt',pr.retired_at))
+                    'operationPhase',po.phase, 'failure',pw.failure_code,
+                    'retirementGeneration',retiring.candidate_generation, 'retirementFailure',retiring.retire_failure,
+                    'retirementOperationRef',stopped.id, 'retirementOperationPhase',stopped.phase, 'retiredAt',retiring.retired_at))
                     ORDER BY p.phase, p.number DESC)
                 FROM (
                     (SELECT number, phase, head_sha, candidate_generation, expires_at, reason
@@ -92,6 +94,18 @@ SELECT a.id, a.name::text AS name, a.generation::bigint AS generation, a.resourc
                 LEFT JOIN preview_instances pr ON (pr.org_id,pr.group_id,pr.number,pr.candidate_generation)
                     = (g.org_id,g.id,p.number,p.candidate_generation)
                 LEFT JOIN operations po ON (po.org_id,po.id,po.subject_id)=(pr.org_id,pw.operation_id,pr.application_id)
+                -- A new head can be waiting for its predecessor to stop. Never
+                -- attach that predecessor's deployment or access to the new head.
+                LEFT JOIN LATERAL (
+                    SELECT r.application_id,r.candidate_generation,r.retire_failure,r.stop_operation_id,r.retired_at
+                      FROM preview_instances r
+                     WHERE (r.org_id,r.group_id,r.number)=(g.org_id,g.id,p.number)
+                       AND r.revoked_at IS NOT NULL AND r.candidate_generation<=p.candidate_generation
+                       AND (r.retired_at IS NULL OR r.candidate_generation=p.candidate_generation)
+                     ORDER BY r.candidate_generation DESC LIMIT 1
+                ) retiring ON true
+                LEFT JOIN operations stopped ON (stopped.org_id,stopped.id,stopped.subject_id)
+                    =(g.org_id,retiring.stop_operation_id,retiring.application_id) AND stopped.authority='preview-retire'
            ),'[]'::jsonb))
           FROM preview_groups g WHERE $1::uuid IS NOT NULL
               AND (g.org_id,g.project_id,g.application_id)=(a.org_id,a.project_id,a.id)), 'null'::jsonb)::jsonb AS preview_group,

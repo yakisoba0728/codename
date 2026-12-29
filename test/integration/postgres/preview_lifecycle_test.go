@@ -127,6 +127,7 @@ func (b *imageBinding) assertLivePreviewRetirement(t *testing.T, f *previewFixtu
 	}
 	stop, err := work.ParseID(operation)
 	require(t, err)
+	b.reopenDuringPreviewStop(t, f, head, stop)
 	lab.driveRemoving(t, stop, 0, 0, 1)
 	lab.replayRemoval(t, stop, 0)
 	lab.checkStopped(t, stop, 1)
@@ -140,4 +141,39 @@ func (b *imageBinding) assertLivePreviewRetirement(t *testing.T, f *previewFixtu
 	if count != 1 {
 		t.Fatal("unexpected signed preview stop count or missing archival")
 	}
+	require(t, b.store.DispatchPreviewCandidates(b.ctx, b.installation, f.actor.ID()))
+	retire()
+	row := b.previewCandidate(t)
+	if row.ApplicationRef == nil || work.ID(*row.ApplicationRef) == lab.app || row.RetirementGeneration != nil ||
+		row.RetiredAt != nil || row.OperationRef == nil {
+		t.Fatal("new preview was not admitted independently after cleanup")
+	}
+}
+
+func (b *imageBinding) reopenDuringPreviewStop(t *testing.T, f *previewFixture, head ports.PullRequestObservation, stop work.ID) {
+	t.Helper()
+	head.Open, head.Head = true, strings.Repeat("c", 40)
+	if !f.observe(t, head).Admitted {
+		t.Fatal("preview reopen was not admitted")
+	}
+	require(t, b.store.DispatchPreviewCandidates(b.ctx, b.installation, f.actor.ID()))
+	row := b.previewCandidate(t)
+	if row.OperationRef != nil || row.ApplicationRef != nil || row.RetiredAt != nil ||
+		row.RetirementGeneration == nil || *row.RetirementGeneration >= row.Generation ||
+		row.RetirementOperationRef == nil || work.ID(*row.RetirementOperationRef) != stop ||
+		row.RetirementOperationPhase == nil {
+		t.Fatal("replacement must wait for the previous generation's signed stop")
+	}
+}
+
+func (b *imageBinding) previewCandidate(t *testing.T) server.PreviewCandidate {
+	t.Helper()
+	app, _ := b.application(t, "built")
+	var detail server.Application
+	b.call(t, false, "GET", b.env+"/applications/"+app.String(), b.bearer, nil, 200, &detail)
+	group := detail.Status.PreviewGroup
+	if group == nil || len(group.Candidates) != 1 || group.Candidates[0].Number != 71 {
+		t.Fatal("missing PR in preview group detail")
+	}
+	return group.Candidates[0]
 }
