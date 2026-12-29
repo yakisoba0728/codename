@@ -82,13 +82,18 @@ func (s *VolumeSnapshot) Held() error { return s.held }
 // DumpVolume restarts the writers before returning, so the caller can upload
 // while the service runs again. A failed restart is reported by Held, not here.
 func (s *VolumeSnapshot) DumpVolume(ctx context.Context, out io.Writer) (runtime.VolumeEvidence, error) {
-	e, input, name := s.executor, s.request.Placement, volumeName(s.request.Claim)
+	e := s.executor
 	// Hold the writer-transition lock so an apply cannot restart a writer mid-copy.
 	root, lock, err := e.lock(ctx)
 	if err != nil {
 		return runtime.VolumeEvidence{}, err
 	}
 	defer func() { _ = root.Close(); _ = lock.Close() }()
+	return s.dumpLocked(ctx, out)
+}
+
+func (s *VolumeSnapshot) dumpLocked(ctx context.Context, out io.Writer) (runtime.VolumeEvidence, error) {
+	e, input, name := s.executor, s.request.Placement, volumeName(s.request.Claim)
 	if err := e.requireVolume(ctx, input, s.request.Claim); err != nil {
 		return runtime.VolumeEvidence{}, err
 	}
@@ -130,6 +135,14 @@ func (r *VolumeRestore) RestoreVolume(ctx context.Context, archive io.Reader, ev
 		return err
 	}
 	defer func() { _ = root.Close(); _ = lock.Close() }()
+	return r.restoreLocked(ctx, archive, evidence)
+}
+
+func (r *VolumeRestore) restoreLocked(ctx context.Context, archive io.Reader, evidence runtime.VolumeEvidence) error {
+	e := r.executor
+	if err := r.checkClaim(evidence); err != nil {
+		return err
+	}
 	if err := r.requireNewVolume(ctx); err != nil {
 		return err
 	}

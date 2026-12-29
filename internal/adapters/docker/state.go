@@ -44,8 +44,10 @@ func (i revisionInstance) removesApplied(key work.WorkKey, applied runtime.Appli
 		i.Revision == applied.RevisionID && i.Ordinal == applied.RestartOrdinal
 }
 
-func stateDirectory(socket string) (string, error) {
-	config := os.Getenv("STATE_DIRECTORY")
+func stateDirectory(socket, config string) (string, error) {
+	if config == "" {
+		config = os.Getenv("STATE_DIRECTORY")
+	}
 	if config == "" {
 		userConfig, err := os.UserConfigDir()
 		if err != nil {

@@ -45,6 +45,8 @@ type ReadinessProbe func(context.Context, runtime.DockerReplica) (runtime.Public
 type RegistryArchive func(context.Context, io.Writer, string, secretvalue.Value) error
 
 type Options struct {
+	// StateDirectory binds an offline owner command to the same transition lock as the enrolled agent.
+	StateDirectory  string
 	Journal         AppliedReader
 	Readiness       ReadinessProbe
 	Uplink          *UplinkOptions
@@ -106,7 +108,11 @@ func New(engine *client.Client, installation work.ID, target work.TargetRef, opt
 		target.TargetID == (work.ID{}) || target.AgentID == (work.ID{}) {
 		return nil, policy()
 	}
-	dir, err := stateDirectory(strings.TrimPrefix(engine.DaemonHost(), "unix://"))
+	var state string
+	if len(options) > 0 {
+		state = options[0].StateDirectory
+	}
+	dir, err := stateDirectory(strings.TrimPrefix(engine.DaemonHost(), "unix://"), state)
 	if err != nil {
 		return nil, err
 	}
