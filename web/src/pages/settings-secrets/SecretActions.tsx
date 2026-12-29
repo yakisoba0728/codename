@@ -49,7 +49,8 @@ function SecretFields({ orgId, existing }: { orgId: string; existing?: SecretRef
           <UntrustedText text={existing.spec.key} source="secret-key" /> · {existing.metadata.uid} · g{existing.metadata.generation}
         </p>
       )}
-      <SelectField name="purpose" label={ko ? "용도" : "Purpose"} required defaultValue={existing ? "" : "runtime"}
+      <SelectField name="purpose" label={ko ? "용도" : "Purpose"} required disabled={Boolean(existing?.status.purpose)}
+        defaultValue={existing ? existing.status.purpose ?? "" : "runtime"}
         hint={existing ? (ko ? "기존과 같은 용도를 선택하세요. 키와 범위는 유지됩니다." : "Select the original purpose. The key and scope stay the same.") : undefined}>
         <option value="">{ko ? "원래 용도 선택" : "Select original purpose"}</option>
         {Object.entries(purposes).map(([id, labels]) => <option key={id} value={id}>{labels[ko ? 0 : 1]} · {id}</option>)}
@@ -94,7 +95,7 @@ export function SetSecret({ orgId, secret }: { orgId: string; secret?: SecretRef
         options.signal.throwIfAborted();
         return client.post("/api/v1/organizations/{orgId}/secret-refs/value/plan", {
           path: { orgId }, body: {
-            key: secret?.spec.key ?? input.get("key"), purpose: input.get("purpose") as Purpose, value,
+            key: secret?.spec.key ?? input.get("key"), purpose: secret?.status.purpose ?? input.get("purpose") as Purpose, value,
             projectRef: secret ? secret.metadata.project : input.get("project") || undefined,
             environmentRef: secret ? secret.metadata.environment : input.get("environment") || undefined,
             baseGeneration: secret?.metadata.generation ?? 0,
@@ -109,7 +110,8 @@ export function SetSecret({ orgId, secret }: { orgId: string; secret?: SecretRef
 function BindSecret({ orgId, secret }: Props) {
   const ko = useI18n().locale === "ko";
   const version = versionOf(secret);
-  if (!version || version < 1 || secret.status.phase !== "Ready") return null;
+  if (!version || version < 1 || secret.status.phase !== "Ready" ||
+    (secret.status.purpose && secret.status.purpose !== "runtime")) return null;
   return (
     <PlanDialog title={ko ? "서비스 연결" : "Bind to service"} icon={Link2}
       target={secret.metadata.uid + ":" + version + ":" + secret.metadata.generation}
@@ -144,7 +146,7 @@ function BindSecret({ orgId, secret }: Props) {
 export function SecretActions({ orgId, secret }: Props) {
   const ko = useI18n().locale === "ko";
   const { uid, org, project, environment, generation } = secret.metadata;
-  if (!validId(uid) || org !== orgId || generation < 1 || (project !== undefined && !validId(project)) ||
+  if (secret.status.platformGenerated || !validId(uid) || org !== orgId || generation < 1 || (project !== undefined && !validId(project)) ||
     (environment !== undefined && (!validId(project) || !validId(environment))) || secret.status.phase === "Decommissioned") return null;
   return (
     <div className="flex flex-wrap gap-2">

@@ -73,7 +73,7 @@ func secretView(org work.ID, r ports.SecretRecord) server.SecretRef {
 		observed = int(metadataGeneration)
 	}
 	status := &server.SecretRefStatus{ObservedGeneration: observed, Phase: server.CommonPhasePending,
-		NeedsReview: &r.NeedsReview, Conditions: []server.Condition{}}
+		NeedsReview: &r.NeedsReview, PlatformGenerated: &r.PlatformGenerated, Conditions: []server.Condition{}}
 	if len(r.Applications) != 0 {
 		usedBy := make([]server.SubjectRef, 0, len(r.Applications))
 		for _, app := range r.Applications {
@@ -85,6 +85,12 @@ func secretView(org work.ID, r ports.SecretRecord) server.SecretRef {
 		status.Version = &r.Version
 		if !r.NeedsReview {
 			status.Phase = server.CommonPhaseReady
+			if !r.PlatformGenerated && r.VersionID != (work.ID{}) && r.Purpose.Valid() &&
+				r.Purpose != "connector" && r.Purpose != "tailnet-join" {
+				status.VersionRef = supplyID(r.VersionID)
+				purpose := server.SecretRefStatusPurpose(r.Purpose)
+				status.Purpose = &purpose
+			}
 		}
 	}
 	return server.SecretRef{

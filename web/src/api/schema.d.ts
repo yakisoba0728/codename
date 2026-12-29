@@ -3815,6 +3815,15 @@ export interface components {
             observedGeneration: number;
             conditions: components["schemas"]["Condition"][];
             version?: number;
+            /** @description 플랫폼이 관리하는 키의 값과 연결은 일반 사용자 변경 대상에서 제외된다. */
+            platformGenerated?: boolean;
+            /** @description 사용 가능한 최신 사용자 버전의 참조다. 검토 보류·회수·플랫폼 생성 버전에는 제공하지 않는다. */
+            versionRef?: components["schemas"]["UID"];
+            /**
+             * @description versionRef에 고정된 용도다. 연동 시 용도와 범위를 모두 대조한다.
+             * @enum {string}
+             */
+            purpose?: "runtime" | "build" | "registry-pull" | "registry-push" | "source-key" | "webhook" | "notification" | "backup" | "provider-cloudflare" | "provider-tailscale";
             usedBy?: components["schemas"]["SubjectRef"][];
             needsReview?: boolean;
         };

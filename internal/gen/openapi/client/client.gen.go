@@ -2212,6 +2212,48 @@ func (e SecretRefDeclarationKind) Valid() bool {
 	}
 }
 
+// Defines values for SecretRefStatusPurpose.
+const (
+	SecretRefStatusPurposeBackup             SecretRefStatusPurpose = "backup"
+	SecretRefStatusPurposeBuild              SecretRefStatusPurpose = "build"
+	SecretRefStatusPurposeNotification       SecretRefStatusPurpose = "notification"
+	SecretRefStatusPurposeProviderCloudflare SecretRefStatusPurpose = "provider-cloudflare"
+	SecretRefStatusPurposeProviderTailscale  SecretRefStatusPurpose = "provider-tailscale"
+	SecretRefStatusPurposeRegistryPull       SecretRefStatusPurpose = "registry-pull"
+	SecretRefStatusPurposeRegistryPush       SecretRefStatusPurpose = "registry-push"
+	SecretRefStatusPurposeRuntime            SecretRefStatusPurpose = "runtime"
+	SecretRefStatusPurposeSourceKey          SecretRefStatusPurpose = "source-key"
+	SecretRefStatusPurposeWebhook            SecretRefStatusPurpose = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the SecretRefStatusPurpose enum.
+func (e SecretRefStatusPurpose) Valid() bool {
+	switch e {
+	case SecretRefStatusPurposeBackup:
+		return true
+	case SecretRefStatusPurposeBuild:
+		return true
+	case SecretRefStatusPurposeNotification:
+		return true
+	case SecretRefStatusPurposeProviderCloudflare:
+		return true
+	case SecretRefStatusPurposeProviderTailscale:
+		return true
+	case SecretRefStatusPurposeRegistryPull:
+		return true
+	case SecretRefStatusPurposeRegistryPush:
+		return true
+	case SecretRefStatusPurposeRuntime:
+		return true
+	case SecretRefStatusPurposeSourceKey:
+		return true
+	case SecretRefStatusPurposeWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ServerKind.
 const (
 	ServerKindServer ServerKind = "Server"
@@ -5025,13 +5067,25 @@ type SecretRefSpec struct {
 
 // SecretRefStatus defines model for SecretRefStatus.
 type SecretRefStatus struct {
-	Conditions         []Condition   `json:"conditions"`
-	NeedsReview        *bool         `json:"needsReview,omitempty"`
-	ObservedGeneration int           `json:"observedGeneration"`
-	Phase              CommonPhase   `json:"phase"`
-	UsedBy             *[]SubjectRef `json:"usedBy,omitempty"`
-	Version            *int          `json:"version,omitempty"`
+	Conditions         []Condition `json:"conditions"`
+	NeedsReview        *bool       `json:"needsReview,omitempty"`
+	ObservedGeneration int         `json:"observedGeneration"`
+	Phase              CommonPhase `json:"phase"`
+
+	// PlatformGenerated 플랫폼이 관리하는 키의 값과 연결은 일반 사용자 변경 대상에서 제외된다.
+	PlatformGenerated *bool `json:"platformGenerated,omitempty"`
+
+	// Purpose versionRef에 고정된 용도다. 연동 시 용도와 범위를 모두 대조한다.
+	Purpose *SecretRefStatusPurpose `json:"purpose,omitempty"`
+	UsedBy  *[]SubjectRef           `json:"usedBy,omitempty"`
+	Version *int                    `json:"version,omitempty"`
+
+	// VersionRef 사용 가능한 최신 사용자 버전의 참조다. 검토 보류·회수·플랫폼 생성 버전에는 제공하지 않는다.
+	VersionRef *UID `json:"versionRef,omitempty"`
 }
+
+// SecretRefStatusPurpose versionRef에 고정된 용도다. 연동 시 용도와 범위를 모두 대조한다.
+type SecretRefStatusPurpose string
 
 // Server defines model for Server.
 type Server struct {

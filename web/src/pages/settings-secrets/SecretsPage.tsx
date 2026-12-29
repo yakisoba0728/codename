@@ -1,5 +1,6 @@
 import { KeyRound, ShieldCheck, TerminalSquare } from "lucide-react";
 import { useState } from "react";
+import { validId } from "@/api/changes";
 import type { SecretRef, SubjectRef } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import type { PageProps } from "@/app/page";
@@ -176,6 +177,14 @@ function ReferenceCommands({ secret, org }: { secret: SecretRef; org: string }) 
             {isUuid(uid) ? <CopyButton text={uid} /> : null}
           </span>
           <span>{copy.generation} <Code>{generation}</Code></span>
+          {secret.status.platformGenerated ? <p>{locale === "ko" ? "플랫폼 관리 키" : "Platform-managed key"}</p> : null}
+          {!held && !secret.status.platformGenerated && validId(secret.status.versionRef) ? (
+            <span className="flex max-w-full flex-wrap items-center gap-1">
+              {locale === "ko" ? "버전 ID" : "Version ID"} · {secret.status.purpose}
+              <Code className="select-all [overflow-wrap:anywhere]">{secret.status.versionRef}</Code>
+              <CopyButton text={secret.status.versionRef} />
+            </span>
+          ) : null}
           <p className="text-muted-foreground">{held ? t("secrets.reviewCheck") : copy.check}</p>
           <SecretActions secret={secret} orgId={org} />
           <Command>{secretCli.show(uid, org)}</Command>

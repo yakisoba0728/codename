@@ -50,6 +50,9 @@ type SecretRecord struct {
 	SupplyMetadata
 	Project, Environment work.ID
 	Version              int
+	VersionID            work.ID
+	Purpose              SecretPurpose
+	PlatformGenerated    bool
 	NeedsReview          bool
 	Applications         []work.ID
 }

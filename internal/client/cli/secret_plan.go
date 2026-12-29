@@ -73,8 +73,8 @@ func (f *planForm) readBinding(cmd *cobra.Command, input *request) error {
 }
 
 func (s *session) secretRows(w io.Writer, items []any) error {
-	if _, err := fmt.Fprintln(w, s.message("KEY\tID\tGENERATION\tVERSION\tSTATUS\tREVIEW",
-		"키\tID\t세대\t버전\t상태\t검토")); err != nil {
+	if _, err := fmt.Fprintln(w, s.message("KEY\tID\tGENERATION\tVERSION\tSTATUS\tREVIEW\tPURPOSE\tVERSION ID",
+		"키\tID\t세대\t버전\t상태\t검토\t용도\t버전 ID")); err != nil {
 		return err
 	}
 	for _, item := range items {
@@ -87,8 +87,9 @@ func (s *session) secretRows(w io.Writer, items []any) error {
 			review = s.message("REQUIRED", "필요")
 		}
 		version := first(cell(status["version"]), cell(spec["version"]), "-")
-		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", cell(spec["key"]), cell(meta["uid"]),
-			cell(meta["generation"]), version, cell(status["phase"]), review); err != nil {
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", cell(spec["key"]), cell(meta["uid"]),
+			cell(meta["generation"]), version, cell(status["phase"]), review,
+			first(cell(status["purpose"]), "-"), first(cell(status["versionRef"]), "-")); err != nil {
 			return err
 		}
 	}
