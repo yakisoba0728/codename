@@ -17,6 +17,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { PartialNote } from "@/components/PartialNote";
 import { PhaseBadge } from "@/components/PhaseBadge";
 import { RefreshButton } from "@/components/RefreshButton";
+import { TunnelActions } from "./TunnelActions";
 import { Section, SectionBody, SectionNote } from "@/components/Section";
 import { RowLink, TextLink } from "@/components/TextLink";
 import { Time } from "@/components/Time";
@@ -48,7 +49,10 @@ export function TunnelPage({ params }: PageProps<"tunnel">) {
         icon={Cable}
         description={t("tunnel.description")}
         back={{ to: { name: "tunnels", params: { org } }, label: t("tunnel.back") }}
-        actions={<RefreshButton onClick={detail.reload} />}
+        actions={<>
+          {loaded && loaded.metadata.uid === tunnelId ? <TunnelActions orgId={org} tunnel={loaded} /> : null}
+          <RefreshButton onClick={detail.reload} />
+        </>}
       />
       <AsyncContent state={detail}>
         {(tunnel) => <TunnelDetail org={org} tunnel={tunnel} />}
