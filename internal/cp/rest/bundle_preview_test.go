@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/gen/openapi/server"
@@ -22,7 +23,7 @@ func TestImportPreviewSettings(t *testing.T) {
 		t.Fatal("preview declaration missing or modified during import")
 	}
 	bundle.Documents = append(bundle.Documents, server.Declaration{})
-	if _, err := bundleDocuments(bundle); err != errcode.REQ006 {
+	if _, err := bundleDocuments(bundle); !errors.Is(err, errcode.REQ006) {
 		t.Fatal("import accepted more than 50 declarations across both sections")
 	}
 }
