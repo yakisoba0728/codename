@@ -276,7 +276,7 @@ func TestRestoreRevisionRequiresCandidateRemovalAndRunningWriter(t *testing.T) {
 			if tc.uplink {
 				e.uplink = &UplinkOptions{}
 			}
-			if err := e.restoreRevision(t.Context(), in, "candidate", "prior"); !errors.Is(err, tc.want) {
+			if err := e.restoreRevision(t.Context(), in, "candidate", "prior", nil); !errors.Is(err, tc.want) {
 				t.Fatalf("후보 정리와 기존 인스턴스 복구 결과 = %v, 기대 = %v", err, tc.want)
 			}
 		})
@@ -293,7 +293,7 @@ func TestRestartRequiresAnExplicitlyInactiveWriter(t *testing.T) {
 		if _, err := e.volumeWriter(t.Context(), in, "claim", ""); !errors.Is(err, errcode.WORK002) {
 			t.Fatalf("writer with ambiguous state %q was ignored: %v", status, err)
 		}
-		if err := e.restoreRevision(t.Context(), in, "current", "prior"); !errors.Is(err, errcode.WORK002) {
+		if err := e.restoreRevision(t.Context(), in, "current", "prior", nil); !errors.Is(err, errcode.WORK002) {
 			t.Fatalf("rollback accepted ambiguous state %q: %v", status, err)
 		}
 	}

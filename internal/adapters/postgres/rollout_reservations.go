@@ -68,7 +68,8 @@ WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='do
 	return databaseError("could not record approved Docker placement members", err)
 }
 
-const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ?| ARRAY['volumes','resources']),false)
+const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ? 'resources'),false)
+       AND (` + dockerRevisionVolumes + `)
        AND (` + dockerReservationEnvironmentPredicate + `)
        AND NOT EXISTS (
            SELECT FROM jsonb_array_elements(revision.immutable_spec->'placements') declared
@@ -212,6 +213,10 @@ JOIN agent_progress_checkpoints c ON (c.org_id,c.agent_id,c.enrollment_generatio
        =(a.org_id,a.id,a.enrollment_generation,a.trust_generation)
 WHERE approved.org_id=$1 AND approved.operation_id=$2 AND approved.placement_id=$3
   AND c.docker_workload_capable AND c.docker_workload_lease_until > statement_timestamp() AND c.active_session_id IS NOT NULL
+  AND (c.docker_volume_capable OR NOT EXISTS (
+      SELECT FROM placements p JOIN service_volume_mounts v ON (v.org_id,v.service_id)=(p.org_id,p.service_id)
+      WHERE (p.org_id,p.id)=(approved.org_id,approved.placement_id)
+  ))
   AND host.decommissioned_at IS NULL AND NOT host.isolation_degraded AND host.roles @> ARRAY['workload']::agent_role[]
   AND a.approved_at IS NOT NULL AND a.revoked_at IS NULL AND a.approved_roles=ARRAY['workload']::agent_role[]`,
 		db.org(), postgresID(work.ID(op)), postgresID(placementID), postgresID(group))

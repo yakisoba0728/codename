@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
+	"github.com/codename-dev/codename/internal/platform/managedpg"
 	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/platform/work"
 )
@@ -147,7 +148,7 @@ func validDockerWorkload(input ResolvedPlacement) bool {
 	spec := input.Docker
 	return input.ImageDigest != (Digest{}) && validate.OCIRepository(spec.Repository) && spec.Pull.valid() &&
 		(spec.Readiness == (BackendHealth{}) || ValidDockerHTTPReadiness(spec.Readiness, spec.Port)) &&
-		spec.Port != 0 && spec.Replicas == 1 && ValidDockerVolumes(input) && ValidDockerTmpfs(input) && validDockerSecrets(spec)
+		spec.Port != 0 && spec.Replicas == 1 && ValidDockerVolumes(input) && ValidDockerTmpfs(input) && validDockerSecrets(input)
 }
 
 // ValidDockerHTTPReadiness checks both signed placements and probes recovered from container labels.
@@ -158,13 +159,23 @@ func ValidDockerHTTPReadiness(health BackendHealth, servicePort uint16) bool {
 		health.Timeout >= time.Second && health.Timeout <= 60*time.Second && health.Timeout%time.Second == 0
 }
 
-func validDockerSecrets(spec *DockerPlacement) bool {
+func validDockerSecrets(input ResolvedPlacement) bool {
+	spec := input.Docker
 	if len(spec.Secrets) == 0 {
 		return spec.SecretScope == (DockerSecretScope{})
 	}
 	scope := spec.SecretScope
 	return scope.Project != (ID{}) && scope.Trust != 0 && scope.Enrollment != 0 &&
-		!spec.StopBeforeStart() && work.ValidRuntimeSecrets(spec.Secrets)
+		work.ValidRuntimeSecrets(spec.Secrets) && (!spec.StopBeforeStart() || ManagedPostgreSQL(input))
+}
+
+// ManagedPostgreSQL is the sole exclusive writer that may receive a secret.
+func ManagedPostgreSQL(input ResolvedPlacement) bool {
+	spec := input.Docker
+	return spec != nil && len(spec.Volumes) == 1 && spec.FixedPort == 0 && spec.Slot == 1 &&
+		spec.PlacementID != (ID{}) && spec.Readiness == (BackendHealth{}) &&
+		slices.Equal(spec.Tmpfs, managedpg.ScratchPaths()) &&
+		managedpg.RuntimeProfile(spec.Repository, input.ImageDigest, uint32(spec.Port), spec.Availability, spec.Volumes[0].MountPath, spec.Secrets)
 }
 
 func (p DockerImagePull) valid() bool {

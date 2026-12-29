@@ -7,7 +7,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -192,7 +191,7 @@ func reviewSpecification(ctx context.Context, tx *tenantTx, request plans.Specif
 	for _, doc := range request.Documents {
 		keys = append(keys, doc.Key())
 	}
-	if duplicateScopeEntries(keys) {
+	if duplicateScopeEntries(keys) || !uniqueSpecClaims(request.Documents) {
 		return nil, nil, errcode.REQ006
 	}
 	rows, err := readEnvironmentDeclarations(ctx, tx, keys)
@@ -317,6 +316,9 @@ func validateSpecApplication(ctx context.Context, tx *tenantTx, doc plans.Specif
 		if err := tx.reviewSpecificationPlacement(ctx, placement); err != nil {
 			return err
 		}
+	}
+	if err := tx.reviewVolumeBindings(ctx, doc, row, app); err != nil {
+		return err
 	}
 	return verifyApplicationStorage(ctx, tx, app)
 }
@@ -517,15 +519,7 @@ func validateSpecReference(ctx context.Context, tx *tenantTx, kind string, id wo
 }
 
 func specBytes(size string) int64 {
-	if len(size) < 3 {
-		return 0
-	}
-	n, err := strconv.ParseInt(size[:len(size)-2], 10, 64)
-	multiple := map[string]int64{"Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40}[size[len(size)-2:]]
-	if err != nil || multiple == 0 || n <= 0 || n > (1<<63-1)/multiple {
-		return 0
-	}
-	return n * multiple
+	return validate.VolumeBytes(size)
 }
 
 func (s EdgeConfiguration) applySpecification(ctx context.Context, tx ports.TenantTx, plan model.ChangePlan) error {

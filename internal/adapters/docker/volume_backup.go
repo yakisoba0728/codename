@@ -214,6 +214,11 @@ func (e *Executor) stopWriters(ctx context.Context, input runtime.ResolvedPlacem
 			return nil, conflict()
 		}
 		if item.State == container.StateRunning {
+			// A plain ContainerStart cannot re-deliver a secret wrapper's
+			// authorized stdin frames. Use a logical dump for a running DB.
+			if item.Labels[secretWrapperLabel] != "" || item.Labels[secretBindingLabel] != "" {
+				return nil, conflict()
+			}
 			running = append(running, item.ID)
 		} else if !slices.Contains(inactiveStates, item.State) {
 			return nil, conflict()

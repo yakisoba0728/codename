@@ -61,6 +61,17 @@ func AllowsKubernetesReplicas(envelope *SignedEnvelope, capabilities []string) b
 		slices.Contains(capabilities, work.CapabilityKubernetesReplicas)
 }
 
+// AllowsDockerPostgreSQL keeps mixed volume/secret work off older agents,
+// including agents that can bind ordinary single-writer volumes.
+func AllowsDockerPostgreSQL(envelope *SignedEnvelope, capabilities []string) bool {
+	revision := envelope.GetInput().GetEnsureRevision()
+	if envelope.GetTargetKind() != ServerTarget || len(revision.GetVolumes()) == 0 || len(revision.GetSecrets()) == 0 {
+		return true
+	}
+	return slices.Contains(capabilities, DockerVolumeCapability) && slices.Contains(capabilities, DockerTmpfsCapability) &&
+		slices.Contains(capabilities, DockerPostgreSQLCapability)
+}
+
 func AllowsRestartInput(envelope *SignedEnvelope, capabilities []string) bool {
 	input := envelope.GetInput()
 	ensure := input.GetEnsureRevision()

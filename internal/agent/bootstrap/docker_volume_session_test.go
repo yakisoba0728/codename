@@ -2,9 +2,11 @@ package bootstrap
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/codename-dev/codename/internal/agent/executor"
+	"github.com/codename-dev/codename/internal/platform/managedpg"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/codename-dev/codename/internal/workcodec"
@@ -87,4 +89,58 @@ func dockerVolumeSignerInput(t *testing.T, source workcodec.DockerRevisionInput,
 		t.Fatal(err)
 	}
 	return input
+}
+
+func TestCatalogDatabaseRequiresTheSignedExclusiveProfile(t *testing.T) {
+	config, key := dockerSessionKeys(t)
+	bind := config.session(nil, nil, nil, key).Executor.(executor.Executor).Bind
+	repo, digest, err := managedpg.Catalog()[0].PinnedImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := workcodec.DockerRevisionInput{
+		Application: work.ID{5}, Service: work.ID{6}, Revision: work.ID{7}, Placement: work.ID{8}, Slot: 1,
+		Repository: repo, ImageDigest: digest, Port: managedpg.Port, Availability: "stateful",
+		Volumes: []workcodec.DockerVolumeInput{{Claim: work.ID{9}, PinnedTarget: config.TargetID, MountPath: managedpg.MountPath}},
+		Secrets: []work.RuntimeSecret{{Key: managedpg.PasswordEnv, Version: work.ID{10}}},
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*workcodec.DockerRevision)
+	}{
+		{"catalog", nil},
+		{"wrong repository", func(r *workcodec.DockerRevision) { r.Image.Repository = "docker.io/library/other" }},
+		{"wrong digest", func(r *workcodec.DockerRevision) { r.Image.Digest[0] ^= 1 }},
+		{"other path", func(r *workcodec.DockerRevision) { r.Volumes[0].MountPath = "/data" }},
+		{"other key", func(r *workcodec.DockerRevision) { r.Secrets[0].Key = "OTHER" }},
+		{"wrong port", func(r *workcodec.DockerRevision) { r.Ports[0].Port = 8080 }},
+		{"missing tmpfs", func(r *workcodec.DockerRevision) { r.Settings.TmpfsPaths = nil }},
+		{"extra tmpfs", func(r *workcodec.DockerRevision) { r.Settings.TmpfsPaths = append(r.Settings.TmpfsPaths, "/var/tmp") }},
+		{"singleton", func(r *workcodec.DockerRevision) { r.Settings.Availability = "singleton" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := dockerVolumeSignerInput(t, source, tc.change)
+			msg := signedDockerEnvelope(t, config, key, input, source.Service, 0, false)
+			bound, err := bind(t.Context(), msg)
+			if tc.change != nil {
+				if !errors.Is(err, workcodec.ErrWorkDenied) {
+					t.Fatalf("unapproved profile accepted: %v", err)
+				}
+				return
+			}
+			if err != nil || !runtime.ManagedPostgreSQL(bound.Action().(runtime.DockerAction).Placement()) {
+				t.Fatalf("signed catalog failed: %v", err)
+			}
+			caps := workcodec.DockerCompatibility().Capabilities
+			if !workcodec.AllowsDockerPostgreSQL(msg, caps) {
+				t.Fatal("new agent rejected")
+			}
+			for _, needed := range []string{workcodec.DockerPostgreSQLCapability, workcodec.DockerTmpfsCapability, workcodec.DockerVolumeCapability} {
+				old := slices.DeleteFunc(slices.Clone(caps), func(capability string) bool { return capability == needed })
+				if workcodec.AllowsDockerPostgreSQL(msg, old) {
+					t.Errorf("missing %s was ignored", needed)
+				}
+			}
+		})
+	}
 }

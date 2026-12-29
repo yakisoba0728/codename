@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/codename-dev/codename/internal/domain/plans"
+	"github.com/codename-dev/codename/internal/platform/managedpg"
 	"github.com/codename-dev/codename/internal/platform/validate"
 	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports"
@@ -38,7 +39,7 @@ func TestParseRejectsUnsupportedInput(t *testing.T) {
 	}{
 		{"Main-DB", "/metadata/name", declaration("")},
 		{"main.db", "/metadata/name", declaration("")},
-		{strings.Repeat("a", maxName+1), "/metadata/name", declaration("")},
+		{strings.Repeat("a", managedpg.MaxName+1), "/metadata/name", declaration("")},
 		{"db", "/spec", declaration(`,"image":"postgres:latest"`)},
 		{"db", "/spec", append(declaration(""), `{}`...)},
 		{"db", "/spec/engine", json.RawMessage(`{"engine":"mysql","version":"18","volumeClaimRef":"` + claim + `","groupRef":"` + group + `"}`)},
@@ -55,7 +56,7 @@ func TestParseRejectsUnsupportedInput(t *testing.T) {
 }
 
 func TestPasswordKeyFitsSecretKeyRule(t *testing.T) {
-	longest := strings.Repeat("a", maxName-2) + "-b"
+	longest := strings.Repeat("a", managedpg.MaxName-2) + "-b"
 	for _, name := range []string{"db", "main-db", longest} {
 		if key := PasswordKey(name); !ports.ValidSecretKey(key) {
 			t.Fatalf("%s의 비밀번호 키 %q", name, key)
@@ -74,6 +75,7 @@ func TestRenderPinsSingleWriterWithFileOnlyPassword(t *testing.T) {
 		t.Fatalf("펼침: %+v, %v", doc, err)
 	}
 	var app struct {
+		Source   struct{ Image string }
 		Services map[string]struct {
 			Availability   string
 			Image          string
@@ -95,7 +97,7 @@ func TestRenderPinsSingleWriterWithFileOnlyPassword(t *testing.T) {
 	}
 	db := app.Services[PostgreSQL]
 	if _, err := validate.RegistryImage(db.Image); err != nil || db.Availability != "stateful" ||
-		db.Image != catalog[0].Image || !strings.Contains(db.Image, "@sha256:") {
+		db.Image != Catalog()[0].Image || db.Image != app.Source.Image || !strings.Contains(db.Image, "@sha256:") {
 		t.Fatalf("고정 이미지와 단일 writer: %+v", db)
 	}
 	if string(db.Env[PasswordEnv]) != `{"secretRef":"`+password.String()+`"}` || db.SecretDelivery[PasswordEnv] != "file" {

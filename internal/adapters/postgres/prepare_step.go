@@ -201,6 +201,7 @@ const approvedGitArtifact = approvedGitRevision + `
       AND registry.id = application.registry_id AND registry.pull_version_id IS NULL`
 
 const dockerRevisionImage = `
+  AND (` + dockerRevisionVolumes + `)
   AND ((` + approvedGitArtifact + `) OR (true` + matchesRevisionImage + `))`
 
 // A Shift addresses the edge but keeps the ordinal approved for its workload
@@ -278,8 +279,9 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $3
     ) OR (` + approvedGitArtifact + `)))
     OR (o.action = 'planAppRestart' AND o.release_id IS NULL
       AND placement.issued_restart_ordinal > 0 AND restart.change->>'After' = placement.issued_restart_ordinal::text
-      AND (restart.change->>'Target', restart.change->>'Interruption') = (target.id::text, '')
-      AND service.availability = 'replicated' AND serving.active_revision_id = revision.id)
+      AND restart.change->>'Target' = target.id::text AND serving.active_revision_id = revision.id
+      AND ((restart.change->>'Interruption' = '' AND service.availability = 'replicated')
+           OR (restart.change->>'Interruption' = service.availability AND ` + dockerWriterRestart + `)))
     OR (o.action = 'planReleaseRollback' AND o.release_id IS NOT NULL
       AND p.typed_input->>'placementRef' = placement.id::text
       AND coalesce(p.typed_input->>'revisionRef', revision.id::text) = revision.id::text)

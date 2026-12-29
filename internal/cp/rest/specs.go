@@ -241,13 +241,7 @@ func invalidRouteDeclaration(spec server.RouteSpec) string {
 }
 
 func validVolumeSize(size string) bool {
-	if len(size) < 3 {
-		return false
-	}
-	count, err := strconv.ParseInt(size[:len(size)-2], 10, 64)
-	units := map[string]int64{"Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40}
-	multiplier := units[size[len(size)-2:]]
-	return err == nil && count > 0 && multiplier > 0 && count <= (1<<63-1)/multiplier
+	return validate.VolumeBytes(size) > 0
 }
 
 func (s *strictServer) validateSpec(ctx context.Context, req server.ValidateSpecRequestObject) (server.ValidateSpecResponseObject, error) {

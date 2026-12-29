@@ -7,20 +7,23 @@ import (
 	"time"
 
 	agentv1 "github.com/codename-dev/codename/internal/gen/agent/v1"
+	"github.com/codename-dev/codename/internal/platform/managedpg"
 	"github.com/codename-dev/codename/internal/platform/work"
 )
 
 const (
-	ServerTarget            = agentv1.TargetKind_TARGET_KIND_SERVER
-	WorkloadRole            = agentv1.AgentRole_AGENT_ROLE_WORKLOAD
-	dockerRevision          = work.DockerRevisionCapability
-	DockerServingCapability = "docker-serving-revisions"
-	DockerVolumeCapability  = "docker-volume-revisions"
-	DockerTmpfsCapability   = "docker-workload-tmpfs"
+	ServerTarget               = agentv1.TargetKind_TARGET_KIND_SERVER
+	WorkloadRole               = agentv1.AgentRole_AGENT_ROLE_WORKLOAD
+	dockerRevision             = work.DockerRevisionCapability
+	DockerServingCapability    = "docker-serving-revisions"
+	DockerVolumeCapability     = "docker-volume-revisions"
+	DockerTmpfsCapability      = "docker-workload-tmpfs"
+	DockerPostgreSQLCapability = "docker-postgresql-18"
 )
 
 func DockerCompatibility() Compatibility {
-	return Compatibility{Version: HeldRetryWorkloadVersion, Protocol: 1, MinProtocol: 1, JournalSchema: 1, Capabilities: []string{dockerRevision, work.CapabilityRestart, DockerServingCapability, DockerVolumeCapability, DockerTmpfsCapability}}
+	return Compatibility{Version: HeldRetryWorkloadVersion, Protocol: 1, MinProtocol: 1, JournalSchema: 1,
+		Capabilities: []string{dockerRevision, work.CapabilityRestart, DockerServingCapability, DockerVolumeCapability, DockerTmpfsCapability, DockerPostgreSQLCapability}}
 }
 
 func DockerActions() map[work.ActionKind]ActionRequirement {
@@ -88,6 +91,11 @@ func dockerSettings(revision *DockerRevision, input DockerRevisionInput) error {
 		return nil // Preserve existing digests when no settings were declared.
 	}
 	revision.Settings = &agentv1.WorkloadSettings{Availability: input.Availability}
+	if p == (work.HTTPReadiness{}) && input.Slot == 1 && input.Placement != (work.ID{}) &&
+		len(input.Volumes) == 1 && !input.Volumes[0].ReadOnly &&
+		managedpg.RuntimeProfile(input.Repository, input.ImageDigest, input.Port, input.Availability, input.Volumes[0].MountPath, input.Secrets) {
+		revision.Settings.TmpfsPaths = managedpg.ScratchPaths()
+	}
 	if p != (work.HTTPReadiness{}) {
 		if !p.Valid() || input.Port == 0 || input.Port > math.MaxUint16 {
 			return ErrNonCanonical

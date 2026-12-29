@@ -671,6 +671,7 @@ func (g *Gateway) dispatch(ctx context.Context, s stream, l live, envelope *agen
 	if err != nil || !actions[action].Allows(l.hello.AgentVersion, l.checkpoint.Capabilities) ||
 		!agentwire.AllowsRestartInput(envelope, l.checkpoint.Capabilities) ||
 		!agentwire.AllowsKubernetesReplicas(envelope, l.checkpoint.Capabilities) ||
+		!agentwire.AllowsDockerPostgreSQL(envelope, l.checkpoint.Capabilities) ||
 		!agentwire.AllowsRouteTransitionInput(envelope, l.checkpoint.Capabilities) {
 		return nil
 	}

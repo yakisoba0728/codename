@@ -9,6 +9,7 @@ import (
 
 	"github.com/codename-dev/codename/internal/platform/errcode"
 	"github.com/codename-dev/codename/internal/platform/secretvalue"
+	"github.com/codename-dev/codename/internal/platform/work"
 	"github.com/codename-dev/codename/internal/ports/runtime"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -118,6 +119,15 @@ func (e *Executor) inspectOwnedContainer(ctx context.Context, input runtime.Reso
 
 func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement, current container.InspectResponse,
 	netID, imageID string, writer revisionWriter, replacing bool, values []runtime.DockerSecretValue) error {
+	if writer.id != "" && len(input.Docker.Secrets) != 0 {
+		// A stopped secret wrapper needs its original stdin frames. Refuse
+		// to interrupt a writer we cannot safely restart on candidate failure.
+		prior, err := e.inspectContainer(ctx, writer.id)
+		if err != nil || !recoverableWriter(prior, input, writer.id, netID, imageID) ||
+			!matchesRuntimeSecretValues(input.Docker.Secrets, values) {
+			return conflict()
+		}
+	}
 	if current.ID == "" {
 		var err error
 		current, err = e.create(ctx, input, netID, imageID)
@@ -128,7 +138,7 @@ func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement,
 	if writer.id != "" && !writer.stopped {
 		if err := e.stopWithTimeout(ctx, writer.id, 0); err != nil {
 			// Stop may have taken effect even if its response was lost.
-			if cleanup := e.restoreRevision(ctx, input, current.ID, writer.id); cleanup != nil {
+			if cleanup := e.restoreRevision(ctx, input, current.ID, writer.id, values); cleanup != nil {
 				return cleanup
 			}
 			return unknown(ctx)
@@ -139,7 +149,7 @@ func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement,
 		return nil
 	}
 	if replacing || writer.id != "" {
-		if cleanup := e.restoreRevision(ctx, input, current.ID, writer.id); cleanup != nil {
+		if cleanup := e.restoreRevision(ctx, input, current.ID, writer.id, values); cleanup != nil {
 			return cleanup
 		}
 	}
@@ -147,6 +157,21 @@ func (e *Executor) cutover(ctx context.Context, input runtime.ResolvedPlacement,
 		return errcode.RUN002
 	}
 	return err
+}
+
+func recoverableWriter(prior container.InspectResponse, input runtime.ResolvedPlacement, id, netID, imageID string) bool {
+	if !runtime.ManagedPostgreSQL(input) || prior.ID != id || prior.Config == nil || prior.State == nil {
+		return false
+	}
+	labels := prior.Config.Labels
+	revision, err := work.ParseID(labels[revisionLabel])
+	ordinal, valid := instanceOrdinal(labels)
+	input.RevisionID, input.RestartOrdinal = revision, ordinal
+	return err == nil && revision != (runtime.ID{}) && valid && prior.Name == "/"+containerName(input) &&
+		labelsMatch(labels, resourceLabels(input)) && labels[placementLabel] == input.Docker.PlacementID.String() &&
+		labels[slotLabel] == "1" && labels[digestLabel] == input.ImageDigest.String() &&
+		(runningWorkload(prior.State) || inactiveWorkload(prior.State) && prior.State.Status == container.StateExited) &&
+		matchesContainer(prior, input, netID, imageID)
 }
 
 func (e *Executor) startRevision(ctx context.Context, input runtime.ResolvedPlacement, current container.InspectResponse,
@@ -253,7 +278,7 @@ func inactiveWorkload(state *container.State) bool {
 	return state != nil && !state.Running && !state.Paused && !state.Restarting && slices.Contains(inactiveStates, state.Status)
 }
 
-func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPlacement, candidate, prior string) error {
+func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPlacement, candidate, prior string, values []runtime.DockerSecretValue) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 	defer cancel()
 	var uplinkErr error
@@ -270,7 +295,7 @@ func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPl
 		}
 	}
 	if prior != "" {
-		if _, err := e.engine.ContainerStart(ctx, prior, client.ContainerStartOptions{}); err != nil {
+		if err := e.resumeWriter(ctx, prior, values); err != nil {
 			return unknown(ctx)
 		}
 		item, err := e.inspectContainer(ctx, prior)
@@ -282,6 +307,24 @@ func (e *Executor) restoreRevision(ctx context.Context, input runtime.ResolvedPl
 		return unknown(ctx)
 	}
 	return nil
+}
+
+func (e *Executor) resumeWriter(ctx context.Context, prior string, values []runtime.DockerSecretValue) error {
+	if len(values) != 0 {
+		// Stop may have failed before taking effect. Never stream a second
+		// batch of frames into a live database process.
+		item, err := e.inspectContainer(ctx, prior)
+		if err != nil || item.ID != prior || item.State == nil {
+			return unknown(ctx)
+		}
+		if runningWorkload(item.State) {
+			return nil
+		}
+		if !inactiveWorkload(item.State) || item.State.Status != container.StateExited {
+			return unknown(ctx)
+		}
+	}
+	return e.startWorkload(ctx, prior, values)
 }
 
 func (e *Executor) create(ctx context.Context, input runtime.ResolvedPlacement, netID, imageID string) (container.InspectResponse, error) {
@@ -415,7 +458,8 @@ func (e *Executor) volumeWriter(ctx context.Context, input runtime.ResolvedPlace
 		if err != nil {
 			return "", err
 		}
-		if attached.ID != item.ID || !labelsMatch(attached.Config.Labels, labels) {
+		if attached.ID != item.ID || !labelsMatch(attached.Config.Labels, labels) ||
+			!matchesSecretBindings(attached, input) {
 			return "", conflict()
 		}
 		if inactiveWorkload(attached.State) {

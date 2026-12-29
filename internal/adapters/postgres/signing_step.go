@@ -266,7 +266,8 @@ WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $5 AND i.trust_genera
     OR ` + heldChangedShiftRuntimeApproval + `
     OR (o.action = 'planAppRestart' AND o.release_id IS NULL AND placement.issued_restart_ordinal > 0
       AND restart.issued_ordinal = placement.issued_restart_ordinal
-      AND NOT restart.interrupts AND service.availability = 'replicated')
+      AND ((NOT restart.interrupts AND service.availability = 'replicated')
+           OR (restart.interrupts AND ` + dockerWriterRestart + `)))
     OR (o.action = 'planAppDeploy' AND (p.typed_input ? 'revisionRef' OR (
       p.typed_input->'oci'->>'digest' = 'sha256:' || encode(artifact.digest::bytea, 'hex')
       AND coalesce(p.typed_input->'oci'->>'registryRef', application.registry_id::text) = registry.id::text
