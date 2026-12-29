@@ -132,6 +132,12 @@ URI는 모두 `/api/v1` 아래다. 입출력의 원천은 OpenAPI 요청·응답
 | `auth login` · 제외 · 사람 세션 인증 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `finishLogin` · `POST /auth/login/verify` · `safe`. | v0.1 · 웹 v0.2 | D-061 | 등록 |
 | `auth reauth` · 제외 · 사람 세션 인증 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `reauthenticate` · `POST /auth/reauth` · `safe`. | v0.1 · 웹 v0.2 | D-061 | 등록 |
 | `auth logout` · 제외 · 사람 세션 인증 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `logout` · `POST /auth/logout` · `safe`. | v0.1 · 웹 v0.2 | D-061 | 등록 |
+| `—` · 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `getOIDCStatus` · `GET /auth/oidc` · `read`. F-IAM-005에 따라 같은 출처의 로그인 화면에서 OIDC와 일반 암호 로그인 사용 여부를 조회한다. | v0.1 · 웹 v0.7 | D-068 | 등록 |
+| `—` · 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `startOIDCLogin` · `POST /auth/oidc/start` · `safe`. F-IAM-005에 따라 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다. | v0.1 · 웹 v0.7 | D-068 | 등록 |
+| `—` · 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `exchangeOIDCCode` · `POST /auth/oidc/callback` · `safe`. F-IAM-005에 따라 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다. | v0.1 · 웹 v0.7 | D-068 | 등록 |
+| `—` · 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `finishOIDCLogin` · `POST /auth/oidc/verify` · `sensitive`. F-IAM-005에 따라 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다. | v0.1 · 웹 v0.7 | D-068 | 등록 |
+| `—` · 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `getOIDCSettings` · `GET /auth/oidc/settings` · `read`. F-IAM-005에 따라 관리자가 OIDC 설정, 연결 상태와 최근 비상 로그인 알림을 조회한다. | v0.1 · 웹 v0.7 | D-068 | 등록 |
+| `—` · 제외 · 관리 웹의 OIDC 로그인 및 관리자 설정 전용 | A.9 | F-IAM-004·F-IAM-008·F-IAM-012 → `configureOIDC` · `POST /auth/oidc/settings` · `sensitive`. F-IAM-005에 따라 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다. | v0.1 · 웹 v0.7 | D-068 | 등록 |
 | `—` · 제외 · 관리자 본인의 패스키 설정 | A.9 | F-IAM-004 → `listPasskeys` · `GET /auth/passkeys` · `read`. | v0.1 · 웹 v0.3 | D-049 | 등록 |
 | `—` · 제외 · 관리자 본인의 패스키 설정 | A.9 | F-IAM-004 → `startPasskeyRegistration` · `POST /auth/passkeys/registration` · `safe`. | v0.1 · 웹 v0.3 | D-049 | 등록 |
 | `—` · 제외 · 관리자 본인의 패스키 설정 | A.9 | F-IAM-004 → `finishPasskeyRegistration` · `POST /auth/passkeys/registration/verify` · `sensitive`. | v0.1 · 웹 v0.3 | D-049 | 등록 |

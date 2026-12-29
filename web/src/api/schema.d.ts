@@ -2842,6 +2842,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 같은 출처의 로그인 화면에서 OIDC와 일반 암호 로그인 사용 여부를 조회한다. */
+        get: operations["getOIDCStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다. */
+        post: operations["startOIDCLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다. */
+        post: operations["exchangeOIDCCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다. */
+        post: operations["finishOIDCLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 관리자가 OIDC 설정, 연결 상태와 최근 비상 로그인 알림을 조회한다. */
+        get: operations["getOIDCSettings"];
+        put?: never;
+        /** 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다. */
+        post: operations["configureOIDC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/passkeys": {
         parameters: {
             query?: never;
@@ -4680,12 +4766,88 @@ export interface components {
             subjectRef: components["schemas"]["UID"];
             recoveryCodes: string[];
         };
+        OIDCStatus: {
+            available: boolean;
+            passwordDisabled: boolean;
+        };
+        OIDCRedirect: {
+            issuer: string;
+            authorizationUrl: string;
+            expiresAt: components["schemas"]["Timestamp"];
+        };
+        OIDCCallbackInput: {
+            /** Format: password */
+            code: string;
+            /** Format: password */
+            state: string;
+            issuer?: string;
+        };
+        OIDCChallenge: {
+            /** Format: password */
+            challengeToken: string;
+            expiresAt: components["schemas"]["Timestamp"];
+            passwordRequired: boolean;
+        };
+        OIDCVerifyInput: {
+            /** Format: password */
+            challengeToken: string;
+            totp: string;
+            /** Format: password */
+            password?: string;
+        };
+        OIDCMapping: {
+            account: string;
+            linkId: components["schemas"]["UID"];
+            linked: boolean;
+            active: boolean;
+        };
+        OIDCSettings: {
+            /** Format: int64 */
+            generation: number;
+            issuer: string;
+            clientId: string;
+            confidential: boolean;
+            passwordDisabled: boolean;
+            available: boolean;
+            configurable: boolean;
+            currentAccount: string;
+            emergencyAccount?: string;
+            latestEmergencyAt?: components["schemas"]["Timestamp"];
+            mappings: components["schemas"]["OIDCMapping"][];
+        };
+        /** @description 새 연결은 issuer의 정확한 sub, 유지할 연결은 기존 linkId 중 하나만 지정한다. */
+        OIDCBinding: {
+            account: string;
+            subject?: string;
+            linkId?: components["schemas"]["UID"];
+        };
+        /** @description 현재 generation과 전체 매핑을 포함한다. issuer와 clientId를 비우고 모든 매핑을 제거하면 해제한다. */
+        OIDCChange: {
+            /** Format: int64 */
+            generation: number;
+            issuer: string;
+            clientId: string;
+            confidential: boolean;
+            passwordDisabled: boolean;
+            clientSecretSHA256?: string;
+            mappings: components["schemas"]["OIDCBinding"][];
+        };
+        /** @description 관리자 자신의 subjectRef와 settings 객체의 RFC 8785 digest에 결속된 증명이 필요하다. 새 비밀을 보낼 때만 settings.clientSecretSHA256을 포함한다. */
+        OIDCSettingsInput: {
+            settings: components["schemas"]["OIDCChange"];
+            /** Format: password */
+            password: string;
+            /** Format: password */
+            clientSecret?: string;
+        };
         LoginInput: {
             account: string;
             /** Format: password */
             password: string;
         };
         MFAChallenge: {
+            /** @description OIDC의 로컬 비상 관리자 로그인은 TOTP가 필수이며 감사와 알림을 남긴다. */
+            emergencyLogin?: boolean;
             publicExposure: boolean;
             /** Format: password */
             challengeToken: string;
@@ -4763,9 +4925,9 @@ export interface components {
         };
         StepUpIntent: {
             /** @enum {string} */
-            operation: "approveApproval" | "approveApprovalBatch" | "denyApproval" | "finishPasskeyRegistration" | "revokePasskey" | "createToken" | "enableAI" | "createMemberInvitation" | "revokeMemberInvitation" | "acceptMemberInvitation" | "revokeMember" | "applyChangePlan" | "approveEnrollment" | "releaseAgentQuarantine" | "issueTailnetJoin" | "revokeToken";
+            operation: "approveApproval" | "approveApprovalBatch" | "denyApproval" | "finishPasskeyRegistration" | "revokePasskey" | "configureOIDC" | "createToken" | "enableAI" | "createMemberInvitation" | "revokeMemberInvitation" | "acceptMemberInvitation" | "revokeMember" | "applyChangePlan" | "approveEnrollment" | "releaseAgentQuarantine" | "issueTailnetJoin" | "revokeToken";
             /**
-             * @description 생략하면 totp. 패스키 설정 변경은 totp로만 확인할 수 있다.
+             * @description 생략하면 totp. 패스키와 OIDC 설정 변경은 totp로만 확인할 수 있다.
              * @enum {string}
              */
             method?: "totp" | "passkey";
@@ -4837,6 +4999,7 @@ export interface components {
             emergency: boolean;
         };
         AccessStatus: {
+            latestEmergencyAt?: components["schemas"]["Timestamp"];
             /** @enum {string} */
             accessProfile: "local" | "tailscale" | "lan" | "public";
             publicExposure: boolean;
@@ -5462,6 +5625,8 @@ export interface components {
         RetryAfter: number;
         /** @description 민감한 입력이나 응답을 저장하지 않는다. */
         NoStore: "no-store";
+        /** @description OIDC 요청을 시작한 브라우저에만 유효한 단기 __Host- 쿠키를 Path=/, Secure, HttpOnly, SameSite=Lax로 설정한다. */
+        OIDCBrowser: string;
         /** @description 쿠키 전달(HumanCookie)에서만 보낸다. `finishLogin`은 `__Host-codename-session=…; Path=/; Secure; HttpOnly; SameSite=Strict`로 설정하고, 쿠키 세션의 `logout`은 같은 속성과 `Max-Age=0`으로 지운다. */
         SessionCookie: string;
         /** @description 관리 API Bearer 인증 요구. */
@@ -10634,6 +10799,223 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOIDCStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startOIDCLogin: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["OIDCBrowser"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCRedirect"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    exchangeOIDCCode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCCallbackInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCChallenge"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    finishOIDCLogin: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCVerifyInput"];
+            };
+        };
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionIssued"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOIDCSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 처리했다. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    configureOIDC: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 표시용 메시지 언어 선택. */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+                /** @description 이 동작에 결속한 일회 MFA 증거. */
+                "Codename-Step-Up": components["parameters"]["StepUpRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description 변경을 완료했다. 새로 로그인해야 한다. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["TooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             422: components["responses"]["Unprocessable"];

@@ -7570,6 +7570,322 @@ paths:
           $ref: '#/components/responses/Internal'
         default:
           $ref: '#/components/responses/Problem'
+  /api/v1/auth/oidc:
+    get:
+      operationId: getOIDCStatus
+      summary: 같은 출처의 로그인 화면에서 OIDC와 일반 암호 로그인 사용 여부를 조회한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: read
+        excludedReason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-risk: read
+      x-codename-feature-ids:
+      - F-IAM-004
+      - F-IAM-008
+      - F-IAM-012
+      x-codename-policy: login-proof
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OIDCStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/auth/oidc/start:
+    post:
+      operationId: startOIDCLogin
+      summary: 설정된 issuer에만 결속한 브라우저용 일회 OIDC 인가 요청을 준비한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: direct
+        excludedReason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-risk: safe
+      x-codename-feature-ids:
+      - F-IAM-004
+      - F-IAM-008
+      - F-IAM-012
+      x-codename-policy: login-proof
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/OIDCBrowser'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OIDCRedirect'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/auth/oidc/callback:
+    post:
+      operationId: exchangeOIDCCode
+      summary: 브라우저에 결속된 state를 소모하고 OIDC 인가 코드를 로컬 MFA 요청으로 교환한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: direct
+        excludedReason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-risk: safe
+      x-codename-feature-ids:
+      - F-IAM-004
+      - F-IAM-008
+      - F-IAM-012
+      x-codename-policy: login-proof
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OIDCCallbackInput'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OIDCChallenge'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/auth/oidc/verify:
+    post:
+      operationId: finishOIDCLogin
+      summary: 로컬 TOTP와 최초 연결 시 현재 암호를 검증하고 웹 쿠키 세션만 발급한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: direct
+        excludedReason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-IAM-004
+      - F-IAM-008
+      - F-IAM-012
+      x-codename-policy: login-proof
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OIDCVerifyInput'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/auth/oidc/settings:
+    get:
+      operationId: getOIDCSettings
+      summary: 관리자가 OIDC 설정, 연결 상태와 최근 비상 로그인 알림을 조회한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: read
+        excludedReason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-risk: read
+      x-codename-feature-ids:
+      - F-IAM-004
+      - F-IAM-008
+      - F-IAM-012
+      x-codename-policy: human
+      security:
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: 요청을 처리했다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OIDCSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: configureOIDC
+      summary: 관리자 암호와 설정에 결속한 새 TOTP 증명으로 OIDC 설정을 교체하고 기존 세션을 만료한다.
+      x-stability: alpha
+      x-codename-cli:
+        flow: direct
+        excludedReason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-mcp:
+        exposure: excluded
+        reason: 관리 웹의 OIDC 로그인 및 관리자 설정 전용
+      x-codename-risk: sensitive
+      x-codename-feature-ids:
+      - F-IAM-004
+      - F-IAM-008
+      - F-IAM-012
+      x-codename-policy: human-fresh-mfa
+      security:
+      - HumanCookie: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguage'
+      - $ref: '#/components/parameters/StepUpRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OIDCSettingsInput'
+      responses:
+        '204':
+          description: 변경을 완료했다. 새로 로그인해야 한다.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        default:
+          $ref: '#/components/responses/Problem'
   /api/v1/auth/passkeys:
     get:
       operationId: listPasskeys
@@ -8356,6 +8672,10 @@ components:
         enum:
         - no-store
       description: 민감한 입력이나 응답을 저장하지 않는다.
+    OIDCBrowser:
+      schema:
+        type: string
+      description: OIDC 요청을 시작한 브라우저에만 유효한 단기 __Host- 쿠키를 Path=/, Secure, HttpOnly, SameSite=Lax로 설정한다.
     SessionCookie:
       schema:
         type: string
@@ -13902,6 +14222,245 @@ components:
             maxLength: 128
           minItems: 10
           maxItems: 10
+    OIDCStatus:
+      type: object
+      additionalProperties: false
+      required:
+      - available
+      - passwordDisabled
+      properties:
+        available:
+          type: boolean
+        passwordDisabled:
+          type: boolean
+    OIDCRedirect:
+      type: object
+      additionalProperties: false
+      required:
+      - issuer
+      - authorizationUrl
+      - expiresAt
+      properties:
+        issuer:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        authorizationUrl:
+          type: string
+          minLength: 1
+          maxLength: 8192
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+    OIDCCallbackInput:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - state
+      properties:
+        code:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+        state:
+          type: string
+          format: password
+          minLength: 43
+          maxLength: 43
+          writeOnly: true
+          pattern: ^[A-Za-z0-9_-]{43}$
+        issuer:
+          type: string
+          minLength: 1
+          maxLength: 1024
+    OIDCChallenge:
+      type: object
+      additionalProperties: false
+      required:
+      - challengeToken
+      - expiresAt
+      - passwordRequired
+      properties:
+        challengeToken:
+          type: string
+          minLength: 43
+          maxLength: 128
+          format: password
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+        passwordRequired:
+          type: boolean
+    OIDCVerifyInput:
+      type: object
+      additionalProperties: false
+      required:
+      - challengeToken
+      - totp
+      properties:
+        challengeToken:
+          type: string
+          format: password
+          minLength: 43
+          maxLength: 128
+          writeOnly: true
+        totp:
+          type: string
+          pattern: ^[0-9]{6}$
+          writeOnly: true
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+    OIDCMapping:
+      type: object
+      additionalProperties: false
+      required:
+      - account
+      - linkId
+      - linked
+      - active
+      properties:
+        account:
+          type: string
+          minLength: 1
+          maxLength: 254
+        linkId:
+          $ref: '#/components/schemas/UID'
+        linked:
+          type: boolean
+        active:
+          type: boolean
+    OIDCSettings:
+      type: object
+      additionalProperties: false
+      required:
+      - currentAccount
+      - generation
+      - issuer
+      - clientId
+      - confidential
+      - passwordDisabled
+      - available
+      - configurable
+      - mappings
+      properties:
+        generation:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        issuer:
+          type: string
+          minLength: 0
+          maxLength: 1024
+        clientId:
+          type: string
+          minLength: 0
+          maxLength: 255
+        confidential:
+          type: boolean
+        passwordDisabled:
+          type: boolean
+        available:
+          type: boolean
+        configurable:
+          type: boolean
+        currentAccount:
+          type: string
+          minLength: 1
+          maxLength: 254
+        emergencyAccount:
+          type: string
+          minLength: 1
+          maxLength: 254
+        latestEmergencyAt:
+          $ref: '#/components/schemas/Timestamp'
+        mappings:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/OIDCMapping'
+    OIDCBinding:
+      type: object
+      additionalProperties: false
+      description: 새 연결은 issuer의 정확한 sub, 유지할 연결은 기존 linkId 중 하나만 지정한다.
+      required:
+      - account
+      properties:
+        account:
+          type: string
+          minLength: 1
+          maxLength: 254
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 255
+          writeOnly: true
+        linkId:
+          $ref: '#/components/schemas/UID'
+    OIDCChange:
+      type: object
+      additionalProperties: false
+      description: 현재 generation과 전체 매핑을 포함한다. issuer와 clientId를 비우고 모든 매핑을 제거하면 해제한다.
+      required:
+      - generation
+      - issuer
+      - clientId
+      - confidential
+      - passwordDisabled
+      - mappings
+      properties:
+        generation:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        issuer:
+          type: string
+          minLength: 0
+          maxLength: 1024
+        clientId:
+          type: string
+          minLength: 0
+          maxLength: 255
+        confidential:
+          type: boolean
+        passwordDisabled:
+          type: boolean
+        clientSecretSHA256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        mappings:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/OIDCBinding'
+    OIDCSettingsInput:
+      type: object
+      additionalProperties: false
+      description: 관리자 자신의 subjectRef와 settings 객체의 RFC 8785 digest에 결속된 증명이 필요하다. 새 비밀을 보낼 때만 settings.clientSecretSHA256을 포함한다.
+      required:
+      - settings
+      - password
+      properties:
+        settings:
+          $ref: '#/components/schemas/OIDCChange'
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+        clientSecret:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
     LoginInput:
       type: object
       additionalProperties: false
@@ -13927,6 +14486,9 @@ components:
       - expiresAt
       - publicExposure
       properties:
+        emergencyLogin:
+          type: boolean
+          description: OIDC의 로컬 비상 관리자 로그인은 TOTP가 필수이며 감사와 알림을 남긴다.
         publicExposure:
           type: boolean
         challengeToken:
@@ -14188,6 +14750,7 @@ components:
           - denyApproval
           - finishPasskeyRegistration
           - revokePasskey
+          - configureOIDC
           - createToken
           - enableAI
           - createMemberInvitation
@@ -14202,7 +14765,7 @@ components:
         method:
           type: string
           enum: [totp, passkey]
-          description: 생략하면 totp. 패스키 설정 변경은 totp로만 확인할 수 있다.
+          description: 생략하면 totp. 패스키와 OIDC 설정 변경은 totp로만 확인할 수 있다.
         targetRef:
           $ref: '#/components/schemas/UID'
         orgRef:
@@ -14391,6 +14954,8 @@ components:
       - isolationProfile
       - managementOrigin
       properties:
+        latestEmergencyAt:
+          $ref: '#/components/schemas/Timestamp'
         accessProfile:
           type: string
           enum:

@@ -60,6 +60,7 @@ var operations = []operation{
 		}},
 	{Operation: Operation{ID: "bootstrapBegin", Command: "codename-server init", Aliases: []string(nil), Transport: "unix", ExcludedReason: "", Flow: "direct", Then: []string{"bootstrapComplete"}, Flags: map[string]string(nil)}},
 	{Operation: Operation{ID: "bootstrapComplete", Command: "codename-server init", Aliases: []string(nil), Transport: "unix", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}},
+	{Operation: Operation{ID: "configureOIDC", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "createMemberInvitation", Command: "member invite", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id"}, query: []queryFlag{}, body: true, headers: []string{"Idempotency-Key", "Codename-Step-Up"},
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
 			params, err := decode[client.CreateMemberInvitationParams](input.params)
@@ -132,6 +133,7 @@ var operations = []operation{
 			}
 			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 		}},
+	{Operation: Operation{ID: "exchangeOIDCCode", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "explainPlacement", Command: "placement explain", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"org-id", "project-id", "environment-id"}, query: []queryFlag{}, body: true, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
 			params, err := decode[client.ExplainPlacementParams](input.params)
@@ -157,6 +159,7 @@ var operations = []operation{
 			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 		}},
 	{Operation: Operation{ID: "finishLogin", Command: "auth login", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
+	{Operation: Operation{ID: "finishOIDCLogin", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "finishPasskeyRegistration", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 동일 출처 패스키 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "finishStepUp", Command: "auth reauth", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "getAccess", Command: "status", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string(nil), query: []queryFlag{}, body: false, headers: []string(nil),
@@ -351,6 +354,8 @@ var operations = []operation{
 			}
 			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 		}},
+	{Operation: Operation{ID: "getOIDCSettings", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
+	{Operation: Operation{ID: "getOIDCStatus", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "getOnboardingStatus", Command: "codename-server status", Aliases: []string(nil), Transport: "unix", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}},
 	{Operation: Operation{ID: "getOperation", Command: "operation show", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "read", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"operation-id"}, query: []queryFlag{}, body: false, headers: []string(nil),
 		call: func(ctx context.Context, api client.ClientInterface, input request) (reply, error) {
@@ -1487,6 +1492,7 @@ var operations = []operation{
 			return reply{response.StatusCode, response.Header.Get("Content-Type"), response.Body}, nil
 		}},
 	{Operation: Operation{ID: "startLogin", Command: "auth login", Aliases: []string{"login"}, Transport: "", ExcludedReason: "", Flow: "direct", Then: []string{"finishLogin"}, Flags: map[string]string(nil)}, exposed: true},
+	{Operation: Operation{ID: "startOIDCLogin", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 OIDC 로그인 및 관리자 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "startPasskeyRegistration", Command: "", Aliases: []string(nil), Transport: "", ExcludedReason: "관리 웹의 동일 출처 패스키 설정 전용", Flow: "direct", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "startStepUp", Command: "auth reauth", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "direct", Then: []string{"finishStepUp"}, Flags: map[string]string(nil)}, exposed: true},
 	{Operation: Operation{ID: "streamOperation", Command: "operation wait", Aliases: []string(nil), Transport: "", ExcludedReason: "", Flow: "stream", Then: []string(nil), Flags: map[string]string(nil)}, exposed: true, paths: []string{"operation-id"}, query: []queryFlag{{"cursor", "cursor", "string"}, {"include-logs", "includeLogs", "bool"}, {"from", "from", "timestamp"}, {"until", "until", "timestamp"}, {"limit", "limit", "int"}}, body: false, headers: []string(nil),

@@ -12,6 +12,12 @@ var exposedOperations = map[string]exposure{
 	"GetAccess":                    {management, "getAccess"},
 	"StartLogin":                   {management, "startLogin"},
 	"FinishLogin":                  {management, "finishLogin"},
+	"GetOIDCStatus":                {management, "getOIDCStatus"},
+	"StartOIDCLogin":               {management, "startOIDCLogin"},
+	"ExchangeOIDCCode":             {management, "exchangeOIDCCode"},
+	"FinishOIDCLogin":              {management, "finishOIDCLogin"},
+	"GetOIDCSettings":              {management, "getOIDCSettings"},
+	"ConfigureOIDC":                {management, "configureOIDC"},
 	"Reauthenticate":               {management, "reauthenticate"},
 	"Logout":                       {management, "logout"},
 	"GetSession":                   {management, "getSession"},
@@ -163,6 +169,24 @@ func (s *strictServer) StartLogin(ctx context.Context, request server.StartLogin
 }
 func (s *strictServer) FinishLogin(ctx context.Context, request server.FinishLoginRequestObject) (server.FinishLoginResponseObject, error) {
 	return s.finishLogin(ctx, request)
+}
+func (s *strictServer) GetOIDCStatus(ctx context.Context, request server.GetOIDCStatusRequestObject) (server.GetOIDCStatusResponseObject, error) {
+	return s.getOIDCStatus(ctx, request)
+}
+func (s *strictServer) StartOIDCLogin(ctx context.Context, request server.StartOIDCLoginRequestObject) (server.StartOIDCLoginResponseObject, error) {
+	return s.startOIDCLogin(ctx, request)
+}
+func (s *strictServer) ExchangeOIDCCode(ctx context.Context, request server.ExchangeOIDCCodeRequestObject) (server.ExchangeOIDCCodeResponseObject, error) {
+	return s.exchangeOIDCCode(ctx, request)
+}
+func (s *strictServer) FinishOIDCLogin(ctx context.Context, request server.FinishOIDCLoginRequestObject) (server.FinishOIDCLoginResponseObject, error) {
+	return s.finishOIDCLogin(ctx, request)
+}
+func (s *strictServer) GetOIDCSettings(ctx context.Context, request server.GetOIDCSettingsRequestObject) (server.GetOIDCSettingsResponseObject, error) {
+	return s.getOIDCSettings(ctx, request)
+}
+func (s *strictServer) ConfigureOIDC(ctx context.Context, request server.ConfigureOIDCRequestObject) (server.ConfigureOIDCResponseObject, error) {
+	return s.configureOIDC(ctx, request)
 }
 func (s *strictServer) Reauthenticate(ctx context.Context, request server.ReauthenticateRequestObject) (server.ReauthenticateResponseObject, error) {
 	return s.reauthenticate(ctx, request)

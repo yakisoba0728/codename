@@ -72,6 +72,54 @@ func (unexposedResponse) VisitLogoutResponse(w http.ResponseWriter) error {
 	return writeUnexposed(w)
 }
 
+func (UnexposedStrictServer) GetOIDCStatus(context.Context, GetOIDCStatusRequestObject) (GetOIDCStatusResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitGetOIDCStatusResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) ExchangeOIDCCode(context.Context, ExchangeOIDCCodeRequestObject) (ExchangeOIDCCodeResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitExchangeOIDCCodeResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) GetOIDCSettings(context.Context, GetOIDCSettingsRequestObject) (GetOIDCSettingsResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitGetOIDCSettingsResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) ConfigureOIDC(context.Context, ConfigureOIDCRequestObject) (ConfigureOIDCResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitConfigureOIDCResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) StartOIDCLogin(context.Context, StartOIDCLoginRequestObject) (StartOIDCLoginResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitStartOIDCLoginResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
+func (UnexposedStrictServer) FinishOIDCLogin(context.Context, FinishOIDCLoginRequestObject) (FinishOIDCLoginResponseObject, error) {
+	return unexposedResponse{}, nil
+}
+
+func (unexposedResponse) VisitFinishOIDCLoginResponse(w http.ResponseWriter) error {
+	return writeUnexposed(w)
+}
+
 func (UnexposedStrictServer) ListPasskeys(context.Context, ListPasskeysRequestObject) (ListPasskeysResponseObject, error) {
 	return unexposedResponse{}, nil
 }
