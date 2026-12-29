@@ -42,7 +42,7 @@ func TestPreviewDeploymentLifecycle(t *testing.T) {
 	b.assertLivePreviewRetirement(t, f, lab, head)
 }
 
-func (b *imageBinding) setupLivePreview(t *testing.T) *previewFixture {
+func (b *imageBinding) setupLivePreview(t *testing.T, runtimeKeys ...string) *previewFixture {
 	t.Helper()
 	key := b.seedSupplyVersion(t, "PREVIEW_KEY", "source-key")
 	hook := b.seedSupplyVersion(t, "PREVIEW_HOOK", "webhook")
@@ -64,10 +64,14 @@ func (b *imageBinding) setupLivePreview(t *testing.T) *previewFixture {
 		"runtime": "docker", "targetRefs": []map[string]string{{"kind": "Server", "uid": b.server.String()}},
 	}))
 	group, _ := b.listed(t, b.orgPath+"/placement-groups", "preview-workers")
-	b.applySpec(t, declaration("PreviewGroup", "built", map[string]any{
+	settings := map[string]any{
 		"applicationRef": app.String(), "sourceRef": source.String(), "placementGroupRef": group.String(),
 		"variablesEnvironmentRef": variables.String(), "ttlSeconds": 7200, "maxActive": 3, "enabled": true, "autoDeploy": true,
-	}))
+	}
+	if len(runtimeKeys) != 0 {
+		settings["runtimeKeys"] = runtimeKeys
+	}
+	b.applySpec(t, declaration("PreviewGroup", "built", settings))
 	actor, err := model.NewSubject(model.SubjectID(b.installation), model.SubjectSystem)
 	require(t, err)
 	b.exec(t, "UPDATE codename.installations SET issuance_locked=false WHERE id=$1", b.installation)
