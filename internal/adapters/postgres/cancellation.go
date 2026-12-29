@@ -77,7 +77,25 @@ func (db *tenantTx) settleCancellation(ctx context.Context, key sqlgen.LockCance
 	if err != nil {
 		return lookupError(err)
 	}
-	if due[0].Restored && rollout != nil {
+	if err := db.mergeCancellationEvidence(ctx, key, rollout, due[0].Restored, &evidence); err != nil {
+		return err
+	}
+	phase, reason := cancellationOutcome(evidence)
+	if heldParentFinished(phase) && rollout != nil {
+		if err := db.finishStoppedRollout(ctx, rollout.position, rollout.app, &rollout.state, step.OperationID, evidence.Applied); err != nil {
+			return err
+		}
+	}
+	if err := requireWrite(q.SettleCancellation(ctx, sqlgen.SettleCancellationParams{
+		OrgID: key.OrgID, ID: key.ID, NextPhase: phase, Reason: reason,
+	})); err != nil {
+		return err
+	}
+	return lookupError(q.AuditCancellation(ctx, sqlgen.AuditCancellationParams{OrgID: key.OrgID, ID: key.ID}))
+}
+
+func (db *tenantTx) mergeCancellationEvidence(ctx context.Context, key sqlgen.LockCancellationParams, rollout *rolloutReceipt, restored bool, evidence *sqlgen.CancellationEvidenceRow) error {
+	if restored && rollout != nil {
 		// A snapshot can contain a Ready release while later steps are pending.
 		run := rollout.state.Run
 		evidence.Succeeded = evidence.Succeeded && run.Status == releases.Successful
@@ -95,18 +113,7 @@ func (db *tenantTx) settleCancellation(ctx context.Context, key sqlgen.LockCance
 			}
 		}
 	}
-	phase, reason := cancellationOutcome(evidence)
-	if heldParentFinished(phase) && rollout != nil {
-		if err := db.finishStoppedRollout(ctx, rollout.position, rollout.app, &rollout.state, step.OperationID, evidence.Applied); err != nil {
-			return err
-		}
-	}
-	if err := requireWrite(q.SettleCancellation(ctx, sqlgen.SettleCancellationParams{
-		OrgID: key.OrgID, ID: key.ID, NextPhase: phase, Reason: reason,
-	})); err != nil {
-		return err
-	}
-	return lookupError(q.AuditCancellation(ctx, sqlgen.AuditCancellationParams{OrgID: key.OrgID, ID: key.ID}))
+	return nil
 }
 
 func cancellationOutcome(evidence sqlgen.CancellationEvidenceRow) (sqlgen.OperationPhase, pgtype.Text) {

@@ -348,6 +348,11 @@ func (db *tenantTx) approvedRolloutTargets(ctx context.Context, org, release pgt
 		return []releases.Target{{ResourceID: p.ID.Bytes, Exclusive: p.Availability != "replicated",
 			Ref: work.TargetRef{Kind: kind, TargetID: agents[0].ID.Bytes, AgentID: agents[0].AgentID.Bytes}}}, nil
 	}
+	return db.approvedDockerTargets(ctx, org, release, p, scale, lifecycle, active)
+}
+
+func (db *tenantTx) approvedDockerTargets(ctx context.Context, org, release pgtype.UUID, p sqlgen.ReadDeployPlacementsRow,
+	scale bool, lifecycle *dockerLifecycle, active map[work.ID]work.ID) ([]releases.Target, error) {
 	slots, err := db.queries.ReadAssignmentReservations(ctx, sqlgen.ReadAssignmentReservationsParams{OrgID: org, PlacementID: p.ID})
 	if err != nil {
 		return nil, databaseError("could not find release reservations", err)

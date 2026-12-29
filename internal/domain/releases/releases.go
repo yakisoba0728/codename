@@ -293,14 +293,8 @@ func (s *State) validateDeployments(plan Plan) ([]TargetProgress, error) {
 		if err := s.validateLifecycle(plan, deployment); err != nil {
 			return nil, err
 		}
-		if plan.Restart && !state.canRestart(deployment) {
-			return nil, errcode.RES002
-		}
-		if plan.Rollback && !state.protects(deployment.Revision) {
-			return nil, errcode.RUN002
-		}
-		if len(state.Targets) > len(deployment.Targets) || (plan.Rollback && len(state.Targets) != len(deployment.Targets)) {
-			return nil, errcode.RES002
+		if err := state.validatePreviousDeployment(plan, deployment); err != nil {
+			return nil, err
 		}
 		if err := validateRemoved(plan, deployment, state); err != nil {
 			return nil, err
@@ -313,6 +307,19 @@ func (s *State) validateDeployments(plan Plan) ([]TargetProgress, error) {
 		}
 	}
 	return progress, nil
+}
+
+func (state PlacementState) validatePreviousDeployment(plan Plan, deployment Deployment) error {
+	if plan.Restart && !state.canRestart(deployment) {
+		return errcode.RES002
+	}
+	if plan.Rollback && !state.protects(deployment.Revision) {
+		return errcode.RUN002
+	}
+	if len(state.Targets) > len(deployment.Targets) || (plan.Rollback && len(state.Targets) != len(deployment.Targets)) {
+		return errcode.RES002
+	}
+	return nil
 }
 
 func (s *State) validateLifecycle(plan Plan, deployment Deployment) error {

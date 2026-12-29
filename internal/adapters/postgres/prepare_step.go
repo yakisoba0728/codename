@@ -376,18 +376,22 @@ func (store *Store) prepareDockerStepWith(ctx context.Context, key ports.StepKey
 		if err != nil {
 			return err
 		}
-		if fence.WorkDigest != digest {
-			return errcode.WORK001
-		}
-		if err := prepareStopPhase(ctx, q, key, source, discard); err != nil {
-			return err
-		}
-		return store.insertDockerIntent(ctx, tx, fence, source, raw)
+		return store.persistPreparedDockerIntent(ctx, tx, q, key, fence, source, raw, digest, discard)
 	})
 	if err == nil && held {
 		err = errcode.WORK002
 	}
 	return fence, err
+}
+
+func (store *Store) persistPreparedDockerIntent(ctx context.Context, tx pgx.Tx, q *sqlgen.Queries, key ports.StepKey, fence ports.LeaseFence, source DockerStep, raw []byte, digest work.Digest, discard bool) error {
+	if fence.WorkDigest != digest {
+		return errcode.WORK001
+	}
+	if err := prepareStopPhase(ctx, q, key, source, discard); err != nil {
+		return err
+	}
+	return store.insertDockerIntent(ctx, tx, fence, source, raw)
 }
 
 func prepareStopPhase(ctx context.Context, q *sqlgen.Queries, key ports.StepKey, source DockerStep, discard bool) error {

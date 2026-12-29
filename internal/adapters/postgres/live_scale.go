@@ -51,6 +51,10 @@ func prepareLiveScale(ctx context.Context, tx *tenantTx, evaluation *PlanEvaluat
 	if err != nil {
 		return err
 	}
+	return tx.reviewScaleSnapshot(snapshot, lifecycle, fence, evaluation)
+}
+
+func (tx *tenantTx) reviewScaleSnapshot(snapshot deploy.Snapshot, lifecycle *dockerLifecycle, fence *hierarchyFingerprint, evaluation *PlanEvaluation) error {
 	if lifecycle != nil {
 		if err := lifecycle.bind(&snapshot); err != nil {
 			return err
