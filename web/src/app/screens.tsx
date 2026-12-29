@@ -1,33 +1,66 @@
 // Route → page table. Every route in src/router/routes.ts has one entry; the
 // screen ID ties it to docs/design/05-ux.md §9.
-import type { ComponentType } from "react";
+import { lazy, type ComponentType } from "react";
+import { Button } from "../components/ui/button";
+import { useI18n } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/messages";
 import { Loading } from "../components/Loading";
 import { OverviewPage } from "../pages/sc01-overview/OverviewPage";
-import { EnvironmentPage } from "../pages/sc02-projects/EnvironmentPage";
-import { ProjectsPage } from "../pages/sc02-projects/ProjectsPage";
-import { AppPage } from "../pages/sc03-app/AppPage";
-import { ReleasePage } from "../pages/sc03-app/ReleasePage";
-import { ClusterPage } from "../pages/sc04-servers/ClusterPage";
-import { ServerPage } from "../pages/sc04-servers/ServerPage";
-import { ServersPage } from "../pages/sc04-servers/ServersPage";
-import { OperationPage } from "../pages/sc05-operations/OperationPage";
-import { OperationsPage } from "../pages/sc05-operations/OperationsPage";
-import { LogsPage } from "../pages/sc06-logs/LogsPage";
-import { ChangePlanPage } from "../pages/sc08-change-plan/ChangePlanPage";
 import { SetupGuidePage } from "../pages/sc11-setup/SetupGuidePage";
-import { ApprovalsPage } from "../pages/sc14-approvals/ApprovalsPage";
-import { ApprovalPage } from "../pages/sc14-approvals/ApprovalPage";
-import { DomainsPage } from "../pages/sc12-domains/DomainsPage";
-import { TunnelsPage } from "../pages/sc12-domains/TunnelsPage";
-import { TunnelPage } from "../pages/sc12-domains/TunnelPage";
-import { BackupsPage } from "../pages/sc13-backups/BackupsPage";
-import { SecurityPage } from "../pages/sc07-security/SecurityPage";
-import { AuditPage } from "../pages/sc07-security/AuditPage";
-import { SecretsPage } from "../pages/settings-secrets/SecretsPage";
-import { NotificationsPage } from "../pages/settings-notifications/NotificationsPage";
 import type { RouteName } from "../router/routes";
 import type { PageProps } from "./page";
+
+// Each route entry is a fixed import. A failed chunk can be retried by
+// refreshing the app after an upgrade without losing the navigation shell.
+function PageLoadError() {
+  const ko = useI18n().locale === "ko";
+  return (
+    <div role="alert" className="grid justify-items-start gap-3 rounded-xl border p-5">
+      <p>{ko ? "화면을 불러오지 못했습니다. 연결을 확인하고 페이지를 새로 고치세요." :
+        "The screen could not be loaded. Check your connection and refresh the page."}</p>
+      <Button variant="outline" type="button" onClick={() => window.location.reload()}>
+        {ko ? "페이지 새로 고침" : "Refresh page"}
+      </Button>
+    </div>
+  );
+}
+
+function screen<P extends object>(load: () => Promise<ComponentType<P>>) {
+  return lazy(async () => {
+    try {
+      return { default: await load() };
+    } catch {
+      return { default: PageLoadError };
+    }
+  });
+}
+
+const workloads = () => import("./views/workloads");
+const EnvironmentPage = screen(async () => (await workloads()).EnvironmentPage);
+const ProjectsPage = screen(async () => (await workloads()).ProjectsPage);
+const AppPage = screen(async () => (await workloads()).AppPage);
+const ReleasePage = screen(async () => (await workloads()).ReleasePage);
+const ClusterPage = screen(async () => (await workloads()).ClusterPage);
+const ServerPage = screen(async () => (await workloads()).ServerPage);
+const ServersPage = screen(async () => (await workloads()).ServersPage);
+
+const activity = () => import("./views/activity");
+const OperationPage = screen(async () => (await activity()).OperationPage);
+const OperationsPage = screen(async () => (await activity()).OperationsPage);
+const LogsPage = screen(async () => (await activity()).LogsPage);
+const ChangePlanPage = screen(async () => (await activity()).ChangePlanPage);
+const ApprovalsPage = screen(async () => (await activity()).ApprovalsPage);
+const ApprovalPage = screen(async () => (await activity()).ApprovalPage);
+
+const settings = () => import("./views/settings");
+const DomainsPage = screen(async () => (await settings()).DomainsPage);
+const TunnelsPage = screen(async () => (await settings()).TunnelsPage);
+const TunnelPage = screen(async () => (await settings()).TunnelPage);
+const BackupsPage = screen(async () => (await settings()).BackupsPage);
+const SecurityPage = screen(async () => (await settings()).SecurityPage);
+const AuditPage = screen(async () => (await settings()).AuditPage);
+const SecretsPage = screen(async () => (await settings()).SecretsPage);
+const NotificationsPage = screen(async () => (await settings()).NotificationsPage);
 
 export type NavKey = "overview" | "projects" | "infrastructure" | "tunnels" | "operations" | "approvals" | "security" | "audit" | "secrets" | "notifications" | "backups" | "setup";
 

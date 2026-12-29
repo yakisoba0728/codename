@@ -5,9 +5,8 @@
 // - no source maps, no eval, no build-only or generator-only license
 //   exceptions, no development bearer session, no development API mock, no
 //   bootstrap operation, no absolute build path;
-// - three chunks: React (vendor-*.js), the UI kit (ui-*.js: Radix primitives
-//   and helpers, lucide-react, class name helpers) and the application
-//   (index-*.js). The bundle guard in vite.config.ts verified which module
+// - React (vendor), UI kit (ui), entry (index), shell (shared), form helpers
+//   (controls) and three route groups. The bundle guard verifies which module
 //   sits in which chunk. React keeps the innerHTML code behind
 //   dangerouslySetInnerHTML and <script> rendering, which the source rules
 //   forbid (scripts/check-source.mjs) and Trusted Types would refuse; the UI
@@ -67,12 +66,22 @@ if (html.join() !== "index.html") failures.push(`expected only index.html, found
 for (const [label, list] of [
   ["vendor chunk", vendor],
   ["UI kit chunk", ui],
-  ["application chunk", app],
+  ["application entry", app.filter((file) => /^assets\/index-[\w-]+\.js$/.test(file))],
   ["stylesheet", css],
   ["license notice file", notices],
 ]) {
   if (list.length !== 1) failures.push(`expected one ${label}, found ${list.length}`);
 }
+
+// Keep the production output closed to unrecognized chunks. All route and
+// control files are also checked against the strict application rules below.
+const groups = ["index", "shared", "controls", "workloads", "activity", "settings"];
+for (const group of groups.slice(1)) {
+  if (app.filter((file) => file.startsWith("assets/" + group + "-")).length !== 1) {
+    failures.push(`expected one ${group} chunk`);
+  }
+}
+if (app.length !== groups.length) failures.push("unexpected application chunk list: " + app.join(", "));
 
 const text = (file) => readFileSync(join(root, file), "utf8");
 for (const file of files) {
@@ -142,7 +151,7 @@ if (html.includes("index.html")) {
   const scripts = [...page.matchAll(/<script\b([^>]*)>([^]*?)<\/script>/g)];
   if (scripts.length !== 1) failures.push(`index.html: expected one script, found ${scripts.length}`);
   for (const [, attrs, body] of scripts) {
-    if (!/\btype="module"/.test(attrs) || !/\bsrc="\/assets\/[\w-]+\.js"/.test(attrs)) {
+    if (!/\btype="module"/.test(attrs) || !/\bsrc="\/assets\/index-[\w-]+\.js"/.test(attrs)) {
       failures.push(`index.html: script is not a module loaded from /assets/`);
     }
     if (body.trim()) failures.push("index.html: inline script body");

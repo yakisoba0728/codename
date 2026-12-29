@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { createClient } from "../api/client";
 import { isAbortError } from "../api/errors";
 import { Loading } from "../components/Loading";
@@ -209,7 +209,9 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
         onToggleLocale={onToggleLocale}
       >
         {/* Keyed by location: a new route starts with fresh page state. */}
-        {Page ? <Page key={hash} params={route.params as PageProps<RouteName>["params"]} query={route.query} /> : <NotFoundPage />}
+        <Suspense key={hash} fallback={<Loading />}>
+          {Page ? <Page params={route.params as PageProps<RouteName>["params"]} query={route.query} /> : <NotFoundPage />}
+        </Suspense>
       </Shell>
     </AppContext.Provider>
   );

@@ -34,10 +34,15 @@ function packageOf(id: string): string | undefined {
 /**
  * React, react-dom and scheduler go to the vendor chunk; the UI kit (Radix
  * primitives and their helpers, lucide-react, the class name helpers) to the
- * ui chunk; project code stays in the entry chunk. check-dist.mjs holds each
+ * ui chunk. Project code loads in the entry and route groups. check-dist.mjs holds each
  * chunk to its own rules.
  */
-function chunkOf(id: string): "vendor" | "ui" | undefined {
+function chunkOf(id: string): "vendor" | "ui" | "controls" | undefined {
+  if (id.replace(/^\0/, "").startsWith("commonjsHelpers")) return "vendor";
+  const file = id.replaceAll("\\", "/");
+  if (/\/src\/(?:components\/(?:NamedRef|ResourceFields|CredentialFields|VerificationAction|ConditionsTable|ActionFields|PlanDialog)|api\/(?:names|changes)|hooks\/(?:usePlanAction|useExpiryClock)|lib\/destination)\.tsx?$/.test(file)) {
+    return "controls";
+  }
   const name = packageOf(id);
   if (name === undefined) return undefined;
   if (REACT.has(name)) return "vendor";
@@ -62,6 +67,15 @@ function bundleGuard(): Plugin {
       const failures = new Set<string>();
       for (const output of Object.values(bundle)) {
         if (output.type !== "chunk") continue;
+        // A static dependency here would silently pull an editor or a whole
+        // route group into the login screen. Check the actual Rollup graph.
+        if (/^assets\/(index|shared|vendor|ui)-/.test(output.fileName)) {
+          for (const dependency of output.imports) {
+            if (!/^assets\/(index|shared|vendor|ui)-/.test(dependency)) {
+              failures.add(`${output.fileName}: unexpected initial dependency ${dependency}`);
+            }
+          }
+        }
         for (const [id, info] of Object.entries(output.modules)) {
           if (info.renderedLength === 0) continue;
           const path = id.replace(/^\0/, "").replace(/\?.*$/, "");
@@ -76,9 +90,11 @@ function bundleGuard(): Plugin {
           if (/[\\/]dev[\\/]mock[\\/]/.test(path)) {
             failures.add(`${output.fileName}: bundles the development API mock (dev/mock)`);
           }
-          const expected = chunkOf(path) ?? "index";
-          if (output.name !== expected && !path.startsWith("commonjsHelpers")) {
-            failures.add(`${output.fileName}: ${short} belongs in the ${expected} chunk`);
+          const expected = chunkOf(path);
+          const projectChunk = ["index", "workloads", "activity", "settings"].includes(output.name) ||
+            output.fileName.startsWith("assets/shared-");
+          if (expected ? output.name !== expected : !projectChunk) {
+            failures.add(`${output.fileName}: ${short} belongs in the ${expected ?? "application"} chunk`);
           }
         }
       }
@@ -195,6 +211,7 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => ({
     // A <link rel="modulepreload"> would need the per-response CSP nonce too;
     // the entry script imports the other chunks itself under 'strict-dynamic'.
     modulePreload: false,
+    cssCodeSplit: false,
     reportCompressedSize: false,
     rollupOptions: {
       // Radix and lucide mark their modules "use client" for React Server
@@ -204,6 +221,12 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => ({
         warn(warning);
       },
       output: {
+        chunkFileNames(chunk) {
+          // Rollup otherwise names the shared shell after an arbitrary component.
+          const named = chunk.isDynamicEntry || ["vendor", "ui", "controls"].includes(chunk.name);
+          return named ? "assets/[name]-[hash].js" : "assets/shared-[hash].js";
+        },
+        onlyExplicitManualChunks: true,
         manualChunks: chunkOf,
       },
     },
