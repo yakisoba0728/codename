@@ -237,11 +237,11 @@ WHERE o.org_id = $1 AND o.id = $2 AND i.id = $3
   AND o.action = p.action AND p.phase = 'Applied' AND o.policy_generation = org.policy_generation
   AND p.actor_id=o.actor_id
   AND ((p.actor_kind='human' AND EXISTS (SELECT FROM memberships m
-        WHERE (m.org_id,m.user_id)=(o.org_id,o.actor_id) AND m.revoked_at IS NULL))
+        WHERE (m.org_id,m.user_id)=(o.org_id,o.actor_id) AND m.role='admin' AND m.revoked_at IS NULL))
       OR (w.operation_id IS NOT NULL AND p.actor_kind='ai' AND NOT org.ai_write_disabled AND EXISTS (
         SELECT FROM api_tokens t JOIN memberships m ON (m.org_id,m.user_id)=(t.org_id,t.issued_by)
         WHERE (t.org_id,t.id)=(o.org_id,o.actor_id) AND t.kind='ai' AND t.revoked_at IS NULL
-            AND t.trust_generation=o.trust_generation AND m.revoked_at IS NULL
+            AND t.trust_generation=o.trust_generation AND m.role='admin' AND m.revoked_at IS NULL
             AND 'providers:write'=ANY(t.scope_names) AND 'routes'=ANY(t.toolsets))))
   AND o.finished_at IS NULL AND o.cancel_requested_at IS NULL AND o.phase NOT IN ('Held','Cancelling')
   AND NOT i.upgrade_failed_locked

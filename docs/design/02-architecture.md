@@ -1556,6 +1556,12 @@ URI는 모두 `/api/v1` 아래다. 입출력의 원천은 OpenAPI 요청·응답
 |---|---|---|---|---|---|
 | `org list` ↔ `org_list` | A.9 | F-APP-001 → `listOrg` · `GET /organizations` · `read`. read. 허용 조직 목록 | v0.1 · 웹 v0.2~v0.5 | D-061 | 등록 |
 | `org show` ↔ `org_show` | A.9 | F-APP-001 → `getOrg` · `GET /organizations/{orgId}` · `read`. read. 조직 상태 | v0.1 · 웹 v0.2~v0.5 | D-061 | 등록 |
+| `member list` · 제외 · 사람 계정의 조직 멤버십과 권한 관리 | A.9 | F-IAM-002 → `listMember` · `GET /organizations/{orgId}/members` · `read`. 조직 관리자가 구성원과 고정 역할을 조회한다. | v0.1 · 웹 v0.6 | D-061 | 등록 |
+| `member revoke` · 제외 · 사람 계정의 조직 멤버십과 권한 관리 | A.9 | F-IAM-002 → `revokeMember` · `POST /organizations/{orgId}/members/{userId}/revoke` · `sensitive`. 조회 전용 구성원의 프로젝트 권한과 멤버십, 세션을 회수한다. | v0.1 · 웹 v0.6 | D-061 | 등록 |
+| `member invites` · 제외 · 사람 계정의 조직 멤버십과 권한 관리 | A.9 | F-IAM-002 → `listMemberInvitation` · `GET /organizations/{orgId}/member-invitations` · `read`. 조직 관리자가 발급한 초대 내역을 일회용 코드 없이 조회한다. | v0.1 · 웹 v0.6 | D-061 | 등록 |
+| `member invite` · 제외 · 사람 계정의 조직 멤버십과 권한 관리 | A.9 | F-IAM-002 → `createMemberInvitation` · `POST /organizations/{orgId}/member-invitations` · `sensitive`. 기존 계정의 UUID에 프로젝트 읽기 초대를 발급한다. 코드는 한 번만 표시한다. | v0.1 · 웹 v0.6 | D-061 | 등록 |
+| `member accept` · 제외 · 사람 계정의 조직 멤버십과 권한 관리 | A.9 | F-IAM-002 → `acceptMemberInvitation` · `POST /organizations/{orgId}/member-invitations/{invitationId}/accept` · `sensitive`. 초대받은 계정이 읽기 초대를 한 번 수락하고 기존 세션을 종료한다. | v0.1 · 웹 v0.6 | D-061 | 등록 |
+| `member cancel` · 제외 · 사람 계정의 조직 멤버십과 권한 관리 | A.9 | F-IAM-002 → `revokeMemberInvitation` · `POST /organizations/{orgId}/member-invitations/{invitationId}/revoke` · `sensitive`. 조직 관리자가 미사용 초대를 회수한다. | v0.1 · 웹 v0.6 | D-061 | 등록 |
 | `project list` ↔ `project_list` | A.9 | F-APP-001 → `listProject` · `GET /organizations/{orgId}/projects` · `read`. read. 프로젝트 목록 | v0.1 · 웹 v0.2~v0.5 | D-061 | 등록 |
 | `project show` ↔ `project_show` | A.9 | F-APP-001 → `getProject` · `GET /organizations/{orgId}/projects/{projectId}` · `read`. read. 프로젝트 상태 | v0.1 · 웹 v0.2~v0.5 | D-061 | 등록 |
 | `env list` ↔ `env_list` | A.9 | F-APP-001·F-MCP-004 → `listEnv` · `GET /organizations/{orgId}/projects/{projectId}/environments` · `read`. read. 환경 목록 | v0.1 · 웹 v0.2~v0.5 | D-061 | 등록 |

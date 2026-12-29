@@ -30,6 +30,8 @@ func RunWithOutput(ctx context.Context, args []string, stdout, output io.Writer)
 		switch command {
 		case "init":
 			return runInit(ctx, parameters, stdout, output)
+		case "member-account":
+			return runMemberAccount(ctx, parameters, stdout, output)
 		case "keys":
 			if len(parameters) > 0 {
 				return runSecretKeyCommand(parameters[0], parameters[1:], output)

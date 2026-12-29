@@ -15,6 +15,9 @@ import (
 )
 
 func automaticMFA(operation string) bool {
+	if membershipMutation(operation) {
+		return true
+	}
 	switch operation {
 	case "approveApproval", "denyApproval", "createToken", "revokeToken":
 		return true
@@ -24,7 +27,7 @@ func automaticMFA(operation string) bool {
 }
 
 func emptyHumanBody(operation string) bool {
-	return automaticMFA(operation) && operation != "createToken"
+	return automaticMFA(operation) && operation != "createToken" && !membershipMutation(operation)
 }
 
 func (s *session) fillMutationProof(ctx context.Context, cmd *cobra.Command, api client.ClientInterface, op operation, input *request, guard protector) error {
@@ -54,6 +57,13 @@ func (s *session) mutationIntent(ctx context.Context, api client.ClientInterface
 	switch op.ID {
 	case "approveApproval", "denyApproval":
 		return s.approvalIntent(ctx, api, intent, input, guard)
+	case "createMemberInvitation":
+		var invite client.MemberInvitationInput
+		if json.Unmarshal(input.body, &invite) != nil || !nonzeroID(invite.UserRef) {
+			return intent, invalidOption("user-id")
+		}
+		intent.TargetRef = &invite.UserRef
+		return bodyIntent(intent, input.body)
 	case "createToken":
 		var refs struct {
 			ProjectRef, EnvironmentRef *client.UID
@@ -136,6 +146,9 @@ func (s *session) actionTOTP(ctx context.Context, cmd *cobra.Command) (string, e
 }
 
 func (s *session) invokeWithProof(ctx context.Context, cmd *cobra.Command, op operation, api client.ClientInterface, link Connection, input request, guard protector) error {
+	if op.ID == "createMemberInvitation" {
+		return s.issueMemberInvitation(ctx, cmd, op, api, input, guard)
+	}
 	// Refuse an occupied destination before requesting a fresh MFA proof.
 	var output tokenOutput
 	if op.ID == "createToken" && !cmd.Flags().Changed("credential-ref") {

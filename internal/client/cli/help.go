@@ -60,6 +60,14 @@ func exampleCommand(path string, op operation) string {
 	for _, flag := range op.paths {
 		path += " --" + flag + " " + exampleID
 	}
+	switch op.ID {
+	case "createMemberInvitation":
+		return path + " --user-id " + exampleID + " --project-id " + exampleID + " --base-generation 1 --invite-file invitation.code"
+	case "acceptMemberInvitation":
+		return path + " --project-id " + exampleID + " --invite-file invitation.code"
+	case "revokeMember", "revokeMemberInvitation":
+		return path + " --base-generation 1"
+	}
 	if slices.Contains(op.headers, "If-Match") {
 		return path + " --plan-digest sha256:" + strings.Repeat("a", 64)
 	}

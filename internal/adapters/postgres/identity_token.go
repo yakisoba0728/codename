@@ -36,8 +36,11 @@ func (r *identityRows) TokenGrant(ctx context.Context, subject model.SubjectID, 
 	role, err := r.q.LockOrganizationMembership(ctx, sqlgen.LockOrganizationMembershipParams{
 		OrgID: postgresID(scope.OrganizationID), UserID: postgresID(work.ID(subject)),
 	})
-	if err != nil || role != "admin" {
-		return identity.TokenGrant{}, lookupError(err)
+	if err := lookupError(err); err != nil {
+		return identity.TokenGrant{}, err
+	}
+	if role != "admin" {
+		return identity.TokenGrant{}, errcode.AUTH002
 	}
 	generation := boundary.OPolicyGeneration
 	if scope.EnvironmentID != (work.ID{}) {

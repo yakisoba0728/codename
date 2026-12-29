@@ -82,7 +82,7 @@ WHERE o.org_id=$1 AND o.id=$2 AND o.trust_generation=$4 AND i.trust_generation=$
   AND p.action=o.action AND p.subject_id=o.subject_id
   AND p.phase='Applied' AND (p.org_id,p.project_id,p.environment_id)=(o.org_id,o.project_id,o.environment_id)
   AND p.base_policy_generation=o.policy_generation AND p.trust_generation=o.trust_generation
-  AND o.policy_generation=env.policy_generation AND m.revoked_at IS NULL AND u.disabled_at IS NULL
+  AND o.policy_generation=env.policy_generation AND m.role='admin' AND m.revoked_at IS NULL AND u.disabled_at IS NULL
   AND ((s.id=o.authority_ref AND s.id=g.principal_session_id AND p.actor_id=u.id AND s.revoked_at IS NULL
         AND s.credential_generation=u.credential_generation AND s.trust_generation=i.trust_generation AND s.expires_at>clock_timestamp())
        OR (k.id=o.authority_ref AND k.id=g.principal_token_id AND k.id=p.actor_id AND k.revoked_at IS NULL

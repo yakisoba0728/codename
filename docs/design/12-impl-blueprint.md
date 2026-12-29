@@ -1034,6 +1034,12 @@ HTTP 429/503은 서버의 `Retry-After`를 따른다.
 |---|---|---|---|---|---|---|
 | `listOrg` | `GET /organizations` | `org list` | org_list | read | `read` | F-APP-001 |
 | `getOrg` | `GET /organizations/{orgId}` | `org show` | org_show | read | `read` | F-APP-001 |
+| `listMember` | `GET /organizations/{orgId}/members` | `member list` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `read` | F-IAM-002 |
+| `revokeMember` | `POST /organizations/{orgId}/members/{userId}/revoke` | `member revoke` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `sensitive` | F-IAM-002 |
+| `listMemberInvitation` | `GET /organizations/{orgId}/member-invitations` | `member invites` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `read` | F-IAM-002 |
+| `createMemberInvitation` | `POST /organizations/{orgId}/member-invitations` | `member invite` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `sensitive` | F-IAM-002 |
+| `acceptMemberInvitation` | `POST /organizations/{orgId}/member-invitations/{invitationId}/accept` | `member accept` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `sensitive` | F-IAM-002 |
+| `revokeMemberInvitation` | `POST /organizations/{orgId}/member-invitations/{invitationId}/revoke` | `member cancel` | 제외 · 사람 계정의 조직 멤버십과 권한 관리 | — | `sensitive` | F-IAM-002 |
 | `listProject` | `GET /organizations/{orgId}/projects` | `project list` | project_list | read | `read` | F-APP-001 |
 | `getProject` | `GET /organizations/{orgId}/projects/{projectId}` | `project show` | project_show | read | `read` | F-APP-001 |
 | `listEnv` | `GET /organizations/{orgId}/projects/{projectId}/environments` | `env list` | env_list | read | `read` | F-APP-001·F-MCP-004 |

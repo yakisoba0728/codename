@@ -77,16 +77,17 @@ func (h *IdentityHandlers) authorize(ctx context.Context, req Authorization) (co
 		return ctx, ports.Principal{}, errcode.AUTH001
 	}
 	observeCredential(ctx, principal, work.ID{})
+	ctx = h.backend.WithSession(ctx, session)
 	if req.OrganizationID != "" {
 		org, err := work.ParseID(req.OrganizationID)
 		if err != nil {
 			return ctx, ports.Principal{}, errcode.RES001
 		}
-		if err := h.backend.AuthorizeOrganization(ctx, org, session.Subject); err != nil {
+		if err := h.authorizeOrganizationAction(ctx, org, principal, model.Action(req.Operation)); err != nil {
 			return ctx, ports.Principal{}, err
 		}
 	}
-	return context.WithValue(h.backend.WithSession(ctx, session), authSessionKey{}, authenticatedSession{session: session, token: req.Bearer}), principal, nil
+	return context.WithValue(ctx, authSessionKey{}, authenticatedSession{session: session, token: req.Bearer}), principal, nil
 }
 
 func (h *IdentityHandlers) bootstrapBegin(ctx context.Context, token secretvalue.Value, body server.BootstrapBegin) (server.BootstrapChallenge, error) {
@@ -226,7 +227,11 @@ func (h *IdentityHandlers) stepUpIntent(ctx context.Context, body server.StepUpI
 	ref := model.ScopeRef{InstallationID: h.operator.InstallationID(), OrganizationID: uidValue(body.OrgRef),
 		ProjectID: uidValue(body.ProjectRef), EnvironmentID: uidValue(body.EnvironmentRef)}
 	principal := Principal(ctx)
-	if body.OrgRef != nil {
+	if membershipAction(model.Action(body.Operation)) {
+		if err := h.authorizeMembershipIntent(ctx, principal, body); err != nil {
+			return ports.ActionIntent{}, hideDenied(err)
+		}
+	} else if body.OrgRef != nil {
 		if err := h.backend.AuthorizeOrganization(ctx, ref.OrganizationID, principal.ID()); err != nil {
 			return ports.ActionIntent{}, hideDenied(err)
 		}

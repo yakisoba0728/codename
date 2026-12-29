@@ -22,11 +22,14 @@ type HierarchyQuery struct {
 }
 
 type HierarchyRecord struct {
-	ID                             work.ID
-	Name                           string
-	Generation, Version            int64
-	CreatedAt, UpdatedAt           time.Time
-	AIWriteDisabled                bool
+	ID                   work.ID
+	Name                 string
+	Generation, Version  int64
+	CreatedAt, UpdatedAt time.Time
+	AIWriteDisabled      bool
+	// Populated only for a human viewing their own current organization.
+	MembershipRole                 string
+	ReadProject                    work.ID
 	Protected                      bool
 	MutableKeys, ConfirmationRisks []string
 	Spec                           json.RawMessage

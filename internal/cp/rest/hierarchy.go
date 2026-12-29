@@ -34,6 +34,7 @@ func hierarchyCredential(ctx context.Context) identity.AuthenticatedToken {
 func isHierarchyOperation(action string, permission string) bool {
 	switch action {
 	case "getOrg", "listOrg", "getProject", "listProject", "getEnv", "listEnv", "getApp", "listApp",
+		"listMember", "listMemberInvitation", "createMemberInvitation", "acceptMemberInvitation", "revokeMemberInvitation", "revokeMember",
 		"listAudit", "listTokens", "listOperations", "listEvents", "getAppLogs", "streamOperation",
 		"planProjectCreate", "planEnvironmentCreate", "planEnvironmentAIPolicy", "planAppDelete", "planAppScale",
 		"planOperationCancel", "enableAI", "disableAI":
@@ -166,17 +167,7 @@ func (s *strictServer) readHierarchy(ctx context.Context, action model.Action, i
 	input.Limit, input.After = page.limit+1, page.after.ID
 	var records []ports.HierarchyRecord
 	if input.Scope.OrganizationID != (work.ID{}) {
-		ref := input.Scope
-		switch input.Kind {
-		case "Project":
-			ref.ProjectID = input.ID
-		case "Environment":
-			ref.EnvironmentID = input.ID
-		}
-		if err := s.authorizeRead(ctx, action, ref, applicationResource(input)); err != nil {
-			return nil, nil, err
-		}
-		records, err = s.deps.Hierarchy.ReadHierarchy(ctx, input)
+		records, err = s.readAuthorizedHierarchy(ctx, action, input)
 	} else {
 		records, err = s.readOrganizations(ctx, input)
 	}
@@ -200,7 +191,7 @@ func (s *strictServer) readOrganizations(ctx context.Context, input ports.Hierar
 			return nil, errcode.RES001
 		}
 	}
-	orgs, err := s.memberOrganizations(ctx)
+	orgs, err := s.visibleOrganizations(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -211,10 +202,7 @@ func (s *strictServer) readOrganizations(ctx context.Context, input ports.Hierar
 			continue
 		}
 		input.Scope.OrganizationID = org
-		if err := s.authorizeRead(ctx, "listOrg", input.Scope, work.ID{}); err != nil {
-			return nil, err
-		}
-		rows, err := s.deps.Hierarchy.ReadHierarchy(ctx, input)
+		rows, err := s.readAuthorizedHierarchy(ctx, "listOrg", input)
 		if err != nil {
 			return nil, err
 		}
@@ -233,6 +221,12 @@ func metadata(row ports.HierarchyRecord) server.InstallationMetadata {
 
 func organizationView(_ model.ScopeRef, row ports.HierarchyRecord) (server.Organization, error) {
 	status := server.OrganizationStatus{Phase: "Ready", ObservedGeneration: int(row.Generation), Conditions: []server.Condition{}}
+	if row.MembershipRole == "admin" || row.MembershipRole == "member" {
+		status.MembershipRole = new(server.OrganizationStatusMembershipRole(row.MembershipRole))
+		if row.MembershipRole == "member" {
+			status.ReadProjectRef = optionalUID(row.ReadProject)
+		}
+	}
 	if row.Version > 0 {
 		status.AiWrites = &server.AIDisabled{Disabled: row.AIWriteDisabled, PolicyGeneration: row.Version}
 	}

@@ -3,7 +3,7 @@ SELECT op.id, op.plan_id, op.subject_id, op.project_id, op.environment_id,
     op.policy_generation::bigint AS accepted_policy, greatest(org.policy_generation,env.policy_generation)::bigint AS current_policy,
     op.phase, op.reason, op.action, op.release_id, org.ai_write_disabled, plan.actor_kind, plan.sanitized_diff, plan.typed_input,
     (op.authority = 'managed' AND (
-        u.id IS NULL OR u.disabled_at IS NOT NULL OR m.user_id IS NULL OR m.revoked_at IS NOT NULL OR
+        u.id IS NULL OR u.disabled_at IS NOT NULL OR m.user_id IS NULL OR m.role <> 'admin' OR m.revoked_at IS NOT NULL OR
         CASE WHEN plan.actor_kind = 'human' THEN s.id IS NULL ELSE token.id IS NULL END OR
         s.revoked_at IS NOT NULL OR token.revoked_at IS NOT NULL OR
         coalesce(s.credential_generation, token.credential_generation, u.credential_generation) <> u.credential_generation

@@ -97,7 +97,7 @@ func (s *session) addQueryFlags(cmd *cobra.Command, op operation) {
 // and file bodies, request keys, the reviewed plan digest and MFA proofs.
 func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 	flags := cmd.Flags()
-	if op.body || op.ID == "planSecretSet" || sessionCommand(op.ID) {
+	if !membershipMutation(op.ID) && (op.body || op.ID == "planSecretSet" || sessionCommand(op.ID)) {
 		flags.Bool("from-stdin", false, s.t("ui.read-request-input-from-stdin"))
 	}
 	if slices.Contains(op.headers, "Idempotency-Key") || op.ID == "planSecretSet" || op.ID == "applyChangePlan" {
@@ -106,7 +106,7 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 	if slices.Contains(op.headers, "If-Match") {
 		s.addPlanDigestFlags(cmd)
 	}
-	if op.body && (automaticMFA(op.ID) || op.Flow == "plan-apply" || slices.Contains(op.headers, "Codename-Step-Up")) {
+	if op.body && !membershipMutation(op.ID) && (automaticMFA(op.ID) || op.Flow == "plan-apply" || slices.Contains(op.headers, "Codename-Step-Up")) {
 		flags.String("request-file", "", s.t("ui.read-request-input-from-file"))
 	}
 	if automaticMFA(op.ID) {
@@ -120,6 +120,10 @@ func (s *session) addRequestInputFlags(cmd *cobra.Command, op operation) {
 
 // addOperationSpecificFlags registers flags that only one operation accepts.
 func (s *session) addOperationSpecificFlags(cmd *cobra.Command, id string) {
+	if membershipMutation(id) {
+		s.addMembershipFlags(cmd, id)
+		return
+	}
 	flags := cmd.Flags()
 	switch id {
 	case "planNotificationTest":
@@ -209,6 +213,9 @@ func (s *session) execute(ctx context.Context, cmd *cobra.Command, args []string
 	}
 	defer link.Credential.Destroy()
 	guard := guardFor(link)
+	if op.ID == "acceptMemberInvitation" {
+		guard = protectInvitation(guard, input.body)
+	}
 	if op.ID == "planNotificationSet" {
 		guard = protectNotificationEndpoint(guard, input.body)
 	}
@@ -276,7 +283,7 @@ func (s *session) runOperation(ctx context.Context, cmd *cobra.Command, op opera
 		return err
 	}
 	err := s.invokeWithProof(ctx, cmd, op, api, link, input, guard)
-	if op.ID == "logout" {
+	if op.ID == "logout" || op.ID == "acceptMemberInvitation" && err == nil {
 		return errors.Join(err, s.clearSavedSession(ctx, saved))
 	}
 	return err
@@ -525,6 +532,11 @@ func setRequestHeaders(cmd *cobra.Command, op operation, input *request, params 
 }
 
 func readOperationBody(cmd *cobra.Command, op operation, input *request) error {
+	if membershipMutation(op.ID) {
+		body, err := membershipBody(cmd, op.ID)
+		input.body = body
+		return err
+	}
 	if op.ID == "planNotificationTest" && cmd.Flags().Changed("base-generation") {
 		body, err := notificationTestBody(cmd)
 		input.body = body

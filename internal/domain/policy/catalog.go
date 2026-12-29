@@ -4,6 +4,12 @@ import "github.com/codename-dev/codename/internal/model"
 
 // Keep this projection aligned with the OpenAPI operation metadata.
 var catalog = map[model.Action]Rule{
+	"listMember":                   {Permission: "human-mfa", Risk: model.RiskRead},
+	"revokeMember":                 {Permission: "human-fresh-mfa", Risk: model.RiskSensitive},
+	"listMemberInvitation":         {Permission: "human-mfa", Risk: model.RiskRead},
+	"createMemberInvitation":       {Permission: "human-fresh-mfa", Risk: model.RiskSensitive},
+	"acceptMemberInvitation":       {Permission: "human-fresh-mfa", Risk: model.RiskSensitive},
+	"revokeMemberInvitation":       {Permission: "human-fresh-mfa", Risk: model.RiskSensitive},
 	"listOrg":                      {Permission: "organizations:read", Risk: model.RiskRead, Toolsets: []string{"read"}},
 	"getOrg":                       {Permission: "organizations:read", Risk: model.RiskRead, Toolsets: []string{"read"}},
 	"listProject":                  {Permission: "projects:read", Risk: model.RiskRead, Toolsets: []string{"read"}},

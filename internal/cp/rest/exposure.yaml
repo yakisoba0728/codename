@@ -5,6 +5,12 @@ management:
   - reauthenticate
   - logout
   - getSession
+  - listMember
+  - revokeMember
+  - listMemberInvitation
+  - createMemberInvitation
+  - acceptMemberInvitation
+  - revokeMemberInvitation
   - getOperation
   - startStepUp
   - finishStepUp

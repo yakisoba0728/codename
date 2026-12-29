@@ -57,7 +57,7 @@ var exposedExpectations = map[string][]string{
 		"getCluster", "getEnv", "getOperation", "getOrg", "getPlacementGroup", "getProject", "getRegistry", "getRevision",
 		"getServer", "getSession", "getTarget", "listAgent", "listApp", "listApproval", "listArtifact", "listAssignment",
 		"listAudit", "listBackup", "listBackupDestination", "listBackupPolicy", "listBuildPool", "listCluster",
-		"listEnrollment", "listEnv", "listEvents", "listNotification", "listOperations", "listOrg", "listPlacementGroup",
+		"listEnrollment", "listEnv", "listEvents", "listMember", "listMemberInvitation", "listNotification", "listOperations", "listOrg", "listPlacementGroup",
 		"listProject", "listProviderAccount", "listRegistry", "listRelease", "listRevision", "listRoute", "listSecrets",
 		"listServer", "listSource", "listTarget", "listTokens", "listTunnel", "listVolumeClaim",
 		"getRelease", "getRoute", "getProviderAccount", "verifyCluster", "verifyRoute", "verifyProviderAccount", "planSecretSet"},
@@ -541,6 +541,9 @@ func (s *apiFixture) cliOptions(token string, stdin *strings.Reader, stdout, std
 func (s *surfaces) exposedOperations(t *testing.T) {
 	// Human commands combine HTTP calls or need a separate proof and request file.
 	special := strings.Fields("applyChangePlan streamOperation approveApproval approveApprovalBatch approveEnrollment createToken denyApproval enableAI issueTailnetJoin finishLogin finishStepUp logout reauthenticate revokeToken startLogin startStepUp")
+	// TestProjectReaderMembership drives both accounts, their private files
+	// and the acceptance and revocation session boundaries.
+	special = append(special, "createMemberInvitation", "acceptMemberInvitation", "revokeMemberInvitation", "revokeMember")
 	expected := expectedCodes(exposedExpectations)
 	until := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
 	observed := map[string]string{}
