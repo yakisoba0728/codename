@@ -358,6 +358,9 @@ vendors:
     - filippo.io/age
     - filippo.io/age/**
     - golang.org/x/crypto/**
+  webauthn:
+    in:
+    - github.com/go-webauthn/webauthn/**
   yaml:
     in:
     - go.yaml.in/yaml/v3
@@ -970,11 +973,13 @@ deps:
     - domain-identity
     - domain-policy
     - domain-audit
+    - request-proof
     - ports
     - model
     - runtime-ports
     canUse:
     - crypto
+    - webauthn
   domain-plans:
     mayDependOn:
     - request-proof
@@ -1121,6 +1126,7 @@ deps:
     - runtime-ports
     - testkit
     canUse:
+    - webauthn
     - testcontainers
     - docker-sdk
     - kube-sdk

@@ -19,6 +19,8 @@ type Store interface {
 
 // Rows return zero-valued rows for missing lookups. Lookups that precede mutation lock the corresponding rows.
 type Rows interface {
+	PasskeyRows
+	stepUpConsumer
 	TrustGeneration(context.Context) (work.Generation, error)
 	HasOwner(context.Context) (bool, error)
 	UserByName(context.Context, string) (User, error)
@@ -45,11 +47,10 @@ type Rows interface {
 }
 
 type TenantRows interface {
+	stepUpConsumer
 	TrustGeneration(context.Context) (work.Generation, error)
 	User(context.Context, model.SubjectID) (User, error)
 	Session(context.Context, work.ID) (Session, error)
-	StepUpByMAC(context.Context, work.Digest) (StepUp, error)
-	ConsumeStepUp(context.Context, model.ChallengeID, work.ID, time.Time, ports.ActionIntent) (bool, error)
 	// TokenGrant loads the issuer's current delegation scope under the same lock as the issue or revoke.
 	TokenGrant(context.Context, model.SubjectID, model.ScopeRef) (TokenGrant, error)
 	InsertToken(context.Context, TokenRecord) error
@@ -58,6 +59,35 @@ type TenantRows interface {
 	AppendTokenAudit(context.Context, ports.AuditRecord) error
 	ConfirmationByMAC(context.Context, work.Digest) (TokenRecord, error)
 	ConsumeConfirmation(context.Context, work.ID, model.PlanID, time.Time) (bool, error)
+}
+
+type stepUpConsumer interface {
+	StepUpByMAC(context.Context, work.Digest) (StepUp, error)
+	ConsumeStepUp(context.Context, model.ChallengeID, work.ID, time.Time, ports.ActionIntent) (bool, error)
+}
+
+// PasskeyRows is used only after locking a live human session and its user.
+// AdvancePasskeys carries the surviving keys across an intentional MFA change.
+// Recovery, trust and origin changes leave all old keys in the previous generation.
+type PasskeyRows interface {
+	PasskeyOrigin(context.Context, model.SubjectID) (string, error)
+	ActivePasskeys(context.Context, model.SubjectID) ([]PasskeyRecord, error)
+	AdvancePasskeys(context.Context, model.SubjectID, work.Generation, work.ID, int) error
+	InsertPasskey(context.Context, model.SubjectID, work.Generation, PasskeyRecord, work.Digest) error
+	UsePasskey(context.Context, model.SubjectID, work.ID, []byte) error
+	CompletePasskeyRegistration(context.Context, model.ChallengeID, work.ID) error
+}
+
+type PasskeyRecord struct {
+	PasskeyInfo
+	Credential []byte
+}
+
+type PasskeyInfo struct {
+	ID         work.ID
+	Label      string
+	CreatedAt  time.Time
+	LastUsedAt time.Time
 }
 
 type User struct {
@@ -97,12 +127,14 @@ type Session struct {
 }
 
 type StepUp struct {
-	ID             model.ChallengeID
-	SessionID      work.ID
-	Binding        work.Digest
-	ExpiresAt      time.Time
-	ProofMAC       work.Digest
-	ProofExpiresAt time.Time
+	// WebAuthnSession is present only on a pending registration or assertion.
+	WebAuthnSession []byte
+	ID              model.ChallengeID
+	SessionID       work.ID
+	Binding         work.Digest
+	ExpiresAt       time.Time
+	ProofMAC        work.Digest
+	ProofExpiresAt  time.Time
 	// Revocation marks a challenge bound to a revocation, which a failed
 	// upgrade's write hold still lets start (UP-F-11, R6DRO-013).
 	Revocation bool

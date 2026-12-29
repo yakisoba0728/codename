@@ -11,6 +11,7 @@ Go 직접 모듈의 버전은 `go.mod`가 기준이다. Dependabot이 매주 올
 | `github.com/containerd/errdefs` | containerd | Docker Engine이 반환한 리소스 부재를 분류한다. | Apache-2.0 |
 | `github.com/getkin/kin-openapi` | kin-openapi | OpenAPI 계약·예제 검증. 제품 생성 코드와 별도로 스키마를 읽는다. | MIT |
 | `github.com/go-chi/chi/v5` | go-chi | strict API 생성기의 라우터. 수동 `net/http` 경로 등록을 피한다. | MIT |
+| `github.com/go-webauthn/webauthn` | go-webauthn | 관리자 패스키 등록과 동작별 사용자 확인, RP ID·출처·서명 검증에 사용한다. | BSD-3-Clause |
 | `github.com/godbus/dbus/v5` | godbus | 빌더 호스트의 firewalld 재적재 신호 구독. D-Bus 인증과 프레이밍을 재사용한다. | BSD-2-Clause |
 | `github.com/google/go-containerregistry` | Google | 로컬 출시 후보의 커넥터 OCI 이미지 구성과 루프백 레지스트리 게시. | Apache-2.0 |
 | `github.com/google/jsonschema-go` | Google | MCP 도구 입출력과 OpenAPI 레코드의 JSON Schema 2020-12 검증. 자체 스키마 검증기를 두지 않는다. | MIT |

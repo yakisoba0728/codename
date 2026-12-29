@@ -61,6 +61,7 @@ var identityActions = map[model.Action]struct{}{
 	"issueBootstrapToken": {}, "bootstrapBegin": {}, "bootstrapComplete": {}, "startLogin": {}, "finishLogin": {},
 	"recoverAccount": {}, "refreshSession": {}, "reauthenticate": {}, "logout": {}, "revokeSubjectCredentials": {},
 	"startStepUp": {}, "finishStepUp": {}, "createToken": {}, "revokeToken": {},
+	"startPasskeyRegistration": {}, "finishPasskeyRegistration": {}, "revokePasskey": {},
 }
 
 type IdentityEvent struct {
