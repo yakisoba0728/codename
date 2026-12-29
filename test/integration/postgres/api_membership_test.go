@@ -87,6 +87,7 @@ func TestProjectReaderMembership(t *testing.T) {
 		clear(data)
 		h.acceptReadInvitation(t, a, issued, file)
 		h.checkReaderGrant(t, a, project, env, app, second)
+		h.checkOrganizationRoleViews(t, a.token, project)
 		h.revokeReader(t, a, input)
 		h.checkLocalAccount(t)
 		h.checkRegistrationDenial(t, a)
@@ -179,6 +180,34 @@ func (h *hierarchyFixture) checkReaderGrant(t *testing.T, a *planApprover, proje
 		h.call(t, false, "GET", path, a.token, nil, 404, nil)
 	}
 	h.plan(t, h.org+"/projects/plan", a.token, server.NamedPlan{Name: "no-write"}, 404)
+}
+
+func (h *hierarchyFixture) checkOrganizationRoleViews(t *testing.T, reader string, project work.ID) {
+	t.Helper()
+	var adminOrg, readerOrg, tokenOrg server.Organization
+	h.call(t, false, "GET", h.org, h.token, nil, 200, &adminOrg)
+	h.call(t, false, "GET", h.org, reader, nil, 200, &readerOrg)
+	h.call(t, false, "GET", h.org, h.readOnly, nil, 200, &tokenOrg)
+	a, r, pat := adminOrg.Status, readerOrg.Status, tokenOrg.Status
+	if a == nil || a.MembershipRole == nil || *a.MembershipRole != "admin" || a.ReadProjectRef != nil {
+		t.Fatal("organization detail does not identify an administrator")
+	}
+	if r == nil || r.MembershipRole == nil || *r.MembershipRole != "member" || r.ReadProjectRef == nil || work.ID(*r.ReadProjectRef) != project {
+		t.Fatal("organization detail does not identify the current reader grant")
+	}
+	if pat == nil || pat.MembershipRole != nil || pat.ReadProjectRef != nil {
+		t.Fatal("organization detail assigned a human role to an automation credential")
+	}
+	av, rv, tv := adminOrg.Metadata.ResourceVersion, readerOrg.Metadata.ResourceVersion, tokenOrg.Metadata.ResourceVersion
+	if av == rv || rv == tv || av == tv {
+		t.Fatal("distinct organization role representations share a cache version")
+	}
+	var visible server.OrganizationPage
+	h.call(t, false, "GET", "/api/v1/organizations", h.readOnly, nil, 200, &visible)
+	if len(visible.Items) != 1 || visible.Items[0].Status == nil ||
+		visible.Items[0].Status.MembershipRole != nil || visible.Items[0].Status.ReadProjectRef != nil {
+		t.Fatal("organization list exposed the issuer's role to automation")
+	}
 }
 
 func (h *hierarchyFixture) revokeReader(t *testing.T, a *planApprover, input server.MemberInvitationInput) {
