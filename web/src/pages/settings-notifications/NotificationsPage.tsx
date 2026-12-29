@@ -1,8 +1,4 @@
-// Org settings: notification channels (docs/design/05-ux.md §9, P-8 failure
-// notifications). Read-only: the channels, the events each covers, whether it
-// is enabled and its last delivery. The summary has no destination URL or
-// credential, so none is shown. Setting up a channel and sending a test are
-// CLI commands, shown as next steps.
+import { ChannelActions, ChannelPlan } from "./ChannelActions";
 import { Bell, BellOff, BellRing, ChevronDown, ChevronUp, HeartPulse, TerminalSquare } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -57,7 +53,7 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
         title={t("screen.notifications")}
         icon={BellRing}
         description={t("notifications.description")}
-        actions={<RefreshButton onClick={channels.reload} />}
+        actions={<><ChannelPlan orgId={org} /><RefreshButton onClick={channels.reload} /></>}
       />
       <AsyncContent
         state={channels}
@@ -178,6 +174,7 @@ function ChannelsTable({ org, channels, selected, toggle, update }: ChannelsTabl
                   {selected === channel.uid ? t("notifications.historyClose") : t("notifications.history")}
                   <span className="sr-only"> <UntrustedText text={channel.name} source="notification" /></span>
                 </Button>
+                <ChannelActions orgId={org} channel={channel} />
               </TableCell>
             </TableRow>
             {selected === channel.uid && isUuid(selected) ? (
@@ -335,7 +332,7 @@ function JsonBody({ children }: { children: string }) {
   );
 }
 
-/** Setting a channel and sending a test are CLI commands (the web UI is read-only). */
+/** Equivalent CLI workflows for operators who prefer the terminal. */
 function ChangeSteps({ org, channels, showTest }: { org: string; channels: readonly NotificationSummary[]; showTest: boolean }) {
   const { t, locale } = useI18n();
   const failing = sortChannels(channels).find((c) => isEnabled(c) && c.lastDeliveryStatus === "failed" && !deliveryInProgress(c));

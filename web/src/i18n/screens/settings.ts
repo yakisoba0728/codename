@@ -84,7 +84,7 @@ const ko = {
   "notifications.bodySet": "notification.json 본문",
   "notifications.bodyTest": "test.json 본문",
   "notifications.changeTitle": "CLI로 변경",
-  "notifications.changeHint": "웹은 조회 전용입니다. 채널 설정과 시험 전송은 CLI의 계획 → 검토 → 적용으로 합니다.",
+  "notifications.changeHint": "CLI로도 채널 설정이나 시험 전송을 계획하고 적용할 수 있습니다.",
 } as const;
 
 const en: Record<keyof typeof ko, string> = {
@@ -168,7 +168,7 @@ const en: Record<keyof typeof ko, string> = {
   "notifications.bodySet": "notification.json body",
   "notifications.bodyTest": "test.json body",
   "notifications.changeTitle": "Change with the CLI",
-  "notifications.changeHint": "The web UI is read-only. Channel settings and test deliveries go through the CLI: plan, review, apply.",
+  "notifications.changeHint": "The CLI can also plan and apply channel settings and test notifications.",
 };
 
 export const messages = { ko, en };

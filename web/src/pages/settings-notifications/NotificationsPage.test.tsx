@@ -71,7 +71,7 @@ describe("notifications screen", () => {
         recentDeliveries: recovered ? [retry, failed] : [failed, failed],
       })),
     });
-    await click(page.container.querySelector("button[aria-expanded]")!);
+    await click(page.container.querySelector("tbody button[aria-expanded]:not([aria-haspopup])")!);
     expect(page.container.querySelectorAll("ol > li")).toHaveLength(1);
     expect(page.text()).toContain("자동 재시도 대기");
     expect(page.text()).toContain("수신 기록에서 사건 ID");
@@ -83,7 +83,7 @@ describe("notifications screen", () => {
     expect(page.text()).not.toContain("재시도 가능 시각");
     expect(page.text()).toContain("마지막 전달 실패0");
     expect(page.text()).toContain(`codename notification test ${id(1)} --base-generation 2`);
-    await click(page.container.querySelector("button[aria-expanded]")!);
+    await click(page.container.querySelector("tbody button[aria-expanded]:not([aria-haspopup])")!);
     expect(page.text()).not.toContain(`codename notification test ${id(1)}`);
     expect(page.calls.every(({ method }) => method === "GET")).toBe(true);
   });
@@ -93,7 +93,7 @@ describe("notifications screen", () => {
       [LIST]: json({ items: [channel(1, "ops", { lastDeliveryStatus: "failed" })] }),
       [`${LIST}/${id(1)}`]: json(channel(2, "wrong channel", { generation: 8 })),
     });
-    await click(page.container.querySelector("button[aria-expanded]")!);
+    await click(page.container.querySelector("tbody button[aria-expanded]:not([aria-haspopup])")!);
     expect(page.text()).toContain("이력 새로 고침");
     expect(page.text()).not.toContain("wrong channel");
     expect(page.text()).not.toContain("codename notification test");
