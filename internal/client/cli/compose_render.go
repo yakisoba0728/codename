@@ -119,7 +119,7 @@ func storedComposeImage(app *client.Application) (string, error) {
 		return "", bad
 	}
 	stack, valid := work.DockerStackSpec(app.Metadata.Name, p.Service, raw)
-	if !valid || stack.Empty() {
+	if !valid || !stack.Networked() {
 		return "", bad
 	}
 	return *svc.Image, nil

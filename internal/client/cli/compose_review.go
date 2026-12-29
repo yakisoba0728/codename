@@ -140,7 +140,7 @@ func (c *composeInput) reviewService(svc *compose.Service, path string) {
 }
 
 func composeLimits(svc compose.Service) work.DockerStack {
-	return work.DockerStack{Project: "c", Service: "s", CPUMillis: uint64(max(int64(0), svc.Limits.NanoCPUs) / 1_000_000), MemoryBytes: uint64(max(int64(0), svc.Limits.MemoryBytes))}
+	return work.DockerStack{CPUMillis: uint64(max(int64(0), svc.Limits.NanoCPUs) / 1_000_000), MemoryBytes: uint64(max(int64(0), svc.Limits.MemoryBytes))}
 }
 
 func (c *composeInput) reviewMounts(svc *compose.Service, path string, claimed map[client.UID]bool) {

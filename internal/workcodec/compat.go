@@ -74,10 +74,11 @@ func AllowsDockerPostgreSQL(envelope *SignedEnvelope, capabilities []string) boo
 
 func AllowsDockerStack(envelope *SignedEnvelope, capabilities []string) bool {
 	revision := envelope.GetInput().GetEnsureRevision()
-	if envelope.GetTargetKind() != ServerTarget || revision.GetEnvironmentNetwork() == nil {
+	if envelope.GetTargetKind() != ServerTarget || !hasDockerSettings(revision) {
 		return true
 	}
-	return slices.Contains(capabilities, DockerStackCapability) &&
+	return slices.Contains(capabilities, DockerSettingsCapability) &&
+		(revision.GetEnvironmentNetwork() == nil || slices.Contains(capabilities, DockerStackCapability)) &&
 		(len(revision.GetVolumes()) == 0 || slices.Contains(capabilities, DockerVolumeCapability))
 }
 

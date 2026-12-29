@@ -17,7 +17,7 @@ func (tx *tenantTx) reviewStackService(ctx context.Context, doc plans.Specificat
 		return errcode.REQ006
 	}
 	stack, ok := work.DockerStackSpec(doc.Name, name, raw.Services[name])
-	if !ok || stack.Empty() || !validStackDeclaration(app, name, stack) {
+	if !ok || !stack.Networked() || !validStackDeclaration(app, name, stack) {
 		return errcode.REQ006
 	}
 	p := app.Placements[0]

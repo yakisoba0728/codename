@@ -23,6 +23,10 @@ type DockerStack struct {
 	Environment            []PublicVariable
 }
 
+// Networked is an explicit Compose network opt-in, independent of native
+// applications using the same environment and resource settings.
+func (s DockerStack) Networked() bool { return s.Project != "" || s.Service != "" }
+
 func (s DockerStack) Empty() bool {
 	return s.Project == "" && s.Service == "" && s.CPUMillis == 0 && s.MemoryBytes == 0 && len(s.Environment) == 0
 }
@@ -33,14 +37,16 @@ func (s DockerStack) Valid(refs []RuntimeSecret) bool {
 	if s.Empty() {
 		return true
 	}
-	if !stackLabel(s.Project) || !stackLabel(s.Service) || len(s.ApplicationName()) > 63 ||
-		s.CPUMillis > 1_024_000 || s.MemoryBytes > 1<<50 || (s.MemoryBytes > 0 && s.MemoryBytes < 6<<20) ||
+	if s.Networked() && (!stackLabel(s.Project) || !stackLabel(s.Service) || len(s.ApplicationName()) > 63) {
+		return false
+	}
+	if s.CPUMillis > 1_024_000 || s.MemoryBytes > 1<<50 || (s.MemoryBytes > 0 && s.MemoryBytes < 6<<20) ||
 		len(s.Environment) > 128 {
 		return false
 	}
 	reserved := map[string]bool{ComposeProjectKey: true}
 	for _, ref := range refs {
-		if ref.Key == ComposeProjectKey || ref.Compat {
+		if ref.Key == ComposeProjectKey || s.Networked() && ref.Compat {
 			return false
 		}
 		reserved[ref.Key], reserved[ref.Key+"_FILE"] = true, true

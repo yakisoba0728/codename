@@ -313,8 +313,12 @@ func validateSpecApplication(ctx context.Context, tx *tenantTx, doc plans.Specif
 			return errcode.WithDetail(errcode.REQ006, "HTTP 준비 확인에는 HTTP 포트 하나와 유효한 경로, 주기, 제한 시간이 필요합니다. 다른 종류의 탐침은 지원하지 않습니다.")
 		}
 	}
+	var raw struct{ Services map[string]json.RawMessage }
+	if json.Unmarshal(doc.Spec, &raw) != nil {
+		return errcode.REQ006
+	}
 	for _, placement := range app.Placements {
-		if err := tx.reviewSpecificationPlacement(ctx, placement); err != nil {
+		if err := tx.reviewSpecificationPlacement(ctx, placement, doc.Name, raw.Services[placement.Service]); err != nil {
 			return err
 		}
 	}

@@ -20,11 +20,13 @@ const (
 	DockerTmpfsCapability      = "docker-workload-tmpfs"
 	DockerPostgreSQLCapability = "docker-postgresql-18"
 	DockerStackCapability      = "docker-compose-services"
+	DockerSettingsCapability   = "docker-workload-settings"
 )
 
 func DockerCompatibility() Compatibility {
 	return Compatibility{Version: HeldRetryWorkloadVersion, Protocol: 1, MinProtocol: 1, JournalSchema: 1,
-		Capabilities: []string{dockerRevision, work.CapabilityRestart, DockerServingCapability, DockerVolumeCapability, DockerTmpfsCapability, DockerPostgreSQLCapability, DockerStackCapability}}
+		Capabilities: []string{dockerRevision, work.CapabilityRestart, DockerServingCapability, DockerVolumeCapability, DockerTmpfsCapability,
+			DockerPostgreSQLCapability, DockerStackCapability, DockerSettingsCapability}}
 }
 
 func DockerActions() map[work.ActionKind]ActionRequirement {

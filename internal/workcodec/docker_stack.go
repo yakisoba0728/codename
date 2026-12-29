@@ -10,13 +10,15 @@ import (
 
 func setDockerStack(revision *DockerRevision, input DockerRevisionInput) error {
 	stack := input.Stack
-	if !stack.Valid(input.Secrets) || input.Slot != 1 || input.Placement == (work.ID{}) || len(input.Secrets) != 0 && len(input.Volumes) != 0 {
+	if !stack.Valid(input.Secrets) || input.Slot == 0 || stack.Networked() && input.Slot != 1 || input.Placement == (work.ID{}) || len(input.Secrets) != 0 && len(input.Volumes) != 0 {
 		return ErrNonCanonical
 	}
-	revision.EnvironmentNetwork = &DockerEnvironmentNetwork{Alias: stack.Service}
 	settings := revision.Settings
 	settings.CpuLimitMillis, settings.MemoryLimitBytes = stack.CPUMillis, stack.MemoryBytes
-	settings.Environment = []*agentv1.EnvironmentEntry{{Key: work.ComposeProjectKey, Value: stack.Project}}
+	if stack.Networked() {
+		revision.EnvironmentNetwork = &DockerEnvironmentNetwork{Alias: stack.Service}
+		settings.Environment = []*agentv1.EnvironmentEntry{{Key: work.ComposeProjectKey, Value: stack.Project}}
+	}
 	for _, entry := range stack.Environment {
 		settings.Environment = append(settings.Environment, &agentv1.EnvironmentEntry{Key: entry.Key, Value: entry.Value})
 	}
@@ -29,13 +31,11 @@ func ReadDockerStack(revision *DockerRevision) (work.DockerStack, error) {
 	settings := revision.GetSettings()
 	network := revision.GetEnvironmentNetwork()
 	var stack work.DockerStack
-	if network == nil {
-		if len(settings.GetEnvironment()) != 0 || settings.GetCpuLimitMillis() != 0 || settings.GetMemoryLimitBytes() != 0 {
-			return stack, ErrWorkDenied
-		}
+	if !hasDockerSettings(revision) {
 		return stack, nil
 	}
-	if revision.GetSlot() != 1 || revision.GetPlacementId() == "" || len(settings.GetEnvironment()) > 129 ||
+	if revision.GetSlot() == 0 || network != nil && (revision.GetSlot() != 1 || network.GetAlias() == "") ||
+		revision.GetPlacementId() == "" || len(settings.GetEnvironment()) > 129 ||
 		len(settings.GetTmpfsPaths()) != 0 || len(revision.GetSecrets()) != 0 && len(revision.GetVolumes()) != 0 {
 		return stack, ErrWorkDenied
 	}
@@ -55,8 +55,13 @@ func ReadDockerStack(revision *DockerRevision) (work.DockerStack, error) {
 	}
 	slices.SortFunc(stack.Environment, func(a, b work.PublicVariable) int { return strings.Compare(a.Key, b.Key) })
 	refs, err := DockerRuntimeSecrets(revision)
-	if err != nil || !seen || network.GetAlias() == "" || !stack.Valid(refs) {
+	if err != nil || seen != (network != nil) || !stack.Valid(refs) {
 		return work.DockerStack{}, ErrWorkDenied
 	}
 	return stack, nil
+}
+
+func hasDockerSettings(revision *DockerRevision) bool {
+	s := revision.GetSettings()
+	return revision.GetEnvironmentNetwork() != nil || len(s.GetEnvironment()) != 0 || s.GetCpuLimitMillis() != 0 || s.GetMemoryLimitBytes() != 0
 }

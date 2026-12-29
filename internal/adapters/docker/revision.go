@@ -413,7 +413,7 @@ func matchesContainer(item container.InspectResponse, input runtime.ResolvedPlac
 		return false
 	}
 	for _, endpoint := range item.NetworkSettings.Networks {
-		return endpoint != nil && endpoint.NetworkID == netID && (input.Docker.Stack.Empty() || slices.Contains(endpoint.Aliases, input.Docker.Stack.Service))
+		return endpoint != nil && endpoint.NetworkID == netID && (!input.Docker.Stack.Networked() || slices.Contains(endpoint.Aliases, input.Docker.Stack.Service))
 	}
 	return false
 }

@@ -19,7 +19,9 @@ func configureStack(stack work.DockerStack, netID string, options *client.Contai
 	}
 	options.HostConfig.NanoCPUs = int64(stack.CPUMillis) * 1_000_000
 	options.HostConfig.Memory = int64(stack.MemoryBytes)
-	options.NetworkingConfig.EndpointsConfig[netID].Aliases = []string{stack.Service}
+	if stack.Networked() {
+		options.NetworkingConfig.EndpointsConfig[netID].Aliases = []string{stack.Service}
+	}
 	for _, entry := range stack.Environment {
 		options.Config.Env = append(options.Config.Env, entry.Key+"="+entry.Value)
 	}

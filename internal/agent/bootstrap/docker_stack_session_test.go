@@ -55,3 +55,26 @@ func TestSignedComposeSettingsReachOneDockerSlot(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeDockerSettingsKeepTheApplicationNetwork(t *testing.T) {
+	config, key := dockerSessionKeys(t)
+	bind := config.session(nil, nil, nil, key).Executor.(executor.Executor).Bind
+	input := workcodec.DockerRevisionInput{
+		Application: work.ID{5}, Service: work.ID{6}, Revision: work.ID{7}, Placement: work.ID{8},
+		Slot: 2, Repository: "registry.example.com/team/web", ImageDigest: work.Digest{12}, Port: 8080,
+		Stack:   work.DockerStack{CPUMillis: 500, MemoryBytes: 128 << 20, Environment: []work.PublicVariable{{Key: "MODE", Value: "prod"}}},
+		Secrets: []work.RuntimeSecret{{Key: "TOKEN", Version: work.ID{14}}},
+	}
+	msg := signedDockerEnvelope(t, config, key, dockerVolumeSignerInput(t, input, nil), input.Service, 0, false)
+	if msg.GetInput().GetEnsureRevision().GetEnvironmentNetwork() != nil || workcodec.AllowsDockerStack(msg, []string{work.DockerRevisionCapability}) {
+		t.Fatal("native work acquired a shared network or allowed a legacy agent")
+	}
+	verified, err := bind(t.Context(), msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := verified.Action().(runtime.DockerAction).Placement().Docker
+	if got.Stack.Networked() || got.Slot != 2 || !reflect.DeepEqual(got.Stack, input.Stack) {
+		t.Fatal("lost native profile")
+	}
+}

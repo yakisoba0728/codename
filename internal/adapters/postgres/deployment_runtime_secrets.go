@@ -24,8 +24,7 @@ NOT (revision.immutable_spec->'services'->service.name::text ? 'env') OR
  AND NOT EXISTS (
     SELECT FROM jsonb_each(CASE WHEN jsonb_typeof(revision.immutable_spec->'services'->service.name::text->'env') = 'object'
                                THEN revision.immutable_spec->'services'->service.name::text->'env' END) AS env(key,value)
-    WHERE NOT (jsonb_typeof(env.value) = 'string' AND
-          revision.immutable_spec->'services'->service.name::text->'env' ? 'CODENAME_COMPOSE_PROJECT')
+    WHERE jsonb_typeof(env.value) <> 'string'
       AND (jsonb_typeof(env.value) <> 'object' OR NOT EXISTS (
         SELECT FROM revision_secrets binding
         JOIN secret_versions v ON (v.org_id,v.id,v.purpose)=(binding.org_id,binding.version_id,binding.purpose)

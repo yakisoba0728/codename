@@ -154,7 +154,7 @@ func validDockerWorkload(input ResolvedPlacement) bool {
 }
 
 func validDockerStack(spec *DockerPlacement) bool {
-	return spec.Stack.Empty() || (spec.Stack.Valid(spec.Secrets) && spec.Slot == 1 && spec.PlacementID != (ID{}) &&
+	return spec.Stack.Empty() || (spec.Stack.Valid(spec.Secrets) && spec.Slot != 0 && (!spec.Stack.Networked() || spec.Slot == 1) && spec.PlacementID != (ID{}) &&
 		spec.FixedPort == 0 && len(spec.Tmpfs) == 0 && (len(spec.Volumes) == 0 || len(spec.Secrets) == 0))
 }
 

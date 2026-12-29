@@ -32,7 +32,7 @@ func TestConfiguredDockerSessionBindsOnlyPinnedSingleWriterVolumes(t *testing.T)
 		{name: "legacy scope", change: func(r *workcodec.DockerRevision) { r.ApplicationId = r.ServiceId }},
 		{name: "missing settings", change: func(r *workcodec.DockerRevision) { r.Settings = nil }},
 		{name: "availability alone", change: func(r *workcodec.DockerRevision) { r.Volumes = nil }},
-		{name: "unsupported limits", change: func(r *workcodec.DockerRevision) { r.Settings.CpuLimitMillis = 100 }},
+		{name: "unsupported requests", change: func(r *workcodec.DockerRevision) { r.Settings.CpuRequestMillis = 100 }},
 		{name: "mixed tmpfs", change: func(r *workcodec.DockerRevision) { r.Settings.TmpfsPaths = []string{"/tmp"} }},
 		{name: "mixed secrets", withSecrets: true},
 	} {

@@ -55,7 +55,7 @@ func volumeLabels(input runtime.ResolvedPlacement, claim work.ID) map[string]str
 
 func containerLabels(input runtime.ResolvedPlacement) map[string]string {
 	labels := resourceLabels(input)
-	if stack := input.Docker.Stack; !stack.Empty() {
+	if stack := input.Docker.Stack; stack.Networked() {
 		labels[stackLabel], labels[aliasLabel] = stack.Project, stack.Service
 	}
 	labels[revisionLabel] = input.RevisionID.String()

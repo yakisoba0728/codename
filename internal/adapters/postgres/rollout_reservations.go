@@ -68,9 +68,7 @@ WHERE rp.org_id=$1 AND rp.release_id=$2 AND g.runtime='docker' AND t.runtime='do
 	return databaseError("could not record approved Docker placement members", err)
 }
 
-const dockerReservationSupported = `coalesce(NOT (revision.immutable_spec->'services'->service.name::text ? 'resources')
-            OR revision.immutable_spec->'services'->service.name::text->'env' ? 'CODENAME_COMPOSE_PROJECT',false)
-       AND (` + dockerRevisionVolumes + `)
+const dockerReservationSupported = `(` + dockerRevisionVolumes + `)
        AND (` + dockerReservationEnvironmentPredicate + `)
        AND NOT EXISTS (
            SELECT FROM jsonb_array_elements(revision.immutable_spec->'placements') declared
@@ -178,7 +176,7 @@ ORDER BY placement.id`, db.org(), row.ReleaseID, operation)
 		var application, service string
 		err := record.Scan(&p, &pin, &item.replicas, &item.supported, &checks, &application, &service, &serviceSpec)
 		stack, valid := work.DockerStackSpec(application, service, serviceSpec)
-		if !valid || !stack.Empty() && (!pin.Valid || item.replicas != 1) {
+		if !valid || stack.Networked() && (!pin.Valid || item.replicas != 1) {
 			item.supported = false
 		}
 		if _, checkErr := revisionHTTPReadiness(checks); checkErr != nil {
