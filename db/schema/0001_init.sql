@@ -4329,6 +4329,54 @@ ALTER TABLE notification_deliveries
     );
 CREATE INDEX notification_delivery_history ON notification_deliveries (org_id, channel_id, created_at DESC, id DESC);
 
+-- 0176 · 0176_administrator_passkeys
+-- An A -> B -> A origin move must not re-enable old sessions or passkeys.
+-- Existing installations, challenges and sessions start in the same epoch.
+ALTER TABLE installations ADD COLUMN management_generation generation_no NOT NULL DEFAULT 1;
+ALTER TABLE human_sessions ADD COLUMN management_generation generation_no NOT NULL DEFAULT 1;
+ALTER TABLE mfa_challenges ADD COLUMN management_generation generation_no NOT NULL DEFAULT 1;
+
+-- +goose StatementBegin
+CREATE FUNCTION advance_management_generation() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    NEW.management_generation := OLD.management_generation + 1;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION advance_management_generation() FROM PUBLIC;
+CREATE TRIGGER management_origin_changed BEFORE UPDATE OF management_origin ON installations
+    FOR EACH ROW WHEN (NEW.management_origin IS DISTINCT FROM OLD.management_origin)
+    EXECUTE FUNCTION advance_management_generation();
+
+-- NULL means the original TOTP flow. Only a pending ceremony retains WebAuthn
+-- session data. It is scoped by the existing step_up_challenges session RLS.
+ALTER TABLE step_up_challenges ADD COLUMN webauthn_session bytea
+    CHECK (webauthn_session IS NULL OR (verified_at IS NULL AND octet_length(webauthn_session) BETWEEN 1 AND 24576));
+
+CREATE TABLE administrator_passkeys (
+    id uuid PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES users (id),
+    label text NOT NULL CHECK (length(label) BETWEEN 1 AND 64),
+    credential_hash sha256_digest NOT NULL UNIQUE,
+    credential bytea NOT NULL CHECK (octet_length(credential) BETWEEN 1 AND 8192),
+    management_generation generation_no NOT NULL,
+    trust_generation generation_no NOT NULL,
+    credential_generation generation_no NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz,
+    revoked_at timestamptz
+);
+CREATE INDEX administrator_passkeys_by_user ON administrator_passkeys
+    (user_id, credential_generation, created_at, id) WHERE revoked_at IS NULL;
+ALTER TABLE administrator_passkeys ENABLE ROW LEVEL SECURITY;
+ALTER TABLE administrator_passkeys FORCE ROW LEVEL SECURITY;
+CREATE POLICY own_passkeys ON administrator_passkeys TO codename_api
+    USING (user_id = codename.tenant_subject()) WITH CHECK (user_id = codename.tenant_subject());
+GRANT SELECT, INSERT, UPDATE (credential, credential_generation, last_used_at, revoked_at)
+    ON administrator_passkeys TO codename_api;
+
 -- 0177 · 0177_project_memberships
 -- Existing administrators keep their role. No role upgrade or reactivation
 -- is granted to the API. Revoked membership keys remain checkpoint evidence.
