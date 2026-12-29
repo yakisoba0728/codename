@@ -1,8 +1,3 @@
-// Org settings: secret references (docs/design/05-ux.md §9, the SC-03 secrets
-// tab of v0.3 and the settings screens). Read-only metadata: name, scope,
-// version, users, times and state. The API returns no secret value and this
-// screen has nowhere to show one. Setting, binding and revoking are CLI
-// commands, shown as next steps.
 import { KeyRound, ShieldCheck, TerminalSquare } from "lucide-react";
 import { useState } from "react";
 import type { SecretRef, SubjectRef } from "@/api/types";
@@ -30,6 +25,7 @@ import { useApi } from "@/hooks/useApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { bindBody, cli, isUuid, revokeBody, secretCli } from "@/lib/cli";
 import { cn } from "@/lib/utils";
+import { SecretActions, SetSecret } from "./SecretActions";
 import { secretMessages } from "./messages";
 import {
   loadSecrets,
@@ -54,7 +50,7 @@ export function SecretsPage({ params }: PageProps<"secrets">) {
         title={t("screen.secrets")}
         icon={KeyRound}
         description={t("secrets.description")}
-        actions={<RefreshButton onClick={data.reload} />}
+        actions={<><SetSecret orgId={org} /><RefreshButton onClick={data.reload} /></>}
       />
       <AsyncContent state={data}>
         {(d) => (
@@ -181,6 +177,7 @@ function ReferenceCommands({ secret, org }: { secret: SecretRef; org: string }) 
           </span>
           <span>{copy.generation} <Code>{generation}</Code></span>
           <p className="text-muted-foreground">{held ? t("secrets.reviewCheck") : copy.check}</p>
+          <SecretActions secret={secret} orgId={org} />
           <Command>{secretCli.show(uid, org)}</Command>
           {held ? <p className="text-warning">{copy.blocked}</p> : null}
           {review ? (

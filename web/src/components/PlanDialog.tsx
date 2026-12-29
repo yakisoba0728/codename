@@ -1,6 +1,7 @@
 import { ClipboardList, type LucideIcon } from "lucide-react";
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { ApiClient } from "@/api/client";
+import { ApiError, STABLE_CODE } from "@/api/errors";
 import type { ChangePlan } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
 import { TextField } from "@/components/ActionFields";
@@ -34,6 +35,10 @@ export function fields(data: FormData) {
   return {
     get,
     raw: (name: string) => String(data.get(name) ?? ""),
+    file: (name: string) => {
+      const value = data.get(name);
+      return value && typeof value !== "string" ? value : undefined;
+    },
     number: (name: string) => Number(get(name)),
     checked: (name: string) => data.has(name),
     all: (name: string) => data.getAll(name).map(String),
@@ -112,14 +117,28 @@ function PlanForm({ title, children, create, validate, destructive, sensitive, c
           return;
         }
         // Use an edit counter, never the serialized form, as the retry identity.
-        void action.submit(String(revision.current), (options) => create(client, input, options));
+        void action.submit(String(revision.current), async (options) => {
+          try {
+            return await create(client, input, options);
+          } catch (error) {
+            if (!sensitive) throw error;
+            // A gateway may echo submitted fields in free-form problem details.
+            // Do not keep that response in component state or put it back on screen.
+            throw new Error(error instanceof ApiError && error.code && STABLE_CODE.test(error.code) ? error.code : "");
+          }
+        });
         if (sensitive) {
           for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-private]")) field.value = "";
         }
       }}>
       <fieldset className="grid min-w-0 gap-4" disabled={action.pending}>{children}</fieldset>
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
-      {action.error ? <ProblemCard error={action.error} headingLevel={3} /> : null}
+      {action.error ? sensitive ? (
+        <p role="alert" className="text-sm text-destructive">
+          {action.error instanceof Error && STABLE_CODE.test(action.error.message) ? action.error.message + " " : ""}
+          {ko ? "입력과 현재 상태를 확인하고 값을 다시 입력하세요." : "Check the input and current state, then enter the value again."}
+        </p>
+      ) : <ProblemCard error={action.error} headingLevel={3} /> : null}
       <p className="text-xs text-muted-foreground">
         {ko ? "검토용 계획만 만듭니다. 대상과 차이를 확인한 후 별도로 적용하세요." :
           "This creates a plan for review. Check the target and differences before applying it separately."}

@@ -46,7 +46,7 @@ const baseKo = {
   "app.mainNavDescription": "화면 사이를 이동합니다.",
   "app.switchOrganization": "조직 전환",
   "app.orgsPartial": "조직이 많아 앞쪽 일부만 보입니다.",
-  "app.readOnlyNote": "변경 계획을 검토하고 승인 요건을 확인한 뒤 적용하세요.",
+  "app.readOnlyNote": "계획과 승인 요건을 검토한 후 변경을 적용합니다.",
   "app.backTo": "상위 화면:",
   "app.placement": "배치",
   "app.notObserved": "관측 없음",
