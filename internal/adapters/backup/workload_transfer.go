@@ -95,7 +95,7 @@ func (w WorkloadTransfer) Run(ctx context.Context, outbound ports.Egress) (int64
 	if err != nil {
 		return 0, ErrTransferConfig
 	}
-	remote, err := NewArchive(workloadObjects{store, id}, w.Directory, w.MaxBytes)
+	remote, err := NewArchive(&workloadObjects{store: store, id: id}, w.Directory, w.MaxBytes)
 	if err != nil {
 		return 0, ErrTransferConfig
 	}

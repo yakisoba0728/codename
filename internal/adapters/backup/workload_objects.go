@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -16,8 +17,9 @@ import (
 )
 
 type workloadObjects struct {
-	store *S3
-	id    work.Digest
+	store   *S3
+	id      work.Digest
+	writing bool
 }
 
 func (o workloadObjects) part(key string) (string, error) {
@@ -43,10 +45,29 @@ func (o workloadObjects) Get(ctx context.Context, key string) ([]byte, error) {
 	return o.store.Get(ctx, part)
 }
 
-func (o workloadObjects) Put(ctx context.Context, key string, body []byte) error {
+func (o *workloadObjects) Put(ctx context.Context, key string, body []byte) error {
 	part, err := o.part(key)
 	if err != nil {
 		return err
+	}
+	// A transfer writes parts in order. A retried --if-due capture may
+	// already be complete. Reuse the exact prefix without resending it.
+	if !o.writing {
+		existing, err := o.store.Get(ctx, part)
+		switch {
+		case err == nil:
+			if !bytes.Equal(existing, body) {
+				return ErrObjectConflict
+			}
+			return nil
+		case errors.Is(err, ErrIntegrity):
+			return ErrObjectConflict
+		case ctx.Err() != nil:
+			return ctx.Err()
+		}
+		// An absent key may return 403 to a writer without ListBucket.
+		// A failed lookup never grants permission to replace an object.
+		o.writing = true
 	}
 	// S3.Put requires If-None-Match and accepts an existing part only after
 	// reading it back and comparing every byte. Retrying never overwrites.

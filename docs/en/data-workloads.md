@@ -130,7 +130,7 @@ codename-server workload-archive download "${remote[@]}" --directory "$FRESH" --
 ```
 
 An existing scheduler may run the pipeline above. For files, substitute `files` and `VOLUME_CAPTURE` for `db` and `CAPTURE`. The second upload command shows a manual retry. Retain its returned `id` separately as `ARCHIVE`. Access stays under `prefix/workloads-v1/archives/ID/`.
-Upload needs read and conditional write access. Verification and download need only read access. Retry an interrupted transfer with the same ID. Conflicting objects cannot be replaced.
+Upload needs read and conditional write access. Verification and download need only read access. Retry an interrupted transfer with the same ID. The upload compares existing parts byte for byte and resumes at the first gap. Conflicting objects cannot be replaced.
 Remote verification checks the signature and both ciphertexts. Download into a new `0700` directory `FRESH` with room for temporary and final ciphertext. No automatic pruning runs.
 For an older capture missing the transfer signature, run `codename-agent backup prepare-upload` once on the source using the same arguments as `verify` below.
 

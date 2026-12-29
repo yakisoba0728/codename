@@ -105,7 +105,8 @@ type mockWorkloadStore struct {
 	prefix                            string
 	objects                           map[string][]byte
 	put, transient, failed, conflicts int
-	block                             string
+	block, loseAck                    string
+	hideMissing                       bool
 }
 
 func (f *transferFixture) storage(t *testing.T) *mockWorkloadStore {
@@ -133,6 +134,9 @@ func (s *mockWorkloadStore) Do(_ context.Context, scope ports.ApprovedDestinatio
 	data, exists := s.objects[part]
 	if request.Method == http.MethodGet {
 		if !exists {
+			if s.hideMissing {
+				return ports.BoundedResponse{Status: 403}, nil
+			}
 			return ports.BoundedResponse{Status: 404}, nil
 		}
 		return ports.BoundedResponse{Status: 200, Body: bytes.Clone(data)}, nil
@@ -157,6 +161,10 @@ func (s *mockWorkloadStore) write(part string, u *url.URL, r ports.BoundedReques
 	}
 	s.put++
 	s.objects[part] = bytes.Clone(r.Body)
+	if s.loseAck == part {
+		s.loseAck = ""
+		return ports.BoundedResponse{Status: 503}
+	}
 	return ports.BoundedResponse{Status: 200}
 }
 
@@ -165,14 +173,14 @@ func TestWorkloadS3RoundTripDatabaseAndVolume(t *testing.T) {
 		f := makeTransferFixture(t, volume)
 		s := f.storage(t)
 		cmd := f.command
-		for _, action := range []string{"upload", "verify", "download", "download"} {
+		for _, action := range []string{"upload", "upload", "verify", "download", "download"} {
 			if action == "download" && cmd.Action != "download" {
 				cmd.Directory = privateDir(t)
 			}
 			cmd.Action = action
 			n, err := cmd.Run(t.Context(), s)
 			must(t, err)
-			if n != f.archive.Size || s.put != 4 {
+			if n != f.archive.Size || s.put != 4 || s.conflicts != 0 {
 				t.Fatal("incomplete archive, duplicate write or remote mutation during read")
 			}
 		}
@@ -195,7 +203,7 @@ func TestWorkloadS3RetriesAndCommitsOnlyAfterReadback(t *testing.T) {
 		s.block = ""
 		_, err := f.command.Run(t.Context(), s)
 		must(t, err)
-		if s.conflicts != 1 || s.put != 4 {
+		if s.conflicts != 0 || s.put != 4 {
 			t.Fatal("retry failed to reuse the first part")
 		}
 		s.objects["0"][0] ^= 1
@@ -208,6 +216,27 @@ func TestWorkloadS3RetriesAndCommitsOnlyAfterReadback(t *testing.T) {
 		requireError(t, err, ErrIntegrity)
 		if _, err = os.Lstat(filepath.Join(cmd.Directory, cmd.ID)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("corrupt remote archive published locally")
+		}
+	})
+}
+
+func TestWorkloadS3LostAcknowledgementRetainsConditionalWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := makeTransferFixture(t, true)
+		s := f.storage(t)
+		// Missing keys are indistinguishable from denied reads for this
+		// role. Acknowledge the final PUT only after its retry conflicts.
+		s.hideMissing, s.loseAck = true, "transfer"
+		n, err := f.command.Run(t.Context(), s)
+		must(t, err)
+		if n != f.archive.Size || s.conflicts != 1 || s.put != 4 {
+			t.Fatal("lost acknowledgement caused an incomplete or mutable upload")
+		}
+		s.objects["transfer"][0] ^= 1
+		_, err = f.command.Run(t.Context(), s)
+		requireError(t, err, ErrObjectConflict)
+		if s.conflicts != 1 || s.put != 4 {
+			t.Fatal("replayed conflicting data")
 		}
 	})
 }
@@ -251,4 +280,30 @@ func TestWorkloadS3ConfinesCredentialAndArchivePaths(t *testing.T) {
 			t.Fatal("bad object key")
 		}
 	}
+}
+
+func TestWorkloadS3RequiresUnambiguousSeparatePrivateFiles(t *testing.T) {
+	f := makeTransferFixture(t, false)
+	cmd := f.command
+	raw, err := json.Marshal(f.credential)
+	must(t, err)
+	for _, extra := range []string{`"prefix":"elsewhere"`, `"use_ambient_credentials":true`} {
+		invalid := append([]byte("{"+extra+","), raw[1:]...)
+		must(t, os.WriteFile(cmd.CredentialFile, invalid, 0o600))
+		_, _, err = cmd.credentials()
+		requireError(t, err, ErrTransferConfig)
+	}
+	f.writeCredential(t, f.credential)
+	must(t, os.Chmod(cmd.CredentialFile, 0o400))
+	_, _, err = cmd.credentials()
+	must(t, err)
+	inside := filepath.Join(cmd.Directory, "credentials.json")
+	must(t, os.WriteFile(inside, raw, 0o600))
+	cmd.CredentialFile = inside
+	_, _, err = cmd.credentials()
+	requireError(t, err, ErrTransferConfig)
+	cmd = f.command
+	must(t, os.Chmod(cmd.VerificationKeyFile, 0o644))
+	_, _, err = cmd.credentials()
+	requireError(t, err, ErrTransferConfig)
 }
