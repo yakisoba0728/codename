@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useSubmission } from "@/hooks/usePlanAction";
 import { useI18n } from "@/i18n/I18nProvider";
 import { JsonDownload } from "@/router/Link";
+import { ComposeImport } from "./ComposeImport";
 import { bundleForImport, compareDeclarations, maxSpecBytes, parseDeclarations, type Comparison } from "./declarations";
 
 type Scope = { path: EnvPath };
@@ -143,6 +144,7 @@ export function EnvironmentDeclarations({ path }: Scope) {
             "앱, 배치 그룹, 경로, 볼륨 요청과 시크릿 참조를 JSON으로 저장합니다. 시크릿 값과 볼륨 데이터는 포함하지 않습니다." :
             "Save applications, placement groups, routes, volume claims and secret references as JSON. Secret values and volume contents are excluded."}</p>
           <BundleDownload path={path} />
+          <ComposeImport key={path.environmentId} orgId={path.orgId} />
           <CompareFile path={path} />
         </div>
       ) : null}
