@@ -66,10 +66,16 @@ func (r *identityRows) LockOIDCLink(ctx context.Context, user model.SubjectID) (
 }
 
 func (r *identityRows) ConfirmOIDCLink(ctx context.Context, id work.ID) error {
+	if err := requireUpgradeWrites(ctx, r.q, r.owner.installation); err != nil {
+		return err
+	}
 	return requireWrite(r.q.ConfirmOIDCLink(ctx, sqlgen.ConfirmOIDCLinkParams{InstallationID: postgresID(r.owner.installation), ID: postgresID(id)}))
 }
 
 func (r *identityRows) ReplaceOIDC(ctx context.Context, p identity.OIDCPolicy, links []identity.OIDCLink) error {
+	if err := requireUpgradeWrites(ctx, r.q, r.owner.installation); err != nil {
+		return err
+	}
 	installation := postgresID(r.owner.installation)
 	if err := requireWrite(r.q.AdvanceLoginGeneration(ctx, sqlgen.AdvanceLoginGenerationParams{ID: installation, Generation: p.Generation})); err != nil {
 		return err
@@ -98,6 +104,9 @@ func (r *identityRows) ReplaceOIDC(ctx context.Context, p identity.OIDCPolicy, l
 }
 
 func (r *identityRows) SaveOIDCState(ctx context.Context, state identity.OIDCState, now time.Time) error {
+	if err := requireUpgradeWrites(ctx, r.q, r.owner.installation); err != nil {
+		return err
+	}
 	installation := postgresID(r.owner.installation)
 	if err := r.q.PruneOIDCStates(ctx, sqlgen.PruneOIDCStatesParams{InstallationID: installation, At: timestamp(now)}); err != nil {
 		return databaseError("could not expire OIDC state", err)
@@ -108,6 +117,9 @@ func (r *identityRows) SaveOIDCState(ctx context.Context, state identity.OIDCSta
 }
 
 func (r *identityRows) TakeOIDCState(ctx context.Context, state identity.OIDCState, now time.Time) (time.Time, error) {
+	if err := requireUpgradeWrites(ctx, r.q, r.owner.installation); err != nil {
+		return time.Time{}, err
+	}
 	expires, err := r.q.TakeOIDCState(ctx, sqlgen.TakeOIDCStateParams{
 		InstallationID: postgresID(r.owner.installation), StateMac: state.StateMAC[:], BrowserMac: state.BrowserMAC[:], At: timestamp(now),
 	})
@@ -115,6 +127,9 @@ func (r *identityRows) TakeOIDCState(ctx context.Context, state identity.OIDCSta
 }
 
 func (r *identityRows) EmergencyNotice(ctx context.Context, id work.ID, user model.SubjectID) error {
+	if err := requireUpgradeWrites(ctx, r.q, r.owner.installation); err != nil {
+		return err
+	}
 	return databaseError("could not store emergency notice", r.q.InsertEmergencyNotice(ctx, sqlgen.InsertEmergencyNoticeParams{
 		InstallationID: postgresID(r.owner.installation), ID: postgresID(id), UserID: postgresID(work.ID(user)),
 	}))

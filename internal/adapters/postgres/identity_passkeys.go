@@ -69,6 +69,9 @@ func (r *identityRows) AdvancePasskeys(ctx context.Context, subject model.Subjec
 }
 
 func (r *identityRows) InsertPasskey(ctx context.Context, subject model.SubjectID, next work.Generation, row identity.PasskeyRecord, digest work.Digest) error {
+	if err := requireUpgradeWrites(ctx, r.q, r.owner.installation); err != nil {
+		return err
+	}
 	count, err := r.q.InsertPasskey(ctx, sqlgen.InsertPasskeyParams{
 		InstallationID: postgresID(r.owner.installation), UserID: postgresID(work.ID(subject)),
 		NextGeneration: signedStepGeneration(uint64(next)), ID: postgresID(row.ID),
@@ -84,12 +87,18 @@ func (r *identityRows) InsertPasskey(ctx context.Context, subject model.SubjectI
 }
 
 func (r *identityRows) UsePasskey(ctx context.Context, subject model.SubjectID, id work.ID, credential []byte) error {
+	if err := requireUpgradeWrites(ctx, r.q, r.owner.installation); err != nil {
+		return err
+	}
 	return requireWrite(r.q.UsePasskey(ctx, sqlgen.UsePasskeyParams{
 		ID: postgresID(id), UserID: postgresID(work.ID(subject)), Credential: credential,
 	}))
 }
 
 func (r *identityRows) CompletePasskeyRegistration(ctx context.Context, id model.ChallengeID, session work.ID) error {
+	if err := requireUpgradeWrites(ctx, r.q, r.owner.installation); err != nil {
+		return err
+	}
 	return requireWrite(r.q.CompletePasskeyRegistration(ctx, sqlgen.CompletePasskeyRegistrationParams{
 		ID: postgresID(work.ID(id)), SessionID: postgresID(session),
 	}))
