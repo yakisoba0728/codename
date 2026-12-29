@@ -23,6 +23,7 @@ type templateInstall struct {
 func (s *session) addTemplateRender(root *cobra.Command) {
 	cmd := ensureCommand(root, "template render")
 	cmd.Use = "render NAME"
+	cmd.Example = templateExample("render")
 	cmd.Aliases = []string{"preview"}
 	cmd.Args = cobra.ExactArgs(1)
 	cmd.Short = s.message("Preview a private declaration offline or write a new JSON file", "비공개 선언 오프라인 미리보기 또는 새 JSON 파일로 저장")
@@ -33,7 +34,7 @@ func (s *session) addTemplateRender(root *cobra.Command) {
 	s.templateFlags(f)
 	f.Var(new(singleSelector), "spec-file", s.message("Write JSON exclusively to a new file for console review", "콘솔 검토용 JSON을 새 파일에만 저장"))
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if err := s.setOutput(""); err != nil {
+		if err := s.templateOutput(); err != nil {
 			return err
 		}
 		install, err := f.templateInstall(args[0], s.reviewTime())

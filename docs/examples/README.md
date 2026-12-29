@@ -1,8 +1,12 @@
 # 예제 앱 선언
 
-현재 선언 형식(`codename spec`)으로 바로 적용할 수 있는 시작용 예제 모음입니다. 모든 파일은 `{"documents": [...]}` 한 개체이며, `go test ./internal/cp/rest/`가 이 디렉터리의 `*.json`을 실제 검증기와 요청 계약에 통과시켜 형식이 어긋나면 CI가 실패합니다. 새 예제는 파일만 추가하면 같은 시험에 자동으로 들어갑니다.
+현재 선언 형식(`codename spec`)의 시작용 예제 모음입니다. 각 파일은 `documents`가 있는 JSON 객체입니다. `go test ./internal/cp/rest/`가 이 디렉터리의 `*.json`을 실제 검증기와 요청 계약에 통과시켜 형식이 어긋나면 CI가 실패합니다. 새 예제는 파일만 추가하면 같은 시험에 자동으로 들어갑니다.
 
-예제는 설치 직후에 붙여 넣는 완성품이 아니라 출발점입니다. 아래 표의 자리 표시자를 환경의 실제 값으로 바꾸어 사용합니다. 선언 형식이 지원하지 않는 Compose·관리형 데이터베이스는 다루지 않으며, 서명한 공식 템플릿은 후속 단계입니다.
+일반 예제의 자리 표시자는 아래 표에 따라 환경의 실제 값으로 바꾸어 사용합니다. [PostgreSQL과 Compose](../data-workloads.md)는 별도 CLI로 일반 앱 선언을 만듭니다.
+
+## 개발용 템플릿 출력
+
+[PostgreSQL](template-postgresql.json) · [Uptime Kuma](template-uptime-kuma.json) · [Umami](template-umami.json)는 `template render main`이 만든 독립적인 신규 생성 예시입니다. 각 파일에 `baseGenerations`가 있으며 모두 같은 앱 이름을 사용합니다. 아래 일반 예제 표와 다른 가상 ID를 사용하므로 그대로 적용하지 마세요. [개발용 앱 템플릿](../app-templates.md) 절차를 따라 실제 ID로 다시 렌더링하고 계획을 검토하세요. 출력 JSON에는 템플릿 서명이나 노드 검증 결과가 들어 있지 않습니다.
 
 HTTP 8080에서 실행할 이미지도 필요하다면 [Hello 예제](hello/README.md)의 두 버전으로 첫 배포와 롤백을 확인할 수 있습니다.
 

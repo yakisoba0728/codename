@@ -11,6 +11,7 @@ import (
 
 func (s *session) templateOptions(planOnly bool) workloadOptions {
 	return func(cmd *cobra.Command, f *planForm) {
+		cmd.Example = templateExample(cmd.Name())
 		cmd.Long = s.message(
 			"Check a signed workload report, the live Docker placement, storage and SecretRefs. Create one private application through the ordinary plan and approval flow. To resume the same plan, repeat its inputs and request key with --plan-digest on template apply. Image submission and deployment are separate.",
 			"서명된 노드 관측과 현재 Docker 배치·저장소·시크릿 참조를 확인합니다. 일반 계획과 승인 절차로 비공개 앱 하나를 생성합니다. 같은 계획을 이어가려면 template apply에 같은 입력·요청 키와 --plan-digest를 전달하세요. 이미지 제출과 배포는 별도입니다.")

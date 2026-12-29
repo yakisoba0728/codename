@@ -101,6 +101,7 @@ func TestTemplateRenderProducesOnlyOrdinaryCreationDocuments(t *testing.T) {
 			}
 			declaration := checkTemplateSpec(t, []byte(out))
 			checkTemplateService(t, name, declaration)
+			checkPublishedTemplate(t, name, out)
 			path := filepath.Join(t.TempDir(), "spec.json")
 			args[1] = "preview"
 			args = append(args, "--spec-file", path)
@@ -116,6 +117,18 @@ func TestTemplateRenderProducesOnlyOrdinaryCreationDocuments(t *testing.T) {
 				t.Fatal("preview and file differ or file changed")
 			}
 		})
+	}
+}
+
+// The control plane's TestExampleDocuments also runs these exact documents
+// through its schema validators and the authorization boundary.
+func checkPublishedTemplate(t *testing.T, name, rendered string) {
+	t.Helper()
+	path := filepath.Join("..", "..", "..", "docs", "examples", "template-"+name+".json")
+	data, err := os.ReadFile(path)
+	var compact bytes.Buffer
+	if err != nil || json.Compact(&compact, data) != nil || compact.String() != strings.TrimSpace(rendered) {
+		t.Fatalf("published %s preview diverged from the CLI", name)
 	}
 }
 

@@ -20,11 +20,13 @@ func (s *session) addTemplateCommands(ctx context.Context, root *cobra.Command, 
 	list := ensureCommand(root, "template list")
 	list.Short = s.message("List local development examples and their pins", "로컬 개발용 예제와 고정값 목록")
 	list.Args = cobra.NoArgs
+	list.Example = "  codename template list -o json"
 	list.RunE = s.inspectTemplates
 	show := ensureCommand(root, "template show")
 	show.Use = "show TEMPLATE"
 	show.Short = s.message("Show the exact image, inputs and target requirements", "정확한 이미지와 필수 입력·대상 요건 확인")
 	show.Args = cobra.ExactArgs(1)
+	show.Example = "  codename template show postgresql\n  codename template show uptime-kuma\n  codename template show umami"
 	show.RunE = s.inspectTemplates
 	s.addTemplateRender(root)
 	if op, ok := workloadOperation(groups["spec apply"], "planSpecApply"); ok {
@@ -41,8 +43,32 @@ func readTemplates(now time.Time) (templatecatalog.Catalog, error) {
 	return c, nil
 }
 
-func (s *session) inspectTemplates(_ *cobra.Command, args []string) error {
+func templateExample(action string) string {
+	example := "  codename template show uptime-kuma\n  codename template " + action +
+		` status --template uptime-kuma --template-version "$VERSION" --template-digest "$TEMPLATE_DIGEST" --accept-development` +
+		` --group-id "$GROUP" --server-id "$SERVER" --volume-claim-id "$CLAIM"`
+	if action == "render" {
+		return example + " -o json"
+	}
+	example += ` --target-file node.json --idempotency-key "$REQUEST_KEY"`
+	if action == "apply" {
+		example += ` --plan-digest "$PLAN_DIGEST"`
+	}
+	return example
+}
+
+func (s *session) templateOutput() error {
 	if err := s.setOutput(""); err != nil {
+		return err
+	}
+	if s.output == "ndjson" {
+		return invalidOption("output")
+	}
+	return nil
+}
+
+func (s *session) inspectTemplates(_ *cobra.Command, args []string) error {
+	if err := s.templateOutput(); err != nil {
 		return err
 	}
 	c, err := readTemplates(s.reviewTime())
