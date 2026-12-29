@@ -97,6 +97,7 @@ codename-agent backup create "${local_args[@]}" "${db[@]}" --if-due --confirm-pl
 `init`은 한 번만 실행합니다. `RECOVERY`는 오프라인에 보관하고 `signing.pub`와 `recipient`도 복구용으로 보존하세요.
 `CAPTURE`는 검토한 `confirmPlan`입니다. 실행 중인 앱, 볼륨과 적용 기록이 일치해야 합니다. 배치·리비전·세대·키 또는 등록 상태가 바뀌면 다시 검토합니다.
 `--if-due`는 호출 시 승인한 계획별로 UTC 하루 한 번 백업하고 유효한 당일 기록이 있으면 같은 `id`를 반환합니다. 예약기는 설치하지 않습니다.
+[노드 백업 예약과 복구](workload-backup-schedule.md)에서 서명한 계획을 승인하고 선택형 systemd 타이머, S3 전송 재시도와 최근 성공 확인을 설정할 수 있습니다.
 일회성 실행은 검토와 실행 양쪽에서 이 옵션을 빼세요. `--max-bytes`는 암호문 기준 기본 32 GiB, 최대 1 TiB입니다. 명령 제한은 4시간입니다.
 DB는 `pg_dump`로 논리 DB 하나를 백업합니다. `--database`의 기본값은 `postgres`입니다. 역할·권한·WAL·시점 복구는 포함하지 않습니다.
 일반 파일은 `--kind volume`으로 해당 앱과 볼륨을 선택합니다. 복사 중 쓰기 컨테이너가 중단됩니다. 운영 DB에는 파일 백업을 사용하지 마세요.

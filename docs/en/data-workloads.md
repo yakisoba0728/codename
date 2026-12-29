@@ -97,6 +97,7 @@ codename-agent backup create "${local_args[@]}" "${db[@]}" --if-due --confirm-pl
 Run `init` once. Keep `RECOVERY` offline and preserve `signing.pub` and `recipient` for recovery.
 Set `CAPTURE` to the reviewed `confirmPlan`. The running writer, claim and applied journal must agree. Review a fresh plan after placement, revision, generation, key or enrollment changes.
 An existing scheduler can call `--if-due`. One successful capture per approved plan per UTC day produces a signed receipt. Repeated calls return the same verified `id`. No schedule is installed.
+See [Schedule application backups on a Docker node](workload-backup-schedule.md) for signed jobs, optional systemd timers, automatic S3 retries and last success checks.
 For a one-off capture, omit the flag in both calls. `--max-bytes` limits ciphertext to 32 GiB by default and accepts up to 1 TiB. Commands time out after four hours.
 PostgreSQL uses `pg_dump` for one logical database. `--database` defaults to `postgres`. Roles, grants, WAL and point-in-time recovery are outside this backup.
 For ordinary files use `--kind volume` with the writer's app and claim. Copying stops the writer temporarily. Use the logical backup for production PostgreSQL.
