@@ -1,4 +1,4 @@
-import { validId } from "@/api/changes";
+import { resourceId as validId } from "@/lib/cli";
 import type { SecretRef } from "@/api/types";
 
 /** A reference ID and its immutable version ID serve different API contracts. */

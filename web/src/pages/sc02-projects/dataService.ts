@@ -1,7 +1,6 @@
-import { validId } from "@/api/changes";
 import type { Schemas, SecretRef, Application } from "@/api/types";
 import { usableSecretVersion } from "@/lib/secretVersion";
-import { isRepository, isResourceName } from "@/lib/cli";
+import { isRepository, isResourceName, resourceId as validId } from "@/lib/cli";
 import type { EnvPath } from "@/components/ResourceFields";
 
 declare const __CODENAME_POSTGRES_18__: string;

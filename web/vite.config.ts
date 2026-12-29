@@ -40,7 +40,11 @@ function packageOf(id: string): string | undefined {
 function chunkOf(id: string): "vendor" | "ui" | "controls" | undefined {
   if (id.replace(/^\0/, "").startsWith("commonjsHelpers")) return "vendor";
   const file = id.replaceAll("\\", "/");
-  if (/\/src\/(?:components\/(?:NamedRef|ResourceFields|CredentialFields|VerificationAction|ConditionsTable|ActionFields|PlanDialog)|api\/(?:names|changes)|hooks\/(?:usePlanAction|useExpiryClock)|lib\/destination)\.tsx?$/.test(file)) {
+  // Overview metrics use the same clock as plan forms, so keep that hook
+  // in the shell. These exact helpers are shared only between lazy routes.
+  if (/\/src\/components\/(?:NamedRef|ResourceFields|CredentialFields|VerificationAction|ConditionsTable|ActionFields|ActionFactorField|PlanDialog)\.tsx$/.test(file) ||
+      /\/src\/(?:api\/(?:names|changes|passkeys)|hooks\/(?:usePlanAction|useLiveApi)|lib\/(?:destination|secretVersion))\.ts$/.test(file) ||
+      /\/src\/pages\/(?:sc02-projects\/dataService|sc03-app\/versions)\.ts$/.test(file)) {
     return "controls";
   }
   const name = packageOf(id);
