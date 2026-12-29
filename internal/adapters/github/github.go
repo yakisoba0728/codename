@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,10 +61,11 @@ type Source struct {
 	InstallationID int64
 	RepositoryID   int64
 	Branch         string
+	PullRequest    int
 }
 
 func (source Source) valid() bool {
-	return source.InstallationID > 0 && source.RepositoryID > 0 && validate.GitBranch(source.Branch)
+	return source.InstallationID > 0 && source.RepositoryID > 0 && validate.GitBranch(source.Branch) && source.PullRequest >= 0 && source.PullRequest <= math.MaxInt32
 }
 
 func (c *Client) Repository(ctx context.Context, source Source, appJWT secretvalue.Value) (Repository, error) {
@@ -76,7 +78,7 @@ func (c *Client) Repository(ctx context.Context, source Source, appJWT secretval
 }
 
 func (c *Client) Poll(ctx context.Context, source Source, appJWT secretvalue.Value, etag string) (PollResult, error) {
-	if c == nil || c.send == nil || !source.valid() || !githubread.ValidETag(etag) {
+	if c == nil || c.send == nil || source.PullRequest != 0 || !source.valid() || !githubread.ValidETag(etag) {
 		return PollResult{}, ErrInput
 	}
 	if err := ctx.Err(); err != nil {
@@ -119,7 +121,7 @@ func (c *Client) Head(ctx context.Context, source Source, appJWT secretvalue.Val
 
 // VerifyCommit resolves the branch again before accepting a webhook or poll hint.
 func (c *Client) VerifyCommit(ctx context.Context, source Source, appJWT secretvalue.Value, candidate string) error {
-	if !githubread.ValidCommit(candidate) {
+	if source.PullRequest != 0 || !githubread.ValidCommit(candidate) {
 		return ErrInput
 	}
 	return c.withSource(ctx, source, appJWT, func(endpoint string, token secretvalue.Value) error {
@@ -146,4 +148,21 @@ func (c *Client) withSource(ctx context.Context, source Source, appJWT secretval
 	return c.withReadToken(ctx, source, appJWT, func(repo Repository, token secretvalue.Value, _ time.Time) error {
 		return use(repo.Endpoint(), token)
 	})
+}
+
+// BuildSource keeps a PR head distinct from a branch that happens to use the
+// same spelling. The base is always taken from the reviewed source connection.
+func BuildSource(installation, repository int64, ref, previewBase string) (Source, bool) {
+	s := Source{InstallationID: installation, RepositoryID: repository}
+	if number, ok := validate.PullHeadNumber(ref); ok {
+		s.PullRequest = number
+		s.Branch = previewBase
+	} else {
+		branch, ok := strings.CutPrefix(ref, "refs/heads/")
+		if !ok || previewBase != "" {
+			return Source{}, false
+		}
+		s.Branch = branch
+	}
+	return s, s.valid()
 }

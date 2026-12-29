@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/codename-dev/codename/internal/adapters/buildkit"
 	"github.com/codename-dev/codename/internal/adapters/github"
@@ -110,7 +109,7 @@ func (b GitBuild) checkout(ctx context.Context, job ports.SupplyJob, destination
 		return err
 	}
 	git := job.Source.Git
-	branch, ok := strings.CutPrefix(string(git.Revision.Ref), "refs/heads/")
+	source, ok := github.BuildSource(git.Installation, git.Repository, string(git.Revision.Ref), git.PreviewBase)
 	if !ok {
 		return errcode.WORK001
 	}
@@ -119,7 +118,7 @@ func (b GitBuild) checkout(ctx context.Context, job ports.SupplyJob, destination
 	if err != nil {
 		return err
 	}
-	return b.Client.Checkout(ctx, github.Source{InstallationID: git.Installation, RepositoryID: git.Repository, Branch: branch},
+	return b.Client.Checkout(ctx, source,
 		jwt, git.Revision.Commit, git.Build.Context, destination)
 }
 

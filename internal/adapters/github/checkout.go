@@ -13,6 +13,9 @@ func (c *Client) Checkout(ctx context.Context, source Source, appJWT secretvalue
 		return ErrInput
 	}
 	return c.withSource(ctx, source, appJWT, func(endpoint string, token secretvalue.Value) error {
+		if source.PullRequest > 0 {
+			return c.reader.CheckoutPullRepository(ctx, endpoint, source.RepositoryID, source.PullRequest, source.Branch, token, commit, subdir, destination)
+		}
 		return c.reader.CheckoutRepository(ctx, source.Branch, endpoint, token, commit, subdir, destination)
 	})
 }

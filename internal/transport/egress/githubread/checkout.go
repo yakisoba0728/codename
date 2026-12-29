@@ -47,6 +47,32 @@ func (c *Reader) CheckoutRepository(ctx context.Context, branch string, endpoint
 	if err := c.VerifyCommit(ctx, branch, endpoint, token, commit); err != nil {
 		return err
 	}
+	return c.checkoutVerified(ctx, endpoint, token, commit, subdir, destination)
+}
+
+// CheckoutPullHead never falls back to the approved branch or a merge commit.
+func (c *Reader) CheckoutPullHead(ctx context.Context, repositoryID int64, number int, token secretvalue.Value, commit, subdir, destination string) error {
+	if c == nil || c.send == nil || repositoryID <= 0 || number <= 0 || !ValidBuildToken(token) || !ValidCheckout(commit, subdir, destination) {
+		return ErrInput
+	}
+	repo, err := c.Repository(ctx, repositoryID, token)
+	if err != nil {
+		return err
+	}
+	return c.CheckoutPullRepository(ctx, repo.Endpoint(), repositoryID, number, "", token, commit, subdir, destination)
+}
+
+func (c *Reader) CheckoutPullRepository(ctx context.Context, endpoint string, repositoryID int64, number int, base string, token secretvalue.Value, commit, subdir, destination string) error {
+	if !ValidCheckout(commit, subdir, destination) {
+		return ErrInput
+	}
+	if err := c.VerifyPullHead(ctx, endpoint, token, repositoryID, number, base, commit); err != nil {
+		return err
+	}
+	return c.checkoutVerified(ctx, endpoint, token, commit, subdir, destination)
+}
+
+func (c *Reader) checkoutVerified(ctx context.Context, endpoint string, token secretvalue.Value, commit, subdir, destination string) error {
 	entries, err := c.readTree(ctx, endpoint, token, commit)
 	if err != nil {
 		return err

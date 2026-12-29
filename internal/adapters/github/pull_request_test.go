@@ -57,3 +57,24 @@ func TestPullRequestUsesAPullRequestReadToken(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildSourceSeparatesPullRequests(t *testing.T) {
+	source, ok := BuildSource(2, 3, "refs/pull/42/head", "main")
+	if !ok || source.PullRequest != 42 || source.Branch != "main" {
+		t.Fatal("missing PR binding")
+	}
+	if _, ok := BuildSource(2, 3, "refs/pull/42/head", ""); ok {
+		t.Fatal("accepted missing base")
+	}
+	if _, ok := BuildSource(2, 3, "refs/heads/main", "main"); ok {
+		t.Fatal("accepted preview on a branch")
+	}
+	if branch, ok := BuildSource(2, 3, "refs/heads/refs/pull/42/head", ""); !ok || branch.PullRequest != 0 || branch.Branch != "refs/pull/42/head" {
+		t.Fatal("branch reinterpreted as a PR")
+	}
+	required := map[string]string{"contents": "read", "pull_requests": "read"}
+	if !readPermissions(required, required) || readPermissions(map[string]string{"contents": "read"}, required) ||
+		readPermissions(map[string]string{"pull_requests": "read", "contents": "write"}, required) || readPermissions(map[string]string{"pull_requests": "read", "contents": "read", "issues": "read"}, required) {
+		t.Fatal("wrong PR build scope")
+	}
+}

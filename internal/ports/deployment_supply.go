@@ -27,6 +27,7 @@ type SupplySecret struct {
 }
 
 type DeploymentGitSource struct {
+	PreviewBase    string `json:",omitempty"`
 	ClaimedURL     string
 	Revision       SourceRevision
 	Generation     work.Generation

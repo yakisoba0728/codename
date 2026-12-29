@@ -18,6 +18,7 @@ import (
 
 type Build struct {
 	RepositoryID      int64
+	PullRequest       int
 	Branch            string
 	Commit, Context   string
 	Request           buildkit.Request
@@ -62,7 +63,7 @@ func (b Build) Run(ctx context.Context, githubClient buildSource, host buildHost
 	if err := os.Mkdir(b.Request.ContextDir, 0o755); err != nil {
 		return work.Digest{}, err
 	}
-	if err := githubClient.CheckoutWithReadToken(ctx, b.RepositoryID, b.Branch, b.SourceToken, b.Commit, b.Context, b.Request.ContextDir); err != nil {
+	if err := b.checkout(ctx, githubClient); err != nil {
 		return work.Digest{}, buildStageError(ctx, "checkout source", err)
 	}
 	if err := ctx.Err(); err != nil {
@@ -116,4 +117,19 @@ func publishBuild(ctx context.Context, client *ociregistry.Client, artifact buil
 		return err
 	})
 	return digest, err
+}
+
+type pullSource interface {
+	CheckoutPullHead(context.Context, int64, int, secretvalue.Value, string, string, string) error
+}
+
+func (b Build) checkout(ctx context.Context, client buildSource) error {
+	if b.PullRequest != 0 {
+		reader, ok := client.(pullSource)
+		if !ok || b.PullRequest < 1 || b.Branch != "" || len(b.Request.Arguments) != 0 || len(b.Request.Secrets) != 0 {
+			return buildkit.ErrInput
+		}
+		return reader.CheckoutPullHead(ctx, b.RepositoryID, b.PullRequest, b.SourceToken, b.Commit, b.Context, b.Request.ContextDir)
+	}
+	return client.CheckoutWithReadToken(ctx, b.RepositoryID, b.Branch, b.SourceToken, b.Commit, b.Context, b.Request.ContextDir)
 }
