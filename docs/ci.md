@@ -13,7 +13,7 @@ CI는 세 단계로 나뉜다. PR마다 도는 검사는 빠르게 끝나는 것
 
 ### 브라우저 스모크
 
-`browser` 잡은 Go 검사가 도는 PR마다 `internal/cp/rest`의 `TestWebUIBrowserSmoke`를 실행한다. 이 시험은 러너에 깔린 Chrome(`/opt/google/chrome/chrome`)을 headless로 띄우고, 관리 라우트가 내장 번들과 쿠키 세션을 TLS 루프백 출처에서 서빙하는 모습을 연다. 확인 항목은 판정 [web-ui-v02](design/rulings/web-ui-v02.md) R-6 5·7과 06 `11.1 UI-12의 기본 스모크다.
+`browser` 잡은 Go 검사가 도는 PR마다 `internal/cp/rest`의 `TestWebUIBrowserSmoke`를 실행한다. 이 시험은 러너에 깔린 Chrome(`/opt/google/chrome/chrome`)을 headless로 띄우고, 관리 라우트가 내장 번들과 쿠키 세션을 TLS 루프백 출처에서 서빙하는 모습을 연다. 확인 항목은 판정 [web-ui-v02](design/rulings/web-ui-v02.md) R-6 5·7과 06 §11.1 UI-12의 기본 스모크다.
 
 - 응답마다 새로운 `index.html` nonce
 - SC-11이 API를 부르지 않음
