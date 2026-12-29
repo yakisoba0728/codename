@@ -27,7 +27,7 @@ English: [docs/en](en/README.md)
 | 앱 로그 조회와 추적 | `codename app logs --follow` |
 | 서버 연결 상태와 CPU·메모리·디스크 확인 | `codename server list`, 웹 콘솔의 인프라 화면 |
 | 컨트롤 플레인 백업과 복구 리허설 | `codename backup create`, `codename-server restore` |
-| 웹에서 상태 조회와 변경 검토 | 관리 출처의 [웹 콘솔](web-console.md), [관리자 패스키](passkeys.md) |
+| 웹에서 상태 조회와 변경 검토 | 관리 출처의 [웹 콘솔](web-console.md), [관리자 패스키](passkeys.md), [OIDC 로그인](oidc.md) |
 | AI 클라이언트로 조회·배포 | `codename mcp serve`(로컬 stdio MCP, [MCP 사용법](mcp.md)) |
 
 배포는 **계획(`ChangePlan`) → 검토 → 적용** 순서로 진행합니다. 웹 콘솔에서 승인해도 별도 적용이 필요합니다([개념](concepts.md#계획에서-적용까지)). 패스키 등록과 회수는 새 인증 앱 코드로 확인하면 즉시 반영됩니다.
@@ -84,6 +84,7 @@ English: [docs/en](en/README.md)
 | [컨트롤 플레인 설치](control-plane-install.md) | 단일 호스트 설치, 중단 후 재실행, 제거 |
 | [첫 관리자 등록](first-admin.md) | 설정 토큰, 비밀번호, TOTP, 복구 코드 |
 | [관리자 패스키](passkeys.md) | 웹에서 등록·회수, 승인과 적용 시 본인 확인, 기기 분실과 복구 |
+| [OIDC 로그인](oidc.md) | 제공자 등록, 기존 계정 연결, 일반 암호 로그인 제한과 비상 관리자 접속 |
 | [노드 설치](node-install.md) | 등록 토큰, 에이전트 설치, 지문 승인, 재접속 |
 | [Docker HTTPS 에지 설치](edge-install.md) | Traefik 준비, 워크로드와 에지 각각의 등록 설정, 배치 그룹과 앱 응답 확인 |
 | [첫 앱 배포](first-deployment.md) | 선언, 이미지 등록, 배포, 확인, 롤백 |

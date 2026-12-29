@@ -1,6 +1,6 @@
 # Administrator passkeys
 
-Administrators of the installation owner organization can use a passkey in the web console to verify **one action**, such as approving, denying or applying a change. Sign-in still requires an account, a password and an authenticator code (TOTP) or a single-use recovery code. Register the [first administrator](first-admin.md) locally on the installation host.
+Administrators of the installation owner organization can use a passkey in the web console to verify **one action**, such as approving, denying or applying a change. Regular password sign-in requires an account, a password and an authenticator code (TOTP) or a single-use recovery code. [OIDC and emergency sign-in](oidc.md) require a local authenticator code. Register the [first administrator](first-admin.md) locally on the installation host.
 
 ## Before you start
 

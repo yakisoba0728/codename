@@ -12,6 +12,7 @@ A self-hosted PaaS that manages several Docker servers and an existing k3s clust
 | [Single-host control plane installation](control-plane-install.md) | Install the four roles and choose bundled or external PostgreSQL 18 |
 | [First administrator registration and resume](first-admin.md) | Set up the first administrator and MFA with the setup token |
 | [Administrator passkeys](passkeys.md) | Register and revoke keys, verify individual actions and recover after device loss |
+| [OIDC sign-in](oidc.md) | Register a provider, map existing accounts, restrict password sign-in and retain emergency access |
 | [Node installation](node-install.md) | Install and register a node agent |
 | [First deployment](first-deployment.md) | Deploy the first application |
 | [Project readers](project-members.md) | Register an account, issue and accept a one-time invitation, review and revoke access |
