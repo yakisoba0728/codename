@@ -117,7 +117,34 @@ describe("notifications screen", () => {
     const page = await render({ [LIST]: json({ items: [] }) });
     expect(page.text()).toContain("알림 채널이 없습니다");
     expect(page.text()).toContain("codename notification set");
+    expect(page.text()).toContain("Discord 봇으로 알림 받기");
+    expect(page.text()).toContain(`codename notification set --dry-run --org-id ${ORG_ID}`);
+    expect(page.text()).toContain("--discord-channel-id <channel-id> --credential-id <secret-version-id>");
+    expect(page.calls).toHaveLength(1);
     expect(page.container.querySelector("table")).toBeNull();
+  });
+
+  it("shows Discord permission checks, distinguishes an uncertain test and discards raw failure text", async () => {
+    const test = {
+      eventId: id(7), eventType: "example.codename.notification.test", attempt: 1, status: "pending" as const,
+      attemptedAt: "2026-12-14T22:00:00Z", failureCode: "result-unknown",
+    };
+    const item = channel(1, "chat", { lastDeliveryStatus: "pending" });
+    const page = await render({
+      [LIST]: json({ items: [item] }),
+      [`${LIST}/${id(1)}`]: json({ ...item, recentDeliveries: [
+        test, { ...test, eventId: id(6), status: "failed", failureCode: "http-403" },
+        { ...test, eventId: id(5), status: "failed", failureCode: "sensitive-remote-error" },
+      ] }),
+    });
+    await click(page.container.querySelector("tbody button[aria-expanded]:not([aria-haspopup])")!);
+    const history = page.container.querySelector("ol")!;
+    expect(page.container.querySelector("tbody tr")?.textContent).toContain("결과 미확정");
+    expect(history.textContent).toContain("시험 결과를 확정할 수 없습니다");
+    expect(history.textContent).toContain("result-unknown");
+    expect(history.textContent).toContain("Discord에서는 대상 채널에서 봇에");
+    expect(history.textContent).not.toContain("sensitive-remote-error");
+    expect(page.calls.map(({ method }) => method)).toEqual(["GET", "GET"]);
   });
 
   it("shows the error code and retries", async () => {

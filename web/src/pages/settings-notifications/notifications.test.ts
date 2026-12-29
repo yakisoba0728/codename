@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { attemptState, channelHistory, failureCode, isEnabled, sortChannels, splitEvents, summarize } from "./notifications";
+import {
+  attemptState, channelHistory, deliveryInProgress, discordEndpoint, failureAdvice, failureCode, isEnabled, sortChannels,
+  splitEvents, summarize, uncertainTest, webhookEndpoint,
+} from "./notifications";
 import type { NotificationSummary } from "../../api/types";
 import { notification } from "../../../test/fixtures";
 
@@ -7,6 +10,40 @@ const ID = "00000000-0000-4000-8000-0000000a1e01";
 const channel = (name: string, extra: Partial<NotificationSummary> = {}): NotificationSummary => notification(ID, name, extra);
 
 describe("notification helpers", () => {
+  it("binds a canonical Discord ID to exactly one API method without precision loss", () => {
+    for (const id of ["1", "1234567890123456789", "18446744073709551615"]) {
+      const endpoint = `https://discord.com/api/v10/channels/${id}/messages`;
+      expect(discordEndpoint(id)).toBe(endpoint);
+      expect(webhookEndpoint(endpoint)).toBeUndefined();
+    }
+    for (const id of ["0", "01", " 1", "+1", "123\n", "1/2", "18446744073709551616", "123456789012345678901", "https://example.test"]) {
+      expect(discordEndpoint(id)).toBeUndefined();
+    }
+    for (const endpoint of [
+      "https://DISCORD.COM./api/webhooks/1/private", "https://discordapp.com/api/webhooks/1/private",
+      "https://canary.discord.com/api/webhooks/1/private", "https://example.org?token=private",
+    ]) expect(webhookEndpoint(endpoint)).toBeUndefined();
+    expect(webhookEndpoint("https://hooks.example.org/events")).toBe("https://hooks.example.org/events");
+  });
+
+  it("keeps in-flight tests separate from a completed attempt with an unknown outcome", () => {
+    const attempt = {
+      eventId: ID, eventType: "example.codename.notification.test", attempt: 1,
+      attemptedAt: "2026-12-15T00:00:00Z", status: "pending" as const, failureCode: "result-unknown",
+    };
+    expect(uncertainTest(attempt)).toBe(true);
+    expect(deliveryInProgress(channel("team", { lastDeliveryStatus: "pending", recentDeliveries: [attempt] }))).toBe(false);
+    expect(deliveryInProgress(channel("team", { lastDeliveryStatus: "pending" }))).toBe(true);
+    expect(uncertainTest({ ...attempt, failureCode: undefined })).toBe(false);
+    expect(uncertainTest({ ...attempt, failureCode: "provider body" })).toBe(false);
+    expect(uncertainTest({ ...attempt, eventType: "example.codename.route.failed" })).toBe(false);
+    expect(failureAdvice(failureCode(attempt))).toBe("confirmReceipt");
+    expect(failureAdvice("http-401")).toBe("credential");
+    expect(failureAdvice("http-403")).toBe("permissions");
+    expect(failureAdvice("http-404")).toBe("notFound");
+    expect(failureAdvice("http-429")).toBe("rateLimit");
+  });
+
   it("limits a channel's history and keeps retries of the same event separate", () => {
     const rows = Array.from({ length: 12 }, (_, i) => ({
       eventId: i < 2 ? ID : String(i),

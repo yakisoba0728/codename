@@ -1,4 +1,5 @@
 import { ChannelActions, ChannelPlan } from "./ChannelActions";
+import { DiscordGuide } from "./ReceiverFields";
 import { Bell, BellOff, BellRing, ChevronDown, ChevronUp, HeartPulse, TerminalSquare } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ import {
   sortChannels,
   splitEvents,
   summarize,
+  uncertainTest,
 } from "./notifications";
 import { historyMessages } from "./historyMessages";
 import type { NotificationSummary } from "@/api/types";
@@ -73,6 +75,7 @@ export function NotificationsPage({ params }: PageProps<"notifications">) {
           </>
         )}
       </AsyncContent>
+      <DiscordGuide orgId={org} />
     </>
   );
 }
@@ -230,6 +233,7 @@ function History({ org, current, update }: { org: string; current: NotificationS
                 {attempts.map((row) => {
                   const state = attemptState(row, attempts, isEnabled(channel));
                   const code = failureCode(row);
+                  const unknown = uncertainTest(row);
                   return (
                   <li key={`${row.eventId}/${row.attempt}`} className="grid min-w-0 gap-2 p-3 text-sm lg:grid-cols-[1fr_1fr_1fr]">
                     <div className="flex min-w-0 flex-col items-start gap-1">
@@ -241,7 +245,9 @@ function History({ org, current, update }: { org: string; current: NotificationS
                     </div>
                     <div className="flex flex-col items-start gap-1">
                       <span className="flex flex-wrap items-center gap-2">
-                        <ToneBadge tone={state === "superseded" ? "neutral" : DELIVERY_TONES[row.status]}>{statuses[row.status]}</ToneBadge>
+                        <ToneBadge tone={state === "superseded" ? "neutral" : unknown ? "warn" : DELIVERY_TONES[row.status]}>
+                          {unknown ? copy.unknown : statuses[row.status]}
+                        </ToneBadge>
                         {t("notifications.attempt")} {formatNumber(row.attempt)}
                       </span>
                       <span className="text-xs text-muted-foreground">
@@ -260,7 +266,10 @@ function History({ org, current, update }: { org: string; current: NotificationS
                         </span>
                       ) : null}
                       {state === "failed" ? <span className="text-xs text-muted-foreground">{copy.noRetry}</span> : null}
-                      {state === "failed" || state === "retry" ? (
+                      {state === "pending" && unknown ? (
+                        <span className="text-xs text-warning">{copy.uncertain}</span>
+                      ) : null}
+                      {state === "failed" || state === "retry" || (state === "pending" && code) ? (
                         <span className="text-xs">{copy[failureAdvice(code)]}</span>
                       ) : null}
                     </div>
@@ -309,13 +318,15 @@ function Events({ events }: { events: readonly string[] }) {
 }
 
 function Delivery({ channel }: { channel: NotificationSummary }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const status = channel.lastDeliveryStatus;
   if (status === undefined) return <span className="text-muted-foreground">{t("notifications.noDelivery")}</span>;
+  const latest = channel.recentDeliveries?.[0];
+  const unknown = status === "pending" && latest && uncertainTest(latest);
   const label = { delivered: t("notifications.deliveryDelivered"), pending: t("notifications.deliveryPending"), failed: t("notifications.deliveryFailed") }[status];
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <ToneBadge tone={DELIVERY_TONES[status]}>{label}</ToneBadge>
+      <ToneBadge tone={unknown ? "warn" : DELIVERY_TONES[status]}>{unknown ? historyMessages[locale].unknown : label}</ToneBadge>
       <span className="text-muted-foreground">
         <Time value={channel.lastDeliveryAt} mode="relative" />
       </span>
