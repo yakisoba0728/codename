@@ -27,6 +27,7 @@ import { loadTokens, sortTokens, tokenState, type TokenState } from "./security"
 import type { TokenMetadata } from "@/api/types";
 import { isUuid, securityCli } from "@/lib/cli";
 import { OrganizationAI, RevokeToken } from "./SecurityActions";
+import { PasskeysSection } from "./PasskeysSection";
 import { useExpiryClock } from "@/hooks/useExpiryClock";
 
 export function SecurityPage({ params }: PageProps<"security">) {
@@ -60,7 +61,12 @@ export function SecurityPage({ params }: PageProps<"security">) {
           </>
         }
       />
-      <AsyncContent state={access}>{(data) => <AccessSection access={data} />}</AsyncContent>
+      <AsyncContent state={access}>{(data) => (
+        <>
+          <AccessSection access={data} />
+          <PasskeysSection access={data} />
+        </>
+      )}</AsyncContent>
       <AsyncContent state={organization}>{(data) =>
         <OrganizationAI org={org} organization={data} reload={organization.reload} />}
       </AsyncContent>

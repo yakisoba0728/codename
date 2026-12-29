@@ -1,11 +1,12 @@
 import { ClipboardCheck, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { applyReviewed, canApply, decideReviewed, requiresTOTP, writesLocked, type Decision } from "@/api/changes";
+import { applyReviewed, canApply, decideReviewed, requiresMFA, writesLocked, type Decision } from "@/api/changes";
 import type { Approval, ChangePlan, Operation } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
-import { CheckField, TextField, TotpField } from "@/components/ActionFields";
+import { CheckField, TextField } from "@/components/ActionFields";
 import { ImeSafeForm } from "@/components/ImeSafeForm";
-import { ProblemCard } from "@/components/ProblemCard";
+import { ActionFactorField, PasskeyProblem } from "@/components/ActionFactorField";
+import { passkeyFactor, validFactor, type ActionFactor } from "@/api/passkeys";
 import { Section } from "@/components/Section";
 import { UntrustedText } from "@/components/UntrustedText";
 import { Button } from "@/components/ui/button";
@@ -25,20 +26,20 @@ function ApplyForm({ plan, approval }: { plan: ChangePlan; approval?: Approval }
   const { status } = plan;
   const [confirmed, setConfirmed] = useState(false);
   const [confirmation, setConfirmation] = useState("");
-  const [totp, setTotp] = useState("");
+  const [totp, setTotp] = useState<ActionFactor>("");
   const action = useSubmission<Operation>((op) => navigate({ name: "operation", params: { operation: op.metadata.uid } }));
 
   const destructive = status.risk === "destructive";
-  const needsCode = requiresTOTP(plan);
+  const needsMFA = requiresMFA(plan);
   const enabled = !action.pending && confirmed && (!destructive || confirmation === status.subjectName) &&
-    (!needsCode || /^[0-9]{6}$/.test(totp));
+    (!needsMFA || validFactor(totp));
   return (
     <Section icon={ClipboardCheck} title={ko ? "검토한 계획 적용" : "Apply reviewed plan"}
       description={ko ? "표시된 변경 사항을 적용하고 작업 진행 화면을 엽니다." : "Submit these changes and open the operation to follow its progress."}>
       <ImeSafeForm aria-busy={action.pending} onSubmit={(event) => {
         event.preventDefault();
         if (!enabled) return;
-        setTotp("");
+        if (totp !== passkeyFactor) setTotp("");
         const intent = JSON.stringify([plan.metadata.uid, status.digest, approval?.metadata.uid]);
         void action.submit(intent, (options) => applyReviewed(client, plan, { confirmation, totp, approval }, options));
       }}>
@@ -51,8 +52,8 @@ function ApplyForm({ plan, approval }: { plan: ChangePlan; approval?: Approval }
           ) : null}
           <CheckField required checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)}
             label={ko ? "대상과 변경 내역, 영향을 확인했습니다." : "I reviewed the target, changes and impact."} />
-          {needsCode ? <TotpField value={totp} onChange={setTotp} /> : null}
-          {action.error ? <ProblemCard error={action.error} headingLevel={3} /> : null}
+          {needsMFA ? <ActionFactorField value={totp} onChange={setTotp} /> : null}
+          {action.error ? <PasskeyProblem error={action.error} alternative={totp === passkeyFactor} /> : null}
           <Button className="w-fit" type="submit" variant={destructive || status.irreversible ? "destructive" : "default"} disabled={!enabled}>
             {action.pending ? (ko ? "요청 중…" : "Submitting…") : (ko ? "계획 적용" : "Apply plan")}
           </Button>
@@ -75,10 +76,10 @@ function DecisionForm({ approval, plan, reload }: { approval: Approval; plan?: C
   const [decision, setDecision] = useState<Decision>();
   const [reviewed, setReviewed] = useState(false);
   const [digest, setDigest] = useState("");
-  const [totp, setTotp] = useState("");
+  const [totp, setTotp] = useState<ActionFactor>("");
   const action = useSubmission<Approval>(reload);
   const expected = plan?.status.digest ?? digest;
-  const enabled = reviewed && !action.pending && expected === approval.spec.planDigest && /^[0-9]{6}$/.test(totp);
+  const enabled = reviewed && !action.pending && expected === approval.spec.planDigest && validFactor(totp);
   const approve = ko ? "승인" : "Approve";
   const deny = ko ? "거부" : "Deny";
   const choose = (next?: Decision) => {
@@ -100,7 +101,7 @@ function DecisionForm({ approval, plan, reload }: { approval: Approval; plan?: C
         <ImeSafeForm aria-busy={action.pending} onSubmit={(event) => {
           event.preventDefault();
           if (!enabled) return;
-          setTotp("");
+          if (totp !== passkeyFactor) setTotp("");
           void action.submit(JSON.stringify([approval.metadata.uid, decision, expected]),
             (options) => decideReviewed(client, approval, plan, decision, expected, totp, options));
         }}>
@@ -113,8 +114,8 @@ function DecisionForm({ approval, plan, reload }: { approval: Approval; plan?: C
             ) : null}
             <CheckField required checked={reviewed} onChange={(e) => setReviewed(e.target.checked)}
               label={ko ? "검토한 계획 ID와 digest가 요청과 일치합니다." : "The reviewed plan ID and digest match this request."} />
-            <TotpField value={totp} onChange={setTotp} />
-            {action.error ? <ProblemCard error={action.error} headingLevel={3} /> : null}
+            <ActionFactorField value={totp} onChange={setTotp} />
+            {action.error ? <PasskeyProblem error={action.error} alternative={totp === passkeyFactor} /> : null}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={!enabled} variant={decision === "deny" ? "destructive" : "default"}>
                 {action.pending ? (ko ? "기록 중…" : "Recording…") : decision === "deny" ?

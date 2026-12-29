@@ -62,18 +62,19 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
     localeRef.current = locale;
   }, [locale]);
 
+  const sessionInvalidated = useCallback(() => {
+    session.clear();
+    setAuth({ status: "signed-out" });
+  }, [session]);
   const client = useMemo(
     () =>
       createClient({
         session,
         ...(fetch ? { fetch } : {}),
         language: () => localeRef.current,
-        onUnauthorized: () => {
-          session.clear();
-          setAuth({ status: "signed-out" });
-        },
+        onUnauthorized: sessionInvalidated,
       }),
-    [session, fetch],
+    [session, fetch, sessionInvalidated],
   );
 
   // SC-11 is a static guide and must not touch the API (ruling R-3), so the
@@ -177,10 +178,11 @@ function Root({ session, fetch, locale, onToggleLocale }: RootProps) {
       orgsComplete: orgs.complete,
       currentOrg,
       signOut: handleSignOut,
+      sessionInvalidated,
       signingOut: auth.signingOut,
       signOutError: auth.signOutError,
     };
-  }, [auth, client, currentOrg, handleSignOut]);
+  }, [auth, client, currentOrg, handleSignOut, sessionInvalidated]);
 
   if (context === null) {
     let body;

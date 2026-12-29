@@ -3,10 +3,11 @@ import { useState, type ReactNode } from "react";
 import { actionDigest, assertResponse, proveAction, validId, writesLocked } from "@/api/changes";
 import type { Organization, TokenMetadata } from "@/api/types";
 import { useAppContext } from "@/app/AppContext";
-import { CheckField, TotpField } from "@/components/ActionFields";
+import { CheckField } from "@/components/ActionFields";
 import { Ident } from "@/components/Ident";
 import { ImeSafeForm } from "@/components/ImeSafeForm";
-import { ProblemCard } from "@/components/ProblemCard";
+import { ActionFactorField, PasskeyProblem } from "@/components/ActionFactorField";
+import { passkeyFactor, validFactor, type ActionFactor } from "@/api/passkeys";
 import { Section } from "@/components/Section";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -19,7 +20,7 @@ interface Action {
   confirmation: string;
   mfa: boolean;
   identity: string;
-  request: (totp: string, options: WriteOptions) => Promise<void>;
+  request: (totp: ActionFactor, options: WriteOptions) => Promise<void>;
   reload: () => void;
 }
 
@@ -39,9 +40,9 @@ function SecurityDialog(props: Action) {
 function SecurityForm({ title, description, confirmation, mfa, identity, request, close, reload }: Action & { close: () => void }) {
   const ko = useI18n().locale === "ko";
   const [confirmed, setConfirmed] = useState(false);
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState<ActionFactor>("");
   const action = useSubmission<void>(() => { close(); reload(); });
-  const enabled = confirmed && (!mfa || /^[0-9]{6}$/.test(code)) && !action.pending;
+  const enabled = confirmed && (!mfa || validFactor(code)) && !action.pending;
   return (
     <DialogContent className="max-h-[90dvh] overflow-y-auto">
       <DialogHeader>
@@ -51,13 +52,13 @@ function SecurityForm({ title, description, confirmation, mfa, identity, request
       <ImeSafeForm aria-label={title} aria-busy={action.pending} className="grid gap-4" onSubmit={(event) => {
         event.preventDefault();
         if (!enabled) return;
-        setCode("");
+        if (code !== passkeyFactor) setCode("");
         void action.submit(identity, (options) => request(code, options));
       }}>
         <fieldset className="grid min-w-0 gap-4" disabled={action.pending}>
           <CheckField required label={confirmation} checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
-          {mfa && <TotpField value={code} onChange={setCode} />}
-          {action.error ? <ProblemCard error={action.error} headingLevel={3} /> : null}
+          {mfa && <ActionFactorField value={code} onChange={setCode} />}
+          {action.error ? <PasskeyProblem error={action.error} alternative={code === passkeyFactor} /> : null}
         </fieldset>
         <DialogFooter>
           <DialogClose asChild><Button type="button" variant="outline">{ko ? "닫기" : "Close"}</Button></DialogClose>

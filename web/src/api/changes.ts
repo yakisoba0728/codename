@@ -2,6 +2,7 @@ import type { ApiClient } from "./client";
 import { ApiError } from "./errors";
 import type { AccessStatus, Approval, ChangePlan, Operation, Schemas } from "./types";
 import { isUuid } from "@/lib/cli";
+import { passkeyFactor, requestPasskey, validFactor, type ActionFactor } from "./passkeys";
 
 interface Options {
   signal: AbortSignal;
@@ -25,7 +26,7 @@ function assertIntent(valid: boolean): asserts valid {
   if (!valid) throw new ApiError("request", 0, "Review the current action before continuing");
 }
 
-export function requiresTOTP(plan: ChangePlan): boolean {
+export function requiresMFA(plan: ChangePlan): boolean {
   const { status } = plan;
   return status.irreversible ||
     status.conditions.some((c) => c.type === "ApplyStepUpRequired" && c.status === "True") ||
@@ -54,14 +55,25 @@ export async function actionDigest(body: Record<string, string | number | undefi
 }
 
 /** Only the final request receives the single-use proof. Never cache or persist it. */
-export async function proveAction(client: ApiClient, body: Schemas["StepUpIntent"], totp: string, signal: AbortSignal) {
-  assertIntent(/^[0-9]{6}$/.test(totp));
+export async function proveAction(client: ApiClient, body: Schemas["StepUpIntent"], factor: ActionFactor, signal: AbortSignal) {
+  assertIntent(validFactor(factor) && body.method === undefined);
+  if (factor === passkeyFactor) {
+    assertIntent(body.operation !== "finishPasskeyRegistration" && body.operation !== "revokePasskey");
+  }
   signal.throwIfAborted();
-  const challenge = await client.post("/api/v1/auth/step-up/challenge", { body, signal });
+  const challenge = await client.post("/api/v1/auth/step-up/challenge", {
+    body: factor === passkeyFactor ? { ...body, method: "passkey" } : body, signal,
+  });
   assertResponse(validId(challenge?.challengeId) && fresh(challenge.expiresAt));
   signal.throwIfAborted();
+  assertResponse((factor === passkeyFactor) === Boolean(challenge.passkey));
+  const evidence = factor === passkeyFactor
+    ? { passkey: await requestPasskey(challenge.passkey!, challenge.expiresAt, signal) }
+    : { totp: factor };
+  signal.throwIfAborted();
+  assertResponse(fresh(challenge.expiresAt));
   const issued = await client.post("/api/v1/auth/step-up/verify", {
-    body: { challengeId: challenge.challengeId, totp }, signal,
+    body: { challengeId: challenge.challengeId, ...evidence }, signal,
   });
   assertResponse(typeof issued?.proof === "string" && /^[A-Za-z0-9_-]{43}$/.test(issued.proof) && fresh(issued.expiresAt));
   signal.throwIfAborted();
@@ -75,7 +87,7 @@ function intentScope({ org, project, environment }: ChangePlan["metadata"]) {
 export async function applyReviewed(
   client: ApiClient,
   plan: ChangePlan,
-  input: { confirmation: string; totp: string; approval?: Approval },
+  input: { confirmation: string; totp: ActionFactor; approval?: Approval },
   options: Options,
 ): Promise<Operation> {
   const { approval, confirmation, totp } = input;
@@ -88,7 +100,7 @@ export async function applyReviewed(
   if (approval) {
     assertIntent(matchesPlan(approval, plan) && approval.status.phase === "Approved" && fresh(approval.status.expiresAt));
   }
-  if (requiresTOTP(plan)) {
+  if (requiresMFA(plan)) {
     headers["Codename-Step-Up"] = await proveAction(client, {
       operation: "applyChangePlan", ...intentScope(metadata), targetRef: plan.spec.subjectRef.uid,
       requestDigest: await applyDigest(status.digest, approvalRef),
@@ -113,7 +125,7 @@ export type Decision = "approve" | "deny";
 
 export async function decideReviewed(
   client: ApiClient, approval: Approval, plan: ChangePlan | undefined,
-  decision: Decision, reviewedDigest: string, totp: string, options: Options,
+  decision: Decision, reviewedDigest: string, totp: ActionFactor, options: Options,
 ): Promise<Approval> {
   const { metadata, status, spec } = approval;
   const orgId = metadata.org;

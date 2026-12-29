@@ -58,6 +58,7 @@ export async function renderPage(
     orgsComplete: true,
     currentOrg: orgs[0],
     signOut: () => undefined,
+    sessionInvalidated: () => undefined,
     ...options.context,
   };
   const rendered = await mount(
