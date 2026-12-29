@@ -384,6 +384,8 @@ vendors:
     in:
     - github.com/modelcontextprotocol/go-sdk
     - github.com/modelcontextprotocol/go-sdk/**
+  jwt:
+    in: github.com/golang-jwt/jwt/v5
   jsonschema:
     in:
     - github.com/google/jsonschema-go
@@ -475,6 +477,8 @@ deps:
     mayDependOn:
     - request-proof
     - cp-rest
+    - mcp-transport
+    - openapi-spec
     - cp-webui
     - model
     - ports
@@ -501,6 +505,8 @@ deps:
     - openapi
     - yaml
     - jsonschema
+    - mcp-sdk
+    - jwt
   cp-gateway:
     mayDependOn:
     - agent-wire
@@ -1134,6 +1140,7 @@ deps:
     - testkit
     canUse:
     - webauthn
+    - jwt
     - testcontainers
     - docker-sdk
     - kube-sdk
