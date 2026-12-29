@@ -201,11 +201,20 @@ const approvedGitRevision = `
 const approvedGitArtifact = approvedGitRevision + `
       AND registry.id = application.registry_id AND registry.pull_version_id IS NULL`
 
+// This authority has exactly one possible effect. The signer additionally
+// joins the revoked instance and the original builder's completed receipt.
+const previewDrain = `(o.authority='preview-retire' AND p.actor_kind='system'
+      AND o.action='planAppScale' AND p.action=o.action AND o.subject_id=application.id
+      AND stage.phase=3 AND NOT stage.reclaim AND p.typed_input->'replicas'='0'::jsonb
+      AND placement.desired_replicas=0 AND revision.id=o.confirmed_revision_ref
+      AND revision.id=o.authority_ref AND revision.verified_build_ref IS NOT NULL
+      AND registry.id=application.registry_id AND registry.pull_version_id IS NULL)`
+
 const dockerRevisionImage = `
   AND (` + dockerRevisionVolumes + `)
   AND (stage.phase=3 OR stage.reclaim OR (` + dockerRevisionNetwork + `))
   AND (stage.phase=2 OR placement.server_pin IS NULL OR placement.server_pin=target.server_id)
-  AND ((` + approvedGitArtifact + `) OR (true` + matchesRevisionImage + `))`
+  AND ((` + approvedGitArtifact + `) OR (` + previewDrain + `) OR (true` + matchesRevisionImage + `))`
 
 // A Shift addresses the edge but keeps the ordinal approved for its workload
 // slot. A held shift retry shares its parent's release.
@@ -271,7 +280,8 @@ LEFT JOIN agent_sealing_keys seal
  AND seal.revoked_at IS NULL AND seal.retired_at IS NULL
 ` + rolloutLimitsJoin + revisionImageJoin + dockerRouteShiftJoin + `
 WHERE o.org_id = $1 AND o.id = $2 AND o.trust_generation = $3
-  AND (o.authority = 'managed' OR (o.authority = 'github-trigger' AND p.actor_kind = 'trigger' AND (` + approvedGitArtifact + `)))
+  AND (o.authority = 'managed' OR (o.authority = 'github-trigger' AND p.actor_kind = 'trigger' AND (` + approvedGitArtifact + `))
+    OR (` + previewDrain + `))
   AND o.action IN ('planAppDeploy', 'planAppRestart', 'planReleaseRollback','planResolveHeldOperation','planAppScale') AND o.scope_kind = 'environment' AND p.phase = 'Applied'
 ` + dockerRevisionImage + approvedRolloutGeneration + registryPullApprovalPredicate + `
   AND (o.release_id IS NULL OR revision.id = release.revision_id)

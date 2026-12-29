@@ -45,7 +45,7 @@ WITH eligible AS (
         OR EXISTS (SELECT FROM operations stopped
                    WHERE (stopped.org_id,stopped.environment_id,stopped.subject_id,stopped.id)=
                          (pr.org_id,pr.environment_id,pr.application_id,pr.stop_operation_id)
-                     AND stopped.action='planAppScale' AND stopped.phase='Succeeded'
+                     AND stopped.action='planAppScale' AND stopped.authority='preview-retire' AND stopped.phase='Succeeded'
                      AND NOT EXISTS (SELECT FROM placements p WHERE (p.org_id,p.application_id)=(pr.org_id,pr.application_id)
                                      AND p.archived_at IS NULL AND p.desired_replicas<>0)))
     ORDER BY pr.revoked_at,pr.application_id LIMIT 64 FOR UPDATE OF pr,app SKIP LOCKED
@@ -117,6 +117,9 @@ func (db *tenantTx) reconcileRetirements(ctx context.Context) error {
 	}
 	if _, err := db.raw.Exec(ctx, archiveStoppedPreviews, db.org()); err != nil {
 		return databaseError("could not archive stopped preview applications", err)
+	}
+	if err := db.startPreviewStops(ctx); err != nil {
+		return err
 	}
 	_, err = db.raw.Exec(ctx, finishObsoletePreviewWork, db.org())
 	return databaseError("could not settle outdated preview work", err)

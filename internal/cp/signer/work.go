@@ -64,6 +64,7 @@ const (
 	Controller
 	Schedule
 	Trigger
+	PreviewRetirement
 )
 
 type WorkApproval struct {
@@ -303,6 +304,9 @@ func (a WorkApproval) allowsOrigin(role work.AgentRole) bool {
 			a.RuntimeAction == work.ActionRetireRevision || a.RuntimeAction == work.ActionEnsureVolume)
 	case Schedule:
 		return system
+	case PreviewRetirement:
+		return system && role == work.RoleWorkload && a.RuntimeAction == work.ActionRetireRevision &&
+			a.Operation.Operation.Action == "planAppScale" && evidence.VerifiedBuild != (work.ID{})
 	case Trigger:
 		return system && (role == work.RoleBuilder &&
 			(a.RuntimeAction == work.ActionRunBuild || a.RuntimeAction == work.ActionDeliverSecret) ||
