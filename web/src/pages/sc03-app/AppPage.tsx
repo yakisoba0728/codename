@@ -40,6 +40,7 @@ import {
   type PlacementRow,
   type ServiceHealth,
 } from "./app";
+import { GitDeployment } from "./GitDeployment";
 import { repositoryClaim, treePath, validBranch } from "./gitSource";
 import { useAppLabels } from "./labels";
 import { RevisionRef, VersionStamp } from "./parts";
@@ -232,6 +233,7 @@ function Summary({
               <span className="flex flex-col gap-0.5">
                 <span>{t("appDetail.sourceGit", { ref: source.git.ref, context: source.git.context ?? "." })}</span>
                 <UntrustedText text={source.git.url} source="source" mono className="text-[0.8125rem] font-normal text-muted-foreground" />
+                <GitDeployment app={app} />
               </span>
             ) : source?.image ? (
               <span className="flex flex-col gap-0.5">
