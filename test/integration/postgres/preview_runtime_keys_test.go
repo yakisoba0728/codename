@@ -54,6 +54,14 @@ func TestPreviewRuntimeKeys(t *testing.T) {
 	signer, err := postgres.Open(b.ctx, dsns["signer"], postgres.Signer, 1)
 	require(t, err)
 	defer signer.Close()
+	// The synthetic workload host is connected and eligible for reservation.
+	b.exec(t, `INSERT INTO codename.agent_progress_checkpoints
+ (org_id,agent_id,enrollment_generation,trust_generation,journal_instance,counter,journal_digest,
+  active_session_id,observed_at,docker_workload_capable,docker_workload_lease_until)
+ SELECT a.org_id,a.id,a.enrollment_generation,a.trust_generation,gen_random_uuid(),1,sha256('preview-key-journal'),
+        gen_random_uuid(),now(),true,now()+interval '5 minutes'
+ FROM codename.agents a JOIN codename.targets t ON (t.org_id,t.id)=(a.org_id,a.target_id)
+ WHERE a.org_id=$1 AND t.server_id=$2 AND 'workload'=ANY(a.approved_roles)`, b.org, b.server)
 	require(t, worker.EnsureDockerRolloutReservations(b.ctx, scope, app, model.OperationID(operation)))
 	key := ports.StepKey{OrganizationID: b.org, OperationID: ports.OperationID(operation), TrustGeneration: 1, HolderID: newFixtureID(t)}
 	b.verifyPreviewRuntimeKey(t, worker, signer, key, revision, variables, versions)
